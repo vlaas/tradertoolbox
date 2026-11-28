@@ -231,6 +231,7 @@ class Day:
                     "subscribed",
                     "parse_errors",
                     "ignored_events",
+                    "loop_errors",
                     "aggregation_period",
                 )
                 if k in stream
@@ -247,10 +248,14 @@ class Day:
                     "lost",
                     "failures",
                     "cap_refusals",
+                    "refused_messages",
                 )
             },
-            market={k: market[k] for k in ("lost", "flushes", "failures", "values")},
-            rest={k: rest[k] for k in ("auth", "requests_last_minute", "rate_limited", "renewals")},
+            market={k: market[k] for k in ("lost", "flushes", "failures", "values", "aside")},
+            rest={
+                k: rest[k]
+                for k in ("auth", "requests_last_minute", "rate_limited", "renewals", "last_error")
+            },
             copies=doc["copies"],
             process=doc["process"],
         )
