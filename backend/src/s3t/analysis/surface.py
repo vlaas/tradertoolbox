@@ -68,7 +68,7 @@ from zoneinfo import ZoneInfo
 import numpy as np
 
 from s3t.analysis import surface_task
-from s3t.broker.instruments import Expiration, Security
+from s3t.broker.instruments import Expiration, OptionChain, Security
 from s3t.broker.interface import (
     BrokerError,
     BrokerUnavailable,
@@ -321,6 +321,8 @@ class _Underlying:
         self.security: Security | None = None
         self.day: date | None = None
         """The New York day the documents were read for."""
+        self.chain: OptionChain | None = None
+        """The chain document the expirations were made from."""
         self.exps: tuple[_Exp, ...] = ()
         self.left_out = 0
         self.choices: dict[str, Choice] = {}
@@ -640,6 +642,7 @@ class SurfaceService:
             )
         exps.sort(key=lambda x: x.settles)
         u.security, u.day, u.exps, u.left_out = security, today, tuple(exps), left_out
+        u.chain = chain
         u.choices = {x.key: u.choices[x.key] for x in exps if x.key in u.choices}
         u.reread = u.rows is not None
         stream = security.stream_symbol
@@ -655,10 +658,21 @@ class SurfaceService:
         u.step(started)
         return True
 
+    async def _relisted(self, u: _Underlying) -> bool:
+        """Whether the chain was read again for its age and says something new (2026-11-28,
+        WP-1.3R). The registry gives the record it held when nothing changed, and when the read
+        failed."""
+        if u.chain is None or self._instruments.current(u.symbol, u.chain):
+            return False
+        try:
+            return await self._instruments.chain(u.symbol) is not u.chain
+        except BrokerError:
+            return False  # the one held stays; the next turn asks again
+
     async def _look(self, u: _Underlying) -> None:
         """One turn of the timer: choose the set while it is not there, and fit when something
         changed or a fit is asked for."""
-        if self._now().astimezone(_NY).date() != u.day:
+        if self._now().astimezone(_NY).date() != u.day or await self._relisted(u):
             # The documents of the day before stay when it fails for now.
             if await self._read(u):
                 surface = None if u.latest is None else u.latest.surface

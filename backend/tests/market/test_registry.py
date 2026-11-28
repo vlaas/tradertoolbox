@@ -1,6 +1,7 @@
 """The instruments read from the broker (MKT-01): once a day, one call at a time."""
 
 import asyncio
+from dataclasses import replace
 from typing import Any
 
 import pytest
@@ -94,14 +95,86 @@ async def test_what_was_read_is_forgotten_on_the_next_day(
     fake: FakeTastytrade,  # noqa: F811
     clock: FakeClock,  # noqa: F811
 ) -> None:
-    """The day of New York: at 10:00 the next one is 14 hours away, in UTC nine."""
-    registry = Instruments(client)
+    """The day of New York: at 10:00 the next one is 14 hours away, in UTC nine. With an age
+    limit of a day, so that the day alone decides."""
+    registry = Instruments(client, chain_max_age=86_400.0)
     first = await registry.chain("SPY")
     clock.advance(13 * 3600)
     assert await registry.chain("SPY") is first
     clock.advance(2 * 3600)
     assert await registry.chain("SPY") is not first
     assert reads(fake, "/option-chains/SPY") == 2
+
+
+# The review of 2026-11-28: a chain document was kept for the New York day from its first read.
+# One read just after midnight, before the broker has the day's listings, stood for the day.
+
+
+async def test_a_chain_document_is_read_again_after_its_age(
+    client: Any,  # noqa: F811
+    fake: FakeTastytrade,  # noqa: F811
+    clock: FakeClock,  # noqa: F811
+) -> None:
+    registry = Instruments(client, chain_max_age=3600.0)
+    first = await registry.chain("SPY")
+    await registry.security("SPY")
+    clock.advance(3600)
+    assert registry.current("SPY", first) and await registry.chain("SPY") is first
+    clock.advance(1)
+    assert not registry.current("SPY", first)
+    again = await registry.chain("SPY")
+    assert reads(fake, "/option-chains/SPY") == 2
+    # Nothing changed at the broker: the same record, so that no view is built anew for it.
+    assert again is first and registry.current("SPY", first)
+    # Only a chain has an age.
+    await registry.security("SPY")
+    assert reads(fake, "/instruments/equities/SPY") == 1
+    assert not registry.current("AAPL", first)  # not the chain of that underlying
+
+
+async def test_a_chain_document_that_changed_replaces_the_one_held(
+    client: Any,  # noqa: F811
+    clock: FakeClock,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    registry = Instruments(client, chain_max_age=3600.0)
+    first = await registry.chain("SPY")
+    listed = replace(first, expirations=first.expirations[1:])
+
+    async def changed(underlying: str) -> Any:
+        return listed
+
+    monkeypatch.setattr(client, "option_chain", changed)
+    clock.advance(3601)
+    assert await registry.chain("SPY") is listed
+    assert registry.current("SPY", listed) and not registry.current("SPY", first)
+
+
+async def test_a_chain_that_cannot_be_read_again_stays_and_is_tried_later(
+    make_client: MakeClient,  # noqa: F811
+    fake: FakeTastytrade,  # noqa: F811
+    clock: FakeClock,  # noqa: F811
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    registry = Instruments(make_client(backoff=Backoff(attempts=1)), chain_max_age=3600.0)
+
+    def asked() -> int:
+        return sum(1 for r in fake.requests if "/option-chains/SPY" in r.path)
+
+    first = await registry.chain("SPY")
+    await registry.security("SPY")  # a read that holds the access token fresh below
+    clock.advance(3601)
+    await registry.security("AAPL")
+    fake.fail(1)
+    assert await registry.chain("SPY") is first  # an hour old is better than none
+    assert "could not be read again" in caplog.text and asked() == 2
+    # Not at every request: the one held counts as current for five minutes.
+    assert registry.current("SPY", first) and await registry.chain("SPY") is first
+    assert asked() == 2
+    clock.advance(301)
+    assert not registry.current("SPY", first)
+    assert await registry.chain("SPY") is first and asked() == 3
+    assert registry.current("SPY", first)
 
 
 async def test_the_exercise_style_of_a_root_is_read_once(

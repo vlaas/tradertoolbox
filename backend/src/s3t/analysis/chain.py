@@ -991,7 +991,7 @@ class ChainService:
         while True:
             await self._sleep(HEAD_S)
             at = self._now()
-            if at.astimezone(_NY).date() != book.day:
+            if at.astimezone(_NY).date() != book.day or await self._relisted(book):
                 if await self._read(book):  # the documents of the day before stay otherwise
                     book.version += 1
                     self._cells(book)
@@ -1010,6 +1010,17 @@ class ChainService:
                     view._event.set()
                 else:
                     view._mark_expirations(changed)
+
+    async def _relisted(self, book: _Book) -> bool:
+        """Whether the chain was read again for its age and says something new (2026-11-28,
+        WP-1.3R). The registry gives the record it held when nothing changed, and when the read
+        failed; the book is built anew only for a chain that differs."""
+        if book.chain is None or self._instruments.current(book.symbol, book.chain):
+            return False
+        try:
+            return await self._instruments.chain(book.symbol) is not book.chain
+        except BrokerError:
+            return False  # the one held stays; the next turn asks again
 
     async def _read(self, book: _Book) -> bool:
         """Read the documents of an underlying for the day of the data. False when that failed;

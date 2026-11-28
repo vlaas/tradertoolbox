@@ -14,7 +14,7 @@ import logging
 import math
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -203,6 +203,35 @@ async def test_a_view_has_its_underlying_every_expiration_and_its_window(tmp_pat
         assert strikes[20] == min(strikes, key=lambda k: abs(k - forward))
         assert part.notes == ()
         view.close()
+
+
+async def test_a_chain_that_changed_at_the_broker_reaches_an_open_view_within_its_age(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The review of 2026-11-28: the documents were read once a New York day, by the registry
+    and by this service. A listing that came later in the day never reached an open view."""
+    async with chains(tmp_path, CHAIN + "[instruments]\nchain_max_age_s = 60.0\n") as rig:
+        key = await rig.key("SPY", 20)
+        view = await rig.open("SPY", Window(key))
+        book = rig.service._books["SPY"]
+        first, version = book.chain, book.version
+        assert first is not None
+        # Over its age, and nothing changed at the broker: nothing is built anew.
+        await rig.surface.api.pass_time(70)
+        assert book.chain is first and book.version == version
+
+        gone = first.expirations[-1]
+        listed = replace(first, expirations=first.expirations[:-1])
+
+        async def changed(underlying: str) -> Any:
+            return listed
+
+        monkeypatch.setattr(rig.surface.api.backend.broker, "option_chain", changed)
+        await rig.surface.api.pass_time(70)
+        assert book.chain is listed and book.version == version + 1
+        gone_key = f"{gone.root}:{gone.expiration_date.isoformat()}"
+        assert gone_key not in {e.key for _, e in view.snapshot().expirations}
+        assert key in {e.key for _, e in view.snapshot().expirations}
 
 
 @pytest.mark.parametrize(

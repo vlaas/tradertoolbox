@@ -293,6 +293,15 @@ class DividendsConfig(_Section):
         return value
 
 
+class InstrumentsConfig(_Section):
+    """The instrument documents (MKT-01). Proposed 2026-11-28 (WP-1.3R, part 1)."""
+
+    chain_max_age_s: float = Field(default=3600.0, ge=60, le=86_400)
+    """Seconds after which an option chain is read again, on the time of the data. Until
+    2026-11-28 a chain stood for the New York day from its first read. An estimate: when the
+    broker changes a chain document was not measured."""
+
+
 class NumericsConfig(_Section):
     """The process pool for heavy numerics (PRF-05). Decided 2026-11-27 (owner, WP-1.1)."""
 
@@ -362,6 +371,7 @@ class Config(_Section):
     store: StoreConfig = Field(default_factory=StoreConfig)
     process: ProcessConfig = Field(default_factory=ProcessConfig)
     dividends: DividendsConfig = Field(default_factory=DividendsConfig)
+    instruments: InstrumentsConfig = Field(default_factory=InstrumentsConfig)
     numerics: NumericsConfig = Field(default_factory=NumericsConfig)
     surface: SurfaceConfig = Field(default_factory=SurfaceConfig)
     chain: ChainConfig = Field(default_factory=ChainConfig)

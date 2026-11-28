@@ -314,6 +314,37 @@ async def test_the_documents_are_read_again_when_the_day_of_the_data_changes(
         assert rig.use().wanted == fit.values + 2  # type: ignore[union-attr]
 
 
+async def test_a_chain_that_changed_at_the_broker_is_read_again_within_its_age(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """WP-1.3R: not only when the day of the data changes."""
+    async with surfaces(tmp_path, SMALL + "[instruments]\nchain_max_age_s = 60.0\n") as rig:
+        watch = rig.service.watch("AAPL")
+        await rig.filled(watch)
+        state = rig.service._watched["AAPL"]
+        read = state.exps
+        # Over its age, and nothing changed at the broker: the reading stays.
+        await rig.api.pass_time(70)
+        assert state.exps is read
+
+        chain = await rig.api.backend.instruments.chain("AAPL")
+        gone = state.exps[-1]
+        listed = replace(
+            chain,
+            expirations=tuple(e for e in chain.expirations if e is not gone.expiration),
+        )
+
+        async def changed(underlying: str) -> object:
+            return listed
+
+        monkeypatch.setattr(rig.api.backend.broker, "option_chain", changed)
+        await rig.api.pass_time(70)
+        assert state.exps is not read and len(state.exps) == len(read) - 1
+        assert gone.key not in {x.key for x in state.exps}
+        assert state.rows is not None
+        assert {id(x) for x, _, _ in state.rows.spans} == {id(x) for x in state.exps}
+
+
 # --- watches --------------------------------------------------------------------------------------
 
 

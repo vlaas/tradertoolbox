@@ -123,6 +123,12 @@ state_file = "../data/state.sqlite"
 # Payments a year by symbol, where it differs: a monthly payer is written as { O = 12 }.
 # frequency = {}
 
+[instruments]
+# Optional. The instrument documents read from the broker.
+# Seconds after which an option chain is read again, on the time of the data. An estimate:
+# when the broker changes a chain document was not measured.
+# chain_max_age_s = 3600.0
+
 [numerics]
 # Optional. The process pool for heavy numerics (PRF-05): the surface fits. The workers start
 # with the first fit, not with the backend.

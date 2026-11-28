@@ -207,7 +207,7 @@ async def open_backend(
         closing.push_async_callback(process.aclose)
 
         # Neither starts anything here: no process, no subscription and no task (WP-1.1).
-        instruments = Instruments(broker)
+        instruments = Instruments(broker, chain_max_age=config.instruments.chain_max_age_s)
         metrics = Metrics(broker)
         dividends = Dividends(
             metrics, config.dividends.frequency, config.dividends.default_frequency

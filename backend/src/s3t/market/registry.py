@@ -5,14 +5,24 @@ requests for the same one at the same time make one call. What was read is forgo
 New York date of the data changes, because expirations roll off and strikes are added
 overnight. An error is not kept: the next request asks again.
 
+**A chain document also has an age limit** (2026-11-28, WP-1.3R; the limit is a setting,
+``[instruments] chain_max_age_s``). The day alone let one read just after New York midnight
+stand for the whole day, also when the broker listed the day's expirations and strikes only
+later. A chain older than the limit is read again at the next request. If nothing changed, the
+record held stays the same object, so that no view is built anew for it. If the read fails, the
+one held is given, the failure is logged, and the read is tried again after five minutes.
+:meth:`Instruments.current` tells a service that keeps a chain whether to ask again. When the
+broker changes a chain document was not measured: the limit is an estimate.
+
 A chain of an equity or an index states no exercise style. It is a property of the option root,
 so :meth:`Instruments.exercise` reads one contract per root (note B, section 3). It is not
 derived from the kind of the underlying: options on the index OEX are American.
 """
 
 import asyncio
+import logging
 from collections.abc import Awaitable, Callable
-from datetime import date
+from datetime import date, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -23,17 +33,25 @@ from s3t.broker.instruments import (
     OptionContract,
     Security,
 )
-from s3t.broker.interface import Broker
+from s3t.broker.interface import Broker, BrokerError
 
 _NY = ZoneInfo("America/New_York")
+CHAIN_MAX_AGE_S = 3600.0
+RENEW_RETRY_S = 300.0
+"""A chain that could not be read again is asked for again after this long, at the earliest."""
+
+LOG = logging.getLogger(__name__)
 
 type _Key = tuple[str, str]
 
 
 class Instruments:
-    def __init__(self, broker: Broker) -> None:
+    def __init__(self, broker: Broker, *, chain_max_age: float = CHAIN_MAX_AGE_S) -> None:
         self._broker = broker
+        self._chain_max_age = timedelta(seconds=chain_max_age)
         self._held: dict[_Key, asyncio.Future[Any]] = {}
+        self._due: dict[_Key, datetime] = {}
+        """From when on a chain that is held is read again: the time of the data."""
         self._day: date | None = None
 
     def __repr__(self) -> str:
@@ -48,13 +66,26 @@ class Instruments:
 
     async def chain(self, underlying: str) -> OptionChain:
         """The option chain of a stock, an ETF or an index."""
-        return await self._get(("chain", underlying), lambda: self._broker.option_chain(underlying))
+        return await self._get(
+            ("chain", underlying), lambda: self._broker.option_chain(underlying), aged=True
+        )
 
     async def futures_chain(self, root: str) -> OptionChain:
         """The option chain of a futures product, for example ``/ES``."""
         return await self._get(
-            ("futures chain", root), lambda: self._broker.futures_option_chain(root)
+            ("futures chain", root), lambda: self._broker.futures_option_chain(root), aged=True
         )
+
+    def current(self, underlying: str, chain: OptionChain) -> bool:
+        """Whether :meth:`chain` would give this record now, without a call. False when it is
+        over its age, when another one has taken its place, or when the day has changed: the
+        one who keeps it asks again then."""
+        key = ("chain", underlying)
+        held = self._held.get(key)
+        if held is None or not _read(held) or held.result() is not chain:
+            return False
+        today = self._broker.data_time().astimezone(_NY).date()
+        return today == self._day and not self._over_age(key)
 
     async def exercise(self, chain: OptionChain, root: str) -> Exercise | None:
         """The exercise style of an option root; None when the root lists no contract."""
@@ -70,23 +101,63 @@ class Instruments:
         )
         return found.exercise
 
-    async def _get[T](self, key: _Key, load: Callable[[], Awaitable[T]]) -> T:
+    async def _get[T](
+        self, key: _Key, load: Callable[[], Awaitable[T]], *, aged: bool = False
+    ) -> T:
         today = self._broker.data_time().astimezone(_NY).date()
         if today != self._day:
             self._day = today
             self._held.clear()  # a call under way goes on for those who wait for it
+            self._due.clear()
         pending = self._held.get(key)
-        if pending is None:
-            pending = self._held[key] = asyncio.ensure_future(load())
-            # In a callback, because every caller may have given up before the call fails.
-            pending.add_done_callback(lambda done: self._drop_a_failure(key, done))
+        if pending is not None and aged and _read(pending) and self._over_age(key):
+            pending = self._hold(key, self._again(key, load, pending.result()))
+        elif pending is None:
+            pending = self._hold(key, self._first(key, load) if aged else load())
         # One caller that gives up must not end the call for the others.
         return await asyncio.shield(pending)
+
+    def _hold[T](self, key: _Key, reading: Awaitable[T]) -> asyncio.Future[T]:
+        pending = self._held[key] = asyncio.ensure_future(reading)
+        # In a callback, because every caller may have given up before the call fails.
+        pending.add_done_callback(lambda done: self._drop_a_failure(key, done))
+        return pending
+
+    def _over_age(self, key: _Key) -> bool:
+        due = self._due.get(key)
+        return due is not None and self._broker.data_time() > due
+
+    async def _first[T](self, key: _Key, load: Callable[[], Awaitable[T]]) -> T:
+        document = await load()
+        self._due[key] = self._broker.data_time() + self._chain_max_age
+        return document
+
+    async def _again[T](self, key: _Key, load: Callable[[], Awaitable[T]], held: T) -> T:
+        """Read a chain that is over its age. The one held is given when the read fails, and
+        when the new one says the same."""
+        try:
+            document = await load()
+        except BrokerError as e:
+            wait = min(self._chain_max_age, timedelta(seconds=RENEW_RETRY_S))
+            self._due[key] = self._broker.data_time() + wait
+            LOG.warning(
+                "instruments: the %s of %s could not be read again (%s); the one held stays",
+                *key,
+                e,
+            )
+            return held
+        self._due[key] = self._broker.data_time() + self._chain_max_age
+        return held if document == held else document
 
     def _drop_a_failure(self, key: _Key, done: asyncio.Future[Any]) -> None:
         failed = done.cancelled() or done.exception() is not None
         if failed and self._held.get(key) is done:
             del self._held[key]
+
+
+def _read(pending: asyncio.Future[Any]) -> bool:
+    """Whether a read is over and gave its document."""
+    return pending.done() and not pending.cancelled() and pending.exception() is None
 
 
 def _any_contract(chain: OptionChain, root: str) -> OptionContract | None:
