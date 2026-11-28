@@ -4,6 +4,10 @@
 #   make gen       regenerate Protocol Buffers code, the OpenAPI schema and types, the wire fixture
 #   make check     lint (ruff, Prettier), type checks, tests, the generated-code check and the
 #                  licence check
+#   make properties
+#                  the property tests with new examples; `make check` draws the same ones on
+#                  every run (backend/tests/conftest.py). Before a package is closed, on an
+#                  idle machine
 #   make e2e       build the frontend and run the browser suite in Chromium, Firefox and WebKit
 #   make licences  the licence check alone
 #   make audit     known vulnerabilities in both lock files (needs the network)
@@ -15,7 +19,7 @@ FRONTEND := cd frontend &&
 
 # The licence policy (QA-07: allow-list and named exceptions) lives in backend/tools/licences.py.
 
-.PHONY: setup gen check lint types test gen-check licences audit e2e
+.PHONY: setup gen check lint types test properties gen-check licences audit e2e
 
 setup:
 	$(BACKEND) uv sync --locked
@@ -38,6 +42,9 @@ types:
 test:
 	$(BACKEND) uv run pytest
 	$(FRONTEND) npx vitest run
+
+properties:
+	$(BACKEND) HYPOTHESIS_PROFILE=explore uv run pytest -m hypothesis
 
 gen-check:
 	$(BACKEND) uv run python tools/generate.py --check

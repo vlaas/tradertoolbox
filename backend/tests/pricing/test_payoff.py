@@ -9,7 +9,7 @@ import math
 
 import numpy as np
 import pytest
-from hypothesis import given, settings
+from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
 from s3t.pricing.black76 import black_price
@@ -505,6 +505,17 @@ price_s = st.floats(0.05, 20.0)
 
 @settings(max_examples=200, deadline=None)
 @given(st.lists(st.tuples(st.booleans(), qty_s, strike_s, price_s), min_size=1, max_size=6))
+# Found by chance on 2026-11-28: 22 calls, a slope of 2,200 dollars a point, and a breakeven that
+# is rounded to 9 decimals. The P/L there was 1.000004e-6 against a fixed bound of 1e-6.
+@example(
+    [
+        (True, 3, 117.0, 19.5),
+        (True, 4, 123.0, 20.0),
+        (True, 5, 60.0, 7.0),
+        (True, 5, 125.0, 19.5),
+        (True, 5, 125.0, 19.359375),
+    ]
+)
 def test_the_figures_bound_the_line(spec) -> None:
     """One expiration: no price gives more than the maximum or less than the least, and the
     P/L at every breakeven is zero."""
@@ -517,8 +528,11 @@ def test_the_figures_bound_the_line(spec) -> None:
     assert float(ys.min()) >= p.max_loss - 1e-6
     net_calls = sum(q for c, q, _, _ in spec if c)
     assert p.profit_unlimited == (net_calls > 0) and p.loss_unlimited == (net_calls < 0)
+    # A breakeven is rounded to 9 decimals, so the P/L there is off by up to half of 1e-9 times
+    # the slope of the line, which is at most 100 dollars a point for each contract.
+    slope = 100.0 * sum(abs(q) for _, q, _, _ in spec)
     for b in p.breakevens:
-        assert abs(pnl_grid(made, carry, [p.horizon], [b])[0, 0]) <= 1e-6
+        assert abs(pnl_grid(made, carry, [p.horizon], [b])[0, 0]) <= 1e-6 + 1e-9 * slope
     # Between two breakevens, and outside them, the sign of the P/L does not change.
     edges = [0.0, *p.breakevens, max([400.0, *p.breakevens]) + 50.0]
     for a, b in zip(edges[:-1], edges[1:], strict=True):
