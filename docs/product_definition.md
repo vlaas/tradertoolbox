@@ -43,6 +43,9 @@ The application is single-user. Usefulness to beginners is welcome but drives no
 8. **Tastytrade only for now.** Broker access sits behind one interface. The list of what the
    application requires from a broker API is written down as features mature, and other
    brokers are judged against that list.
+   Broker-neutral design is the goal: the interface, the wire and the screens name what the
+   application needs, and deviate from that only where the neutral form would cost a
+   significant regression (decided 2026-11-28).
 
 ## 4. Deployment
 

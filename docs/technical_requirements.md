@@ -1187,6 +1187,29 @@ Facts found while building:
 - **`tt` is not a git repository,** so PRC-03 has no commit to name for it. Its payoff functions
   are scalar and of one expiration; only their rules were taken, and the payoff is written new.
 
+The review of 2026-11-28 (WP-0.1 to WP-1.3). The findings are in the plan, section 8; the fixes
+are the package WP-1.3R. **Decided 2026-11-28 (owner):**
+
+1. **The fixes come first.** No new package starts before WP-1.3R.
+2. **A leg without a bid** (it has no usable mid) is valued by the pricing model at the
+   surface's IV at its strike. The value is shown as an estimate, and so are the ticket's total
+   value and its Greeks, because they contain it. Until then such a leg left the whole ticket
+   without a value. The detail (the cap at the ask, a leg without a smile, the fields of the
+   wire) is proposed by WP-1.3R, part 2.
+3. **Broker-neutral design is the goal** (GEN-09, amended). The interface, the wire and the
+   screens name what the application needs, not how Tastytrade provides it. A deviation is
+   allowed only where the neutral form would cost a significant regression (speed, a function
+   that would be lost, a guarantee of safety), and it is written down with its reason where it
+   is made. The first changes are WP-1.3R's: the streaming token leaves the `Broker` protocol,
+   and the status of the broker's connection becomes a neutral state with the broker's own
+   detail beside it.
+4. **A first comparison with OptionStrat now,** not only at WP-1.9. The market is closed while
+   it is made, so quotes are stale: it covers the figures at expiry from entry prices typed the
+   same into both tools. The lines before expiry and the Greeks are compared on a trading day.
+
+Proposed in the review and not decided: a second reference market for the service tests, with
+numbers computed outside the application.
+
 ## 4. Requirements
 
 ### 4.1 General
@@ -1201,7 +1224,7 @@ Facts found while building:
 | GEN-06 | Every probability and risk number carries the name of its model and its assumptions, on screen and in tool results. | R1 | T, R |
 | GEN-07 | The repository contains no market data and no credentials. Downloaded data directories and environment files are git-ignored. | R0 | R, T |
 | GEN-08 | Machine-specific values (listen address, host name, paths to the stores, the T3 location) are configuration, not code. | R0 | R |
-| GEN-09 | The broker is reached through one interface. Everything the application asks of a broker is listed in that interface, so another broker can be judged against it. Broker-specific keys and shapes stay inside the broker module (decided 2026-11-22, section 3). | R0 | R |
+| GEN-09 | The broker is reached through one interface. Everything the application asks of a broker is listed in that interface, so another broker can be judged against it. Broker-specific keys and shapes stay inside the broker module (decided 2026-11-22, section 3). Broker-neutral design is the goal: a deviation needs a significant regression as its reason, written down where it is made (decided 2026-11-28, section 3, "The review of 2026-11-28"). | R0 | R |
 | GEN-10 | All timestamps inside the backend, in the stores and on the wire are UTC instants. Conversion to a zone happens only at display. | R0 | T |
 | GEN-11 | When the backend does not run on the live broker, the app says so everywhere: a permanent mark in the status bar and in the header of every screen, and in every MCP result. On the fake broker it reads "SYNTHETIC DATA"; on the replay broker "REPLAY" with the date of the recording. The choice of broker is configuration, live by default, and logged at start. Decided 2026-11-22 (owner, WP-0.3 review). | R0 | T |
 

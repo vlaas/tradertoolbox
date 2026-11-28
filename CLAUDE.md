@@ -43,6 +43,9 @@ holds.
 - Work by package from the implementation plan, to its definition of done.
 - A decision is written into the product definition or the requirements with its date. What
   the owner has not confirmed is written as a proposal and listed in the reply.
+- Broker-neutral design is the goal (GEN-09). Tastytrade's names, shapes and session mechanics
+  stay inside `s3t.broker.tastytrade`. Deviate only where the neutral form would cost a
+  significant regression, and write the reason where the deviation is made.
 - State what was verified and what was not. A result that was only computed, not seen, is
   reported as such.
 - Timing measurements need an idle machine: the owner runs heavy data jobs on it. Record the

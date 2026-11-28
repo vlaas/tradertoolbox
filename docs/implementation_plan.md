@@ -54,7 +54,8 @@ names its split point.
 | WP-1.1 | Forwards and surface | L | done 2026-11-28: part 1 (numerics, dividends, the fake) 2026-11-27; part 2 (pool, fit service, PRF-05 measured) 2026-11-28. On the synthetic market only: not verified live or on real quotes |
 | WP-1.2 | Chain service | M | done 2026-11-28: the service, the `chain` topic and the Arrow route; every proposal decided by the owner the same day. On the synthetic market and one recording only: not verified live |
 | WP-1.3 | Ticket model and evaluation | L | done 2026-11-28, both parts in one session; PRF-01 measured the same day on an idle machine (5.7 ms at most against 50 ms). Every proposal of the package decided by the owner the same day, item 14 changed: the strategy names are a module of their own (requirements, section 3, "The ticket package"). On the synthetic market only: not verified live |
-| WP-1.4 | Probabilities, stage a | L | not started |
+| WP-1.3R | Fixes from the review of 2026-11-28 | L | not started; part 1 before the day run of 2026-11-30 |
+| WP-1.4 | Probabilities, stage a | L | not started; after WP-1.3R |
 | WP-1.5 | Option chain grid | L | not started |
 | WP-1.6 | Ticket and probability panels | M | not started |
 | WP-1.7 | Payoff panel | M | not started |
@@ -486,11 +487,103 @@ added on 2026-11-27, when part 1 filled a session)
   (`docs/measurements.md`).
 - *Closes:* PRC-08 to PRC-11, PRB-12, STO-05, API-07, WB-12 to WB-15 (backend part), PRF-01.
 
+**WP-1.3R Fixes from the review of 2026-11-28** (L; three parts, each a session of its own
+with a commit offered at its end. Decided 2026-11-28, owner: no new package starts before it)
+- *Read first:* section 8, "From the review of 2026-11-28": it has every finding, where it is
+  and how it was established. Requirements, section 3, "The review of 2026-11-28": the owner's
+  decisions. Then the files a part names.
+- *How:* each fix begins with a test that fails for the reason found, on the fake broker and
+  the virtual clock. Where the fake cannot show a fault, give the fake what it lacks, and no
+  more. No live broker call is needed. A detail that the findings leave open is proposed in the
+  reply and written as a proposal.
+- *Part 1, the backend's robustness (before 2026-11-30):*
+  1. `make check` green and the same on every run: the tolerance of
+     `test_the_figures_bound_the_line` grows with the slope; one hypothesis profile for
+     `make check` (no deadline, examples that do not change from run to run), and a way to run
+     the property tests with new examples on request.
+  2. The stream session's loop survives an error it does not expect: logged once, redacted,
+     then the same wait and retry as a lost connection (`dxlink.py`, `_run`). The REST client
+     turns every `httpx` request error into a broker error.
+  3. A refused token call is final only for what the broker says of the grant itself; any other
+     4xx is tried again with the waits of BRK-04, and the status says so.
+  4. A pair that left the grant and came back is asked for again, or its value is kept while
+     the connection still holds it (`market/state.py`, `subs/local.py`). The test is the
+     reviewer's case: 600 pairs on a closed market, a view changed and changed back within a
+     second; afterwards every value is there. A snapshot does not serve the value of a pair that
+     is not granted.
+  5. The session counts pairs, not sends, or leaves the count to the manager.
+  6. Smaller: a refused or failed subscription message is counted and the fill is not called
+     complete; `live_since` after a loss is the time of the loss; the scope guard warns when it
+     cannot read the token; a chain document has an age limit (propose it); a candle start
+     without a zone is refused and a missing one takes the injected clock.
+- *Part 2, the ticket, the surface and the broker interface (one change of the wire):*
+  1. **A leg without a usable mid is valued by the model at the surface's IV at its strike**
+     (decided). Proposed detail: on the forward and the time of its expiration; not above its
+     ask where it has one; its Greeks from the pricing core at that IV; marked on the leg, and
+     the ticket is marked as estimated when any leg is, which covers its prices, its P/L, its
+     Greeks, its payoff figures and its margin. Without a smile it stays as it is, with its
+     note. New fields in `ticket.proto` and in the snapshot of a saved copy.
+  2. One rule for a stock's implied dividend that the schedule does not hold, in the chain's
+     theta and in the grid (propose it). A stock leg on an index (propose: refused).
+  3. A fitted slice says how it ended: whether the solver stopped at its limit, and a mark when
+     its RMSE is above a bound (`[surface]`, propose the value). The chain's note of the
+     expiration and the IV source of a leg carry it. The study on real quotes stays with WP-1.4.
+  4. **Broker-neutral** (decided; GEN-09 as amended): `quote_token()` leaves the `Broker`
+     protocol; the status has a neutral state of the broker's connection (state, since when,
+     the last error, the use of the request limit) and the broker's own detail as named text
+     that the app shows without knowing it. `status.proto`, the status line of the app and the
+     fixtures follow. The recording module does not import a Tastytrade parser. The fake broker
+     as its own implementation of the protocol if that is cheap; else say what it would take.
+  5. The tests the review missed: the ticket's gamma, theta and vega with values that could
+     fail; a ticket's grid across an ex-date, through the service; a calendar on a stock with
+     numbers; every column of the chain and ticket messages and of the Arrow table, both sides;
+     the fallback of a failed slice.
+- *Part 3, the app's foundation, and OptionStrat:*
+  1. The connection module knows the state of each subscription (waiting, current, refused),
+     one base serves the topic stores, and the live rule asks it. A topic that failed is asked
+     again by a rule. A message whose columns differ ends in a new subscription, not in a log
+     line.
+  2. Phase and time of data are separate signals; the status screen asks every 30 s again.
+  3. A page that is open and not touched is logged out after 48 hours, whatever screen it
+     shows: state which requests are a use of the session, and test it.
+  4. One rule for REST calls: a 401 leads to the login screen, every call has a time limit, a
+     failed logout says so.
+  5. The address carries parameters; a window builds only its own screen; a setting changed in
+     one window reaches the others.
+  6. A page of an older build than the backend reloads (the health record has the version).
+  7. Connect and probe have time limits; the wait before a retry does not start anew on a
+     `Bye`; the zone label belongs to the instant shown.
+  8. The browser suite: its restart tests wait for a fixed quote first. Ten full runs on an
+     idle machine, the count recorded.
+  9. **A first comparison with OptionStrat** (decided). The market is closed, so quotes are
+     stale: compare what does not depend on them. For about eight structures (the ones of
+     WB-11) with entry prices typed the same into both: maximum profit, maximum loss and the
+     breakevens at expiry. A small tool prints the application's figures from the typed
+     entries. The owner reads OptionStrat's, or allows the session the browser for it. The
+     lines before expiry and the Greeks wait for a trading day (WP-1.9). The result opens
+     `docs/acceptance/R1.md`.
+- *Not in this package:* the replica's inputs (the IV index, a refresh of the metrics, the
+  broker's IV of a leg, the platform's clock, the pool): they are WP-1.4's. A second reference
+  market for the service tests: proposed in the review, not decided.
+- *Done when:* `make check` passes twice in a row; every finding of section 8 has its test, or
+  a line that says why it is carried; the decisions and the proposals are in the requirements.
+
 **WP-1.4 Probabilities, stage a** (L; split after the platform mode)
-- *Read first:* product definition, 6.4; `tt/FINDINGS.md`; the research D report, sections Q1,
-  Q2 and Q5.
-- *Build, part 1:* the platform mode and the POP, P50 and CVaR replicas, checked on the
-  capture set.
+- *Read first:* product definition, 6.4; `tt/FINDINGS.md`, `tt/tt_replica.py` and
+  `tt/tests/test_replica.py`; the research D report, sections Q1, Q2 and Q5; section 8 of this
+  plan, "From the review of 2026-11-28", the items for WP-1.4.
+- *Given since 2026-11-28:* `tt/tt_replica.py` (version 0.1) is the replica of the platform's
+  POP, P50 and CVaR: pure functions on numpy and scipy, no I/O. Its fit to the stored captures,
+  from `tt/FINDINGS.md` and the owner (not run again here): POP 132 of 139 within rounding; P50
+  rms 2.0 points, 112 of 126 within 3; CVaR rms 13 %, 77 of 89 within 20 %, and 19 of 19 exact
+  at the maximum loss. It is expected to change as captures come in, so part 1 is built to take
+  a new version cheaply (proposal, section 8).
+- *Build, part 1:* the platform mode on the replica: its rules brought into `pricing` under
+  their version; an adapter that gives them the platform's own inputs (the mid of the
+  underlying, the broker's IV of the expiration, the broker's IV index, the broker's IV of each
+  leg, the wall clock to 16:00 New York); the rules' parameters as settings; the simulation in
+  the process pool, on its own cadence; a check against `tt` and its captures that runs where
+  `../tt` is there and is skipped, visibly, where it is not.
 - *Build, part 2:* market-implied POP; expected P/L and CVaR at expiry as integrals; the
   probability below and above a price at an expiration and at an earlier date; probability of
   touch; the assignment flag; the model name and assumptions on every result; the guard for
@@ -538,7 +631,8 @@ added on 2026-11-27, when part 1 filled a session)
 - *Closes:* WB-11, QA-03, QA-06 (R1).
 
 Order: WP-1.1 and WP-1.5 part 1 can start at once. WP-1.2 needs WP-1.1. WP-1.3 needs only
-the pricing core. WP-1.4 needs WP-1.1 and WP-1.3. WP-1.5 part 2 needs WP-1.2. WP-1.6 needs
+the pricing core. WP-1.3R comes before every package below it (decided 2026-11-28). WP-1.4 needs
+WP-1.1, WP-1.3 and WP-1.3R. WP-1.5 part 2 needs WP-1.2. WP-1.6 needs
 WP-1.3 and WP-1.4. WP-1.7 needs WP-1.3. WP-1.8 is independent. WP-1.9 closes the release.
 
 ## 5. Later releases
@@ -1285,6 +1379,129 @@ Found but not planned into a package yet.
   - The backend's suite has 1,474 tests and took 210 to 243 s under load (load average about 15;
     seen, not measured); the tests of this package about 30 s of it. The browser suite passed once
     in three browsers (51 tests, 2026-11-28); this package changed nothing that it looks at.
+
+- From the review of 2026-11-28 (WP-0.1 to WP-1.3, asked for by the owner). Read by the session
+  that planned the work and by three reviewers (broker, subscriptions and market state; the
+  frontend; the backend's tests). Each item says how it was established. Nothing was changed in
+  the code. The order within a group is the order of weight. **Decided by the owner on
+  2026-11-28:** the fixes come before any new package (WP-1.3R, section 4); a leg without a bid
+  takes the model's value at the surface IV, marked as estimated with the ticket's totals and
+  Greeks; the broker interface becomes neutral now; a first comparison with OptionStrat now, on
+  figures that stale quotes do not touch. The rest is a proposal.
+  - **`make check` fails on this machine since 2026-11-28** (run, and run again): 1 of 1,501
+    backend tests. `tests/pricing/test_payoff.py`, `test_the_figures_bound_the_line`, allows
+    1e-6 dollars at a breakeven, and a breakeven is rounded to 9 decimals: with 22 calls the
+    slope is 2,200 dollars a point and the P/L there is 1.000004e-6. The product is right; the
+    tolerance has to grow with the slope. Hypothesis found it by chance and keeps it in
+    `backend/.hypothesis`, so it fails on every run here now. Behind it: the property tests draw
+    new examples on every run, and there is no hypothesis profile (several tests keep the default
+    deadline of 200 ms, which a loaded machine can miss). The other steps pass: lint, types, 73
+    frontend tests, the generated-code check, the licence check.
+  - **Before the day run of WP-0.9 (2026-11-30):**
+    - The stream session's loop ends without a word on an error it does not expect
+      (`dxlink.py`, `_run`: it catches the session's own errors and `BrokerError` only). The
+      phase then says "connecting" until a restart. One real way in: the REST client wraps
+      `httpx.TransportError` only, and a decoding error of the token call is not one. Reproduced
+      on the fake by the reviewer; the loop read by the planning session.
+    - Any 4xx but 429 on the token call is taken as a refused grant and ends all REST calls
+      until a restart (`rest.py`). A passing 403 or 408 would do that to a day run. Read, not
+      run. Proposed: final only for the OAuth errors of a bad grant, or after several in a row.
+  - **Before WP-1.4:**
+    - The replica needs inputs that are not there: the broker's IV index is not typed in
+      `MarketMetrics` (nor in the fake, nor in a recording); the metrics are read once a New York
+      day (`s3t.refdata.metrics`) while the platform's IV of an expiration moves through the day
+      (`tt/FINDINGS.md`: with the API's IV, same-day tickets miss by up to 6 points); the chain
+      gives a leg one IV, the own one where the inversion worked, and the replica values a leg at
+      the broker's. How often the broker renews the metrics is not known: read them twice, some
+      minutes apart, on a trading day.
+    - The replica counts time to 16:00 New York on the wall clock, also on a half day. The
+      application's settlement rule (13:00 on an early close, the morning for AM) is not its
+      clock.
+    - The replica's simulation is too slow for the event loop: 100,000 paths by weekdays by
+      legs. The ticket is evaluated on the loop at every part of its chain views. The slow
+      numbers need their own way: the pool, their own cadence, their own time of data.
+    - A fitted slice is `ok` when it is free of arbitrage, whatever its distance to the quotes:
+      nothing reads `Slice.rmse`, and the solver's answer is taken when it stopped at its limit
+      (88 % of the calls on real quotes, above). One test slice is `ok` with an RMSE of 1.5
+      volatility points (the reviewer's probe). A market-implied POP read from such a slice is
+      wrong without a mark. Proposed: a bound on the RMSE, in the status of the slice.
+    - A leg without a bid has no mid, and then the whole ticket has no payoff and no margin
+      (asserted as intended in `test_ticket.py`). The far wing of a real condor often has no bid.
+      The owner's to decide: the ask's half, the model's value at the surface IV, or as it is.
+  - **Before WP-1.5 and WP-1.8, in the foundation they build on:**
+    - A value is lost and not asked for again when its pair leaves the grant and comes back
+      before the removal was sent: the market state drops it, the manager sees nothing to send
+      (`market/state.py`, `_sweep`; `subs/local.py`, `_replan`). Reproduced on the fake: after a
+      change of view and back within a second, 100 of 300 quotes and every summary were missing
+      two minutes later. Open interest comes once a day, so it stays missing. The chain's grace
+      period hides it for closed views; the `quotes` topic has none.
+    - The app's live rule knows the connection and not the subscription (`lib/live.ts`,
+      `stores/quotes.svelte.ts`): rows of a subscription that was refused, or that waits for its
+      snapshot after a change, stay on the screen as live. Every later store would copy it.
+      Proposed: the state of each subscription in the connection module, and one base for the
+      topic stores.
+    - `connection.state` is one object, replaced at every heartbeat, so every effect that reads
+      the phase runs every 5 s. Today: the status screen asks `/api/health` every 5 s and not
+      every 30 s. Every request with the cookie is a use of the session, so **an open status
+      screen is never logged out after 48 hours**, against the item "Done at WP-0.8" above.
+      Both read in the code by the planning session.
+    - The REST layer of the app has no common rule: a 401 does not lead to the login screen, no
+      call has a time limit, and "You have logged out" is said when the call failed.
+    - The address holds the screen only, no parameter; every window first builds the status
+      screen with its subscription; a setting changed in one window reaches the others on reload.
+    - A page of an older build is noticed only when the name of the wire changes.
+    - **The browser suite's failures** (above, "From WP-1.1, part 2"). The recorded guess does
+      not hold: the server closes its socket before it ends the connections, and the app never
+      drops rows by itself. Most likely (the reviewer, about two in three, not run): the page of
+      the test before closes, the grant drops its pair, and a page that subscribes in the 50 ms
+      before the next sweep gets the old values and then an empty row. Proposed for the test:
+      wait for a fixed quote before the restart. It is the item two above seen from the browser.
+  - **Cheap now, dearer with every screen:** Tastytrade's session is part of the `Broker`
+    protocol and of the wire: `quote_token()`, and `RestStatus` with the life of an OAuth token,
+    which is a message of the status topic. The fake broker is a subclass of `Tastytrade`.
+  - **Smaller, each read and not run unless said:**
+    - The session's count of subscriptions counts sends and not pairs: 10,500 against 10,000
+      held after three rate errors (reproduced on the fake). At a full budget it reaches the cap
+      and blocks every addition until a reconnect.
+    - The manager acts on a `rate` notice only; a refused subscription message leaves its pairs
+      as sent.
+    - A chain document is kept for the New York day from its first read.
+    - A candle subscription without a start takes the system clock, and a start without a zone
+      is taken; fix with the candle module (R2).
+    - After a loss, batches still in a reader's queue count as not live.
+    - The guard on the grant's scope says nothing when the token cannot be read.
+    - Theta and the P/L grid disagree for a stock whose forward implies a dividend that the
+      schedule does not hold: the chain's theta holds that value fixed, the grid lets it run out
+      in a line (-0.041 against -0.058 a day in a made-up case with a large implied value;
+      equal with the dividend on the schedule; run by the planning session).
+    - A stock leg on an index is accepted.
+  - **The tests above the pricing core prove agreement with a market made from the
+    application's own code.** The fake prices with the application's Black-76, clock, calendar
+    and dividend functions, at the application's default rate; its index has no yield, so the
+    index route and the cash route give the same numbers. No service test holds a fixed number.
+    Not asserted with a value that could fail: the ticket's gamma, theta and vega; dividends in
+    a ticket's grid; a calendar on a stock; the put side and most columns of the wire's chain
+    and ticket messages; the fallback of a failed SVI slice. The pricing core itself is tested
+    against independent references. Proposed: a second, plain reference market for a few service
+    tests (an index with a yield, a rate that is not the application's, a curve that is not
+    flat) with numbers computed outside the application and frozen; and a first comparison with
+    OptionStrat on a few structures now, not at WP-1.9.
+  - **Proposed for WP-1.4, so that a new version of the replica costs little:**
+    1. The replica's rules come into `pricing` under their version, as close to `tt_replica.py`
+       as the rules of this repository allow, function for function. A test compares the two on
+       the same inputs where `../tt` is there. The version is on every result (GEN-06) and in
+       the snapshot of a saved ticket.
+    2. Everything that is likely to move is a parameter and not code: the rate (2.93 %,
+       measured in November 2026), the paths, the seed, the profit target, the tail, the start
+       price of CVaR (limit or mid, open in `tt`).
+    3. What the platform does not show is not shown (PRB-13): no P50 and no CVaR for an index
+       option or a ticket that expires today. Marked as unreliable, by the findings: a CVaR
+       below about 300 dollars, a value computed at a weekend, a horizon beyond a year.
+    4. On the wire the probabilities are a list of results, each with its model, version,
+       assumptions and time of data, not fixed fields of the ticket: the market-implied model
+       and the models of stage b are then more entries, not a new message.
+    5. The measured fit is recorded with the version in `docs/measurements.md`, and shown as
+       the replica's error.
 
 ## 9. Starting a package in a fresh session
 
