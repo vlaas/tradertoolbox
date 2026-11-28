@@ -139,6 +139,9 @@ class RestStatus:
     - ``renewing``: a renewal is under way.
     - ``refused``: the broker refused the grant, or the grant has more than read scope.
       No call is made until the backend is restarted with a new grant; ``refusal`` says why.
+
+    A token call that failed for another reason is tried again; ``last_error`` says so and
+    ``auth`` stays what the token is.
     """
 
     auth: AuthState
@@ -160,6 +163,10 @@ class RestStatus:
     """UTC. While a 429 holds every request: the end of the hold."""
     rate_limited: int
     """429 answers so far."""
+    last_error: str | None = None
+    """Why the last token call failed, while it is tried again. None after a renewal."""
+    last_error_at: datetime | None = None
+    """UTC."""
 
 
 # ---------------------------------------------------------------------- the stream (WP-0.4)

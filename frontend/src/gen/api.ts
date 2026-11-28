@@ -711,6 +711,9 @@ export interface components {
          *     - ``renewing``: a renewal is under way.
          *     - ``refused``: the broker refused the grant, or the grant has more than read scope.
          *       No call is made until the backend is restarted with a new grant; ``refusal`` says why.
+         *
+         *     A token call that failed for another reason is tried again; ``last_error`` says so and
+         *     ``auth`` stays what the token is.
          */
         RestStatus: {
             auth: components["schemas"]["AuthState"];
@@ -718,6 +721,10 @@ export interface components {
             burst: number;
             /** Held Until */
             held_until: string | null;
+            /** Last Error */
+            last_error?: string | null;
+            /** Last Error At */
+            last_error_at?: string | null;
             /** Last Renewal At */
             last_renewal_at: string | null;
             /** Rate */

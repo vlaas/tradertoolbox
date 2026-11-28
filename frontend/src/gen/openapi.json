@@ -1042,7 +1042,7 @@
         "type": "object"
       },
       "RestStatus": {
-        "description": "The state of the REST connection, for the status bar and the health route (BRK-09).\n\n``auth`` is one of:\n\n- ``none``: no access token yet; the first call fetches one.\n- ``valid``: a token is held with more than the renewal margin (60 s) left.\n- ``due``: the token is inside the margin; the next call renews it first.\n- ``lapsed``: the token has expired while nothing was called; the next call renews it.\n  This is normal after a quiet spell, because renewal happens on use.\n- ``renewing``: a renewal is under way.\n- ``refused``: the broker refused the grant, or the grant has more than read scope.\n  No call is made until the backend is restarted with a new grant; ``refusal`` says why.",
+        "description": "The state of the REST connection, for the status bar and the health route (BRK-09).\n\n``auth`` is one of:\n\n- ``none``: no access token yet; the first call fetches one.\n- ``valid``: a token is held with more than the renewal margin (60 s) left.\n- ``due``: the token is inside the margin; the next call renews it first.\n- ``lapsed``: the token has expired while nothing was called; the next call renews it.\n  This is normal after a quiet spell, because renewal happens on use.\n- ``renewing``: a renewal is under way.\n- ``refused``: the broker refused the grant, or the grant has more than read scope.\n  No call is made until the backend is restarted with a new grant; ``refusal`` says why.\n\nA token call that failed for another reason is tried again; ``last_error`` says so and\n``auth`` stays what the token is.",
         "properties": {
           "auth": {
             "$ref": "#/components/schemas/AuthState"
@@ -1062,6 +1062,29 @@
               }
             ],
             "title": "Held Until"
+          },
+          "last_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Error"
+          },
+          "last_error_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Error At"
           },
           "last_renewal_at": {
             "anyOf": [

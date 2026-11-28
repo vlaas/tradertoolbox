@@ -14,12 +14,21 @@ Changed in the port (2026-11-22, WP-0.3):
   runs at a time. A 401 on a read leads to one renewal and one retry. A refused renewal is not
   retried: the client makes no further call until it is built again (a restart with a new
   grant). Decided 2026-11-22.
+- A renewal is refused only by what the broker says of the grant itself: HTTP 400 or 401 with
+  one of the OAuth errors in ``GRANT_ERRORS`` (RFC 6749, section 5.2). Any other 4xx is retried
+  like a server error. When the tries of one call are used up on such an answer, the token
+  endpoint is left alone for ``TOKEN_HOLD_S``; reads in between fail at once with the error
+  kept. ``rest_status()`` names it. 2026-11-28, WP-1.3R: a passing 403 or 408 used to end
+  every call until a restart. **Not measured:** how Tastytrade answers a revoked grant. If it
+  is another shape, the client keeps trying at that pace and says why.
 - A token bucket paces the requests. A 429 holds every request until ``Retry-After``, or for an
-  exponential wait when the header is missing. 502, 503, 504 and network errors are retried
-  the same way.
+  exponential wait when the header is missing. 502, 503, 504 and every error of the request
+  (the network, a timeout, an answer that cannot be decoded) are retried the same way and end
+  as a broker error (2026-11-28, WP-1.3R).
 - The scope claim of the access token is read (the signature is not checked) and logged with
   the account masked. A grant that has more than read scope is refused like a refused renewal:
-  its token is dropped unused (BRK-07, GEN-01; decided 2026-11-22).
+  its token is dropped unused (BRK-07, GEN-01; decided 2026-11-22). A token whose scope cannot
+  be read is used, with one warning that the check was not made.
 - ``rest_status()`` gives the token state, the configured limit, the requests of the last
   minute and a hold after a 429, for the status bar (BRK-09).
 - The instrument and chain documents are returned as records of the instrument model
@@ -84,6 +93,9 @@ QUOTE_TOKEN_LIFETIME = timedelta(hours=24)  # measured, note B section 1
 METRICS_BATCH = 50  # proposed; the broker's limit is not known
 RETRY_STATUS = frozenset({502, 503, 504})
 READ_SCOPES = frozenset({"read", "openid"})
+GRANT_ERRORS = frozenset({"invalid_grant", "invalid_client", "unauthorized_client"})
+"""The OAuth errors that speak of the grant or of the client it was given to."""
+TOKEN_HOLD_S = 30.0  # the longest wait of BRK-04
 TIMEOUT_S = 30.0
 
 _ACCOUNT_SCOPE = re.compile(r"accounts:([^:\s]+):[a-z-]+")
@@ -138,8 +150,11 @@ class TastytradeRest:
         self._token: _Token | None = None
         self._auth_lock = asyncio.Lock()
         self._scopes: tuple[str, ...] | None = None
+        self._scope_unread = False
         self._renewing = False
         self._refusal: str | None = None
+        self._token_error: tuple[BrokerError, datetime] | None = None
+        self._token_hold = clock()
         self._last_renewal: datetime | None = None
         self._sent: deque[float] = deque()
         self._rate_limited = 0
@@ -239,6 +254,8 @@ class TastytradeRest:
             requests_last_minute=len(self._sent),
             held_until=at(held) if held > mono else None,
             rate_limited=self._rate_limited,
+            last_error=None if self._token_error is None else str(self._token_error[0]),
+            last_error_at=None if self._token_error is None else self._token_error[1],
         )
 
     async def aclose(self) -> None:
@@ -290,7 +307,9 @@ class TastytradeRest:
                 )
             except ForbiddenCall:
                 raise
-            except httpx.TransportError as e:
+            # Every error of the request, not the transport's alone: an answer that cannot be
+            # decoded is none of the transport's (the review of 2026-11-28).
+            except httpx.RequestError as e:
                 last = BrokerUnavailable(f"{label}: {type(e).__name__}")
                 await self._retry_later(label, type(e).__name__, attempt)
                 continue
@@ -305,8 +324,13 @@ class TastytradeRest:
             if 200 <= status < 300:
                 return _json_object(r, label)
             reason = f"{label}: HTTP {status}{_error_text(r)}"
-            if not authed and 400 <= status < 500 and status != 429:
+            if not authed and _grant_refused(r):
                 raise AuthError(f"token renewal refused: {reason}", status=status)
+            if not authed and 400 <= status < 500 and status != 429:
+                # Not a word of the grant: a gateway, a timeout, a fault of the request.
+                last = BrokerUnavailable(f"{reason} on {attempt + 1} attempts", status=status)
+                await self._retry_later(label, f"HTTP {status}", attempt)
+                continue
             if status == 401 and not renewed_after_401:
                 renewed_after_401 = True
                 LOG.info("%s: HTTP 401; renewing the access token", label)
@@ -389,6 +413,9 @@ class TastytradeRest:
                 return current.value
             if self._refusal is not None:  # refused while this task waited for the lock
                 raise AuthError(self._refusal)
+            if self._token_error is not None and self._clock() < self._token_hold:
+                kept = self._token_error[0]
+                raise BrokerUnavailable(str(kept), status=kept.status)
             body = {
                 "grant_type": "refresh_token",
                 "client_secret": self._secrets.client_secret.get_secret_value(),
@@ -399,6 +426,9 @@ class TastytradeRest:
                 data = await self._send(BY_NAME["token"], "/oauth/token", body=body, authed=False)
             except AuthError as e:
                 self._refuse(str(e))
+                raise
+            except BrokerError as e:
+                self._token_failed(e)
                 raise
             finally:
                 self._renewing = False
@@ -412,10 +442,19 @@ class TastytradeRest:
                 lifetime = DEFAULT_TOKEN_LIFETIME_S
             self._note_scopes(value)  # raises for a grant beyond read scope
             self._token = _Token(value, self._clock() + float(lifetime))
+            self._token_error = None
             self._last_renewal = self._now()
             self.renewals += 1
             LOG.info("access token renewed, valid for %.0f s", lifetime)
             return value
+
+    def _token_failed(self, error: BrokerError) -> None:
+        """A token call failed and is tried again by the next call that needs a token. After
+        a 4xx that is not of the grant, not before the hold is over."""
+        self._token_error = (error, self._now())
+        if error.status is not None and 400 <= error.status < 500 and error.status != 429:
+            self._token_hold = self._clock() + TOKEN_HOLD_S
+            LOG.warning("%s; the token call is tried again in %.0f s", error, TOKEN_HOLD_S)
 
     def _refuse(self, reason: str) -> None:
         """No further call until the client is built again (a restart with a new grant)."""
@@ -425,7 +464,17 @@ class TastytradeRest:
 
     def _note_scopes(self, token: str) -> None:
         scopes = jwt_scopes(token)
-        if scopes is None or scopes == self._scopes:
+        if scopes is None:
+            # Not a refusal: a token of another form says nothing against the grant. But the
+            # guard did not look, and that is said (2026-11-28, WP-1.3R), once for a client.
+            if not self._scope_unread:
+                self._scope_unread = True
+                LOG.warning(
+                    "the scope of the broker grant cannot be read from the access token: "
+                    "that the grant is read-only is not checked"
+                )
+            return
+        if scopes == self._scopes:
             return
         self._scopes = scopes
         for scope in scopes:
@@ -457,6 +506,17 @@ def jwt_scopes(token: str) -> tuple[str, ...] | None:
     if isinstance(scope, list) and all(isinstance(s, str) for s in scope):
         return tuple(scope)
     return None
+
+
+def _grant_refused(r: httpx.Response) -> bool:
+    """Whether the answer of the token call says that the grant itself is refused."""
+    if r.status_code not in (400, 401):
+        return False
+    try:
+        body = r.json()
+    except ValueError:
+        return False
+    return isinstance(body, dict) and body.get("error") in GRANT_ERRORS
 
 
 def _json_object(r: httpx.Response, label: str) -> dict[str, Any]:

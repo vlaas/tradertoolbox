@@ -204,6 +204,37 @@ async def test_network_errors_exhausted(client: TastytradeRest, fake: FakeTastyt
     assert len(reads(fake)) == 1 + Backoff().attempts
 
 
+async def test_an_answer_that_cannot_be_decoded_is_retried(
+    client: TastytradeRest, fake: FakeTastytrade
+) -> None:
+    """Not a transport error of httpx, and still an error of the request (WP-1.3R)."""
+    await client.equity("SPY")
+    fake.garble(1)
+    assert (await client.equity("SPY")).symbol == "SPY"
+    assert len(reads(fake)) == 3
+
+
+async def test_answers_that_cannot_be_decoded_end_as_a_broker_error(
+    client: TastytradeRest, fake: FakeTastytrade
+) -> None:
+    await client.equity("SPY")
+    fake.garble(10)
+    with pytest.raises(BrokerUnavailable, match="DecodingError"):
+        await client.equity("SPY")
+    assert len(reads(fake)) == 1 + Backoff().attempts
+
+
+async def test_an_access_token_that_cannot_be_decoded_is_a_broker_error(
+    client: TastytradeRest, fake: FakeTastytrade
+) -> None:
+    """The way into the stream session's loop that the review of 2026-11-28 found."""
+    fake.garble(Backoff().attempts)
+    with pytest.raises(BrokerUnavailable, match="DecodingError"):
+        await client.quote_token()
+    assert client.rest_status().auth == "none"
+    assert (await client.quote_token()).url
+
+
 async def test_not_found_is_not_retried(client: TastytradeRest, fake: FakeTastytrade) -> None:
     with pytest.raises(NotFound) as info:
         await client.equity("NOSUCH")

@@ -78,6 +78,8 @@ def test_every_field_of_the_records_reaches_the_message() -> None:
     assert use == names(pb.ClassUse)
 
     rest = {f.name for f in fields(RestStatus)}
+    # the health route, until the status message changes (WP-1.3R, part 2)
+    rest -= {"last_error", "last_error_at"}
     assert rest == {name.removesuffix("_us") for name in names(pb.RestState)}
 
 

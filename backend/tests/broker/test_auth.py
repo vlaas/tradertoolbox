@@ -9,7 +9,8 @@ from pydantic import SecretStr
 from s3t.broker.fake.clock import FakeClock
 from s3t.broker.fake.market import SyntheticMarket
 from s3t.broker.fake.rest import FakeTastytrade
-from s3t.broker.interface import AuthError
+from s3t.broker.interface import AuthError, BrokerUnavailable
+from s3t.broker.limits import Backoff
 from s3t.broker.tastytrade.rest import API_URL, SANDBOX_URL, TastytradeRest, jwt_scopes
 from s3t.secrets import BrokerSecrets
 
@@ -100,6 +101,74 @@ async def test_refused_renewal_is_an_auth_error_without_retries(
     assert client.rest_status().auth == "refused"
 
 
+@pytest.mark.parametrize(
+    ("status", "error"),
+    [(400, "invalid_grant"), (401, "invalid_client"), (400, "unauthorized_client")],
+)
+async def test_what_the_broker_says_of_the_grant_is_final(
+    client: TastytradeRest, fake: FakeTastytrade, status: int, error: str
+) -> None:
+    fake.refuse_renewal(status=status, error=error)
+    with pytest.raises(AuthError, match=error):
+        await client.equity("SPY")
+    assert len(fake.requests) == 1 and client.rest_status().auth == "refused"
+
+
+# The review of 2026-11-28: any 4xx but 429 on the token call was taken as a refused grant and
+# ended every REST call until a restart. A passing 403 or 408 would do that to a day run.
+
+
+async def test_a_passing_403_on_the_token_call_is_tried_again(
+    client: TastytradeRest, fake: FakeTastytrade
+) -> None:
+    fake.fail(1, status=403)
+    assert (await client.equity("SPY")).symbol == "SPY"
+    assert [(r.path, r.status) for r in fake.requests] == [
+        ("/oauth/token", 403),
+        ("/oauth/token", 200),
+        ("/instruments/equities/SPY", 200),
+    ]
+    status = client.rest_status()
+    assert status.auth == "valid" and status.refusal is None and status.last_error is None
+
+
+async def test_a_refusal_that_is_not_of_the_grant_is_tried_again(
+    client: TastytradeRest, fake: FakeTastytrade
+) -> None:
+    """An OAuth error of the request, not of the grant: the broker says nothing of the grant."""
+    fake.refuse_renewal(status=400, error="invalid_request")
+    with pytest.raises(BrokerUnavailable):
+        await client.equity("SPY")
+    assert len(fake.requests) == Backoff().attempts
+    assert client.rest_status().auth == "none"
+
+
+async def test_a_token_call_that_keeps_failing_does_not_end_the_client(
+    client: TastytradeRest, fake: FakeTastytrade, clock: FakeClock
+) -> None:
+    attempts = Backoff().attempts
+    fake.fail(attempts, status=408)
+    with pytest.raises(BrokerUnavailable) as info:
+        await client.equity("SPY")
+    assert info.value.status == 408
+    assert [r.path for r in fake.requests] == ["/oauth/token"] * attempts
+    status = client.rest_status()
+    assert status.auth == "none" and status.refusal is None
+    assert status.last_error is not None and "HTTP 408" in status.last_error
+    assert status.last_error_at == clock.wall()
+
+    # For 30 s the token endpoint is left alone: a read fails at once with the kept error.
+    clock.advance(29)
+    with pytest.raises(BrokerUnavailable, match="HTTP 408"):
+        await client.equity("SPY")
+    assert len(fake.requests) == attempts
+
+    clock.advance(1)
+    assert (await client.equity("SPY")).symbol == "SPY"
+    status = client.rest_status()
+    assert status.auth == "valid" and status.last_error is None and status.last_error_at is None
+
+
 async def test_a_401_after_a_fresh_renewal_is_an_auth_error(
     market: SyntheticMarket, clock: FakeClock, make_client: MakeClient
 ) -> None:
@@ -155,6 +224,22 @@ async def test_more_than_read_scope_is_refused(
     assert status.refusal is not None and "read-only grant" in status.refusal
     errors = [r.getMessage() for r in caplog.records if r.levelno == logging.ERROR]
     assert errors and ACCOUNT not in caplog.text
+
+
+async def test_a_token_whose_scope_cannot_be_read_is_said_once(
+    client: TastytradeRest, fake: FakeTastytrade, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The review of 2026-11-28: the guard on the grant's scope said nothing then, and a grant
+    with more than read scope would pass it unseen."""
+    fake.opaque_tokens = True
+    with caplog.at_level(logging.WARNING, logger="s3t.broker"):
+        await client.equity("SPY")
+        fake.expire_tokens()
+        await client.equity("SPY")  # a second renewal
+    assert client.renewals == 2 and client.granted_scopes is None
+    warnings = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
+    assert len(warnings) == 1 and "scope" in warnings[0] and "not checked" in warnings[0]
+    assert fake.issued_tokens[0] not in caplog.text
 
 
 def test_jwt_scopes() -> None:

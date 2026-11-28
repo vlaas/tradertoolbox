@@ -14,7 +14,12 @@ Scenarios, for the tests and for trying the app (implementation plan 3.3):
 - :meth:`throttle`: the next N requests get 429, with a ``Retry-After`` or without one.
 - :meth:`fail`: the next N requests get a server error (503 by default).
 - :meth:`disconnect`: the next N requests fail with a connection error.
-- :meth:`refuse_renewal`: the refresh grant is refused (401 ``invalid_grant``).
+- :meth:`garble`: the next N answers have a body that cannot be decoded: they say gzip and are
+  not. httpx itself then fails while it reads the answer (WP-1.3R).
+- :meth:`refuse_renewal`: the refresh grant is refused (401 ``invalid_grant``, or the status
+  and the OAuth error a test names). **Assumed:** how Tastytrade answers a revoked grant was
+  never seen; the shape is the one of RFC 6749, section 5.2.
+- ``opaque_tokens``: the access token is not a JWT, so its scope cannot be read (WP-1.3R).
 - ``rate_limit``: a sliding-window request limit that answers 429 with the retry time.
 
 Every request is recorded with its method, its path, its query and the names of its headers
@@ -63,7 +68,9 @@ class _Scenario:
     throttle: deque[float | str | None] = field(default_factory=deque)
     fail: deque[int] = field(default_factory=deque)
     disconnect: int = 0
+    garble: int = 0
     refuse_renewal: bool = False
+    refusal: tuple[int, str] = (401, "invalid_grant")
 
 
 def _b64(obj: dict[str, Any]) -> str:
@@ -98,6 +105,7 @@ class FakeTastytrade:
         self.token_lifetime = token_lifetime
         self.rate_limit = rate_limit
         self.dxlink_url = dxlink_url
+        self.opaque_tokens = False
         self._tokens: dict[str, float] = {}
         self._window: deque[float] = deque()
         self._scenario = _Scenario()
@@ -123,8 +131,14 @@ class FakeTastytrade:
     def disconnect(self, n: int = 1) -> None:
         self._scenario.disconnect += n
 
-    def refuse_renewal(self, refuse: bool = True) -> None:
+    def garble(self, n: int = 1) -> None:
+        self._scenario.garble += n
+
+    def refuse_renewal(
+        self, refuse: bool = True, *, status: int = 401, error: str = "invalid_grant"
+    ) -> None:
         self._scenario.refuse_renewal = refuse
+        self._scenario.refusal = (status, error)
 
     # ------------------------------------------------------------------ server
 
@@ -159,6 +173,11 @@ class FakeTastytrade:
             return _error(429, "too_many_requests", "Too many requests", **headers)
         if self._scenario.fail:
             return _error(self._scenario.fail.popleft(), "unavailable", "Service unavailable")
+        if self._scenario.garble:
+            self._scenario.garble -= 1
+            # httpx decodes a body when the answer is built, and fails here: record it first.
+            self.requests.append(Recorded(**{**record.__dict__, "status": 200}))
+            return httpx.Response(200, headers={"Content-Encoding": "gzip"}, content=b"not gzip")
         if record.path == "/oauth/token":
             return self._token(request, record)
         if not self._authorised(request):
@@ -188,9 +207,13 @@ class FakeTastytrade:
             body = json.loads(request.content)
         except ValueError:
             return httpx.Response(400, json={"error": "invalid_request"})
+        if self._scenario.refuse_renewal:
+            status, error = self._scenario.refusal
+            return httpx.Response(
+                status, json={"error": error, "error_description": "Grant is invalid"}
+            )
         if (
-            self._scenario.refuse_renewal
-            or body.get("grant_type") != "refresh_token"
+            body.get("grant_type") != "refresh_token"
             or body.get("client_secret") != self._client_secret
             or body.get("refresh_token") != self._refresh_token
         ):
@@ -202,6 +225,8 @@ class FakeTastytrade:
         claims = {"scope": self.scope, "iat": int(now), "exp": int(now) + self.token_lifetime}
         header = _b64({"alg": "HS256", "typ": "JWT"})
         access = f"{header}.{_b64({**claims, 'jti': f'a{self.issued}'})}.fakesignature{self.issued}"
+        if self.opaque_tokens:
+            access = f"fake-opaque-access-token-{self.issued:04d}"
         id_token = f"{header}.{_b64({'sub': 'fake', 'jti': f'i{self.issued}'})}.fakeid{self.issued}"
         self._tokens[access] = now + self.token_lifetime
         self.issued_tokens += [access, id_token]
