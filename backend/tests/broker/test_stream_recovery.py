@@ -4,6 +4,7 @@ again, has reported the gap, and is empty: it holds no subscription and sends no
 (decided 2026-11-23). That the full demand comes back is the manager's work and is tested
 on manager and session together (tests/subs/test_feed_recovery.py)."""
 
+import logging
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -22,7 +23,7 @@ from s3t.broker.interface import (
 from s3t.broker.tastytrade.convert import WIRE_NAME, wire_symbol
 from s3t.broker.tastytrade.dxlink import regular_hours
 
-from .conftest import ASOF, StreamRig
+from .conftest import ASOF, CLIENT_SECRET, StreamRig
 from .test_stream_session import option_quotes
 
 pytestmark = pytest.mark.anyio
@@ -254,3 +255,75 @@ async def test_a_broker_that_gives_no_token_is_retried(rig: StreamRig) -> None:
     assert state.reason.startswith("BrokerUnavailable: GET /api-quote-tokens")
     await rig.clock.advance(2)
     assert session.status().phase == "connected" and calls == 2
+
+
+# ---------------------------------------------------------------------- errors not expected
+#
+# The review of 2026-11-28: the loop caught its own errors and the broker's. Any other ended it
+# without a word, and the phase said `connecting` until a restart.
+
+
+async def test_an_error_the_loop_does_not_expect_is_a_lost_connection(
+    rig: StreamRig, caplog: pytest.LogCaptureFixture
+) -> None:
+    calls = 0
+
+    async def faulty() -> QuoteToken:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise RuntimeError(f"a fault that names {CLIENT_SECRET}")
+        return await rig.broker.quote_token()
+
+    session = rig.session(token_source=faulty)
+    with caplog.at_level(logging.WARNING, logger="s3t.broker"):
+        session.start()
+        await rig.clock.settle()
+    state = [i for i in rig.items if isinstance(i, StreamState)][-1]
+    assert state.phase == "disconnected"
+    assert state.reason == "internal error: RuntimeError: a fault that names ***"
+    assert session.status().loop_errors == 1
+    # Logged with its trace, and without the secret.
+    assert caplog.text.count("Traceback") == 1 and "in faulty" in caplog.text
+    assert CLIENT_SECRET not in caplog.text
+    await rig.clock.advance(2)
+    assert session.status().phase == "connected" and calls == 2
+
+
+async def test_an_answer_of_the_token_call_that_cannot_be_decoded_is_survived(
+    rig: StreamRig,
+) -> None:
+    """The way in that the review found: the REST client let httpx's decoding error through."""
+    rig.rest.garble(6)  # the access token: five tries, and the first of the next attempt
+    session = rig.session()
+    session.start()
+    await rig.clock.advance(20)
+    state = [i for i in rig.items if isinstance(i, StreamState) if i.phase == "disconnected"][0]
+    assert state.reason and state.reason.startswith("BrokerUnavailable: POST /oauth/token")
+    await rig.clock.advance(60)
+    assert session.status().phase == "connected" and session.status().loop_errors == 0
+
+
+async def test_an_unexpected_error_that_repeats_is_traced_once_and_counted(
+    rig: StreamRig, caplog: pytest.LogCaptureFixture
+) -> None:
+    calls = 0
+
+    async def faulty() -> QuoteToken:
+        nonlocal calls
+        calls += 1
+        if calls <= 5:
+            raise RuntimeError("the same fault")
+        if calls == 6:
+            raise KeyError("another")
+        return await rig.broker.quote_token()
+
+    session = rig.session(token_source=faulty)
+    with caplog.at_level(logging.ERROR, logger="s3t.broker"):
+        session.start()
+        await rig.clock.advance(120)
+    assert session.status().phase == "connected" and calls == 7
+    assert session.status().loop_errors == 6
+    # One trace for each kind of error, not one for each attempt.
+    assert caplog.text.count("Traceback") == 2
+    assert caplog.text.count("RuntimeError: the same fault") == 1

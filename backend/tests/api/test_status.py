@@ -68,7 +68,8 @@ def test_every_field_of_the_records_reaches_the_message() -> None:
     """A field that is added to a record is added here, or left out by name."""
     stream = {f.name for f in fields(StreamStatus)}
     left_out = {"subscribed", "candles", "limit", "candle_limit"}  # the manager's figures say it
-    left_out |= {"parse_errors", "sink_errors", "ignored_events"}  # faults: the health route
+    # faults: the health route
+    left_out |= {"parse_errors", "sink_errors", "ignored_events", "loop_errors"}
     on_wire = {name.removesuffix("_us") for name in names(pb.StreamState)}
     assert stream - left_out == on_wire - {"resubscribing"}
 

@@ -1420,6 +1420,11 @@
             "title": "Limit",
             "type": "integer"
           },
+          "loop_errors": {
+            "default": 0,
+            "title": "Loop Errors",
+            "type": "integer"
+          },
           "parse_errors": {
             "title": "Parse Errors",
             "type": "integer"

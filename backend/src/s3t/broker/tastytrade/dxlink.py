@@ -11,13 +11,20 @@ section 3):
 
 - **It stays up.** A loop opens the session again after any loss: a closed socket, no
   message for 60 s, a stall, a refused token, a protocol error. The waits between attempts
-  are exponential with jitter, from 1 s to 30 s, without an attempt limit.
+  are exponential with jitter, from 1 s to 30 s, without an attempt limit. An error that the
+  loop does not expect is a loss like any other: counted, logged with its trace when its kind
+  is new, and followed by the same wait (2026-11-28, WP-1.3R). The loop used to end on it
+  without a word.
 - **It keeps no subscription set.** ``subscribe`` and ``unsubscribe`` send their pairs now,
   on the current connection, and are refused while the session is not connected. After a
   reconnect the session is open and empty. The subscription manager (``s3t.subs``) knows
   what is wanted, paces the changes and sends them again.
 - **A hard cap.** The session counts the pairs sent on the current connection and refuses a
-  call that would go beyond the configured limit. It is a backstop.
+  call that would go beyond the configured limit. It is a backstop. For the count it keeps the
+  keys of the pairs, event type and stream symbol, and nothing else of them (2026-11-28,
+  WP-1.3R): a pair that the manager sends again after a rate error is one pair. Counting the
+  sends ran ahead of the connection, to the cap with room left. The keys are for counting. The
+  session still sends nothing by itself, and a new connection starts with none.
 - **All six channels open with the session,** before it says ``connected``, so a subscribe
   call never waits for the server.
 - **The application's own records.** Each data block becomes an :class:`EventBatch` of
@@ -45,6 +52,7 @@ import json
 import logging
 import random
 import time
+import traceback
 from collections.abc import Awaitable, Callable, Collection
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -129,8 +137,8 @@ class DxLinkSession:
         self._limit, self._candle_limit = limit, candle_limit
         self._backoff = backoff or Backoff()
         self._rng = rng or random.Random()
-        # what the current connection was sent: counts only, never the pairs
-        self._subscribed = 0
+        # what the current connection was sent: the keys of the pairs, for the count only
+        self._keys: set[tuple[EventType, str]] = set()
         self._candles = 0
         self._first_sub: float | None = None
         self._last_sub = clock()
@@ -172,9 +180,12 @@ class DxLinkSession:
         self.sink_errors = 0
         self.ignored_events = 0
         """Candle events left out for a missing time or an unknown symbol form."""
+        self.loop_errors = 0
+        """Errors the loop did not expect."""
+        self._last_loop_error: str | None = None
 
     def __repr__(self) -> str:
-        return f"DxLinkSession(phase={self._phase!r}, subscribed={self._subscribed})"
+        return f"DxLinkSession(phase={self._phase!r}, subscribed={len(self._keys)})"
 
     # ------------------------------------------------------------------ Stream
 
@@ -188,10 +199,11 @@ class DxLinkSession:
             return
         async with self._sending:
             self._must_be_connected()
-            candles = sum(1 for sub in subs if sub.event is EventType.CANDLE)
-            if self._subscribed + len(subs) > self._limit:
+            new = {_key(sub) for sub in subs} - self._keys
+            candles = sum(1 for event, _ in new if event is EventType.CANDLE)
+            if len(self._keys) + len(new) > self._limit:
                 raise StreamRefused(
-                    f"{len(subs)} subscriptions would go beyond the cap of {self._limit}",
+                    f"{len(new)} subscriptions would go beyond the cap of {self._limit}",
                     reason="limit",
                 )
             if self._candles + candles > self._candle_limit:
@@ -225,7 +237,8 @@ class DxLinkSession:
             channel = self._channels[event]
             for i in range(0, len(group), MESSAGE_SIZE):
                 chunk = group[i : i + MESSAGE_SIZE]
-                entries = [_add_entry(s) if add else _entry(s) for s in chunk]
+                entries = [_add_entry(s, self._now) if add else _entry(s) for s in chunk]
+                keys = {_key(s) for s in chunk}
                 try:
                     message = {"type": "FEED_SUBSCRIPTION", "channel": channel, kind: entries}
                     await self._send(message)
@@ -234,19 +247,20 @@ class DxLinkSession:
                     raise StreamRefused(
                         "the session was lost while sending", reason="not_connected"
                     ) from None
-                candles = len(chunk) if event is EventType.CANDLE else 0
                 if add:
                     now = self._clock()
-                    if self._subscribed == 0:
+                    if not self._keys:
                         self._first_sub = now
                     self._last_sub = now
-                    self._subscribed += len(chunk)
-                    self._candles += candles
+                    keys -= self._keys
+                    self._keys |= keys
                 else:
-                    self._subscribed = max(self._subscribed - len(chunk), 0)
-                    self._candles = max(self._candles - candles, 0)
-                    if self._subscribed == 0:
+                    keys &= self._keys
+                    self._keys -= keys
+                    if not self._keys:
                         self._first_sub = None
+                if event is EventType.CANDLE:
+                    self._candles += len(keys) if add else -len(keys)
 
     def status(self) -> StreamStatus:
         return StreamStatus(
@@ -259,7 +273,7 @@ class DxLinkSession:
             stalled=self._stalled,
             stalls=self._stalls,
             last_gap=self._last_gap,
-            subscribed=self._subscribed,
+            subscribed=len(self._keys),
             candles=self._candles,
             limit=self._limit,
             candle_limit=self._candle_limit,
@@ -267,6 +281,7 @@ class DxLinkSession:
             parse_errors=self.parse_errors,
             sink_errors=self.sink_errors,
             ignored_events=self.ignored_events,
+            loop_errors=self.loop_errors,
         )
 
     async def aclose(self) -> None:
@@ -315,6 +330,8 @@ class DxLinkSession:
                 reason = str(e)
             except (ConnectionLost, BrokerError) as e:
                 reason = redact(f"{type(e).__name__}: {e}")
+            except Exception as e:
+                reason = self._unexpected(e)
             finally:
                 await self._teardown()
             if self._clock() - opened >= STEADY_AFTER_S:
@@ -323,6 +340,18 @@ class DxLinkSession:
             wait = self._backoff.delay(min(attempt, 30), self._rng)
             attempt += 1
             await self._sleep(wait)
+
+    def _unexpected(self, error: Exception) -> str:
+        """An error that is neither the session's nor the broker's. The loop goes on as after
+        a lost connection: ending here would leave the phase at ``connecting`` for good."""
+        self.loop_errors += 1
+        kind = type(error).__name__
+        if kind != self._last_loop_error:
+            # The trace is redacted here, not left to a filter that a handler may lack.
+            trace = redact("".join(traceback.format_exception(error))).rstrip()
+            LOG.error("stream: an error that was not expected; the session opens again\n%s", trace)
+        self._last_loop_error = kind
+        return redact(f"internal error: {kind}: {error}")[:200]
 
     async def _open(self) -> None:
         token = self._token
@@ -336,7 +365,8 @@ class DxLinkSession:
         self._opened.clear()
         self._fields.clear()
         self._decoders.clear()
-        self._subscribed = self._candles = 0
+        self._keys.clear()
+        self._candles = 0
         self._first_sub = None
         self._conn = await self._connect(token.url)
         self._last_message = self._clock()
@@ -366,6 +396,7 @@ class DxLinkSession:
             gap = Gap(self._next(), last_seq, since, at, self._reason or "lost")
             self._last_gap = gap
             self._emit(gap)
+        self._last_loop_error = None  # the same error after a good session is traced again
         self._set_phase("connected")
         self._spawn(self._keepalive(), "dxlink-keepalive")
         self._spawn(self._watch(), "dxlink-watch")
@@ -594,13 +625,18 @@ class DxLinkSession:
                 self._stall_wait = self._stall_after
 
 
+def _key(sub: Sub) -> tuple[EventType, str]:
+    """What the server tells one subscription from another by. A candle's start is not in it."""
+    return sub.event, wire_symbol(sub)
+
+
 def _entry(sub: Sub) -> dict[str, Any]:
     return {"type": WIRE_NAME[sub.event], "symbol": wire_symbol(sub)}
 
 
-def _add_entry(sub: Sub) -> dict[str, Any]:
+def _add_entry(sub: Sub, now: Callable[[], datetime]) -> dict[str, Any]:
     entry = _entry(sub)
     if sub.event is EventType.CANDLE:
-        start = sub.from_time or datetime.now(UTC)
+        start = sub.from_time or now()  # the session's clock, which a test and a replay set
         entry["fromTime"] = round(start.timestamp() * 1000)
     return entry

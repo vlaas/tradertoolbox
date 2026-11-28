@@ -235,8 +235,10 @@ class Sub:
     period: CandlePeriod | None = None
     """Candles only, and required for them."""
     from_time: datetime | None = None
-    """Candles only, UTC: history from this instant on; without it, new bars only. It is
-    part of the identity, so a changed start is another subscription."""
+    """Candles only: history from this instant on; without it, new bars only, from the time of
+    the data. An instant has a zone: one without is refused, because it would be read in the
+    zone of the machine (GEN-10; 2026-11-28, WP-1.3R). It is part of the identity, so a changed
+    start is another subscription."""
 
     def __post_init__(self) -> None:
         candle = self.event is EventType.CANDLE
@@ -244,6 +246,8 @@ class Sub:
             raise ValueError("a candle subscription names its period")
         if not candle and (self.period is not None or self.from_time is not None):
             raise ValueError("only a candle subscription has a period and a start time")
+        if self.from_time is not None and self.from_time.utcoffset() is None:
+            raise ValueError("the start of a candle subscription is an instant with its zone")
 
 
 # The event records (decided 2026-11-23). A number is a float and a missing number is NaN,
@@ -463,8 +467,8 @@ class StreamStatus:
     stalls: int
     last_gap: Gap | None
     subscribed: int
-    """Pairs sent on the current connection, less the ones removed: the count the hard cap
-    is held against."""
+    """Pairs sent on the current connection and not removed since: the count the hard cap is
+    held against. A pair that was sent twice counts once."""
     candles: int
     """The candle subscriptions among them."""
     limit: int
@@ -478,6 +482,9 @@ class StreamStatus:
     """Items the sink raised for. Not zero means a fault."""
     ignored_events: int
     """Candle events left out for a missing time or an unknown symbol form."""
+    loop_errors: int = 0
+    """Errors that the session did not expect and went on from as from a lost connection. Not
+    zero means a fault."""
 
 
 class Stream(Protocol):

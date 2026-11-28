@@ -162,6 +162,20 @@ async def test_candles(rig: StreamRig) -> None:
         Sub("SPY", EventType.CANDLE)
 
 
+async def test_a_candle_start_is_an_instant_and_none_is_the_time_of_the_session(
+    rig: StreamRig,
+) -> None:
+    """GEN-10, and the review of 2026-11-28: a start without a zone was read in the zone of the
+    machine, and a missing one took the system clock, not the injected one."""
+    with pytest.raises(ValueError, match="zone"):
+        Sub("SPY", EventType.CANDLE, DAY, datetime(2026, 11, 10, 15, 0))
+    session = await rig.open()
+    await rig.clock.advance(7)
+    await session.subscribe([Sub("SPY", EventType.CANDLE, DAY)])
+    add = rig.sent("FEED_SUBSCRIPTION")[0]["add"][0]
+    assert add["fromTime"] == round(rig.clock.wall().timestamp() * 1000)
+
+
 async def test_a_call_is_refused_while_not_connected(rig: StreamRig) -> None:
     session = rig.session()
     with pytest.raises(StreamRefused) as refused:
@@ -208,6 +222,31 @@ async def test_the_hard_cap(rig: StreamRig, market: SyntheticMarket) -> None:
     assert (session.status().subscribed, session.status().candles) == (0, 0)
     await session.subscribe(pairs[:6])
     assert len(rig.dxlink.subscriptions()) == 6
+
+
+async def test_the_count_is_of_pairs_not_of_sends(rig: StreamRig, market: SyntheticMarket) -> None:
+    """The review of 2026-11-28: a pair sent again after a rate error was counted again, so the
+    count ran ahead of what the connection held and reached the cap with room left."""
+    minute = CandlePeriod(1, "minute")
+    session = await rig.open(limit=6, candle_limit=1)
+    subs = option_quotes(market, 4)
+    candle = Sub("SPY", EventType.CANDLE, minute, ASOF)
+    await session.subscribe([*subs, candle])
+    await session.subscribe([*subs, candle])  # the manager sends again what may not have counted
+    await session.subscribe(subs[:2])
+    assert (session.status().subscribed, session.status().candles) == (5, 1)
+    assert len(rig.dxlink.subscriptions()) == 5
+    # The same candle from another start is the same subscription at the server.
+    await session.subscribe([Sub("SPY", EventType.CANDLE, minute, ASOF - timedelta(hours=1))])
+    assert (session.status().subscribed, session.status().candles) == (5, 1)
+    # There is room for one more, and a removal of a pair that is not held frees none.
+    await session.unsubscribe([Sub("AAPL", EventType.QUOTE)])
+    await session.subscribe([Sub("AAPL", EventType.QUOTE)])
+    assert session.status().subscribed == 6
+    with pytest.raises(StreamRefused):
+        await session.subscribe([Sub("SPX", EventType.TRADE)])
+    await session.unsubscribe([*subs, *subs])
+    assert (session.status().subscribed, session.status().candles) == (2, 1)
 
 
 async def test_a_call_goes_at_once_in_messages_of_100(

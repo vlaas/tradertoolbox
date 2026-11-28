@@ -835,6 +835,11 @@ export interface components {
             last_gap: components["schemas"]["Gap"] | null;
             /** Limit */
             limit: number;
+            /**
+             * Loop Errors
+             * @default 0
+             */
+            loop_errors: number;
             /** Parse Errors */
             parse_errors: number;
             phase: components["schemas"]["StreamPhase"];
