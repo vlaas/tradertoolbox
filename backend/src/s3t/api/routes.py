@@ -92,12 +92,12 @@ def needs(feature: Feature) -> Any:
     return Depends(FeatureGate(feature))
 
 
-def _error(description: str) -> dict[str, Any]:
+def error(description: str) -> dict[str, Any]:
     return {"model": ApiError, "description": description}
 
 
-UNAUTHENTICATED: dict[int | str, dict[str, Any]] = {401: _error("There is no session.")}
-BAD_ORIGIN: dict[int | str, dict[str, Any]] = {403: _error("The page is not of this backend.")}
+UNAUTHENTICATED: dict[int | str, dict[str, Any]] = {401: error("There is no session.")}
+BAD_ORIGIN: dict[int | str, dict[str, Any]] = {403: error("The page is not of this backend.")}
 
 router = APIRouter(prefix=PREFIX)
 
@@ -111,10 +111,10 @@ each use, and a cookie that a browser has kept longer opens nothing."""
     operation_id="login",
     responses=BAD_ORIGIN
     | {
-        401: _error("The password is wrong."),
-        409: _error("No password has been set."),
-        422: _error("The request cannot be read."),
-        429: _error("There were too many wrong passwords. Retry-After says how long to wait."),
+        401: error("The password is wrong."),
+        409: error("No password has been set."),
+        422: error("The request cannot be read."),
+        429: error("There were too many wrong passwords. Retry-After says how long to wait."),
     },
 )
 async def login(body: LoginRequest, response: Response, backend: BackendDep) -> SessionReport:
@@ -192,9 +192,9 @@ def answer(status: int, code: str, message: str, headers: dict[str, str] | None 
             "content": {ARROW_TYPE: {}},
             "description": "Every strike of the expiration as one Arrow IPC stream.",
         },
-        404: _error("The broker knows no such underlying, or it has no such open expiration."),
-        422: _error("The request cannot be read."),
-        503: _error("The broker could not be asked, or the option chain is unavailable."),
+        404: error("The broker knows no such underlying, or it has no such open expiration."),
+        422: error("The request cannot be read."),
+        503: error("The broker could not be asked, or the option chain is unavailable."),
     },
 )
 async def chain_expiration(underlying: str, expiration: str, backend: BackendDep) -> Response:
@@ -242,6 +242,9 @@ HANDLERS: tuple[tuple[type[Exception], Handler], ...] = (
 
 
 def install(app: FastAPI) -> None:
+    from s3t.api import ticket_routes  # it takes its helpers from here
+
     app.include_router(router)
+    app.include_router(ticket_routes.router)
     for kind, handler in HANDLERS:
         app.add_exception_handler(kind, handler)

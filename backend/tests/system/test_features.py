@@ -100,7 +100,8 @@ def test_the_declaration() -> None:
 # Routes and topics of the process itself: they need no data.
 SYSTEM_ROUTES = {"/api/login", "/api/logout", "/api/session", "/api/health", "/api/features"}
 SYSTEM_ROUTES |= {"/api/ws"}  # its topics state their own
-SYSTEM_TOPICS = {"status"}
+SYSTEM_ROUTES |= {"/api/selection"}  # what the windows follow is a state of the application
+SYSTEM_TOPICS = {"status", "selection"}
 
 
 def test_every_route_and_topic_names_its_feature() -> None:

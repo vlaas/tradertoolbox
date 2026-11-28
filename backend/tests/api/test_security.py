@@ -21,11 +21,48 @@ ROUTES = {
     ("GET", "/api/features"): "needs a session",
     ("GET", "/api/chain/{underlying}/{expiration}"): "needs a session",
     ("WEBSOCKET", "/api/ws"): "needs a session",
+    # The tickets (WP-1.3).
+    ("POST", "/api/tickets"): "needs a session",
+    ("GET", "/api/tickets"): "needs a session",
+    ("GET", "/api/tickets/{ticket_id}"): "needs a session",
+    ("PUT", "/api/tickets/{ticket_id}"): "needs a session",
+    ("DELETE", "/api/tickets/{ticket_id}"): "needs a session",
+    ("POST", "/api/tickets/{ticket_id}/save"): "needs a session",
+    ("POST", "/api/tickets/{ticket_id}/load"): "needs a session",
+    ("POST", "/api/tickets/{ticket_id}/grid"): "needs a session",
+    ("GET", "/api/saved-tickets"): "needs a session",
+    ("GET", "/api/saved-tickets/{saved_id}"): "needs a session",
+    ("DELETE", "/api/saved-tickets/{saved_id}"): "needs a session",
+    ("GET", "/api/selection"): "needs a session",
+    ("PUT", "/api/selection"): "needs a session",
 }
 CLOSED = sorted(route for route, why in ROUTES.items() if why == "needs a session")
-EXAMPLES = {"/api/chain/{underlying}/{expiration}": "/api/chain/SPY/SPY:2026-12-18"}
+EXAMPLES = {
+    "/api/chain/{underlying}/{expiration}": "/api/chain/SPY/SPY:2026-12-18",
+    "/api/tickets": "/api/tickets?underlying=SPY",
+    "/api/tickets/{ticket_id}": "/api/tickets/000000000000",
+    "/api/tickets/{ticket_id}/save": "/api/tickets/000000000000/save",
+    "/api/tickets/{ticket_id}/load": "/api/tickets/000000000000/load",
+    "/api/tickets/{ticket_id}/grid": "/api/tickets/000000000000/grid",
+    "/api/saved-tickets": "/api/saved-tickets?underlying=SPY",
+    "/api/saved-tickets/{saved_id}": "/api/saved-tickets/000000000000",
+}
 """A path with parameters is asked with these, which the fake broker has on ASOF."""
 CLOSED_HTTP = [(m, EXAMPLES.get(path, path)) for m, path in CLOSED if m != "WEBSOCKET"]
+WITH_A_SESSION = {
+    ("POST", "/api/tickets?underlying=SPY"): 422,
+    ("GET", "/api/tickets/000000000000"): 404,
+    ("PUT", "/api/tickets/000000000000"): 422,
+    ("DELETE", "/api/tickets/000000000000"): 404,
+    ("POST", "/api/tickets/000000000000/save"): 404,
+    ("POST", "/api/tickets/000000000000/load"): 422,
+    ("POST", "/api/tickets/000000000000/grid"): 422,
+    ("GET", "/api/saved-tickets/000000000000"): 404,
+    ("DELETE", "/api/saved-tickets/000000000000"): 404,
+    ("PUT", "/api/selection"): 422,
+}
+"""What a request without a body, or for a ticket that is not there, is answered once it is let
+in. The others answer 200 or 204."""
 
 
 def routes() -> set[tuple[str, str]]:
@@ -66,7 +103,7 @@ async def test_a_request_without_a_session_is_refused(rig: ApiRig, method: str, 
     rig.http.cookies.set("session-token", token, path="/api")  # under another name
     assert await status() == 401
     rig.http.cookies.set(COOKIE, token, path="/api")
-    assert await status() in (200, 204)
+    assert await status() in (WITH_A_SESSION.get((method, path), 200), 204)
 
 
 @pytest.mark.parametrize(("method", "path"), CLOSED_HTTP)

@@ -334,6 +334,22 @@ class ChainConfig(_Section):
     """Windows of one view at most."""
 
 
+class TicketConfig(_Section):
+    """The tickets (PRC-08, PRC-09, PRC-11). Proposed 2026-11-28 (WP-1.3)."""
+
+    most_legs: int = Field(default=16, ge=1, le=64)
+    """Legs of one ticket at most, stock legs included."""
+    grid_prices: int = Field(default=400, ge=2, le=2000)
+    """Prices of one P/L grid at most."""
+    grid_dates: int = Field(default=100, ge=1, le=400)
+    """Dates of one P/L grid at most."""
+    grid_values: int = Field(default=120_000, ge=1_000, le=5_000_000)
+    """Values of one P/L grid at most: its legs by its prices by its dates. The grid is computed
+    on the event loop, and this bound keeps it below the 50 ms of PRF-05."""
+    margin: Literal["tastytrade", "ibkr"] = "tastytrade"
+    """The broker whose Reg-T rules the buying-power estimate follows (PRC-11)."""
+
+
 class Config(_Section):
     server: ServerConfig
     paths: PathsConfig
@@ -349,6 +365,7 @@ class Config(_Section):
     numerics: NumericsConfig = Field(default_factory=NumericsConfig)
     surface: SurfaceConfig = Field(default_factory=SurfaceConfig)
     chain: ChainConfig = Field(default_factory=ChainConfig)
+    ticket: TicketConfig = Field(default_factory=TicketConfig)
     source: Path
     """The file this configuration was read from."""
 

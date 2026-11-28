@@ -301,6 +301,27 @@ class ExpirationSnapshot:
 
 
 @dataclass(frozen=True)
+class ExpirationPricing:
+    """What prices the contracts of an open expiration, as of the last flush (WP-1.3). The
+    ticket values its legs with it at other prices and dates, so that today's value at today's
+    price is the chain's."""
+
+    key: str
+    forward: float
+    forward_source: str
+    tau: float
+    """Years to the settlement instant; NaN from that instant on, and for an adjusted root."""
+    df: float
+    spot: float
+    proportional: bool
+    """Of an index: its forward moves in proportion to its level."""
+    settled: bool
+    dividends: tuple[Dividend, ...]
+    smile: Slice | None
+    """The expiration's slice of the latest surface fit."""
+
+
+@dataclass(frozen=True)
 class UnderlyingStatus:
     underlying: str
     views: int
@@ -479,6 +500,27 @@ class ChainView:
         :class:`WindowRefused` when a window asks for more than a view may hold."""
         await self._book.ready.wait()
         self._resolve()
+
+    def pricing(self, key: str) -> ExpirationPricing | None:
+        """The pricing facts of an open expiration, as the last flush left them; None when the
+        underlying has no open expiration of this key."""
+        book = self._book
+        x = book.by_key.get(key)
+        if x is None:
+            return None
+        valued = not x.over and x.expiration.standard and math.isfinite(x.forward)
+        return ExpirationPricing(
+            key=key,
+            forward=x.forward,
+            forward_source=x.forward_source,
+            tau=x.tau if valued else math.nan,
+            df=x.df if valued else math.nan,
+            spot=book.spot,
+            proportional=x.proportional,
+            settled=x.over and x.settles is not None,
+            dividends=x.dividends,
+            smile=book.slices.get(key),
+        )
 
     def snapshot(self) -> Part:
         self._resolve()
@@ -1422,6 +1464,7 @@ __all__ = (
     "ChainUnavailable",
     "ChainView",
     "ExpirationInfo",
+    "ExpirationPricing",
     "ExpirationSnapshot",
     "Head",
     "Part",

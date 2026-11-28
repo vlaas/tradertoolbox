@@ -1,0 +1,904 @@
+"""The ticket: its record, its name, and its evaluation from the marks of the market (WP-1.3).
+
+Requirements: PRC-08 (payoff), PRC-09 (the P/L grid), PRC-10 (the European formula, said),
+PRC-11 (the Reg-T estimate), PRB-12 (what-if), WB-12 (the limit), WB-13 to WB-15 (stock and held
+legs). Proposed 2026-11-28 (requirements, section 3, "The ticket package"). Nothing here waits or
+reads: the service (``s3t.analysis.tickets``) gathers the marks and calls these functions.
+
+**The record.** A ticket belongs to one underlying. A leg is an option (the key of its
+expiration as the chain has it, ``SPXW:2026-12-18``; a strike; a right) or stock, with a signed
+quantity: contracts or shares, positive bought. A held leg is one that is owned already; it has
+its purchase price. A held and a new leg of one contract are two legs. The ticket has one basis
+for its held legs: their profit counts from the purchase price (``cost``) or from now (``now``).
+
+**Prices** are per share of one unit, credit positive. A unit is the legs divided by what their
+quantities have in common: two iron condors are two units, and their price is one condor's, as
+a broker quotes it. ``per`` says how many dollars one point of price is: 100 times the units,
+or the number of shares when the new legs are stock alone. Mid, natural and limit cover the new
+legs only (WB-15).
+
+**The limit** (WB-12) is unset while it follows the mid of the new legs. An entered limit is
+signed like every price here, so it keeps its side when the mid crosses zero. It is then the
+entry price: one adjustment in dollars to the P/L of the whole ticket.
+
+**The name** is generated from the strategy, the symbol and the expirations until the record has
+one of its own (WB-09). A named strategy needs matching sizes; everything else is custom.
+
+**Buying power** (PRC-11) is the Reg-T requirement of all legs by ``s3t.pricing.margin``, and
+the effect of the new legs: the requirement of all, less that of the held legs alone, less the
+cash the new legs bring, less the value of new stock. Both are estimates and are named so.
+"""
+
+import math
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+from datetime import date, datetime, timedelta
+from typing import Any, Literal
+
+import numpy as np
+
+from s3t.instants import to_micros
+from s3t.pricing.margin import MarginConfig, Series, group_requirement
+from s3t.pricing.payoff import Carry, Legs, payoff, pnl_grid
+
+FORMAT = 1
+"""The version of the stored body."""
+MOST_CONTRACTS = 1_000
+MOST_SHARES = 1_000_000
+LONGEST_NAME = 120
+LONGEST_KEY = 64
+MOST_SHIFT = 100.0
+"""Volatility points a what-if may shift by."""
+POINT = 0.01
+"""One volatility point, in the raw unit of the pricing core."""
+YEAR = timedelta(days=365)
+MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+
+OWN, BROKER, SURFACE, NONE = "own", "broker", "surface", "none"
+
+type Right = Literal["call", "put"]
+type Basis = Literal["cost", "now"]
+
+
+class TicketInvalid(ValueError):
+    """The record is not a ticket: the message says why."""
+
+
+class NotValued(Exception):
+    """The ticket cannot be valued now: the message says what is missing."""
+
+
+# ---------------------------------------------------------------------- the record
+
+
+@dataclass(frozen=True)
+class Leg:
+    quantity: int
+    """Signed: contracts of an option, shares of stock."""
+    expiration: str | None = None
+    """The key of the expiration; None for stock."""
+    strike: float | None = None
+    right: Right | None = None
+    held: bool = False
+    cost: float | None = None
+    """The purchase price per share of a held leg."""
+
+    @property
+    def stock(self) -> bool:
+        return self.expiration is None
+
+    @property
+    def contract(self) -> tuple[str, float, str] | None:
+        """What it is a leg of; None for stock."""
+        if self.expiration is None or self.strike is None or self.right is None:
+            return None
+        return self.expiration, self.strike, self.right
+
+
+@dataclass(frozen=True)
+class Body:
+    """What a ticket is, apart from its id: what is stored, and what an edit replaces."""
+
+    legs: tuple[Leg, ...] = ()
+    name: str | None = None
+    """None: the generated name."""
+    limit: float | None = None
+    """Per share of one unit, credit positive; None: it follows the mid."""
+    basis: Basis = "cost"
+
+
+@dataclass(frozen=True)
+class Ticket:
+    id: str
+    underlying: str
+    revision: int
+    body: Body
+    created_at: datetime
+    updated_at: datetime
+
+
+def expiration_date(key: str) -> date:
+    """The date in the key of an expiration (``s3t.analysis.chain``: root, colon, ISO date)."""
+    try:
+        return date.fromisoformat(key.rsplit(":", 1)[1])
+    except (IndexError, ValueError):
+        raise TicketInvalid("not the key of an expiration") from None
+
+
+def check(body: Body, most_legs: int) -> Body:
+    """The body, with its name trimmed. Raises :class:`TicketInvalid`."""
+    if len(body.legs) > most_legs:
+        raise TicketInvalid(f"a ticket has at most {most_legs} legs")
+    seen: set[tuple[bool, object]] = set()
+    for leg in body.legs:
+        most = MOST_SHARES if leg.stock else MOST_CONTRACTS
+        if isinstance(leg.quantity, bool) or not isinstance(leg.quantity, int):
+            raise TicketInvalid("a quantity is a whole number")
+        if leg.quantity == 0 or abs(leg.quantity) > most:
+            raise TicketInvalid(f"a quantity is not zero and at most {most}")
+        if leg.stock:
+            if leg.strike is not None or leg.right is not None:
+                raise TicketInvalid("a stock leg has no strike and no right")
+        else:
+            assert leg.expiration is not None
+            if not leg.expiration or len(leg.expiration) > LONGEST_KEY:
+                raise TicketInvalid("not the key of an expiration")
+            expiration_date(leg.expiration)
+            if leg.strike is None or not math.isfinite(leg.strike) or leg.strike <= 0:
+                raise TicketInvalid("a strike is a positive number")
+            if leg.right not in ("call", "put"):
+                raise TicketInvalid("a right is call or put")
+        if leg.held:
+            if leg.cost is None or not math.isfinite(leg.cost) or leg.cost < 0:
+                raise TicketInvalid("a held leg has its purchase price")
+        elif leg.cost is not None:
+            raise TicketInvalid("only a held leg has a purchase price")
+        key = (leg.held, leg.contract)
+        if key in seen:
+            raise TicketInvalid("two legs of one contract: add their quantities")
+        seen.add(key)
+    name = body.name
+    if name is not None:
+        name = name.strip()
+        if not name or len(name) > LONGEST_NAME:
+            raise TicketInvalid(f"a name has 1 to {LONGEST_NAME} characters")
+    if body.limit is not None and not (math.isfinite(body.limit) and abs(body.limit) <= 1e7):
+        raise TicketInvalid("a limit is a number")
+    if body.basis not in ("cost", "now"):
+        raise TicketInvalid("the basis is cost or now")
+    return Body(body.legs, name, body.limit, body.basis)
+
+
+def to_json(body: Body) -> dict[str, Any]:
+    """The stored form."""
+    legs: list[dict[str, Any]] = []
+    for leg in body.legs:
+        doc: dict[str, Any] = {"quantity": leg.quantity}
+        if not leg.stock:
+            doc |= {"expiration": leg.expiration, "strike": leg.strike, "right": leg.right}
+        if leg.held:
+            doc |= {"held": True, "cost": leg.cost}
+        legs.append(doc)
+    return {"v": FORMAT, "legs": legs, "name": body.name, "limit": body.limit, "basis": body.basis}
+
+
+def from_json(doc: Mapping[str, Any]) -> Body:
+    """The body of a stored form. Raises :class:`TicketInvalid` for another version."""
+    if doc.get("v") != FORMAT:
+        raise TicketInvalid("a ticket of another version of the application")
+    legs = tuple(
+        Leg(
+            quantity=item["quantity"],
+            expiration=item.get("expiration"),
+            strike=item.get("strike"),
+            right=item.get("right"),
+            held=bool(item.get("held", False)),
+            cost=item.get("cost"),
+        )
+        for item in doc["legs"]
+    )
+    return Body(legs, doc.get("name"), doc.get("limit"), doc.get("basis", "cost"))
+
+
+# ---------------------------------------------------------------------- the name
+
+
+def _net(legs: Sequence[Leg]) -> tuple[int, list[tuple[date, str, float, str, int]]]:
+    """The net shares, and the option legs as (date, key, strike, right, quantity) with a held
+    and a new leg of one contract added up, in the order of date, right (puts first), strike."""
+    shares = sum(leg.quantity for leg in legs if leg.stock)
+    by_contract: dict[tuple[str, float, str], int] = {}
+    for leg in legs:
+        if leg.contract is not None:
+            by_contract[leg.contract] = by_contract.get(leg.contract, 0) + leg.quantity
+    options = [
+        (expiration_date(key), key, strike, right, quantity)
+        for (key, strike, right), quantity in by_contract.items()
+        if quantity != 0
+    ]
+    options.sort(key=lambda o: (o[0], o[1], o[3] == "call", o[2]))
+    return shares, options
+
+
+def strategy(legs: Sequence[Leg]) -> str:
+    """The name of the structure. A named one has matching sizes; the rest is custom."""
+    shares, options = _net(legs)
+    n = len(options)
+    if not shares and not n:
+        return "Empty"
+    custom = f"Custom, {n + (1 if shares else 0)} legs"
+    if shares:
+        if not n:
+            return "Long stock" if shares > 0 else "Short stock"
+        covers = shares > 0 and all(shares == 100 * abs(o[4]) for o in options)
+        if covers and n == 1:
+            _, _, _, right, quantity = options[0]
+            if right == "call" and quantity < 0:
+                return "Covered call"
+            if right == "put" and quantity > 0:
+                return "Protective put"
+        if covers and n == 2 and len({o[1] for o in options}) == 1:
+            put, call = options  # puts come first
+            if put[3] == "put" and call[3] == "call" and put[4] > 0 > call[4]:
+                return "Collar"
+        return custom
+    one_expiration = len({o[1] for o in options}) == 1
+    sizes = {abs(o[4]) for o in options}
+    if n == 1:
+        _, _, _, right, quantity = options[0]
+        return f"{'Long' if quantity > 0 else 'Short'} {right}"
+    if n == 2 and len(sizes) == 1:
+        a, b = options
+        if a[3] == b[3] and a[4] * b[4] < 0:
+            if not one_expiration:
+                return "Calendar spread" if a[2] == b[2] else "Diagonal spread"
+            short = a if a[4] < 0 else b
+            long = b if short is a else a
+            credit = (short[2] > long[2]) == (a[3] == "put")
+            return f"{a[3].capitalize()} {'credit' if credit else 'debit'} spread"
+        if one_expiration and a[3] != b[3] and a[4] * b[4] > 0:
+            side = "Long" if a[4] > 0 else "Short"
+            return f"{side} {'straddle' if a[2] == b[2] else 'strangle'}"
+    if n == 3 and one_expiration and len({o[3] for o in options}) == 1:
+        low, mid, high = options
+        if low[4] == high[4] and mid[4] == -2 * low[4]:
+            return "Butterfly"
+    if n == 4 and one_expiration and len(sizes) == 1:
+        p1, p2, c1, c2 = options
+        rights = [o[3] for o in options] == ["put", "put", "call", "call"]
+        signs = p1[4] > 0 > p2[4] and c1[4] < 0 < c2[4]
+        if rights and signs and p2[2] <= c1[2]:
+            return "Iron butterfly" if p2[2] == c1[2] else "Iron condor"
+    return custom
+
+
+def date_label(day: date, today: date) -> str:
+    """``18 Dec``, and ``15 Jan 27`` in another year than today's."""
+    text = f"{day.day} {MONTHS[day.month - 1]}"
+    return text if day.year == today.year else f"{text} {day.year % 100:02d}"
+
+
+def generated_name(underlying: str, legs: Sequence[Leg], today: date) -> str:
+    """Strategy, symbol, the first expiration, and the last one when they differ (WB-09)."""
+    if not legs:
+        return "New ticket"
+    name = f"{strategy(legs)} {underlying}"
+    days = sorted({expiration_date(leg.expiration) for leg in legs if leg.expiration is not None})
+    if not days:
+        return name
+    name += f" {date_label(days[0], today)}"
+    return name if len(days) == 1 else f"{name} / {date_label(days[-1], today)}"
+
+
+# ---------------------------------------------------------------------- what the market says
+
+
+@dataclass(frozen=True)
+class Quote:
+    """One leg's instrument now. Greeks are in trader units per share, as the chain has them."""
+
+    symbol: str | None
+    multiplier: float
+    bid: float
+    ask: float
+    iv: float
+    iv_source: str
+    """own, broker, surface or none."""
+    delta: float
+    gamma: float
+    theta: float
+    vega: float
+    greeks_source: str
+    """own, broker or none."""
+    stale: bool
+    note: str | None = None
+
+
+@dataclass(frozen=True)
+class Expiry:
+    """The pricing facts of an expiration now."""
+
+    key: str
+    expiration_date: date
+    settlement: str
+    """am or pm."""
+    settles_at: datetime | None
+    settled: bool
+    forward: float
+    tau: float
+    df: float
+    proportional: bool
+    dividends: tuple[tuple[float, float], ...] = ()
+    """Years from now to each ex-date up to the expiration, and the cash."""
+    american: bool | None = None
+    """The exercise style of its root; None when it is not known."""
+    atm_iv: float = math.nan
+    broker_iv: float = math.nan
+    expected_move: float = math.nan
+
+
+@dataclass(frozen=True)
+class Context:
+    """Everything of the market that an evaluation reads."""
+
+    at: datetime
+    """UTC, the time of the data."""
+    today: date
+    """The date of the data in New York."""
+    kind: str | None
+    """stock, etf or index; None while the broker has not been asked."""
+    spot: float
+    spot_source: str
+    quotes: tuple[Quote | None, ...]
+    """One per leg of the ticket, in their order; None where nothing is known."""
+    expiries: Mapping[str, Expiry]
+    notes: tuple[str, ...] = ()
+
+
+# ---------------------------------------------------------------------- what comes out
+
+
+@dataclass(frozen=True)
+class LegMark:
+    leg: Leg
+    symbol: str | None
+    multiplier: float
+    expiration_date: date | None
+    settles_at: datetime | None
+    bid: float
+    ask: float
+    mid: float
+    iv: float
+    iv_source: str
+    delta: float
+    gamma: float
+    theta: float
+    vega: float
+    """Per share of one contract, or of one share: delta as a fraction, theta in dollars a
+    calendar day, vega in dollars a volatility point (requirements 4.6)."""
+    greeks_source: str
+    stale: bool
+    entry: float
+    """Per share: the price its P/L counts from."""
+    extrinsic: float
+    """Per share: the mid less the intrinsic value at the price of the underlying."""
+    note: str | None
+
+
+@dataclass(frozen=True)
+class Totals:
+    units: int
+    per: float
+    """Dollars for one point of the three prices below."""
+    mid: float
+    natural: float
+    limit: float
+    """The entry price of the new legs: the entered limit, else the mid."""
+    limit_entered: bool
+    pnl: float
+    """Dollars now, against the entries."""
+    extrinsic: float
+    """Dollars, positive when sold on balance."""
+    delta: float
+    gamma: float
+    theta: float
+    vega: float
+    """Of the position, in trader units (``s3t.analysis.units``)."""
+
+
+@dataclass(frozen=True)
+class PayoffFigures:
+    horizon: str | None
+    """The key of the first expiration; None for stock alone."""
+    horizon_at: datetime | None
+    exact: bool
+    """False with later expirations: the figures are then values of the pricing model."""
+    max_profit: float
+    max_loss: float
+    """Dollars; meaningless where the flag says unlimited."""
+    profit_unlimited: bool
+    loss_unlimited: bool
+    breakevens: tuple[float, ...]
+    at_zero: float
+
+
+@dataclass(frozen=True)
+class Margin:
+    requirement: float
+    """Dollars, of all legs; NaN when it cannot be estimated."""
+    effect: float
+    """Dollars of buying power the new legs take."""
+    method: str
+    note: str | None
+
+
+@dataclass(frozen=True)
+class Evaluation:
+    ticket: Ticket
+    strategy: str
+    generated_name: str
+    at: datetime
+    spot: float
+    spot_source: str
+    legs: tuple[LegMark, ...]
+    totals: Totals
+    payoff: PayoffFigures | None
+    margin: Margin
+    european_formula: bool
+    """A stock or ETF option is in the ticket: it is valued as if it could not be exercised
+    early (PRC-10)."""
+    notes: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class GridRequest:
+    low: float
+    high: float
+    prices: int = 200
+    dates: int = 60
+    shift: float = 0.0
+    """Volatility points added to every contract's IV."""
+    shifts: Mapping[str, float] = field(default_factory=dict)
+    """By the key of an expiration: its own shift, in place of ``shift``."""
+
+
+@dataclass(frozen=True)
+class Grid:
+    at: datetime
+    spot: float
+    horizon: str | None
+    prices: list[float]
+    instants: list[datetime]
+    """From now to the horizon, evenly."""
+    values: list[list[float]]
+    """Dollars of P/L to the cent: a row per instant, a value per price."""
+
+
+# ---------------------------------------------------------------------- the evaluation
+
+_NAN = math.nan
+
+
+def _no_quote(leg: Leg) -> Quote:
+    greeks = (1.0, 0.0, 0.0, 0.0) if leg.stock else (_NAN, _NAN, _NAN, _NAN)
+    return Quote(
+        symbol=None,
+        multiplier=1.0 if leg.stock else 100.0,
+        bid=_NAN,
+        ask=_NAN,
+        iv=_NAN,
+        iv_source=NONE,
+        delta=greeks[0],
+        gamma=greeks[1],
+        theta=greeks[2],
+        vega=greeks[3],
+        greeks_source=NONE,
+        stale=False,
+        note="no data",
+    )
+
+
+def _mid(bid: float, ask: float) -> float:
+    """As ``s3t.pricing.moves.mids``: NaN without a bid above zero and an ask at or above it."""
+    return (bid + ask) / 2.0 if bid > 0 and ask >= bid else _NAN
+
+
+def _marks(ticket: Ticket, context: Context) -> tuple[LegMark, ...]:
+    body, marks = ticket.body, []
+    for leg, quote in zip(body.legs, context.quotes, strict=True):
+        expiry = None if leg.expiration is None else context.expiries.get(leg.expiration)
+        day = None if leg.expiration is None else expiration_date(leg.expiration)
+        if quote is None:
+            quote = _no_quote(leg)
+        mid = context.spot if leg.stock else _mid(quote.bid, quote.ask)
+        if leg.stock:
+            extrinsic = 0.0
+        else:
+            assert leg.strike is not None
+            inside = context.spot - leg.strike if leg.right == "call" else leg.strike - context.spot
+            extrinsic = (
+                max(mid - max(inside, 0.0), 0.0) if mid == mid and inside == inside else _NAN
+            )
+        entry = leg.cost if leg.held and body.basis == "cost" and leg.cost is not None else mid
+        marks.append(
+            LegMark(
+                leg=leg,
+                symbol=quote.symbol,
+                multiplier=quote.multiplier,
+                expiration_date=day,
+                settles_at=None if expiry is None else expiry.settles_at,
+                bid=quote.bid,
+                ask=quote.ask,
+                mid=mid,
+                iv=quote.iv,
+                iv_source=quote.iv_source,
+                delta=quote.delta,
+                gamma=quote.gamma,
+                theta=quote.theta,
+                vega=quote.vega,
+                greeks_source=quote.greeks_source,
+                stale=quote.stale,
+                entry=entry,
+                extrinsic=extrinsic,
+                note=quote.note,
+            )
+        )
+    return tuple(marks)
+
+
+def units_of(legs: Sequence[Leg]) -> tuple[int, float]:
+    """The units of the new legs, and the dollars of one point of their price: 100 a unit, or
+    the shares when the new legs are stock alone."""
+    new = [leg for leg in legs if not leg.held]
+    contracts = [abs(leg.quantity) for leg in new if not leg.stock]
+    shares = abs(sum(leg.quantity for leg in new if leg.stock))
+    if not contracts:
+        return 1, float(shares) if shares else 100.0
+    units = math.gcd(*contracts)
+    if any(leg.stock for leg in new):
+        units = math.gcd(units, shares // 100) if shares and shares % 100 == 0 else 1
+    return units, 100.0 * units
+
+
+def _totals(body: Body, marks: Sequence[LegMark]) -> tuple[Totals, float]:
+    """The totals, and the dollars by which an entered limit moves the P/L."""
+    units, per = units_of(body.legs)
+    new = [m for m in marks if not m.leg.held]
+    size = [m.leg.quantity * m.multiplier for m in marks]
+    if new:
+        mid = -sum(m.leg.quantity * m.multiplier * m.mid for m in new) / per
+        natural = (
+            -sum(
+                m.leg.quantity * m.multiplier * (m.ask if m.leg.quantity > 0 else m.bid)
+                for m in new
+            )
+            / per
+        )
+    else:
+        mid = natural = _NAN
+    entered = body.limit is not None and bool(new)
+    limit = body.limit if entered and body.limit is not None else mid
+    adjust = (limit - mid) * per if entered else 0.0
+    options = [(m, s) for m, s in zip(marks, size, strict=True) if not m.leg.stock]
+    totals = Totals(
+        units=units,
+        per=per,
+        mid=mid,
+        natural=natural,
+        limit=limit,
+        limit_entered=entered,
+        pnl=adjust + sum(s * (m.mid - m.entry) for m, s in zip(marks, size, strict=True)),
+        extrinsic=-sum(s * m.extrinsic for m, s in options),
+        delta=sum(s * m.delta for m, s in zip(marks, size, strict=True)),
+        gamma=sum(s * m.gamma for m, s in zip(marks, size, strict=True)),
+        theta=sum(s * m.theta for m, s in zip(marks, size, strict=True)),
+        vega=sum(s * m.vega for m, s in zip(marks, size, strict=True)),
+    )
+    return totals, adjust
+
+
+def _arrays(
+    marks: Sequence[LegMark], context: Context, *, model: bool
+) -> tuple[Legs, Carry, list[int]]:
+    """The legs that are not settled as arrays of the pricing core, with their places in the
+    ticket. ``model`` asks for what a value before the settlement needs: the spot, and of every
+    option its IV and its forward. Raises :class:`NotValued`."""
+    kept: list[int] = []
+    for i, m in enumerate(marks):
+        if m.leg.stock:
+            kept.append(i)
+            continue
+        assert m.leg.expiration is not None
+        expiry = context.expiries.get(m.leg.expiration)
+        if expiry is None:
+            raise NotValued(f"no open expiration {m.leg.expiration}")
+        if expiry.settled:
+            continue
+        if not math.isfinite(expiry.tau):
+            raise NotValued(f"{m.leg.expiration} has no settlement instant or no forward yet")
+        kept.append(i)
+    chosen = [marks[i] for i in kept]
+    if not chosen:
+        raise NotValued("no leg is left to value")
+    for m in chosen:
+        if not math.isfinite(m.entry):
+            raise NotValued(f"no price for {_describe(m.leg)}")
+    option = [(m, _expiry(m.leg, context)) for m in chosen if not m.leg.stock]
+    if model:
+        if not (math.isfinite(context.spot) and context.spot > 0):
+            raise NotValued("no price of the underlying")
+        for m, x in option:
+            if not math.isfinite(m.iv):
+                raise NotValued(f"no IV for {_describe(m.leg)}")
+            if not (math.isfinite(x.forward) and math.isfinite(x.df)):
+                raise NotValued(f"no forward for {x.key}")
+    n = len(chosen)
+    most = max((len(x.dividends) for _, x in option), default=0)
+    tau, df, forward = np.full(n, _NAN), np.full(n, _NAN), np.full(n, _NAN)
+    proportional = np.zeros(n, dtype=bool)
+    ex_time, ex_amount = np.full((n, most), np.inf), np.zeros((n, most))
+    for row, m in enumerate(chosen):
+        if m.leg.stock:
+            continue
+        x = _expiry(m.leg, context)
+        tau[row], df[row], forward[row], proportional[row] = x.tau, x.df, x.forward, x.proportional
+        for j, (years, cash) in enumerate(x.dividends):
+            ex_time[row, j], ex_amount[row, j] = years, cash
+    legs = Legs(
+        quantity=np.array([m.leg.quantity for m in chosen], dtype=np.float64),
+        multiplier=np.array([m.multiplier for m in chosen], dtype=np.float64),
+        stock=np.array([m.leg.stock for m in chosen], dtype=bool),
+        strike=np.array([m.leg.strike or _NAN for m in chosen], dtype=np.float64),
+        is_call=np.array([m.leg.right == "call" for m in chosen], dtype=bool),
+        sigma=np.array([_NAN if m.leg.stock else m.iv for m in chosen], dtype=np.float64),
+        entry=np.array([m.entry for m in chosen], dtype=np.float64),
+    )
+    carry = Carry(context.spot, tau, df, forward, proportional, ex_time, ex_amount)
+    return legs, carry, kept
+
+
+def _expiry(leg: Leg, context: Context) -> Expiry:
+    """The expiration of an option leg that :func:`_arrays` has kept."""
+    assert leg.expiration is not None
+    return context.expiries[leg.expiration]
+
+
+def _describe(leg: Leg) -> str:
+    if leg.stock:
+        return "the stock"
+    return f"the {leg.strike:g} {leg.right} of {leg.expiration}"
+
+
+def _first(marks: Sequence[LegMark], kept: Sequence[int], context: Context) -> Expiry | None:
+    """The first expiration among these legs."""
+    found = [_expiry(marks[i].leg, context) for i in kept if not marks[i].leg.stock]
+    return min(found, key=lambda x: x.tau) if found else None
+
+
+def _payoff(
+    marks: Sequence[LegMark], context: Context, adjust: float
+) -> tuple[PayoffFigures | None, str | None]:
+    if not marks:
+        return None, None
+    try:
+        legs, carry, kept = _arrays(marks, context, model=False)
+        option = ~legs.stock
+        several = bool(option.any()) and float(np.ptp(carry.tau[option])) > 0.0
+        if several:  # later legs are valued by the model
+            legs, carry, kept = _arrays(marks, context, model=True)
+    except NotValued as e:
+        return None, str(e)
+    with np.errstate(all="ignore"):  # one expiration needs no IV and no forward: NaN is not read
+        found = payoff(legs, carry, adjust)
+    first = _first(marks, kept, context)
+    figures = PayoffFigures(
+        horizon=None if first is None else first.key,
+        horizon_at=None if first is None else first.settles_at,
+        exact=found.exact,
+        max_profit=found.max_profit,
+        max_loss=found.max_loss,
+        profit_unlimited=found.profit_unlimited,
+        loss_unlimited=found.loss_unlimited,
+        breakevens=found.breakevens,
+        at_zero=found.at_zero,
+    )
+    left_out = len(marks) - len(kept)
+    return figures, f"{left_out} settled legs are left out" if left_out else None
+
+
+def _series(leg: Leg, mark: LegMark, context: Context) -> Series:
+    assert leg.expiration is not None and leg.strike is not None
+    expiry = context.expiries.get(leg.expiration)
+    morning = expiry is not None and expiry.settlement == "am"
+    return Series(
+        group="ticket",
+        is_call=leg.right == "call",
+        strike=leg.strike,
+        settle_key=(expiration_date(leg.expiration), 0 if morning else 1),
+        cls="index" if context.kind == "index" else "equity",
+        multiplier=round(mark.multiplier),
+    )
+
+
+def _requirement(
+    marks: Sequence[LegMark], context: Context, config: MarginConfig
+) -> tuple[float, str | None]:
+    """The Reg-T requirement of these legs in dollars, or NaN and why."""
+    positions: dict[Series, int] = {}
+    prices: dict[Series, float] = {}
+    for m in marks:
+        if m.leg.stock:
+            continue
+        expiry = context.expiries.get(m.leg.expiration or "")
+        if expiry is not None and expiry.settled:
+            continue
+        series = _series(m.leg, m, context)
+        positions[series] = positions.get(series, 0) + m.leg.quantity
+        prices[series] = m.mid
+    positions = {s: q for s, q in positions.items() if q != 0}
+    shares = sum(m.leg.quantity for m in marks if m.leg.stock)
+    if not positions and not shares:
+        return 0.0, None
+    if not (math.isfinite(context.spot) and context.spot > 0):
+        return _NAN, "no price of the underlying"
+    for s in positions:
+        if not math.isfinite(prices[s]):
+            return _NAN, f"no price for the {s.strike:g} {'call' if s.is_call else 'put'}"
+    return group_requirement(positions, context.spot, prices, config, shares), None
+
+
+def _margin(
+    marks: Sequence[LegMark], totals: Totals, context: Context, config: MarginConfig
+) -> Margin:
+    method = f"Reg-T estimate, {config.broker} rules"
+    if context.kind is None:
+        return Margin(_NAN, _NAN, method, "the underlying is not known yet")
+    everything, why = _requirement(marks, context, config)
+    if why is not None:
+        return Margin(_NAN, _NAN, method, why)
+    new = [m for m in marks if not m.leg.held]
+    if not new:
+        return Margin(everything, 0.0, method, None)
+    held, why = _requirement([m for m in marks if m.leg.held], context, config)
+    cash = totals.limit * totals.per  # what the new legs bring at their entry price
+    if why is None and not math.isfinite(cash):
+        why = "no price for the new legs"
+    stock = sum(m.leg.quantity * context.spot for m in new if m.leg.stock)
+    return Margin(everything, everything - held - cash - stock, method, why)
+
+
+def _early_exercise(body: Body, context: Context) -> bool:
+    """Whether an option of the ticket can be exercised early: its root is American, or the
+    style is not known and the underlying is no index."""
+    for leg in body.legs:
+        if leg.expiration is None:
+            continue
+        expiry = context.expiries.get(leg.expiration)
+        style = None if expiry is None else expiry.american
+        if style is True or (style is None and context.kind != "index"):
+            return True
+    return False
+
+
+def evaluate(ticket: Ticket, context: Context, margin: MarginConfig) -> Evaluation:
+    """Everything the ticket shows, from what the market says now."""
+    body = ticket.body
+    marks = _marks(ticket, context)
+    totals, adjust = _totals(body, marks)
+    figures, payoff_note = _payoff(marks, context, adjust)
+    notes = list(context.notes)
+    if payoff_note is not None:
+        notes.append(f"payoff: {payoff_note}")
+    return Evaluation(
+        ticket=ticket,
+        strategy=strategy(body.legs),
+        generated_name=generated_name(ticket.underlying, body.legs, context.today),
+        at=context.at,
+        spot=context.spot,
+        spot_source=context.spot_source,
+        legs=marks,
+        totals=totals,
+        payoff=figures,
+        margin=_margin(marks, totals, context, margin),
+        european_formula=_early_exercise(body, context),
+        notes=tuple(notes),
+    )
+
+
+def check_grid(request: GridRequest, most_prices: int, most_dates: int) -> None:
+    """Raises :class:`TicketInvalid` for a request that is out of bounds."""
+    if not (math.isfinite(request.low) and math.isfinite(request.high)):
+        raise TicketInvalid("the price range is two numbers")
+    if not 0.0 <= request.low < request.high:
+        raise TicketInvalid("the price range rises from zero or above")
+    if not 2 <= request.prices <= most_prices:
+        raise TicketInvalid(f"a grid has 2 to {most_prices} prices")
+    if not 1 <= request.dates <= most_dates:
+        raise TicketInvalid(f"a grid has 1 to {most_dates} dates")
+    for shift in (request.shift, *request.shifts.values()):
+        if not (math.isfinite(shift) and abs(shift) <= MOST_SHIFT):
+            raise TicketInvalid(f"a shift is at most {MOST_SHIFT:g} volatility points")
+
+
+def grid(ticket: Ticket, context: Context, request: GridRequest) -> Grid:
+    """The P/L of the ticket over price and date in one call (PRC-09), with the what-if shifts
+    (PRB-12). Raises :class:`NotValued`."""
+    marks = _marks(ticket, context)
+    _, adjust = _totals(ticket.body, marks)
+    legs, carry, kept = _arrays(marks, context, model=True)
+    first = _first(marks, kept, context)
+    times = np.zeros(1) if first is None else np.linspace(0.0, first.tau, request.dates)
+    prices = np.linspace(request.low, request.high, request.prices)
+    shift = np.array(
+        [request.shifts.get(marks[i].leg.expiration or "", request.shift) * POINT for i in kept]
+    )
+    values = pnl_grid(legs, carry, times, prices, shift, adjust)
+    if not np.all(np.isfinite(values)):
+        raise NotValued("the grid has values that are no numbers")
+    return Grid(
+        at=context.at,
+        spot=context.spot,
+        horizon=None if first is None else first.key,
+        prices=prices.tolist(),
+        instants=[context.at + float(t) * YEAR for t in times],
+        values=np.round(values, 2).tolist(),
+    )
+
+
+def snapshot(evaluation: Evaluation, context: Context) -> dict[str, Any]:
+    """The context that is stored with a saved ticket (STO-05): the underlying's price, the IV
+    figures, the legs' quotes and Greeks, the time. A number that is missing is null."""
+
+    def number(x: float) -> float | None:
+        return x if math.isfinite(x) else None
+
+    totals = evaluation.totals
+    figures = evaluation.payoff
+    return {
+        "v": FORMAT,
+        "at_us": to_micros(evaluation.at),
+        "spot": number(evaluation.spot),
+        "spot_source": evaluation.spot_source,
+        "legs": [
+            {
+                "symbol": m.symbol,
+                "bid": number(m.bid),
+                "ask": number(m.ask),
+                "mid": number(m.mid),
+                "iv": number(m.iv),
+                "iv_source": m.iv_source,
+                "delta": number(m.delta),
+                "gamma": number(m.gamma),
+                "theta": number(m.theta),
+                "vega": number(m.vega),
+                "greeks_source": m.greeks_source,
+                "stale": m.stale,
+            }
+            for m in evaluation.legs
+        ],
+        "expirations": [
+            {
+                "key": x.key,
+                "forward": number(x.forward),
+                "atm_iv": number(x.atm_iv),
+                "broker_iv": number(x.broker_iv),
+                "expected_move": number(x.expected_move),
+            }
+            for x in sorted(context.expiries.values(), key=lambda x: x.key)
+        ],
+        "totals": {
+            "units": totals.units,
+            "mid": number(totals.mid),
+            "natural": number(totals.natural),
+            "limit": number(totals.limit),
+            "limit_entered": totals.limit_entered,
+            "delta": number(totals.delta),
+            "gamma": number(totals.gamma),
+            "theta": number(totals.theta),
+            "vega": number(totals.vega),
+            "max_profit": None if figures is None else number(figures.max_profit),
+            "max_loss": None if figures is None else number(figures.max_loss),
+            "breakevens": [] if figures is None else list(figures.breakevens),
+            "requirement": number(evaluation.margin.requirement),
+        },
+    }

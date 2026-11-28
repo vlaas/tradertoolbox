@@ -53,7 +53,7 @@ names its split point.
 | WP-0.9 | R0 live measurements and acceptance | S | in progress: tools and rehearsal 2026-11-27; the day run 2026-11-30 |
 | WP-1.1 | Forwards and surface | L | done 2026-11-28: part 1 (numerics, dividends, the fake) 2026-11-27; part 2 (pool, fit service, PRF-05 measured) 2026-11-28. On the synthetic market only: not verified live or on real quotes |
 | WP-1.2 | Chain service | M | done 2026-11-28: the service, the `chain` topic and the Arrow route; every proposal decided by the owner the same day. On the synthetic market and one recording only: not verified live |
-| WP-1.3 | Ticket model and evaluation | L | not started |
+| WP-1.3 | Ticket model and evaluation | L | done 2026-11-28, both parts in one session; PRF-01 measured the same day on an idle machine (5.7 ms at most against 50 ms). Two items decided by the owner; the other proposals of the package are open (requirements, section 3, "The ticket package"). On the synthetic market only: not verified live |
 | WP-1.4 | Probabilities, stage a | L | not started |
 | WP-1.5 | Option chain grid | L | not started |
 | WP-1.6 | Ticket and probability panels | M | not started |
@@ -473,13 +473,17 @@ added on 2026-11-27, when part 1 filled a session)
 **WP-1.3 Ticket model and evaluation** (L; split after the payoff functions)
 - *Read first:* product definition, 6.3 (ticket items); the mock-up logic in
   `docs/mockups/project/Main.dc.html` as a worked example of the rules, not as code to port.
-- *Build, part 1:* the ticket with option legs, stock legs and held legs with purchase price
-  and basis; payoff, breakevens, maximum profit and loss with the unlimited flags; the P/L
-  grid over price and date; what-if with one volatility shift or one per expiration.
-- *Build, part 2:* totals and Greeks; the Reg-T estimate; the strategy name; the limit price
-  rule (follows the mid, or entered and then the entry price); storage with the context
-  snapshot; save, load and list; the `ticket` topic; the shared selection across windows.
-- *Measure:* PRF-01.
+- *Build, part 1 (done 2026-11-28):* the ticket with option legs, stock legs and held legs with
+  purchase price and basis; payoff, breakevens, maximum profit and loss with the unlimited flags;
+  the P/L grid over price and date; what-if with one volatility shift or one per expiration.
+  All in `s3t.pricing.payoff`, on arrays.
+- *Build, part 2 (done 2026-11-28):* totals and Greeks; the Reg-T estimate (`s3t.pricing.margin`,
+  ported from `backtester` with its tests); the strategy name; the limit price rule (follows the
+  mid, or entered and then the entry price); storage with the context snapshot; save, load and
+  list; the `ticket` topic; the shared selection across windows (the `selection` topic). The
+  service is `s3t.analysis.tickets`; it takes the marks of the legs from the chain service.
+- *Measure (done 2026-11-28):* PRF-01, with the new `tools/timings.py grid`, on an idle machine
+  (`docs/measurements.md`).
 - *Closes:* PRC-08 to PRC-11, PRB-12, STO-05, API-07, WB-12 to WB-15 (backend part), PRF-01.
 
 **WP-1.4 Probabilities, stage a** (L; split after the platform mode)
@@ -853,7 +857,8 @@ Found but not planned into a package yet.
     - Reconnects with browsers open; the copy of the state file on a running day.
   - **For WP-1.3, before tickets are stored:** the state file is the same one whichever broker is
     chosen. Tickets of the synthetic market would lie among the real ones. A state file per source, or
-    a mark on what is stored.
+    a mark on what is stored. **Decided 2026-11-28 (owner): a mark on what is stored.** Each later
+    table of this kind (drawings, alerts) needs the same column.
   - **For WP-1.8:**
     - Futures in `quotes`: the broker interface needs a call that says what a symbol is.
     - One request per symbol at 2 a second: a list of 100 symbols that were not read before takes
@@ -1191,6 +1196,85 @@ Found but not planned into a package yet.
   - **The health record has `chain`;** the app shows nothing of it.
   - The backend's suite took 215 s under load (load average about 20; seen, not measured), the
     chain's tests about 60 s of it.
+
+- From WP-1.3 (2026-11-28):
+  - **Two items were decided by the owner on 2026-11-28:** a working ticket with saved copies, and a
+    mark of the data's source on every stored ticket. **The other proposals are open:** items 1 to
+    22 of requirements, section 3, "The ticket package". Those that differ from the mock-up or from
+    a requirement's wording: one basis per ticket (item 2, WB-15), prices per unit (item 3), a
+    signed limit (item 4), sizes that must match for a named strategy (item 14), the topic
+    `selection` added to API-05's list (item 19).
+  - **Changed from the plan of this package:**
+    - A grid is bounded in size (`[ticket] grid_values`, 120,000 values) and always computed on the
+      event loop. The plan had named the process pool for a grid too large for the loop.
+    - The margin model's pairing cache and its order rule are ported though nothing calls them:
+      the lifecycle tests run through them.
+  - **PRF-01 is measured** on an idle machine (`docs/measurements.md`). The bound on a grid's size
+    (120,000 values) was set from runs under load and is cautious: idle, 118,400 values took
+    12.0 ms at most against PRF-05's 50 ms. Raise it in `[ticket]` if a grid of more than 10 legs
+    at 200 by 60 is wanted.
+  - **Not verified.** Everything ran on the synthetic market. Not seen: a ticket on the live
+    broker or on real quotes; the Reg-T figures against the platform's buying power; payoff values
+    against OptionStrat (WP-1.9, WB-11); a leg that takes the surface's IV in a running backend
+    (tested with made-up values); an early close; a day's change with a ticket shown.
+  - **For WP-1.4 (probabilities):**
+    - `s3t.pricing.payoff.payoff` gives the breakevens and the P/L at zero: the profit windows
+      follow from them. `Payoff.exact` says whether the line at the first expiry is a model's.
+    - The legs' IV and its source are in `Evaluation.legs`; the expiration's smile is in
+      `ChainView.pricing(key).smile`.
+    - The ticket says that an option can be exercised early (PRC-10). The assignment flag with its
+      dollars (PRB-06) is to be added to the evaluation and to `ticket.proto`.
+    - POP and the other numbers belong in the `ticket` topic's message, beside the payoff.
+  - **For WP-1.6 (ticket panel):**
+    - An edit is `PUT /api/tickets/{id}` with the whole body and the revision it was made from. On
+      409 take the ticket of the topic and try again. Two legs of one contract are refused: the
+      editor adds their quantities, and a quantity of zero removes the leg.
+    - The limit goes signed, credit positive: the panel gives a typed number the side of the mid
+      at that moment. One-cent steps and the "MKT" control (limit unset) are the panel's.
+    - Prices are per unit; `units` and `per` are on the wire. The Greeks of a leg are per share,
+      those of the totals for the position.
+    - `european_formula` has to be shown where it matters (PRC-10), and the notes of the ticket.
+    - A name that is unset means the generated name, which is on the wire.
+    - The earnings and ex-dividend dates of an expiration are in the `chain` topic, not in the
+      `ticket` topic (WB-08).
+    - The working tickets of a symbol are listed by `GET /api/tickets?underlying=`; which of them
+      a window opens is the selection.
+  - **For WP-1.7 (payoff panel):**
+    - The grid's dates are evenly spaced instants from now to the first expiry; the table's date
+      columns come by interpolation, or from a second small grid. Values are dollars to the cent.
+    - `payoff.at_zero` and the two flags give the edge marks of WB-17. With `exact` false the
+      line at the first expiry is a model's and should say so.
+    - Today's line at today's price is the mid only for a leg with an own IV; with the broker's or
+      the surface's IV it differs a little.
+    - A grid of a ticket that has no value yet answers 503 with the reason.
+  - **For WP-1.8:** the `selection` topic and `/api/selection`. A selected ticket sets the symbol;
+    a symbol alone clears the ticket. The selection is per source of data.
+  - **For R4 (MCP):** `TicketService.evaluation(id)` waits up to 5 s for the first values of a
+    ticket that no window shows; `create` returns the id that the app can open (MCP-05).
+  - **For R5:** held legs come from the account then. The Reg-T estimate here is of the ticket's
+    legs alone, not of the account.
+  - **Not built, or known gaps:**
+    - No ticket on a futures product: it has no chain view. Futures options are margined by SPAN,
+      which the model does not cover.
+    - A leg whose expiration is no longer open has no values, and the ticket then has no payoff. A
+      saved copy keeps its snapshot. Nothing marks a working ticket as expired.
+    - Nothing deletes working tickets. They are small; a rule comes when their number matters.
+    - Every ticket of a replay carries `replay`, whatever the recording.
+    - A breakeven above 3 times the larger of spot and highest strike is not found for a ticket of
+      several expirations.
+    - The margin model takes 100 shares a unit; an adjusted root is not handled.
+    - A dividend counts as paid from the start of its ex-date in the grid (the day count of
+      `s3t.pricing.forward`).
+    - A stock leg's bid and ask are the underlying's quote; an index has none, so its natural
+      price is missing.
+    - A shown ticket is evaluated at every part of its chain views, up to twice a second while the
+      market moves: 0.6 to 1.0 ms each at the median (measured, `docs/measurements.md`).
+    - One test accepts either outcome: a grid of a ticket that nobody shows gets its values within
+      the wait, or says what is missing (`test_ticket_service.py`).
+  - **The health record has `tickets`;** the app shows nothing of it.
+  - The backend's suite has 1,474 tests and took 210 to 243 s under load (load average about 15;
+    seen, not measured); the tests of this package about 30 s of it. The browser suite passed once
+    in three browsers (51 tests, 2026-11-28); this package changed nothing that it looks at.
 
 ## 9. Starting a package in a fresh session
 

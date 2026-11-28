@@ -1,5 +1,5 @@
-"""The topics of the connection (API-05): ``status``, ``quotes`` and ``chain``. The others come
-with their packages: ``ticket``, ``candles``.
+"""The topics of the connection (API-05): ``status``, ``quotes``, ``chain``, ``ticket`` and
+``selection``. ``candles`` comes with its package.
 
 **status.** The whole state in every message. One goes out at once when something changed that a
 person would call a change, and otherwise every few seconds while the running figures move.
@@ -25,6 +25,14 @@ service (``s3t.analysis.chain``): a snapshot with every open expiration and the 
 windows, then what changed. A window that asks for more than a view may hold is refused as invalid
 (SUB-05). The service keeps the subscriptions of a closed view for the grace period (SUB-04).
 
+**ticket** (WP-1.3). A working ticket by its id, from the ticket service
+(``s3t.analysis.tickets``): the whole ticket with its evaluation in every message, when something
+of it changed. It is edited over REST; every subscriber of the ticket gets the edit. A ticket that
+is deleted ends its subscriptions.
+
+**selection** (WP-1.3, API-07). The symbol and the ticket that the windows follow: at once, and
+then when it is set. It needs no data, so it serves no feature.
+
 A topic asks the feed for what it shows, and for no longer than it shows it.
 """
 
@@ -33,10 +41,12 @@ import logging
 from collections.abc import Iterable, Mapping, Sequence
 
 from s3t.analysis.chain import Window, WindowRefused
+from s3t.analysis.tickets import TicketUnknown
 from s3t.api import status as wire
 from s3t.api.chain_rows import chain_message
 from s3t.api.channel import Emit, Topic, TopicRefused, Work
 from s3t.api.rows import ROW_EVENTS, changed_symbols, quote_rows
+from s3t.api.ticket_rows import selection_message, ticket_message
 from s3t.broker.interface import (
     BrokerError,
     BrokerUnavailable,
@@ -48,7 +58,7 @@ from s3t.broker.interface import (
 from s3t.market.state import Changes
 from s3t.subs.feed import Priority, Reader, Reduction
 from s3t.system.backend import Backend
-from s3t.system.features import CHAIN, QUOTES, Feature
+from s3t.system.features import CHAIN, QUOTES, TICKET, Feature
 from s3t.wire.v1.channel_pb2 import (
     NOTE_KIND_CUT,
     NOTE_KIND_UNKNOWN,
@@ -311,10 +321,52 @@ class ChainTopic:
             view.close()
 
 
+class TicketTopic:
+    feature: Feature | None = TICKET
+
+    def __init__(self, backend: Backend) -> None:
+        self._backend = backend
+
+    async def run(self, request: Subscribe, emit: Emit, name: str) -> None:
+        ticket_id = request.ticket.id
+        if not ticket_id or len(ticket_id) > LONGEST_KEY:
+            raise TopicRefused(REFUSAL_KIND_INVALID, "not the id of a ticket")
+        try:
+            view = await self._backend.tickets.open(ticket_id)
+        except TicketUnknown as e:
+            raise TopicRefused(REFUSAL_KIND_INVALID, str(e)) from None
+        try:
+            await view.ready()
+            while True:
+                # Every message is the whole ticket, so each one replaces the one before.
+                await emit(ServerMessage(snapshot=True, ticket=ticket_message(view.snapshot())))
+                await view.next()
+        except TicketUnknown as e:
+            raise TopicRefused(REFUSAL_KIND_INVALID, str(e)) from None
+        finally:
+            view.close()
+
+
+class SelectionTopic:
+    feature: Feature | None = None
+
+    def __init__(self, backend: Backend) -> None:
+        self._backend = backend
+
+    async def run(self, request: Subscribe, emit: Emit, name: str) -> None:
+        tickets = self._backend.tickets
+        number: int | None = None
+        while True:
+            number, selection = await tickets.selection_after(number)
+            await emit(ServerMessage(snapshot=True, selection=selection_message(selection)))
+
+
 def make_topics(backend: Backend) -> Mapping[str, Topic]:
     """By the name of their field in ``Subscribe``."""
     return {
         "status": StatusTopic(backend),
         "quotes": QuotesTopic(backend),
         "chain": ChainTopic(backend),
+        "ticket": TicketTopic(backend),
+        "selection": SelectionTopic(backend),
     }

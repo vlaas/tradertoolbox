@@ -18,7 +18,9 @@ whose forward moves in proportion to it. Each module says where it was taken fro
 
 Since WP-1.1: parity (the forward of an expiration from quotes), svi and ssvi (the smiles and
 their fits), surface (all expirations of an underlying in one call, the checks, the
-distribution at a date).
+distribution at a date). Since WP-1.2: chain (IV and spot Greeks of many contracts in one call),
+moves (the expected move). Since WP-1.3: payoff (a ticket's P/L over price and date, its payoff
+at the first expiry), margin (the Reg-T estimate). They are imported from their modules.
 """
 
 from s3t.pricing.black76 import (

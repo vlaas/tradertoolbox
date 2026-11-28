@@ -52,6 +52,10 @@ i9-10850K at 3.6 GHz, 10 cores and 20 threads, 64 GB, macOS 15.7 (recorded 2026-
 | 2026-11-28 | WP-1.2 | The same run: the call alone and a whole flush | The pricing core's call on 1,000 held contracts: median 5.9, p95 7.2, max 7.5 ms (50 runs). A whole flush with all 2,160 contracts due: median 13.7, p95 17.0, max 18.0 ms (50 runs). CPU equals wall | as above | Same run, after the 120 s, with the market still moving |
 | 2026-11-28 | WP-1.2 | The same run: what the views make, and the loop (PRF-05) | A view's part (480 to 600 rows; nearly every row changes with the spot): median 4.4, p95 6.7, max 8.7 ms; its wire message encoded: 2.1, 3.2, 5.3 ms. The wait of a batch from its receipt to its take by a reader of the feed: median 7.8, p95 13.7, max 18.0 ms (2,811 batches); no batch lost. **The longest step of the chain on the event loop is 18.0 ms**, against PRF-05's 50 ms. The lag of a 10 ms timer reached 209 ms: the synthetic market's own tick, timed in the same run at median 157, p95 167, max 202 ms a second with about 12,000 pairs, is the fake's work on the same loop and not the application's | as above | Same run. The parts are timed by wrapping the view's own method in the tool; the fake's tick by wrapping its `tick` |
 | 2026-11-28 | WP-1.2 | PRF-03 on a local recording: the chain on the windows that `rh-20261127` holds (SPY and SPX, 40 strikes of one expiration each, 160 options), replayed through the whole backend | At its own pace (10 minutes, 1,051 flushes with contracts due): contracts per flush median 80, p95 137, max 160; a flush median 4.1, p95 6.5, max 9.4 ms; a view's part median 0.3, max 1.0 ms; the lag of a 10 ms timer median 0.25, p95 1.4, max 20.0 ms; no batch lost. At 10 times its pace (131 flushes): a flush median 4.7, p95 9.1, max 10.4 ms; timer lag max 14.8 ms. **1,000 rows of real quotes** (the 160 contracts repeated) in one call: median 6.3, p95 7.1, max 7.3 ms, as on synthetic quotes. A whole flush of the 160: median 4.2 ms, most of it the fixed cost of a flush (the forwards of every expiration, the gathering) | 1.92, 4.18, 8.79 before; 1.48, 1.84, 4.80 after | `tools/timings.py chain rh-20261127 --config ../config/s3t.toml --speeds 1,10`, 15:06 to 15:18 local time. The replay's clock stands at the time of each batch, so the wait of a batch is 0 by construction and is not a figure. Without the DXLink decoding, as every replay |
+| 2026-11-28 | WP-1.3 | PRF-01: the P/L grid of a four-leg ticket, an iron condor of SPY, 200 prices by 60 dates (48,000 values), on the synthetic market while it moves | **By the service's call, the gathering of the legs' marks included: median 3.7, p95 5.0, max 5.7 ms** (200 runs), against the 50 ms allowed. Of it the pricing core's call alone: median 3.2, p95 4.2, max 4.8 ms. CPU time equals wall time to a hundredth of a millisecond: the grid is one core for that long | 1.51, 4.65, 9.35 before; 1.47, 3.72, 8.44 after. Idle by the 1-minute figure; the 5- and 15-minute ones still hold the owner's data jobs, which had ended | `tools/timings.py grid` (200 runs, 60 s), 18:44 local time; the fake's clock is Friday 2026-11-20, 10:00 New York. The backend's own composition on the fake broker, the ticket shown, its legs with own IVs |
+| 2026-11-28 | WP-1.3 | The same run: the same grid by its route | `POST /api/tickets/{id}/grid` through the guard, the answer made into JSON (86,533 bytes): median 5.8, p95 8.4, max 22.8 ms (200 runs). No network is in it | as above | Same run; the request goes to the application in the same process (ASGI), with a session |
+| 2026-11-28 | WP-1.3 | The same run: the largest grid a request may ask, against PRF-05's 50 ms on the event loop | 16 legs over two expirations, 200 prices by 37 dates (118,400 values; the bound is 120,000): median 8.3, p95 11.5, max 12.0 ms (40 runs); CPU equals wall. **Under load, not measurements** (three runs between 17:59 and 18:14, load average 15 to 17): the same 118,400 values took median 13.7, max 31.5 ms; 198,400 values median 32.1, p95 50.3, max 53.0 ms; 640,000 values median 84.3, max 120.6 ms. The loaded runs led to the bound | as above for the idle figures | Same tool. The loaded runs were made with `[ticket] grid_values` at 120,000, at 200,000, and before the bound existed |
+| 2026-11-28 | WP-1.3 | The same run: the evaluation of a shown ticket, made again when a quote of a leg changes, and the event loop (PRF-05) | An iron condor (one expiration): median 0.60, p95 1.2, max 1.3 ms (34 evaluations in 30 s). A calendar of SPX (two expirations, the payoff scanned): median 0.98, p95 1.3, max 1.4 ms (35). **The longest step of the ticket service on the event loop is 12.0 ms**, the largest grid. The lag of a 10 ms timer: while the grids ran median 2.1, p95 9.8, max 30 ms; beside the evaluations median 0.2, p95 1.1, max 45 and 143 ms. The larger lags are not the ticket's: no step of it is that long, and the synthetic market's own tick runs on the same loop (timed at WP-1.2) | as above | Same run. `TicketService.evaluate_timings` and `grid_timings` are the service's own clocks. The fake's tick was not timed in this run |
 
 WP-0.1 has no performance requirement and took no timings.
 
@@ -195,3 +199,24 @@ WP-1.2 (2026-11-28) measured PRF-03: the four rows above. What they are and are 
 - Eight runs of the tool on 2026-11-28 before these were made under load (load average 8 to 24)
   to see that it works and to find the cost of the views' parts. Their figures are in no
   document, except where the requirements say what they led to.
+
+WP-1.3 (2026-11-28) measured PRF-01: the four rows above. What they are and are not:
+
+- **PRF-01 is met on the synthetic market.** The grid of a four-leg ticket, 200 prices by 60
+  dates, took 5.7 ms at most against the 50 ms allowed; by its route with the answer as JSON
+  22.8 ms at most.
+- **PRF-05 holds for the ticket.** Its longest step on the event loop was 12.0 ms: the largest
+  grid a request may ask (118,400 values). An evaluation took 1.4 ms at most.
+- **The bound on a grid's size was set under load and is cautious.** Under a load average of 15,
+  198,400 values reached 53 ms, so the bound became 120,000. Idle, a value costs about 0.07 µs
+  (computed: 48,000 in 3.2 to 3.7 ms, 118,400 in 8.3 ms), so 200,000 values would take about
+  14 ms at the median (computed, not measured). The bound can be raised in `[ticket]` if a grid
+  of more legs is wanted.
+- **Headroom, computed from the measured CPU time:** a shown ticket is evaluated at most twice a
+  second; at 1.0 ms each that is 0.2% of one core.
+- **The first runs were made under load** (17:59 to 18:14 local time, load average 14 to 17, and
+  72 an hour before; seen with `uptime`). Their figures are in the third row only, marked. One of
+  them showed a timer lag of 1 s that was the tool's own loop, which did not yield between its
+  runs; it was corrected before the runs recorded here.
+- **Not in these figures:** the network and the browser (PRF-02, WP-1.7); a ticket on real quotes;
+  the fake's own tick, which is in the timer's lag and was not timed apart in this run.

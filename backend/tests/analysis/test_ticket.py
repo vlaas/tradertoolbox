@@ -1,0 +1,495 @@
+"""The ticket's record, its name and its evaluation from given marks (WP-1.3): PRC-08, PRC-09,
+PRC-10, PRC-11, PRB-12, WB-12 to WB-15. No backend: the service is in test_ticket_service.py."""
+
+import json
+import math
+from datetime import UTC, date, datetime
+
+import pytest
+
+from s3t.analysis.ticket import (
+    Body,
+    Context,
+    Expiry,
+    GridRequest,
+    Leg,
+    NotValued,
+    Quote,
+    Ticket,
+    TicketInvalid,
+    check,
+    check_grid,
+    date_label,
+    evaluate,
+    from_json,
+    generated_name,
+    grid,
+    snapshot,
+    strategy,
+    to_json,
+    units_of,
+)
+from s3t.pricing.black76 import black_price
+from s3t.pricing.margin import MarginConfig
+
+AT = datetime(2026, 11, 20, 15, 0, tzinfo=UTC)
+TODAY = date(2026, 11, 20)
+DEC, JAN = "SPY:2026-12-18", "SPY:2027-01-15"
+TASTY = MarginConfig.from_broker("tastytrade")
+RATE = 0.04
+TAU = {DEC: 28 / 365, JAN: 56 / 365}
+
+
+def opt(quantity: int, strike: float, right: str, key: str = DEC, **more) -> Leg:
+    return Leg(quantity, key, strike, right, **more)  # type: ignore[arg-type]
+
+
+def shares(quantity: int, **more) -> Leg:
+    return Leg(quantity, **more)
+
+
+def ticket(*legs: Leg, **more) -> Ticket:
+    return Ticket("a1b2c3d4e5f6", "SPY", 1, Body(tuple(legs), **more), AT, AT)
+
+
+def quote(bid: float, ask: float, iv: float = 0.2, delta: float = 0.3) -> Quote:
+    return Quote("X", 100.0, bid, ask, iv, "own", delta, 0.01, -0.05, 0.4, "own", False)
+
+
+def stock_quote(bid: float, ask: float) -> Quote:
+    return Quote("SPY", 1.0, bid, ask, math.nan, "none", 1.0, 0.0, 0.0, 0.0, "own", False)
+
+
+def expiry(key: str, *, spot: float = 100.0, index: bool = False, **more) -> Expiry:
+    tau = TAU[key]
+    facts = {
+        "key": key,
+        "expiration_date": date.fromisoformat(key.split(":")[1]),
+        "settlement": "pm",
+        "settles_at": AT,
+        "settled": False,
+        "forward": spot * math.exp(RATE * tau),
+        "tau": tau,
+        "df": math.exp(-RATE * tau),
+        "proportional": index,
+        "american": not index,
+    }
+    return Expiry(**{**facts, **more})
+
+
+def context(*quotes: Quote | None, spot: float = 100.0, kind: str = "etf", **expiries) -> Context:
+    made = {DEC: expiry(DEC, spot=spot, index=kind == "index")}
+    made[JAN] = expiry(JAN, spot=spot, index=kind == "index")
+    made.update({x.key: x for x in expiries.values()})
+    return Context(AT, TODAY, kind, spot, "quote", tuple(quotes), made)
+
+
+# ---------------------------------------------------------------------- the record
+
+
+def test_a_body_survives_its_stored_form() -> None:
+    body = Body(
+        (opt(-2, 95.0, "put"), shares(100, held=True, cost=98.4), opt(1, 105.0, "call", JAN)),
+        name="  my condor ",
+        limit=-1.25,
+        basis="now",
+    )
+    checked = check(body, 16)
+    assert checked.name == "my condor"
+    stored = json.loads(json.dumps(to_json(checked)))
+    assert from_json(stored) == checked
+    assert (
+        stored["v"] == 1 and "cost" not in stored["legs"][0] and "strike" not in stored["legs"][1]
+    )
+    with pytest.raises(TicketInvalid, match="another version"):
+        from_json({**stored, "v": 2})
+
+
+@pytest.mark.parametrize(
+    "body,why",
+    [
+        (Body((opt(0, 95.0, "put"),)), "not zero"),
+        (Body((opt(1001, 95.0, "put"),)), "at most 1000"),
+        (Body((opt(1, -5.0, "put"),)), "strike"),
+        (Body((opt(1, math.nan, "put"),)), "strike"),
+        (Body((opt(1, 95.0, "both"),)), "call or put"),
+        (Body((opt(1, 95.0, "put", "SPY"),)), "key of an expiration"),
+        (Body((opt(1, 95.0, "put", "SPY:someday"),)), "key of an expiration"),
+        (Body((Leg(100, None, 95.0, None),)), "no strike"),
+        (Body((opt(1, 95.0, "put", held=True),)), "purchase price"),
+        (Body((opt(1, 95.0, "put", cost=1.0),)), "only a held leg"),
+        (Body((opt(1, 95.0, "put"), opt(-2, 95.0, "put"))), "add their quantities"),
+        (Body((shares(100), shares(50))), "add their quantities"),
+        (Body((opt(1, 95.0, "put"),) * 1, name="   "), "name"),
+        (Body((), name="x" * 121), "name"),
+        (Body((), limit=math.inf), "limit"),
+        (Body((), basis="then"), "basis"),  # type: ignore[arg-type]
+        (Body((Leg(1.5, DEC, 95.0, "put"),)), "whole number"),  # type: ignore[arg-type]
+        (Body(tuple(opt(1, 90.0 + i, "put") for i in range(17))), "at most 16 legs"),
+    ],
+)
+def test_what_is_no_ticket(body: Body, why: str) -> None:
+    with pytest.raises(TicketInvalid, match=why):
+        check(body, 16)
+
+
+def test_a_held_and_a_new_leg_of_one_contract_are_two_legs() -> None:
+    body = Body((opt(-1, 95.0, "put", held=True, cost=2.0), opt(1, 95.0, "put")))
+    assert check(body, 16) == body
+
+
+# ---------------------------------------------------------------------- the name
+
+
+@pytest.mark.parametrize(
+    "legs,name",
+    [
+        ([], "Empty"),
+        ([shares(100)], "Long stock"),
+        ([shares(-100)], "Short stock"),
+        ([opt(1, 100, "call")], "Long call"),
+        ([opt(-3, 100, "call")], "Short call"),
+        ([opt(1, 100, "put")], "Long put"),
+        ([opt(-1, 100, "put")], "Short put"),
+        ([opt(-1, 95, "put"), opt(1, 90, "put")], "Put credit spread"),
+        ([opt(1, 95, "put"), opt(-1, 90, "put")], "Put debit spread"),
+        ([opt(-1, 105, "call"), opt(1, 110, "call")], "Call credit spread"),
+        ([opt(1, 105, "call"), opt(-1, 110, "call")], "Call debit spread"),
+        ([opt(-1, 100, "call"), opt(1, 100, "call", JAN)], "Calendar spread"),
+        ([opt(-1, 100, "put"), opt(1, 95, "put", JAN)], "Diagonal spread"),
+        ([opt(-1, 100, "put"), opt(-1, 100, "call")], "Short straddle"),
+        ([opt(2, 100, "put"), opt(2, 100, "call")], "Long straddle"),
+        ([opt(-1, 90, "put"), opt(-1, 110, "call")], "Short strangle"),
+        ([opt(1, 90, "put"), opt(1, 110, "call")], "Long strangle"),
+        ([opt(1, 95, "call"), opt(-2, 100, "call"), opt(1, 105, "call")], "Butterfly"),
+        ([opt(-1, 95, "put"), opt(2, 100, "put"), opt(-1, 105, "put")], "Butterfly"),
+        (
+            [opt(1, 85, "put"), opt(-1, 90, "put"), opt(-1, 110, "call"), opt(1, 115, "call")],
+            "Iron condor",
+        ),
+        (
+            [opt(2, 95, "put"), opt(-2, 100, "put"), opt(-2, 100, "call"), opt(2, 105, "call")],
+            "Iron butterfly",
+        ),
+        ([shares(100), opt(-1, 105, "call")], "Covered call"),
+        ([shares(200, held=True, cost=98.0), opt(-2, 105, "call")], "Covered call"),
+        ([shares(100), opt(1, 95, "put")], "Protective put"),
+        ([shares(100), opt(1, 95, "put"), opt(-1, 105, "call")], "Collar"),
+        # Sizes that do not match, and what has no name here.
+        ([opt(1, 100, "call"), opt(-2, 105, "call")], "Custom, 2 legs"),
+        ([opt(-1, 90, "put"), opt(-2, 110, "call")], "Custom, 2 legs"),
+        ([shares(150), opt(-1, 105, "call")], "Custom, 2 legs"),
+        ([shares(-100), opt(-1, 95, "put")], "Custom, 2 legs"),
+        ([opt(-1, 85, "put"), opt(1, 90, "put"), opt(1, 110, "call"), opt(-1, 115, "call")],
+         "Custom, 4 legs"),
+        ([opt(1, 85, "put"), opt(-1, 100, "put"), opt(-1, 95, "call"), opt(1, 115, "call")],
+         "Custom, 4 legs"),
+        ([opt(-1, 90, "put"), opt(-1, 105, "call"), opt(1, 110, "call")], "Custom, 3 legs"),
+        ([opt(-1, 90, "put"), opt(-1, 110, "call", JAN)], "Custom, 2 legs"),
+    ],
+)  # fmt: skip
+def test_the_strategy(legs: list[Leg], name: str) -> None:
+    assert strategy(legs) == name
+    assert strategy(list(reversed(legs))) == name
+
+
+def test_a_held_leg_and_its_closing_leg_are_no_structure() -> None:
+    """A held short put and a new long one of the same contract cancel; the name is of the rest."""
+    legs = [opt(-1, 95, "put", held=True, cost=2.0), opt(1, 95, "put"), opt(-1, 90, "put")]
+    assert strategy(legs) == "Short put"
+
+
+def test_the_generated_name() -> None:
+    assert generated_name("SPY", [], TODAY) == "New ticket"
+    assert generated_name("SPY", [shares(100)], TODAY) == "Long stock SPY"
+    condor = [opt(1, 85, "put"), opt(-1, 90, "put"), opt(-1, 110, "call"), opt(1, 115, "call")]
+    assert generated_name("SPY", condor, TODAY) == "Iron condor SPY 18 Dec"
+    calendar = [opt(-1, 100, "call"), opt(1, 100, "call", JAN)]
+    assert generated_name("SPY", calendar, TODAY) == "Calendar spread SPY 18 Dec / 15 Jan 27"
+    assert date_label(date(2026, 12, 4), TODAY) == "4 Dec"
+    assert date_label(date(2027, 1, 15), date(2027, 1, 2)) == "15 Jan"
+
+
+# ---------------------------------------------------------------------- prices and the limit
+
+CONDOR = (opt(1, 85, "put"), opt(-1, 90, "put"), opt(-1, 110, "call"), opt(1, 115, "call"))
+CONDOR_QUOTES = (quote(0.38, 0.42), quote(0.98, 1.02), quote(1.08, 1.12), quote(0.48, 0.52))
+
+
+@pytest.mark.parametrize(
+    "legs,units,per",
+    [
+        (CONDOR, 1, 100.0),
+        (tuple(Leg(2 * leg.quantity, *leg.contract) for leg in CONDOR), 2, 200.0),  # type: ignore[misc]
+        ((opt(1, 100, "call"), opt(-2, 105, "call")), 1, 100.0),
+        ((opt(4, 100, "call"), opt(-6, 105, "call")), 2, 200.0),
+        ((shares(200), opt(-2, 105, "call")), 2, 200.0),
+        ((shares(150), opt(-1, 105, "call")), 1, 100.0),
+        ((shares(300), opt(-2, 105, "call")), 1, 100.0),
+        ((shares(50),), 1, 50.0),
+        ((shares(-300),), 1, 300.0),
+        ((shares(100, held=True, cost=90.0), opt(-3, 105, "call")), 3, 300.0),
+        ((opt(-3, 105, "call", held=True, cost=1.0),), 1, 100.0),
+        ((), 1, 100.0),
+    ],
+)
+def test_the_units_of_the_new_legs(legs: tuple[Leg, ...], units: int, per: float) -> None:
+    assert units_of(legs) == (units, per)
+
+
+def test_an_iron_condor_at_its_mid() -> None:
+    found = evaluate(ticket(*CONDOR), context(*CONDOR_QUOTES), TASTY)
+    t = found.totals
+    assert (t.units, t.per) == (1, 100.0)
+    assert t.mid == pytest.approx(1.20)  # 1.00 + 1.10 - 0.40 - 0.50, a credit
+    # Sold at the bids, bought at the asks: 0.98 + 1.08 - 0.42 - 0.52.
+    assert t.natural == pytest.approx(1.12)
+    assert t.limit == pytest.approx(1.20) and not t.limit_entered
+    assert t.pnl == pytest.approx(0.0)
+    assert found.strategy == "Iron condor"
+    assert found.generated_name == "Iron condor SPY 18 Dec"
+    p = found.payoff
+    assert p is not None and p.exact and p.horizon == DEC
+    assert p.max_profit == pytest.approx(120.0) and p.max_loss == pytest.approx(-380.0)
+    assert p.breakevens == pytest.approx((88.80, 111.20))
+    assert not p.profit_unlimited and not p.loss_unlimited
+    # Out of the money everywhere: all of the 1.20 is extrinsic value, sold.
+    assert t.extrinsic == pytest.approx(120.0)
+    # Greeks of the position: each leg's, by 100 and its quantity.
+    assert t.delta == pytest.approx(0.0) and t.theta == pytest.approx(0.0)
+    # Reg-T: the wider wing, 5 wide, less nothing; the effect is that less the credit.
+    assert found.margin.requirement == pytest.approx(500.0)
+    assert found.margin.effect == pytest.approx(380.0)
+    assert found.margin.method == "Reg-T estimate, tastytrade rules"
+    assert found.european_formula  # SPY's options are American (PRC-10)
+
+
+def test_two_condors_are_quoted_as_one() -> None:
+    legs = tuple(Leg(2 * leg.quantity, *leg.contract) for leg in CONDOR)  # type: ignore[misc]
+    found = evaluate(ticket(*legs), context(*CONDOR_QUOTES), TASTY)
+    t = found.totals
+    assert (t.units, t.per) == (2, 200.0)
+    assert t.mid == pytest.approx(1.20) and t.natural == pytest.approx(1.12)
+    assert found.payoff is not None and found.payoff.max_profit == pytest.approx(240.0)
+    assert found.margin.requirement == pytest.approx(1000.0)
+    assert found.margin.effect == pytest.approx(760.0)
+
+
+def test_an_entered_limit_is_the_entry_price() -> None:
+    """WB-12: at 1.00 in place of the mid of 1.20 every figure moves by 20 dollars."""
+    found = evaluate(ticket(*CONDOR, limit=1.00), context(*CONDOR_QUOTES), TASTY)
+    t, p = found.totals, found.payoff
+    assert t.limit == pytest.approx(1.00) and t.limit_entered and t.mid == pytest.approx(1.20)
+    assert t.pnl == pytest.approx(-20.0)
+    assert p is not None
+    assert p.max_profit == pytest.approx(100.0) and p.max_loss == pytest.approx(-400.0)
+    assert p.breakevens == pytest.approx((89.0, 111.0))
+    assert found.margin.effect == pytest.approx(400.0)
+
+
+def test_a_limit_keeps_its_side() -> None:
+    """A debit of 0.10 stays a debit when the mid has turned into a credit."""
+    legs = (opt(1, 100, "call"), opt(-1, 100, "call", JAN))
+    quotes = (quote(2.00, 2.04), quote(2.10, 2.14))
+    found = evaluate(ticket(*legs, limit=-0.10), context(*quotes), TASTY)
+    assert found.totals.mid == pytest.approx(0.10)
+    assert found.totals.limit == pytest.approx(-0.10) and found.totals.limit_entered
+    assert found.totals.pnl == pytest.approx(-20.0)
+
+
+def test_stock_and_a_held_leg() -> None:
+    """200 held shares bought at 98.40 and two new 105 calls sold (WB-13 to WB-15)."""
+    legs = (shares(200, held=True, cost=98.40), opt(-2, 105.0, "call"))
+    quotes = (stock_quote(99.99, 100.01), quote(1.48, 1.52, delta=0.25))
+    found = evaluate(ticket(*legs), context(*quotes), TASTY)
+    t = found.totals
+    # Net, natural and limit are of the new legs: the two calls.
+    assert (t.units, t.per) == (2, 200.0)
+    assert t.mid == pytest.approx(1.50) and t.natural == pytest.approx(1.48)
+    # From the purchase price: 200 * (100 - 98.40).
+    assert t.pnl == pytest.approx(320.0)
+    assert found.legs[0].entry == 98.40 and found.legs[0].mid == 100.0
+    assert t.delta == pytest.approx(200 * 1.0 - 2 * 100 * 0.25)
+    p = found.payoff
+    assert p is not None and p.exact
+    assert p.max_profit == pytest.approx(200 * (105 - 98.40) + 300.0)
+    assert p.breakevens == pytest.approx((98.40 - 1.50,))
+    assert found.strategy == "Covered call"
+    # From now: the shares count from 100.00.
+    now = evaluate(ticket(*legs, basis="now"), context(*quotes), TASTY)
+    assert now.totals.pnl == pytest.approx(0.0) and now.legs[0].entry == 100.0
+    assert now.payoff is not None and now.payoff.breakevens == pytest.approx((98.50,))
+    # Reg-T, tastytrade's rule: 50% of the shares, nothing for the calls they cover. The new
+    # calls take no buying power: the requirement stays, and they bring 300.
+    assert found.margin.requirement == pytest.approx(0.5 * 100.0 * 200)
+    assert found.margin.effect == pytest.approx(-300.0)
+
+
+def test_new_stock() -> None:
+    found = evaluate(ticket(shares(100)), context(stock_quote(99.98, 100.02)), TASTY)
+    t = found.totals
+    assert (t.units, t.per) == (1, 100.0)
+    assert t.mid == pytest.approx(-100.0) and t.natural == pytest.approx(-100.02)
+    assert found.payoff is not None and found.payoff.profit_unlimited
+    assert found.payoff.horizon is None and found.payoff.breakevens == pytest.approx((100.0,))
+    assert found.margin.requirement == pytest.approx(5000.0)
+    assert found.margin.effect == pytest.approx(5000.0)  # half of the price
+    assert not found.european_formula
+
+
+def test_a_short_put_takes_its_naked_requirement() -> None:
+    # (mark + max(20% * 100 - 5, 10% * 95)) * 100 = (2.00 + 15) * 100; the credit comes off.
+    found = evaluate(ticket(opt(-1, 95, "put")), context(quote(1.98, 2.02)), TASTY)
+    assert found.margin.requirement == pytest.approx(1700.0)
+    assert found.margin.effect == pytest.approx(1500.0)
+    index = evaluate(ticket(opt(-1, 95, "put")), context(quote(1.98, 2.02), kind="index"), TASTY)
+    assert index.margin.requirement == pytest.approx((2.00 + 15 - 5) * 100)  # 15% of an index
+    assert not index.european_formula
+
+
+def test_a_long_option_costs_its_debit() -> None:
+    found = evaluate(ticket(opt(1, 105, "call")), context(quote(1.48, 1.52)), TASTY)
+    assert found.margin.requirement == 0.0 and found.margin.effect == pytest.approx(150.0)
+    assert found.totals.mid == pytest.approx(-1.50)
+
+
+def test_what_is_missing_is_said_and_not_made_up() -> None:
+    quotes = (quote(0.38, 0.42), None, quote(1.08, 1.12), quote(0.0, 0.52))
+    found = evaluate(ticket(*CONDOR), context(*quotes), TASTY)
+    assert math.isnan(found.totals.mid) and math.isnan(found.totals.pnl)
+    assert found.legs[1].note == "no data" and math.isnan(found.legs[3].mid)
+    assert found.payoff is None
+    assert any("payoff: no price for the 90 put" in n for n in found.notes)
+    assert math.isnan(found.margin.requirement) and found.margin.note == "no price for the 90 put"
+    empty = evaluate(ticket(), context(), TASTY)
+    assert empty.payoff is None and empty.strategy == "Empty" and math.isnan(empty.totals.mid)
+    assert empty.margin.requirement == 0.0 and empty.margin.effect == 0.0
+
+
+def test_a_settled_leg_is_left_out_of_the_payoff() -> None:
+    legs = (opt(-1, 100, "call"), opt(1, 100, "call", JAN))
+    quotes = (quote(0.0, 0.0), quote(3.00, 3.10))
+    over = expiry(DEC, settled=True, tau=math.nan, df=math.nan, forward=math.nan)
+    found = evaluate(ticket(*legs), context(*quotes, dec=over), TASTY)
+    p = found.payoff
+    assert p is not None and p.horizon == JAN and p.exact and p.profit_unlimited
+    assert "payoff: 1 settled legs are left out" in found.notes
+
+
+# ---------------------------------------------------------------------- several expirations
+
+
+def test_a_calendar_needs_the_model_and_says_so() -> None:
+    legs = (opt(-1, 100, "call"), opt(1, 100, "call", JAN))
+    quotes = (quote(2.00, 2.04, iv=0.18), quote(3.00, 3.10, iv=0.20))
+    found = evaluate(ticket(*legs), context(*quotes, kind="index"), TASTY)
+    p = found.payoff
+    assert p is not None and not p.exact and p.horizon == DEC
+    assert len(p.breakevens) == 2 and p.breakevens[0] < 100 < p.breakevens[1]
+    assert p.max_loss < 0 < p.max_profit
+    # Reg-T: the later long covers the short of the same strike.
+    assert found.margin.requirement == 0.0
+    # Without the later leg's IV the payoff is not shown.
+    blind = (quotes[0], quote(3.00, 3.10, iv=math.nan))
+    found = evaluate(ticket(*legs), context(*blind, kind="index"), TASTY)
+    assert found.payoff is None and any("no IV for the 100 call" in n for n in found.notes)
+
+
+# ---------------------------------------------------------------------- the grid (PRC-09, PRB-12)
+
+
+def test_the_grid() -> None:
+    made = ticket(*CONDOR, limit=1.00)
+    market = context(*CONDOR_QUOTES)
+    found = grid(made, market, GridRequest(low=70.0, high=130.0, prices=200, dates=60))
+    assert len(found.prices) == 200 and len(found.instants) == 60 and len(found.values) == 60
+    assert all(len(row) == 200 for row in found.values)
+    assert found.prices[0] == 70.0 and found.prices[-1] == 130.0
+    assert found.instants[0] == AT and found.horizon == DEC
+    assert (found.instants[-1] - AT).total_seconds() == pytest.approx(28 * 86400, abs=1e-3)
+    # The last row is the payoff's line with the limit: at most 100, at worst -400.
+    assert max(found.values[-1]) == pytest.approx(100.0, abs=1e-9)
+    assert min(found.values[-1]) == pytest.approx(-400.0, abs=1e-9)
+    # Today at 100: each contract at its IV on its forward, less its mid, less the limit's 20.
+    x = market.expiries[DEC]
+    worth = [
+        float(black_price(x.forward, k, x.tau, x.df, 0.2, c))
+        for k, c in ((85, False), (90, False), (110, True), (115, True))
+    ]
+    mids = [0.40, 1.00, 1.10, 0.50]
+    signs = [1, -1, -1, 1]
+    want = -20.0 + sum(100 * s * (w - m) for s, w, m in zip(signs, worth, mids, strict=True))
+    one = grid(made, market, GridRequest(low=100.0, high=101.0, prices=2, dates=1))
+    assert one.values[0][0] == round(want, 2)  # to the cent
+
+
+def test_a_shift_for_all_and_one_per_expiration() -> None:
+    legs = (opt(-1, 100, "call"), opt(1, 100, "call", JAN))
+    made = ticket(*legs)
+    market = context(quote(2.00, 2.04, iv=0.18), quote(3.00, 3.10, iv=0.20), kind="index")
+
+    def now(**shifts) -> float:
+        return grid(made, market, GridRequest(100.0, 101.0, 2, 1, **shifts)).values[0][0]
+
+    base = now()
+    assert now(shift=2.0) > base  # the later leg has more vega
+    assert now(shifts={JAN: 2.0}) > now(shift=2.0)  # only the long leg rises
+    assert now(shifts={DEC: 2.0}) < base  # only the short leg rises
+    assert now(shift=2.0, shifts={DEC: 2.0, JAN: 2.0}) == pytest.approx(now(shift=2.0))
+
+
+def test_a_grid_of_stock_alone_has_one_date() -> None:
+    found = grid(
+        ticket(shares(100, held=True, cost=90.0)),
+        context(stock_quote(99.99, 100.01)),
+        GridRequest(80.0, 120.0, 3, 60),
+    )
+    assert found.instants == [AT] and found.horizon is None
+    assert found.values == [[-1000.0, 1000.0, 3000.0]]
+
+
+def test_a_grid_that_cannot_be_valued_says_why() -> None:
+    legs = (opt(-1, 100, "call"),)
+    with pytest.raises(NotValued, match="no IV for the 100 call"):
+        grid(ticket(*legs), context(quote(2.0, 2.1, iv=math.nan)), GridRequest(90.0, 110.0))
+    with pytest.raises(NotValued, match="no price of the underlying"):
+        grid(ticket(*legs), context(quote(2.0, 2.1), spot=math.nan), GridRequest(90.0, 110.0))
+    with pytest.raises(NotValued, match="no leg is left"):
+        grid(ticket(), context(), GridRequest(90.0, 110.0))
+    with pytest.raises(NotValued, match="no open expiration"):
+        gone = opt(-1, 100, "call", "SPY:2026-11-13")
+        grid(ticket(gone), context(quote(2.0, 2.1)), GridRequest(90.0, 110.0))
+
+
+@pytest.mark.parametrize(
+    "request_,why",
+    [
+        (GridRequest(110.0, 90.0), "rises"),
+        (GridRequest(-1.0, 90.0), "rises"),
+        (GridRequest(math.nan, 90.0), "two numbers"),
+        (GridRequest(90.0, 110.0, prices=401), "2 to 400 prices"),
+        (GridRequest(90.0, 110.0, prices=1), "2 to 400 prices"),
+        (GridRequest(90.0, 110.0, dates=0), "1 to 100 dates"),
+        (GridRequest(90.0, 110.0, shift=101.0), "volatility points"),
+        (GridRequest(90.0, 110.0, shifts={DEC: math.inf}), "volatility points"),
+    ],
+)
+def test_a_grid_request_out_of_bounds(request_: GridRequest, why: str) -> None:
+    with pytest.raises(TicketInvalid, match=why):
+        check_grid(request_, 400, 100)
+
+
+# ---------------------------------------------------------------------- the snapshot (STO-05)
+
+
+def test_the_context_snapshot_is_json_without_gaps_made_up() -> None:
+    quotes = (quote(0.38, 0.42), None, quote(1.08, 1.12), quote(0.48, 0.52))
+    market = context(*quotes)
+    found = snapshot(evaluate(ticket(*CONDOR), market, TASTY), market)
+    text = json.dumps(found, allow_nan=False)  # no NaN gets into the state file
+    back = json.loads(text)
+    assert back["spot"] == 100.0 and back["at_us"] == 1795186800000000
+    assert [leg["bid"] for leg in back["legs"]] == [0.38, None, 1.08, 0.48]
+    assert back["legs"][0]["iv"] == 0.2 and back["legs"][0]["delta"] == 0.3
+    assert back["totals"]["mid"] is None and back["totals"]["breakevens"] == []
+    assert {x["key"] for x in back["expirations"]} == {DEC, JAN}

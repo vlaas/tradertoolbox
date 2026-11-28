@@ -1,6 +1,6 @@
 """The state of everything (SEC-08): the broker connection, the stream, the use of the
-subscriptions, the stores, the reference data in use, the memory of the process, the process pool
-and the surfaces that are watched.
+subscriptions, the stores, the reference data in use, the memory of the process, the process pool,
+the surfaces that are watched, the chain's views and the tickets that are shown.
 
 The records are the ones the parts give out about themselves, so there is no second definition of
 them. Only the use of the subscriptions is written anew, with the names of the classes in place of
@@ -17,6 +17,7 @@ from pydantic import BaseModel
 from s3t import __version__
 from s3t.analysis.chain import ChainStatus
 from s3t.analysis.surface import SurfaceStatus
+from s3t.analysis.tickets import TicketStatus
 from s3t.broker.interface import DataSource, RestStatus, StreamStatus
 from s3t.market.state import MarketStatus
 from s3t.refdata.calendar import CalendarStatus
@@ -108,6 +109,8 @@ class Health(BaseModel):
     """The underlyings whose surface is watched, and their fits (PRC-06)."""
     chain: ChainStatus
     """The chain's views, their contracts and the time of the flush (MKT-04, PRF-03)."""
+    tickets: TicketStatus
+    """The tickets that are shown, and the time of an evaluation and of a grid (PRF-01)."""
 
 
 def redacted[T](record: T) -> T:
@@ -198,4 +201,5 @@ async def health(backend: "Backend") -> Health:
         pool=backend.pool.status(),
         surface=backend.surface.status(),
         chain=backend.chain.status(),
+        tickets=backend.tickets.status(),
     )

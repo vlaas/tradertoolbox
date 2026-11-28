@@ -14,6 +14,7 @@ import pytest
 PRICING = Path(__file__).resolve().parents[2] / "src" / "s3t" / "pricing"
 
 ALLOWED_IMPORTS = {
+    "collections",  # since WP-1.3: Counter in the ported margin model, inside its functions
     "collections.abc",
     "dataclasses",
     "datetime",
@@ -66,6 +67,7 @@ def test_the_package_is_found():
     names = {p.stem for p in MODULES}
     assert {"bsm", "black76", "escrowed", "forward", "clocks", "rates"} <= names
     assert {"parity", "svi", "ssvi", "surface", "carry"} <= names  # WP-1.1
+    assert {"payoff", "margin"} <= names  # WP-1.3
 
 
 @pytest.mark.parametrize("path", MODULES, ids=lambda p: p.name)
@@ -113,4 +115,5 @@ def test_source_headers_name_the_origin():
         "ssvi.py",
         "surface.py",
         "moves.py",  # WP-1.2, from backtester
+        "margin.py",  # WP-1.3, from backtester
     }

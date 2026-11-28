@@ -48,8 +48,11 @@ class Feature:
 QUOTES = Feature("quotes", "Live quotes", (Tier.T1,), "unavailable")
 CHAIN = Feature("chain", "Option chain", (Tier.T1,), "unavailable")
 """The ``chain`` topic and the bulk route of an expiration (WP-1.2)."""
+TICKET = Feature("ticket", "Tickets", (Tier.T1,), "unavailable")
+"""The ``ticket`` topic and the routes of the tickets (WP-1.3). The selection is no feature: it
+is a state of the application and needs no data."""
 
-FEATURES: tuple[Feature, ...] = (QUOTES, CHAIN)
+FEATURES: tuple[Feature, ...] = (QUOTES, CHAIN, TICKET)
 
 
 class TierReport(BaseModel):

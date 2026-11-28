@@ -155,3 +155,15 @@ state_file = "../data/state.sqlite"
 # most_strikes = 120
 # Windows of one view at most.
 # most_windows = 8
+
+[ticket]
+# Optional. The tickets.
+# Legs of one ticket at most, stock legs included.
+# most_legs = 16
+# Prices and dates of one P/L grid at most, and its values: legs by prices by dates. The grid is
+# computed on the event loop; the last bound keeps that short.
+# grid_prices = 400
+# grid_dates = 100
+# grid_values = 120000
+# The broker whose Reg-T rules the buying-power estimate follows: "tastytrade" or "ibkr".
+# margin = "tastytrade"

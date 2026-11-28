@@ -1,6 +1,7 @@
 from s3t.wire.v1 import chain_pb2 as _chain_pb2
 from s3t.wire.v1 import market_pb2 as _market_pb2
 from s3t.wire.v1 import status_pb2 as _status_pb2
+from s3t.wire.v1 import ticket_pb2 as _ticket_pb2
 from google.protobuf.internal import containers as _containers
 from google.protobuf.internal import enum_type_wrapper as _enum_type_wrapper
 from google.protobuf import descriptor as _descriptor
@@ -56,16 +57,20 @@ class ClientMessage(_message.Message):
     def __init__(self, subscribe: _Optional[_Union[Subscribe, _Mapping]] = ..., unsubscribe: _Optional[_Union[Unsubscribe, _Mapping]] = ...) -> None: ...
 
 class Subscribe(_message.Message):
-    __slots__ = ("id", "status", "quotes", "chain")
+    __slots__ = ("id", "status", "quotes", "chain", "ticket", "selection")
     ID_FIELD_NUMBER: _ClassVar[int]
     STATUS_FIELD_NUMBER: _ClassVar[int]
     QUOTES_FIELD_NUMBER: _ClassVar[int]
     CHAIN_FIELD_NUMBER: _ClassVar[int]
+    TICKET_FIELD_NUMBER: _ClassVar[int]
+    SELECTION_FIELD_NUMBER: _ClassVar[int]
     id: int
     status: StatusTopic
     quotes: QuotesTopic
     chain: ChainTopic
-    def __init__(self, id: _Optional[int] = ..., status: _Optional[_Union[StatusTopic, _Mapping]] = ..., quotes: _Optional[_Union[QuotesTopic, _Mapping]] = ..., chain: _Optional[_Union[ChainTopic, _Mapping]] = ...) -> None: ...
+    ticket: TicketTopic
+    selection: SelectionTopic
+    def __init__(self, id: _Optional[int] = ..., status: _Optional[_Union[StatusTopic, _Mapping]] = ..., quotes: _Optional[_Union[QuotesTopic, _Mapping]] = ..., chain: _Optional[_Union[ChainTopic, _Mapping]] = ..., ticket: _Optional[_Union[TicketTopic, _Mapping]] = ..., selection: _Optional[_Union[SelectionTopic, _Mapping]] = ...) -> None: ...
 
 class Unsubscribe(_message.Message):
     __slots__ = ("id",)
@@ -101,8 +106,18 @@ class ChainWindow(_message.Message):
     high: float
     def __init__(self, expiration: _Optional[str] = ..., low: _Optional[float] = ..., high: _Optional[float] = ...) -> None: ...
 
+class TicketTopic(_message.Message):
+    __slots__ = ("id",)
+    ID_FIELD_NUMBER: _ClassVar[int]
+    id: str
+    def __init__(self, id: _Optional[str] = ...) -> None: ...
+
+class SelectionTopic(_message.Message):
+    __slots__ = ()
+    def __init__(self) -> None: ...
+
 class ServerMessage(_message.Message):
-    __slots__ = ("id", "snapshot", "status", "quotes", "refused", "heartbeat", "bye", "chain")
+    __slots__ = ("id", "snapshot", "status", "quotes", "refused", "heartbeat", "bye", "chain", "ticket", "selection")
     ID_FIELD_NUMBER: _ClassVar[int]
     SNAPSHOT_FIELD_NUMBER: _ClassVar[int]
     STATUS_FIELD_NUMBER: _ClassVar[int]
@@ -111,6 +126,8 @@ class ServerMessage(_message.Message):
     HEARTBEAT_FIELD_NUMBER: _ClassVar[int]
     BYE_FIELD_NUMBER: _ClassVar[int]
     CHAIN_FIELD_NUMBER: _ClassVar[int]
+    TICKET_FIELD_NUMBER: _ClassVar[int]
+    SELECTION_FIELD_NUMBER: _ClassVar[int]
     id: int
     snapshot: bool
     status: _status_pb2.Status
@@ -119,7 +136,9 @@ class ServerMessage(_message.Message):
     heartbeat: Heartbeat
     bye: Bye
     chain: Chain
-    def __init__(self, id: _Optional[int] = ..., snapshot: _Optional[bool] = ..., status: _Optional[_Union[_status_pb2.Status, _Mapping]] = ..., quotes: _Optional[_Union[Quotes, _Mapping]] = ..., refused: _Optional[_Union[Refused, _Mapping]] = ..., heartbeat: _Optional[_Union[Heartbeat, _Mapping]] = ..., bye: _Optional[_Union[Bye, _Mapping]] = ..., chain: _Optional[_Union[Chain, _Mapping]] = ...) -> None: ...
+    ticket: _ticket_pb2.Ticket
+    selection: _ticket_pb2.Selection
+    def __init__(self, id: _Optional[int] = ..., snapshot: _Optional[bool] = ..., status: _Optional[_Union[_status_pb2.Status, _Mapping]] = ..., quotes: _Optional[_Union[Quotes, _Mapping]] = ..., refused: _Optional[_Union[Refused, _Mapping]] = ..., heartbeat: _Optional[_Union[Heartbeat, _Mapping]] = ..., bye: _Optional[_Union[Bye, _Mapping]] = ..., chain: _Optional[_Union[Chain, _Mapping]] = ..., ticket: _Optional[_Union[_ticket_pb2.Ticket, _Mapping]] = ..., selection: _Optional[_Union[_ticket_pb2.Selection, _Mapping]] = ...) -> None: ...
 
 class Quotes(_message.Message):
     __slots__ = ("rows", "notes")

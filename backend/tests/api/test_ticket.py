@@ -1,0 +1,361 @@
+"""The tickets over the API (WP-1.3): the routes of the working tickets and the saved copies
+(STO-05, WB-09), the ``ticket`` topic, the grid (PRC-09) and the selection that several windows
+follow (API-07), on the fake broker."""
+
+import asyncio
+import math
+from collections.abc import Callable
+from typing import Any
+
+import pytest
+
+from s3t.wire.v1 import channel_pb2 as pb
+from s3t.wire.v1 import ticket_pb2 as wire
+from s3t.wire.v1.chain_pb2 import GREEKS_SOURCE_OWN
+
+from .conftest import ASOF, ApiRig, Socket
+
+pytestmark = pytest.mark.anyio
+
+NY_DAY = ASOF.date()
+
+
+async def call(rig: ApiRig, work: Any) -> Any:
+    """Await something that waits on the clock: a read from the broker, a wait for values."""
+    task = asyncio.ensure_future(work)
+    for _ in range(400):
+        if task.done():
+            return task.result()
+        await rig.pass_time(0.5)
+    task.cancel()
+    raise AssertionError("it did not come in time")
+
+
+async def near(rig: ApiRig, symbol: str, days: int, *offsets: int) -> tuple[str, list[float]]:
+    """The key of the first expiration that far ahead and its strikes at these steps from the
+    money."""
+    chain = await call(rig, rig.backend.instruments.chain(symbol))
+    e = next(e for e in chain.expirations if (e.expiration_date - NY_DAY).days >= days)
+    spot = rig.fake.dxlink.ticks.price(symbol, rig.backend.market.now())
+    assert spot is not None
+    at = min(range(len(e.strikes)), key=lambda i: abs(e.strikes[i] - spot))
+    return f"{e.root}:{e.expiration_date.isoformat()}", [e.strikes[at + o] for o in offsets]
+
+
+def leg(quantity: int, key: str, strike: float, right: str, **more: Any) -> dict[str, Any]:
+    return {"quantity": quantity, "expiration": key, "strike": strike, "right": right, **more}
+
+
+async def condor(rig: ApiRig) -> tuple[str, list[dict[str, Any]]]:
+    key, (p1, p2, c1, c2) = await near(rig, "SPY", 20, -6, -4, 4, 6)
+    legs = [leg(1, key, p1, "put"), leg(-1, key, p2, "put")]
+    return key, legs + [leg(-1, key, c1, "call"), leg(1, key, c2, "call")]
+
+
+async def create(rig: ApiRig, underlying: str, legs: list[dict[str, Any]], **more: Any) -> dict:
+    body = {"underlying": underlying, "body": {"legs": legs, **more}}
+    answer = await rig.http.post("/api/tickets", json=body)
+    assert answer.status_code == 201, answer.text
+    return answer.json()
+
+
+async def last(
+    rig: ApiRig, socket: Socket, number: int, done: Callable[[wire.Ticket], bool]
+) -> wire.Ticket:
+    """Let time pass until the latest message of a ticket subscription makes ``done`` true."""
+    for _ in range(240):
+        messages = socket.of(number)
+        if messages and messages[-1].WhichOneof("body") == "ticket" and done(messages[-1].ticket):
+            return messages[-1].ticket
+        await rig.pass_time(0.5)
+    raise AssertionError(f"it did not come in time: {socket.of(number)[-1:]}")
+
+
+def valued(ticket: wire.Ticket) -> bool:
+    return ticket.HasField("payoff") and all(m.HasField("mid") for m in ticket.leg)
+
+
+# ---------------------------------------------------------------------- the routes
+
+
+async def test_a_ticket_over_rest(rig: ApiRig) -> None:
+    await rig.log_in()
+    key, legs = await condor(rig)
+    empty = (await rig.http.post("/api/tickets", json={"underlying": "SPY"})).json()
+    assert empty["revision"] == 1 and len(empty["id"]) == 12
+    assert empty["body"] == {"legs": [], "name": None, "limit": None, "basis": "cost"}
+    path = f"/api/tickets/{empty['id']}"
+    assert (await rig.http.get(path)).json() == empty
+
+    edit = {"revision": 1, "body": {"legs": legs, "limit": 1.5, "name": " Mine "}}
+    changed = await rig.http.put(path, json=edit)
+    assert changed.status_code == 200, changed.text
+    ticket = changed.json()
+    assert ticket["revision"] == 2 and ticket["body"]["name"] == "Mine"
+    assert ticket["body"]["limit"] == 1.5 and len(ticket["body"]["legs"]) == 4
+    assert ticket["body"]["legs"][0] == {**legs[0], "held": False, "cost": None}
+    assert ticket["created_at"] == empty["created_at"]
+
+    # The second window edits the revision it knows, and is refused.
+    late = await rig.http.put(path, json={"revision": 1, "body": {"legs": []}})
+    assert (late.status_code, late.json()["code"]) == (409, "conflict")
+    assert "revision 2" in late.json()["message"]
+    assert (await rig.http.get(path)).json() == ticket
+
+    listed = (await rig.http.get("/api/tickets", params={"underlying": "SPY"})).json()
+    assert [t["id"] for t in listed["tickets"]] == [ticket["id"]]
+    assert (await rig.http.get("/api/tickets", params={"underlying": "AAPL"})).json() == {
+        "tickets": []
+    }
+    assert (await rig.http.delete(path)).status_code == 204
+    gone = await rig.http.get(path)
+    assert (gone.status_code, gone.json()["code"]) == (404, "ticket")
+    assert (await rig.http.delete(path)).status_code == 404
+
+
+@pytest.mark.parametrize(
+    "body,why",
+    [
+        ({"underlying": ""}, "symbol"),
+        ({"underlying": "SPY", "body": {"legs": [{"quantity": 0}]}}, "not zero"),
+        ({"underlying": "SPY", "body": {"legs": [{"quantity": 1, "strike": 5}]}}, "no strike"),
+        ({"underlying": "SPY", "body": {"legs": [{"quantity": 1, "side": "buy"}]}}, "side"),
+        ({"underlying": "SPY", "body": {"legs": [{"quantity": 1.5}]}}, "quantity"),
+        ({"underlying": "SPY", "body": {"basis": "then"}}, "basis"),
+        ({"underlying": "SPY", "account": "x"}, "account"),
+        ({}, "underlying"),
+    ],
+)
+async def test_what_is_no_ticket_is_refused(rig: ApiRig, body: dict[str, Any], why: str) -> None:
+    await rig.log_in()
+    answer = await rig.http.post("/api/tickets", json=body)
+    assert (answer.status_code, answer.json()["code"]) == (422, "invalid"), answer.text
+    assert why in answer.json()["message"]
+
+
+# ---------------------------------------------------------------------- the topic
+
+
+async def test_the_ticket_topic_sends_the_whole_ticket(rig: ApiRig) -> None:
+    await rig.log_in()
+    key, legs = await condor(rig)
+    ticket = await create(rig, "SPY", legs)
+    socket = await rig.socket()
+    number = socket.subscribe(ticket={"id": ticket["id"]})
+    found = await last(rig, socket, number, valued)
+    message = socket.of(number)[-1]
+    assert message.snapshot and all(m.snapshot for m in socket.of(number))
+
+    assert (found.id, found.underlying, found.revision) == (ticket["id"], "SPY", 1)
+    assert not found.HasField("name") and found.generated_name.startswith("Iron condor SPY ")
+    assert found.strategy == "Iron condor" and found.basis == wire.TICKET_BASIS_COST
+    assert not found.HasField("limit") and found.spot > 0 and found.spot_source == "quote"
+    assert [m.quantity for m in found.leg] == [1, -1, -1, 1]
+    for sent, asked in zip(found.leg, legs, strict=True):
+        assert (sent.expiration, sent.strike) == (key, asked["strike"])
+        assert sent.right == (
+            wire.TICKET_RIGHT_CALL if asked["right"] == "call" else wire.TICKET_RIGHT_PUT
+        )
+        assert sent.symbol and sent.multiplier == 100 and sent.date == key.split(":")[1]
+        assert 0 < sent.bid <= sent.mid <= sent.ask and sent.entry == sent.mid
+        assert sent.HasField("settles_at_us") and not sent.held and not sent.HasField("cost")
+    own = await last(
+        rig, socket, number, lambda t: all(m.iv_source == wire.IV_SOURCE_OWN for m in t.leg)
+    )
+    assert all(m.greeks_source == GREEKS_SOURCE_OWN and m.iv > 0 for m in own.leg)
+    totals = own.totals
+    mids = [m.mid for m in own.leg]
+    assert totals.mid == pytest.approx(mids[1] + mids[2] - mids[0] - mids[3])
+    assert (totals.units, totals.per) == (1, 100.0) and not totals.limit_entered
+    assert totals.limit == totals.mid and totals.natural < totals.mid
+    assert totals.HasField("delta") and totals.HasField("theta") and totals.extrinsic > 0
+    payoff = own.payoff
+    assert payoff.exact and payoff.horizon == key and len(payoff.breakeven) == 2
+    assert payoff.max_profit == pytest.approx(100 * totals.mid)
+    assert not payoff.profit_unlimited and not payoff.loss_unlimited
+    assert own.margin.method == "Reg-T estimate, tastytrade rules"
+    assert own.margin.requirement == pytest.approx(payoff.max_profit - payoff.max_loss)
+    assert own.margin.effect == pytest.approx(-payoff.max_loss)
+    assert own.european_formula  # PRC-10: SPY's options are American
+
+
+async def test_two_windows_follow_one_ticket(rig: ApiRig) -> None:
+    """API-07: an edit that one window makes reaches the other."""
+    await rig.log_in()
+    key, legs = await condor(rig)
+    ticket = await create(rig, "SPY", legs)
+    one, two = await rig.socket(), await rig.socket(subprotocol="s3t.v1.json")
+    first = one.subscribe(ticket={"id": ticket["id"]})
+    second = two.subscribe(ticket={"id": ticket["id"]})
+    await last(rig, one, first, valued)
+    await last(rig, two, second, valued)
+    assert rig.backend.tickets.status().shown == 1  # one evaluation serves both
+
+    # A short call alone: the loss is unlimited, and that is no number (PRC-08).
+    edit = {"revision": 1, "body": {"legs": [legs[2]], "limit": 0.5, "basis": "now"}}
+    assert (await rig.http.put(f"/api/tickets/{ticket['id']}", json=edit)).status_code == 200
+    for socket, number in ((one, first), (two, second)):
+        found = await last(rig, socket, number, lambda t: t.revision == 2 and valued(t))
+        assert len(found.leg) == 1 and found.strategy == "Short call"
+        assert found.limit == 0.5 and found.totals.limit_entered and found.totals.limit == 0.5
+        assert found.basis == wire.TICKET_BASIS_NOW
+        assert found.payoff.loss_unlimited and not found.payoff.HasField("max_loss")
+        assert found.payoff.max_profit == pytest.approx(50.0)
+        assert found.totals.pnl == pytest.approx(100 * (0.5 - found.totals.mid))
+    assert '"lossUnlimited":true' in str(two.raw[-1]).replace(" ", "")
+
+    # A deleted ticket ends its subscriptions, with the reason.
+    assert (await rig.http.delete(f"/api/tickets/{ticket['id']}")).status_code == 204
+    await rig.pass_time(1)
+    for socket, number in ((one, first), (two, second)):
+        refused = socket.of(number)[-1].refused
+        assert (refused.kind, refused.reason) == (pb.REFUSAL_KIND_INVALID, "the ticket was deleted")
+    await rig.pass_time(1)
+    assert rig.backend.tickets.status().shown == 0
+
+
+async def test_a_ticket_that_is_not_there_is_refused(rig: ApiRig) -> None:
+    await rig.log_in()
+    socket = await rig.socket()
+    for asked in ({"id": "0" * 12}, {"id": ""}, {"id": "x" * 65}):
+        number = socket.subscribe(ticket=asked)
+        await rig.pass_time(1)
+        refused = socket.of(number)[-1].refused
+        assert refused.kind == pb.REFUSAL_KIND_INVALID
+        assert "ticket" in refused.reason
+
+
+# ---------------------------------------------------------------------- the grid
+
+
+async def test_the_grid_route(rig: ApiRig) -> None:
+    await rig.log_in()
+    key, legs = await condor(rig)
+    ticket = await create(rig, "SPY", legs)
+    socket = await rig.socket()
+    number = socket.subscribe(ticket={"id": ticket["id"]})
+    found = await last(
+        rig, socket, number, lambda t: valued(t) and all(m.HasField("iv") for m in t.leg)
+    )
+    path = f"/api/tickets/{ticket['id']}/grid"
+    spot = found.spot
+    query = {"low": round(spot * 0.8, 2), "high": round(spot * 1.2, 2), "prices": 200, "dates": 60}
+    answer = await call(rig, rig.http.post(path, json=query))
+    assert answer.status_code == 200, answer.text
+    grid = answer.json()
+    assert len(grid["prices"]) == 200 and len(grid["instants"]) == 60
+    assert len(grid["values"]) == 60 and all(len(row) == 200 for row in grid["values"])
+    assert grid["horizon"] == key and grid["prices"][0] == query["low"]
+    assert all(math.isfinite(v) for row in grid["values"] for v in row)
+    assert max(grid["values"][-1]) == pytest.approx(found.payoff.max_profit, abs=2.0)
+    assert min(grid["values"][-1]) == pytest.approx(found.payoff.max_loss, abs=2.0)
+
+    shifted = await call(rig, rig.http.post(path, json={**query, "shift": 3, "shifts": {key: 5}}))
+    assert shifted.status_code == 200
+    assert shifted.json()["values"][0] != grid["values"][0]
+    assert shifted.json()["values"][-1] == pytest.approx(grid["values"][-1], abs=2.0)
+
+    for bad, why in (
+        ({**query, "prices": 401}, "prices"),
+        ({**query, "low": 900, "high": 100}, "rises"),
+        ({**query, "steps": 3}, "steps"),
+        ({"low": 1}, "high"),
+    ):
+        refused = await rig.http.post(path, json=bad)
+        assert (refused.status_code, refused.json()["code"]) == (422, "invalid"), refused.text
+        assert why in refused.json()["message"]
+    assert (await rig.http.post("/api/tickets/000000000000/grid", json=query)).status_code == 404
+    assert rig.backend.tickets.status().grids == 2
+
+    # A ticket that cannot be valued says why.
+    stale = await create(rig, "SPY", [leg(1, "SPY:2020-01-17", 300.0, "call")])
+    answer = await call(rig, rig.http.post(f"/api/tickets/{stale['id']}/grid", json=query))
+    assert (answer.status_code, answer.json()["code"]) == (503, "not_valued")
+    assert "no open expiration SPY:2020-01-17" in answer.json()["message"]
+
+
+# ---------------------------------------------------------------------- save and load
+
+
+async def test_save_list_and_load_over_rest(rig: ApiRig) -> None:
+    await rig.log_in()
+    key, legs = await condor(rig)
+    ticket = await create(rig, "SPY", legs)
+    socket = await rig.socket()
+    number = socket.subscribe(ticket={"id": ticket["id"]})
+    found = await last(rig, socket, number, valued)
+    path = f"/api/tickets/{ticket['id']}"
+
+    answer = await call(rig, rig.http.post(f"{path}/save"))
+    assert answer.status_code == 200, answer.text
+    saved = answer.json()
+    assert saved["name"] == found.generated_name and saved["underlying"] == "SPY"
+    assert saved["body"] == ticket["body"]
+    snapshot = saved["snapshot"]
+    assert snapshot["spot"] > 0 and len(snapshot["legs"]) == 4
+    assert snapshot["legs"][0]["bid"] > 0 and snapshot["legs"][0]["symbol"]
+    assert snapshot["expirations"][0]["key"] == key
+
+    listed = (await rig.http.get("/api/saved-tickets", params={"underlying": "SPY"})).json()
+    assert [(s["id"], s["snapshot"]) for s in listed["saved"]] == [(saved["id"], None)]
+    one = (await rig.http.get(f"/api/saved-tickets/{saved['id']}")).json()
+    assert one == saved
+
+    # The working ticket is changed, and the copy is loaded back into it.
+    edit = {"revision": 1, "body": {"legs": legs[:1], "name": "one put"}}
+    assert (await rig.http.put(path, json=edit)).status_code == 200
+    late = await rig.http.post(f"{path}/load", json={"revision": 1, "saved": saved["id"]})
+    assert late.status_code == 409
+    loaded = await rig.http.post(f"{path}/load", json={"revision": 2, "saved": saved["id"]})
+    assert loaded.status_code == 200, loaded.text
+    assert loaded.json()["body"] == ticket["body"] and loaded.json()["revision"] == 3
+    back = await last(rig, socket, number, lambda t: t.revision == 3 and valued(t))
+    assert back.strategy == "Iron condor" and not back.HasField("name")
+
+    assert (await rig.http.delete(f"/api/saved-tickets/{saved['id']}")).status_code == 204
+    assert (await rig.http.get(f"/api/saved-tickets/{saved['id']}")).status_code == 404
+    empty = (await rig.http.post("/api/tickets", json={"underlying": "SPY"})).json()
+    refused = await rig.http.post(f"/api/tickets/{empty['id']}/save")
+    assert (refused.status_code, refused.json()["code"]) == (422, "invalid")
+
+
+# ---------------------------------------------------------------------- the selection (API-07)
+
+
+async def test_the_windows_follow_one_selection(rig: ApiRig) -> None:
+    await rig.log_in()
+    assert (await rig.http.get("/api/selection")).json() == {"symbol": None, "ticket": None}
+    one, two = await rig.socket(), await rig.socket()
+    first, second = one.subscribe(selection={}), two.subscribe(selection={})
+    await rig.pass_time(1)
+    for socket, number in ((one, first), (two, second)):
+        (message,) = socket.of(number)
+        assert message.snapshot and message.selection == wire.Selection()
+
+    # One window chooses a symbol, then a ticket: the other one hears both.
+    answer = await rig.http.put("/api/selection", json={"symbol": "SPX"})
+    assert answer.json() == {"symbol": "SPX", "ticket": None}
+    ticket = await create(rig, "SPY", [{"quantity": 100}])
+    answer = await rig.http.put("/api/selection", json={"ticket": ticket["id"]})
+    assert answer.json() == {"symbol": "SPY", "ticket": ticket["id"]}
+    await rig.pass_time(1)
+    for socket, number in ((one, first), (two, second)):
+        heard = [(m.selection.symbol, m.selection.ticket) for m in socket.of(number)]
+        assert heard == [("", ""), ("SPX", ""), ("SPY", ticket["id"])]
+
+    # A window that opens later has it at once, and so has a page that asks.
+    late = await rig.socket()
+    third = late.subscribe(selection={})
+    await rig.pass_time(1)
+    assert late.of(third)[-1].selection.ticket == ticket["id"]
+    assert (await rig.http.get("/api/selection")).json()["ticket"] == ticket["id"]
+
+    wrong = await rig.http.put("/api/selection", json={"symbol": "AAPL", "ticket": ticket["id"]})
+    assert (wrong.status_code, wrong.json()["code"]) == (422, "invalid")
+    unknown = await rig.http.put("/api/selection", json={"ticket": "0" * 12})
+    assert unknown.status_code == 404
+
+    # The ticket is deleted: the windows keep the symbol and lose the ticket.
+    assert (await rig.http.delete(f"/api/tickets/{ticket['id']}")).status_code == 204
+    await rig.pass_time(1)
+    assert one.of(first)[-1].selection == wire.Selection(symbol="SPY")

@@ -524,7 +524,8 @@ The API package (WP-0.7). The signatures are in `s3t.system` and `s3t.api`, the 
   broker interface that says what a symbol is (WP-1.8); nothing outside the broker module may read a
   symbol.
 - **One state file for every broker** stays for now. Whether the fake and the replay get their own,
-  or a mark on what is stored, is decided before WP-1.3 stores tickets.
+  or a mark on what is stored, is decided before WP-1.3 stores tickets. Decided 2026-11-28
+  (owner): a mark on what is stored ("The ticket package").
 
 **Decided 2026-11-27 (owner, WP-0.7 review),** as proposed on 2026-11-25:
 
@@ -1029,6 +1030,148 @@ Facts found while building:
   as the one exception. pyarrow has no type information; `s3t.arrow` is the one module that imports
   it, outside the strictly checked edge.
 
+The ticket package (WP-1.3). The signatures are in `s3t.pricing.payoff`, `s3t.pricing.margin`,
+`s3t.analysis.ticket`, `s3t.analysis.tickets`, `s3t.store.tickets`, `s3t.api.ticket_rows` and
+`s3t.api.ticket_routes`, the messages in `proto/s3t/wire/v1/ticket.proto` and `channel.proto`, the
+tables in migration `0003_ticket.sql`.
+
+**Decided 2026-11-28 (owner, WP-1.3 plan):**
+
+- **A working ticket and saved copies** (STO-05, WB-09), as the mock-up does it. The working ticket
+  has an id, lives in the backend, and every window follows it. Save writes a copy under its name
+  with the context snapshot; a copy of the same name, underlying and source is replaced and keeps
+  its id. Load puts a copy's body in place of the working ticket's. An edit never touches a copy,
+  so a copy's snapshot always fits its legs. Two tables: `ticket` and `saved_ticket`. The other
+  way, one ticket that is changed in place, was not taken.
+- **A mark on each stored ticket** of the source of its data: `live`, `fake` or `replay`. It
+  settles the item left open at WP-0.7 ("one state file for every broker"): the state file stays
+  one. Lists show the tickets of the running source only. A ticket of another source is refused
+  by id, with the reason. The selection is kept per source too. Each later table of this kind
+  (drawings, alerts) needs the same column. The other way, a state file per source, was not
+  taken: the password and the settings would have been per file.
+
+**Proposed 2026-11-28 (WP-1.3) and built the same day. Not decided by the owner yet:**
+
+1. **The record.** A ticket belongs to one underlying. A leg is an option (the key of its
+   expiration as the chain has it, a strike, a right) or stock, with a signed whole quantity:
+   contracts or shares, positive bought. A held leg has its purchase price (WB-14). A held and a
+   new leg of one contract are two legs; two legs of the same kind and contract are refused. At
+   most `[ticket] most_legs = 16`.
+2. **One basis for the held legs of a ticket** (WB-15): from the purchase price, or from now.
+   WB-15 can be read as a switch per leg; the mock-up has one for the ticket.
+3. **Prices are per share of one unit, credit positive.** A unit is the new legs divided by what
+   their quantities have in common, so two iron condors are quoted as one, as a broker quotes
+   them. The mock-up shows twice the price. The ticket carries the units and `per`, the dollars
+   of one point of price: 100 times the units, or the shares when the new legs are stock alone.
+   Mid, natural and limit cover the new legs only (WB-15).
+4. **The limit** (WB-12) is unset while it follows the mid. An entered limit is stored signed, so
+   it keeps its side when the mid crosses zero. The mock-up's limit has no side of its own and
+   takes the mid's. An entered limit is the entry price: one adjustment in dollars to the P/L of
+   the whole ticket.
+5. **The marks of the legs come from the chain service** (principle 5). A ticket that is shown
+   holds chain views with one window of one strike per option leg, 8 windows a view. Quote, IV,
+   Greeks, their source and the stale mark are the chain's. `ChainView.pricing` is new: the
+   forward, the remaining time and the discount factor of an expiration as of the last flush.
+   There is no second subscription logic. A window subscribes both sides of its strike, so a leg
+   costs 8 pairs (counted in the code, not measured).
+6. **The IV a leg is valued with** (PRC-13): the own one; else the broker's, marked; else the
+   surface's smile at the strike, marked `surface`; else none, and the ticket is not valued
+   before its expiry. A stock leg takes the price of the underlying.
+7. **The value at another price and date** (PRC-09). Each contract keeps its IV (product
+   definition 11.1). An index: the forward is the price times a carry factor that shrinks with the
+   time left. A stock or an ETF: `F = (x - PV(t)) e^(r rem)`, with today's PV the one the forward
+   implies, as the chain's Greeks take it, and the share still unpaid at t from the dividend
+   schedule; without a schedule it falls in a line to nothing. So today's column at today's price
+   is each contract's price, and its slope is the chain's delta (tests).
+8. **The payoff** (PRC-08) is the P/L at the settlement instant of the first expiration that has
+   not settled, without a volatility shift. With one expiration it is a broken line and exact.
+   With later expirations the later legs are valued by the model: the figures are then values of
+   a model, not bounds, and the ticket says so (`exact` false). Plan 3.4's "exact to the cent"
+   holds for one expiration.
+9. **Unlimited** is decided by the slope above every strike: the shares and the calls times their
+   multiplier do not sum to zero. Towards zero nothing is unlimited; the value at a price of
+   zero is carried (WB-17's mark). An unlimited maximum is a flag and no number on the wire.
+10. **A breakeven** is a price at which the ticket passes between profit and no profit; a P/L of
+    exactly zero is no profit. For several expirations they are found on a scan of 600 steps from
+    zero to 3 times the larger of spot and highest strike, each step refined by 64.
+11. **The grid** is a REST answer as a typed record: `POST /api/tickets/{id}/grid` with the price
+    range, the counts and the shifts. The dates are evenly spaced instants from now to the horizon,
+    so a ticket that expires today has a grid. Values are dollars to the cent. It is computed on
+    the event loop. Bounds: 400 prices, 100 dates, and `[ticket] grid_values = 120,000` values
+    (legs by prices by dates): the grid of PRF-01 for up to 10 legs. **Changed while building:** the plan named the process pool for a
+    grid that is too large for the loop. On a loaded machine the largest grid of the first bounds
+    (16 legs, 400 by 100, 640,000 values) took 84 ms at the median and one of 198,400 values 53 ms
+    at most, against PRF-05's 50 ms (under load, not measurements). On an idle machine the
+    largest grid of the bound, 118,400 values, took 12.0 ms at most (measured,
+    `docs/measurements.md`). A bound on the size keeps one path; a pool path would add a second
+    one and the start of a process. The bound was set under load and is cautious.
+12. **What-if** (PRB-12): a shift in volatility points added to each contract's IV, one for all
+    legs, and optionally one per expiration key in its place. A shifted IV is floored at 1 point.
+13. **Buying power** (PRC-11): the Reg-T requirement of all legs by the model taken from
+    `backtester` (commit 0a296d2, with its tests), with the rules of `[ticket] margin =
+    "tastytrade"`, and the effect of the new legs: the requirement of all, less that of the held
+    legs alone, less the cash the new legs bring at their entry price, less the value of new
+    stock. Both are named "Reg-T estimate". Nothing compares them with the platform yet.
+    - Not ported: the functions that read a contract's name, and three settings of the
+      backtester's engine. Kept though the application does not call them: the pairing cache and
+      the order rule, because the ported lifecycle tests run through them (the plan had named
+      them as left out).
+    - As in the source: a naked put and a naked call of different expirations are margined as a
+      strangle.
+14. **The strategy name**: the mock-up's list, with a vertical named by type and side as `tt`
+    does (put credit spread). Stock, long and short single options, the four verticals, calendar,
+    diagonal, straddle, strangle, butterfly, iron condor, iron butterfly, covered call, protective
+    put, collar. A named structure needs matching sizes; anything else is "Custom, n legs". A held
+    leg and a new leg of one contract are added up first. The mock-up checks no sizes and names
+    a 1 by 2 a vertical.
+15. **The generated name** (WB-09): strategy, symbol, the first expiration, and the last one when
+    they differ: "Iron condor SPY 18 Dec". The backend makes it; the record has a name only when
+    the user gave one.
+16. **Storage** (STO-05). An id is 12 hexadecimal characters. The body is JSON with a version.
+    An edit names the revision it was made from, and one made from an older revision is refused
+    (409), so two windows cannot overwrite each other unseen. Working tickets are never deleted
+    by the application itself; there is a route for it.
+17. **The context snapshot** of a saved copy: the time, the underlying's price and its source,
+    per leg the symbol, bid, ask, mid, IV and Greeks with their sources and the stale mark, per
+    expiration the forward, the surface's and the broker's IV and the expected move, and the
+    totals. A number that is missing is null. Save waits at most 5 s for the first values of a
+    ticket that no window shows, and stores what there is.
+18. **The `ticket` topic** (API-05): by id. Every message is the whole ticket: record, marks,
+    totals, payoff, buying power. One evaluation per ticket serves all its subscribers; it is
+    made again when the chain says that something of the legs changed, on the event loop. Edits
+    go by REST and reach every subscriber. A ticket that is deleted ends its subscriptions.
+19. **The selection** (API-07): a new topic `selection` with the symbol and the id of a working
+    ticket, read and set by `/api/selection`. A ticket's underlying is the selected symbol. It is
+    kept in the settings, per source. API-05's list has no such topic; it is added here. It
+    serves no feature: it needs no data.
+20. **The routes:** `/api/tickets` (create, list by underlying), `/api/tickets/{id}` (read,
+    replace, delete), `.../save`, `.../load`, `.../grid`, `/api/saved-tickets` (list by
+    underlying), `/api/saved-tickets/{id}` (read with the snapshot, delete), `/api/selection`.
+    A list is a record with one field, as API-02 asks. 404 for a ticket that is not there or of
+    another source, 409 for an older revision, 422 for what is no ticket, 503 for one that cannot
+    be valued now.
+21. **PRC-10:** the ticket says when one of its options can be exercised early and is valued as
+    if it could not. The exercise style of a root is read once from one of its contracts, as
+    `Instruments.exercise` does; while it is not known, a stock's or an ETF's option counts as
+    American. The assignment flag is WP-1.4's.
+22. **New:** the feature `ticket` (T1, unavailable without it); the health record `tickets`; the
+    section `[ticket]`; the purity rule of `pricing` allows `collections` (the ported model's
+    `Counter`).
+
+Facts found while building:
+
+- **PRF-01, measured on an idle machine** (2026-11-28, `docs/measurements.md`): the grid took
+  3.7 ms at the median and 5.7 ms at most by the service, 5.8 ms at the median by its route with
+  the answer as JSON; an evaluation 0.6 ms (one expiration) and 1.0 ms (a calendar) at the
+  median. The first runs of the tool were made under a load average of 15 and took about twice
+  as long.
+- **Rounding the grid's values to the cent** makes the answer smaller: 12,000 values were 234 kB
+  of JSON at full precision and are 87 kB to the cent (seen in two runs of the tool).
+- **The mock-up's Load list is not filtered by symbol,** though its heading and WB-09 say so. The
+  backend's list is of one underlying.
+- **`tt` is not a git repository,** so PRC-03 has no commit to name for it. Its payoff functions
+  are scalar and of one expiration; only their rules were taken, and the payoff is written new.
+
 ## 4. Requirements
 
 ### 4.1 General
@@ -1133,6 +1276,12 @@ The conventions are those of the product definition, section 11.1.
 State after WP-1.2 (2026-11-28): PRC-13 is closed for the chain by tests (the source of each
 side's Greeks is on the wire). The cross-check of the units against Tastytrade's chain is WP-1.9.
 
+State after WP-1.3 (2026-11-28): PRC-08 and PRC-09 are closed by tests (hand-computed cases to the
+cent for one expiration; the model's own values for several). PRC-10 is closed by review: the
+ticket carries the mark, and the frontend has to show it (WP-1.6). PRC-11 is closed by the ported
+tests and hand-computed cases; the figures are not compared with the platform. PRC-13 holds for
+the ticket's legs too: they are the chain's. On the synthetic market only.
+
 Decided 2026-11-22 (WP-0.2, reviewed with the owner):
 
 - **Discrete dividends (PRC-02)** use `volcalc`'s escrowed model: F = (S − PV(div)) e^{rτ},
@@ -1190,6 +1339,9 @@ The numbers and their stages are those of the product definition, section 6.4.
 | PRB-15 | The probability of the underlying being below or above a given price is available at each expiration, from the selected model, and at any earlier date, from the surface interpolated in time. | R1 | T |
 | PRB-14 | A stage b number is released only with a recorded validation against the T3 store: reliability curve, Brier score and PIT test, split by volatility regime. | R7b | M, R |
 
+State after WP-1.3 (2026-11-28): PRB-12 is closed for the backend by tests: one shift for all
+contracts, or one per expiration. Its side-by-side check (S) is WP-1.9's.
+
 ### 4.8 Candles and the time model
 
 | ID | Requirement | Release | Verify |
@@ -1236,6 +1388,9 @@ Decided 2026-11-25 (owner, WP-0.6 review):
 - **STO-01** is closed for the file, its mode and the rule that nothing else opens a SQLite file.
   The tables it lists come with their packages.
 
+State after WP-1.3 (2026-11-28): STO-05 is closed by tests. Migration 0003 brings the tables
+`ticket` and `saved_ticket`.
+
 ### 4.10 API and transport
 
 | ID | Requirement | Release | Verify |
@@ -1244,7 +1399,7 @@ Decided 2026-11-25 (owner, WP-0.6 review):
 | API-02 | TypeScript types for REST are generated from the OpenAPI schema; hand-written copies are not allowed. | R0 | T |
 | API-03 | Live data uses one WebSocket. The client subscribes to topics; the server sends a snapshot, then changes. After a reconnect the client resends its topics and gets fresh snapshots. | R0 | T |
 | API-04 | WebSocket messages are defined in `.proto` files with generated code on both sides. A development switch sends the same messages as readable JSON. | R0 | T |
-| API-05 | Topics: `chain`, `quotes`, `ticket`, `candles`, `status`; later `positions`, `alerts`. | R0 to R6 | T |
+| API-05 | Topics: `chain`, `quotes`, `ticket`, `selection`, `candles`, `status`; later `positions`, `alerts`. `selection` was added at WP-1.3 (proposed 2026-11-28) for API-07. | R0 to R6 | T |
 | API-06 | Bulk snapshots (candle history, a whole expiry) travel as Arrow over REST. | R1 | T |
 | API-07 | The selected symbol and ticket are shared through the backend, so several windows follow each other. | R1 | T |
 | API-08 | The message layer does not depend on the carrier, so the WebSocket can be replaced later. | R0 | R |
@@ -1265,8 +1420,11 @@ Decided 2026-11-25 (owner, WP-0.6 review):
 State after WP-0.7 (2026-11-25):
 
 - **SEC-06** is measured on macOS only (`docs/measurements.md`). Linux was not run.
-- **API-05** is closed for `status` and `quotes`; for `chain` since WP-1.2 (2026-11-28). **API-06**
-  is closed for a whole expiration since WP-1.2; candle history follows in R2.
+- **API-05** is closed for `status` and `quotes`; for `chain` since WP-1.2 (2026-11-28); for
+  `ticket` and `selection` since WP-1.3 (2026-11-28). **API-06** is closed for a whole expiration
+  since WP-1.2; candle history follows in R2.
+- **API-07** is closed for the backend since WP-1.3 by tests: two connections follow one
+  selection and one ticket. The windows of the app follow with WP-1.6 and WP-1.8.
 - **SEC-02**: the login and the files of the built frontend are public, as they must be (decided
   2026-11-27, section 3).
 
@@ -1310,6 +1468,12 @@ The layout is that of the product definition, section 6.3.
 | WB-15 | A held leg shows its purchase price by default, with a switch to the current price. The switch also sets the basis of its profit and loss: from the purchase price, or from now. Net, natural and limit prices cover the new legs only. | R1 | T |
 | WB-16 | Pointing at a price in the payoff graph shows the price, the probability of the underlying being below and above it at expiry and on the selected date, and the P/L there. | R1 | T |
 | WB-17 | A range control sets how far the price axis of the payoff graph and table reaches. Where the expiry line leaves the graph still rising or falling, a mark states it: unlimited, or the value reached at a price of zero. | R1 | T |
+
+State after WP-1.3 (2026-11-28): the backend part of WB-12 to WB-15 is closed by tests: the limit
+that follows the mid or is entered and is then the entry price; stock as a leg; held legs with
+their purchase price; the basis from cost or from now; net, natural and limit over the new legs
+only. The basis is one for the ticket, the prices are per unit, and the limit is signed: three
+proposals of section 3, "The ticket package". The frontend part is WP-1.6's.
 
 ### 4.14 Chart
 
@@ -1385,7 +1549,7 @@ Targets unless marked measured. Each is measured in the release named and record
 
 | ID | Requirement | Release | Verify |
 |---|---|---|---|
-| PRF-01 | A P/L grid for a four-leg ticket (200 prices, 60 dates) is computed in under 50 ms of server time. | R1 | M |
+| PRF-01 | A P/L grid for a four-leg ticket (200 prices, 60 dates) is computed in under 50 ms of server time. Server time is read as the service's call, the gathering of the legs' marks included; the route with its JSON answer is timed beside it. Measured at WP-1.3 (2026-11-28) on the synthetic market, on an idle machine: median 3.7, p95 5.0, max 5.7 ms by the service (200 runs); by the route 22.8 ms at most (`docs/measurements.md`). | R1 | M |
 | PRF-02 | From a changed control to the redrawn payoff panel: under 200 ms on the LAN. | R1 | M |
 | PRF-03 | A flush that recomputes IV and Greeks for 1,000 changed contracts takes under 100 ms and never delays the stream reader. Measured at WP-1.2 (2026-11-28), on the synthetic market and a local recording: a flush of 900 to 1,725 contracts took 15.8 ms at most, no batch was lost, and the longest step of the chain on the event loop was 18.0 ms (PRF-05). | R1 | M |
 | PRF-04 | A path simulation with 20,000 paths, 45 daily steps and four legs finishes in under 1 s. | R1b | M |

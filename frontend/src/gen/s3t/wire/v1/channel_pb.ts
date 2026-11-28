@@ -24,13 +24,15 @@ import type { QuoteRows } from "./market_pb";
 import { file_s3t_wire_v1_market } from "./market_pb";
 import type { Status } from "./status_pb";
 import { file_s3t_wire_v1_status } from "./status_pb";
+import type { Selection, Ticket } from "./ticket_pb";
+import { file_s3t_wire_v1_ticket } from "./ticket_pb";
 import type { Message } from "@bufbuild/protobuf";
 
 /**
  * Describes the file s3t/wire/v1/channel.proto.
  */
 export const file_s3t_wire_v1_channel: GenFile = /*@__PURE__*/
-  fileDesc("ChlzM3Qvd2lyZS92MS9jaGFubmVsLnByb3RvEgtzM3Qud2lyZS52MSJ1Cg1DbGllbnRNZXNzYWdlEisKCXN1YnNjcmliZRgBIAEoCzIWLnMzdC53aXJlLnYxLlN1YnNjcmliZUgAEi8KC3Vuc3Vic2NyaWJlGAIgASgLMhguczN0LndpcmUudjEuVW5zdWJzY3JpYmVIAEIGCgRib2R5IqIBCglTdWJzY3JpYmUSCgoCaWQYASABKA0SKgoGc3RhdHVzGAIgASgLMhguczN0LndpcmUudjEuU3RhdHVzVG9waWNIABIqCgZxdW90ZXMYAyABKAsyGC5zM3Qud2lyZS52MS5RdW90ZXNUb3BpY0gAEigKBWNoYWluGAQgASgLMhcuczN0LndpcmUudjEuQ2hhaW5Ub3BpY0gAQgcKBXRvcGljIhkKC1Vuc3Vic2NyaWJlEgoKAmlkGAEgASgNIg0KC1N0YXR1c1RvcGljIh0KC1F1b3Rlc1RvcGljEg4KBnN5bWJvbBgBIAMoCSJKCgpDaGFpblRvcGljEhIKCnVuZGVybHlpbmcYASABKAkSKAoGd2luZG93GAIgAygLMhguczN0LndpcmUudjEuQ2hhaW5XaW5kb3ciVwoLQ2hhaW5XaW5kb3cSEgoKZXhwaXJhdGlvbhgBIAEoCRIQCgNsb3cYAiABKAFIAIgBARIRCgRoaWdoGAMgASgBSAGIAQFCBgoEX2xvd0IHCgVfaGlnaCKfAgoNU2VydmVyTWVzc2FnZRIKCgJpZBgBIAEoDRIQCghzbmFwc2hvdBgCIAEoCBIlCgZzdGF0dXMYAyABKAsyEy5zM3Qud2lyZS52MS5TdGF0dXNIABIlCgZxdW90ZXMYBCABKAsyEy5zM3Qud2lyZS52MS5RdW90ZXNIABInCgdyZWZ1c2VkGAUgASgLMhQuczN0LndpcmUudjEuUmVmdXNlZEgAEisKCWhlYXJ0YmVhdBgGIAEoCzIWLnMzdC53aXJlLnYxLkhlYXJ0YmVhdEgAEh8KA2J5ZRgHIAEoCzIQLnMzdC53aXJlLnYxLkJ5ZUgAEiMKBWNoYWluGAggASgLMhIuczN0LndpcmUudjEuQ2hhaW5IAEIGCgRib2R5IlEKBlF1b3RlcxIkCgRyb3dzGAEgASgLMhYuczN0LndpcmUudjEuUXVvdGVSb3dzEiEKBW5vdGVzGAIgASgLMhIuczN0LndpcmUudjEuTm90ZXMiqAEKBUNoYWluEiQKBGhlYWQYASABKAsyFi5zM3Qud2lyZS52MS5DaGFpbkhlYWQSMAoKZXhwaXJhdGlvbhgCIAMoCzIcLnMzdC53aXJlLnYxLkNoYWluRXhwaXJhdGlvbhIkCgRyb3dzGAMgASgLMhYuczN0LndpcmUudjEuQ2hhaW5Sb3dzEiEKBW5vdGVzGAQgASgLMhIuczN0LndpcmUudjEuTm90ZXMiKAoFTm90ZXMSHwoEbm90ZRgBIAMoCzIRLnMzdC53aXJlLnYxLk5vdGUiSQoETm90ZRIOCgZzeW1ib2wYASABKAkSIwoEa2luZBgCIAEoDjIVLnMzdC53aXJlLnYxLk5vdGVLaW5kEgwKBHRleHQYAyABKAkiQQoHUmVmdXNlZBImCgRraW5kGAEgASgOMhguczN0LndpcmUudjEuUmVmdXNhbEtpbmQSDgoGcmVhc29uGAIgASgJIiEKCUhlYXJ0YmVhdBIUCgxkYXRhX3RpbWVfdXMYASABKAEiOQoDQnllEiIKBGtpbmQYASABKA4yFC5zM3Qud2lyZS52MS5CeWVLaW5kEg4KBnJlYXNvbhgCIAEoCSqYAQoITm90ZUtpbmQSGQoVTk9URV9LSU5EX1VOU1BFQ0lGSUVEEAASFQoRTk9URV9LSU5EX1VOS05PV04QARIRCg1OT1RFX0tJTkRfQ1VUEAISGQoVTk9URV9LSU5EX1VOUkVBQ0hBQkxFEAMSFgoSTk9URV9LSU5EX0xFRlRfT1VUEAQSFAoQTk9URV9LSU5EX1dJTkRPVxAFKpwBCgtSZWZ1c2FsS2luZBIcChhSRUZVU0FMX0tJTkRfVU5TUEVDSUZJRUQQABIYChRSRUZVU0FMX0tJTkRfSU5WQUxJRBABEh4KGlJFRlVTQUxfS0lORF9VTktOT1dOX1RPUElDEAISHAoYUkVGVVNBTF9LSU5EX1VOQVZBSUxBQkxFEAMSFwoTUkVGVVNBTF9LSU5EX0ZBSUxFRBAEKlYKB0J5ZUtpbmQSGAoUQllFX0tJTkRfVU5TUEVDSUZJRUQQABIaChZCWUVfS0lORF9TRVNTSU9OX0VOREVEEAESFQoRQllFX0tJTkRfUFJPVE9DT0wQAmIGcHJvdG8z", [file_s3t_wire_v1_chain, file_s3t_wire_v1_market, file_s3t_wire_v1_status]);
+  fileDesc("ChlzM3Qvd2lyZS92MS9jaGFubmVsLnByb3RvEgtzM3Qud2lyZS52MSJ1Cg1DbGllbnRNZXNzYWdlEisKCXN1YnNjcmliZRgBIAEoCzIWLnMzdC53aXJlLnYxLlN1YnNjcmliZUgAEi8KC3Vuc3Vic2NyaWJlGAIgASgLMhguczN0LndpcmUudjEuVW5zdWJzY3JpYmVIAEIGCgRib2R5IoACCglTdWJzY3JpYmUSCgoCaWQYASABKA0SKgoGc3RhdHVzGAIgASgLMhguczN0LndpcmUudjEuU3RhdHVzVG9waWNIABIqCgZxdW90ZXMYAyABKAsyGC5zM3Qud2lyZS52MS5RdW90ZXNUb3BpY0gAEigKBWNoYWluGAQgASgLMhcuczN0LndpcmUudjEuQ2hhaW5Ub3BpY0gAEioKBnRpY2tldBgFIAEoCzIYLnMzdC53aXJlLnYxLlRpY2tldFRvcGljSAASMAoJc2VsZWN0aW9uGAYgASgLMhsuczN0LndpcmUudjEuU2VsZWN0aW9uVG9waWNIAEIHCgV0b3BpYyIZCgtVbnN1YnNjcmliZRIKCgJpZBgBIAEoDSINCgtTdGF0dXNUb3BpYyIdCgtRdW90ZXNUb3BpYxIOCgZzeW1ib2wYASADKAkiSgoKQ2hhaW5Ub3BpYxISCgp1bmRlcmx5aW5nGAEgASgJEigKBndpbmRvdxgCIAMoCzIYLnMzdC53aXJlLnYxLkNoYWluV2luZG93IlcKC0NoYWluV2luZG93EhIKCmV4cGlyYXRpb24YASABKAkSEAoDbG93GAIgASgBSACIAQESEQoEaGlnaBgDIAEoAUgBiAEBQgYKBF9sb3dCBwoFX2hpZ2giGQoLVGlja2V0VG9waWMSCgoCaWQYASABKAkiEAoOU2VsZWN0aW9uVG9waWMi8wIKDVNlcnZlck1lc3NhZ2USCgoCaWQYASABKA0SEAoIc25hcHNob3QYAiABKAgSJQoGc3RhdHVzGAMgASgLMhMuczN0LndpcmUudjEuU3RhdHVzSAASJQoGcXVvdGVzGAQgASgLMhMuczN0LndpcmUudjEuUXVvdGVzSAASJwoHcmVmdXNlZBgFIAEoCzIULnMzdC53aXJlLnYxLlJlZnVzZWRIABIrCgloZWFydGJlYXQYBiABKAsyFi5zM3Qud2lyZS52MS5IZWFydGJlYXRIABIfCgNieWUYByABKAsyEC5zM3Qud2lyZS52MS5CeWVIABIjCgVjaGFpbhgIIAEoCzISLnMzdC53aXJlLnYxLkNoYWluSAASJQoGdGlja2V0GAkgASgLMhMuczN0LndpcmUudjEuVGlja2V0SAASKwoJc2VsZWN0aW9uGAogASgLMhYuczN0LndpcmUudjEuU2VsZWN0aW9uSABCBgoEYm9keSJRCgZRdW90ZXMSJAoEcm93cxgBIAEoCzIWLnMzdC53aXJlLnYxLlF1b3RlUm93cxIhCgVub3RlcxgCIAEoCzISLnMzdC53aXJlLnYxLk5vdGVzIqgBCgVDaGFpbhIkCgRoZWFkGAEgASgLMhYuczN0LndpcmUudjEuQ2hhaW5IZWFkEjAKCmV4cGlyYXRpb24YAiADKAsyHC5zM3Qud2lyZS52MS5DaGFpbkV4cGlyYXRpb24SJAoEcm93cxgDIAEoCzIWLnMzdC53aXJlLnYxLkNoYWluUm93cxIhCgVub3RlcxgEIAEoCzISLnMzdC53aXJlLnYxLk5vdGVzIigKBU5vdGVzEh8KBG5vdGUYASADKAsyES5zM3Qud2lyZS52MS5Ob3RlIkkKBE5vdGUSDgoGc3ltYm9sGAEgASgJEiMKBGtpbmQYAiABKA4yFS5zM3Qud2lyZS52MS5Ob3RlS2luZBIMCgR0ZXh0GAMgASgJIkEKB1JlZnVzZWQSJgoEa2luZBgBIAEoDjIYLnMzdC53aXJlLnYxLlJlZnVzYWxLaW5kEg4KBnJlYXNvbhgCIAEoCSIhCglIZWFydGJlYXQSFAoMZGF0YV90aW1lX3VzGAEgASgBIjkKA0J5ZRIiCgRraW5kGAEgASgOMhQuczN0LndpcmUudjEuQnllS2luZBIOCgZyZWFzb24YAiABKAkqmAEKCE5vdGVLaW5kEhkKFU5PVEVfS0lORF9VTlNQRUNJRklFRBAAEhUKEU5PVEVfS0lORF9VTktOT1dOEAESEQoNTk9URV9LSU5EX0NVVBACEhkKFU5PVEVfS0lORF9VTlJFQUNIQUJMRRADEhYKEk5PVEVfS0lORF9MRUZUX09VVBAEEhQKEE5PVEVfS0lORF9XSU5ET1cQBSqcAQoLUmVmdXNhbEtpbmQSHAoYUkVGVVNBTF9LSU5EX1VOU1BFQ0lGSUVEEAASGAoUUkVGVVNBTF9LSU5EX0lOVkFMSUQQARIeChpSRUZVU0FMX0tJTkRfVU5LTk9XTl9UT1BJQxACEhwKGFJFRlVTQUxfS0lORF9VTkFWQUlMQUJMRRADEhcKE1JFRlVTQUxfS0lORF9GQUlMRUQQBCpWCgdCeWVLaW5kEhgKFEJZRV9LSU5EX1VOU1BFQ0lGSUVEEAASGgoWQllFX0tJTkRfU0VTU0lPTl9FTkRFRBABEhUKEUJZRV9LSU5EX1BST1RPQ09MEAJiBnByb3RvMw", [file_s3t_wire_v1_chain, file_s3t_wire_v1_market, file_s3t_wire_v1_status, file_s3t_wire_v1_ticket]);
 
 /**
  * @generated from message s3t.wire.v1.ClientMessage
@@ -91,6 +93,18 @@ export type Subscribe = Message<"s3t.wire.v1.Subscribe"> & {
      */
     value: ChainTopic;
     case: "chain";
+  } | {
+    /**
+     * @generated from field: s3t.wire.v1.TicketTopic ticket = 5;
+     */
+    value: TicketTopic;
+    case: "ticket";
+  } | {
+    /**
+     * @generated from field: s3t.wire.v1.SelectionTopic selection = 6;
+     */
+    value: SelectionTopic;
+    case: "selection";
   } | { case: undefined; value?: undefined };
 };
 
@@ -213,6 +227,40 @@ export const ChainWindowSchema: GenMessage<ChainWindow> = /*@__PURE__*/
   messageDesc(file_s3t_wire_v1_channel, 6);
 
 /**
+ * A working ticket with its evaluation (WP-1.3; ticket.proto). Every message is the whole ticket.
+ *
+ * @generated from message s3t.wire.v1.TicketTopic
+ */
+export type TicketTopic = Message<"s3t.wire.v1.TicketTopic"> & {
+  /**
+   * @generated from field: string id = 1;
+   */
+  id: string;
+};
+
+/**
+ * Describes the message s3t.wire.v1.TicketTopic.
+ * Use `create(TicketTopicSchema)` to create a new message.
+ */
+export const TicketTopicSchema: GenMessage<TicketTopic> = /*@__PURE__*/
+  messageDesc(file_s3t_wire_v1_channel, 7);
+
+/**
+ * The symbol and the ticket that the windows follow (API-07). It is set over REST.
+ *
+ * @generated from message s3t.wire.v1.SelectionTopic
+ */
+export type SelectionTopic = Message<"s3t.wire.v1.SelectionTopic"> & {
+};
+
+/**
+ * Describes the message s3t.wire.v1.SelectionTopic.
+ * Use `create(SelectionTopicSchema)` to create a new message.
+ */
+export const SelectionTopicSchema: GenMessage<SelectionTopic> = /*@__PURE__*/
+  messageDesc(file_s3t_wire_v1_channel, 8);
+
+/**
  * @generated from message s3t.wire.v1.ServerMessage
  */
 export type ServerMessage = Message<"s3t.wire.v1.ServerMessage"> & {
@@ -265,6 +313,18 @@ export type ServerMessage = Message<"s3t.wire.v1.ServerMessage"> & {
      */
     value: Chain;
     case: "chain";
+  } | {
+    /**
+     * @generated from field: s3t.wire.v1.Ticket ticket = 9;
+     */
+    value: Ticket;
+    case: "ticket";
+  } | {
+    /**
+     * @generated from field: s3t.wire.v1.Selection selection = 10;
+     */
+    value: Selection;
+    case: "selection";
   } | { case: undefined; value?: undefined };
 };
 
@@ -273,7 +333,7 @@ export type ServerMessage = Message<"s3t.wire.v1.ServerMessage"> & {
  * Use `create(ServerMessageSchema)` to create a new message.
  */
 export const ServerMessageSchema: GenMessage<ServerMessage> = /*@__PURE__*/
-  messageDesc(file_s3t_wire_v1_channel, 7);
+  messageDesc(file_s3t_wire_v1_channel, 9);
 
 /**
  * @generated from message s3t.wire.v1.Quotes
@@ -301,7 +361,7 @@ export type Quotes = Message<"s3t.wire.v1.Quotes"> & {
  * Use `create(QuotesSchema)` to create a new message.
  */
 export const QuotesSchema: GenMessage<Quotes> = /*@__PURE__*/
-  messageDesc(file_s3t_wire_v1_channel, 8);
+  messageDesc(file_s3t_wire_v1_channel, 10);
 
 /**
  * @generated from message s3t.wire.v1.Chain
@@ -345,7 +405,7 @@ export type Chain = Message<"s3t.wire.v1.Chain"> & {
  * Use `create(ChainSchema)` to create a new message.
  */
 export const ChainSchema: GenMessage<Chain> = /*@__PURE__*/
-  messageDesc(file_s3t_wire_v1_channel, 9);
+  messageDesc(file_s3t_wire_v1_channel, 11);
 
 /**
  * @generated from message s3t.wire.v1.Notes
@@ -362,7 +422,7 @@ export type Notes = Message<"s3t.wire.v1.Notes"> & {
  * Use `create(NotesSchema)` to create a new message.
  */
 export const NotesSchema: GenMessage<Notes> = /*@__PURE__*/
-  messageDesc(file_s3t_wire_v1_channel, 10);
+  messageDesc(file_s3t_wire_v1_channel, 12);
 
 /**
  * @generated from message s3t.wire.v1.Note
@@ -393,7 +453,7 @@ export type Note = Message<"s3t.wire.v1.Note"> & {
  * Use `create(NoteSchema)` to create a new message.
  */
 export const NoteSchema: GenMessage<Note> = /*@__PURE__*/
-  messageDesc(file_s3t_wire_v1_channel, 11);
+  messageDesc(file_s3t_wire_v1_channel, 13);
 
 /**
  * The subscription has ended.
@@ -417,7 +477,7 @@ export type Refused = Message<"s3t.wire.v1.Refused"> & {
  * Use `create(RefusedSchema)` to create a new message.
  */
 export const RefusedSchema: GenMessage<Refused> = /*@__PURE__*/
-  messageDesc(file_s3t_wire_v1_channel, 12);
+  messageDesc(file_s3t_wire_v1_channel, 14);
 
 /**
  * Sent every few seconds, so that silence means a lost connection.
@@ -436,7 +496,7 @@ export type Heartbeat = Message<"s3t.wire.v1.Heartbeat"> & {
  * Use `create(HeartbeatSchema)` to create a new message.
  */
 export const HeartbeatSchema: GenMessage<Heartbeat> = /*@__PURE__*/
-  messageDesc(file_s3t_wire_v1_channel, 13);
+  messageDesc(file_s3t_wire_v1_channel, 15);
 
 /**
  * The backend ends the connection.
@@ -460,7 +520,7 @@ export type Bye = Message<"s3t.wire.v1.Bye"> & {
  * Use `create(ByeSchema)` to create a new message.
  */
 export const ByeSchema: GenMessage<Bye> = /*@__PURE__*/
-  messageDesc(file_s3t_wire_v1_channel, 14);
+  messageDesc(file_s3t_wire_v1_channel, 16);
 
 /**
  * @generated from enum s3t.wire.v1.NoteKind

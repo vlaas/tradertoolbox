@@ -219,6 +219,98 @@ CHAIN_VALUES: dict[str, Any] = {
 }
 
 
+# The ticket topic (WP-1.3): a subscription, and a ticket of 100 held shares and a call sold on
+# them at an entered limit. Its payoff has no unlimited side; the fixture says the loss is, so that
+# an unset maximum and its flag are on the wire. The selection has a symbol and no ticket. The
+# frontend test states the same values by hand.
+TICKET_SUBSCRIBE_VALUES: dict[str, Any] = {
+    "subscribe": {"id": 11, "ticket": {"id": "a1b2c3d4e5f6"}}
+}
+TICKET_VALUES: dict[str, Any] = {
+    "id": 11,
+    "snapshot": True,
+    "ticket": {
+        "id": "a1b2c3d4e5f6",
+        "underlying": "AAPL",
+        "revision": 3,
+        # name is unset: the generated name holds.
+        "generated_name": "Covered call AAPL 18 Dec",
+        "strategy": "Covered call",
+        "limit": 2.5,
+        "basis": "TICKET_BASIS_COST",
+        "created_us": 1795186800000001.0,
+        "updated_us": 1795186860000000.0,
+        "data_time_us": 1795186861500000.0,
+        "spot": 230.15,
+        "spot_source": "quote",
+        "leg": [
+            {
+                "quantity": 100,
+                "stock": True,
+                # strike is unset, right is unspecified: stock.
+                "held": True,
+                "cost": 221.4,
+                "symbol": "AAPL",
+                "multiplier": 1.0,
+                "bid": 230.14,
+                "ask": 230.16,
+                "mid": 230.15,
+                "iv_source": "IV_SOURCE_NONE",
+                "delta": 1.0,
+                "gamma": 0.0,
+                "theta": 0.0,
+                "vega": 0.0,
+                "greeks_source": "GREEKS_SOURCE_OWN",
+                "entry": 221.4,
+                "extrinsic": 0.0,
+            },
+            {
+                "quantity": -1,
+                "expiration": "AAPL:2026-12-18",
+                "strike": 240.0,
+                "right": "TICKET_RIGHT_CALL",
+                "symbol": "AAPL  261218C00240000",
+                "multiplier": 100.0,
+                "date": "2026-12-18",
+                "settles_at_us": 1797627600000000.0,
+                "bid": 2.4,
+                # ask and mid are unset: the quote has no ask.
+                "iv": 0.2412,
+                "iv_source": "IV_SOURCE_SURFACE",
+                "greeks_source": "GREEKS_SOURCE_NONE",
+                "stale": True,
+                "note": "no ask",
+            },
+        ],
+        "totals": {
+            "units": 1,
+            "per": 100.0,
+            "limit": 2.5,
+            "limit_entered": True,
+            "extrinsic": 0.0,
+        },
+        "payoff": {
+            "horizon": "AAPL:2026-12-18",
+            "horizon_us": 1797627600000000.0,
+            "exact": True,
+            "max_profit": 2110.0,
+            # max_loss is unset: unlimited is no number.
+            "loss_unlimited": True,
+            "breakeven": [218.9, 262.5],
+            "at_zero": -21890.0,
+        },
+        "margin": {
+            "requirement": 11507.5,
+            "method": "Reg-T estimate, tastytrade rules",
+            "note": "no price for the new legs",
+        },
+        "european_formula": True,
+        "note": ["AAPL: 2 of 4 quotes are cut by the subscription budget"],
+    },
+}
+SELECTION_VALUES: dict[str, Any] = {"id": 12, "snapshot": True, "selection": {"symbol": "SPX"}}
+
+
 def proto_files() -> list[Path]:
     return sorted(p.relative_to(PROTO) for p in PROTO.rglob("*.proto"))
 
@@ -300,6 +392,9 @@ def fixtures(out: Path) -> None:
         ("status", channel_pb2.ServerMessage(**STATUS_VALUES)),
         ("chain_subscribe", channel_pb2.ClientMessage(**CHAIN_SUBSCRIBE_VALUES)),
         ("chain", channel_pb2.ServerMessage(**CHAIN_VALUES)),
+        ("ticket_subscribe", channel_pb2.ClientMessage(**TICKET_SUBSCRIBE_VALUES)),
+        ("ticket", channel_pb2.ServerMessage(**TICKET_VALUES)),
+        ("selection", channel_pb2.ServerMessage(**SELECTION_VALUES)),
     ):
         write(name, "channel", "channel.test.ts", message)
 

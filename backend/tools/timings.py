@@ -1,5 +1,6 @@
 """Timings for an idle machine (QA-08): the calendar, the chains, the reader (WP-0.9), the
-surface fit (WP-1.1, PRF-05) and the chain's flush (WP-1.2, PRF-03).
+surface fit (WP-1.1, PRF-05), the chain's flush (WP-1.2, PRF-03) and a ticket's P/L grid (WP-1.3,
+PRF-01).
 
     uv run python tools/timings.py calendar [--runs 5]
     uv run python tools/timings.py chains [--runs 20] [--config PATH]
@@ -7,6 +8,7 @@ surface fit (WP-1.1, PRF-05) and the chain's flush (WP-1.2, PRF-03).
     uv run python tools/timings.py surface [--symbols SPY,SPX,AAPL] [--runs 20] [--config PATH]
     uv run python tools/timings.py chain [--seconds 120] [--runs 50] [--config PATH]
     uv run python tools/timings.py chain NAME --config PATH [--speeds 1,10,30]
+    uv run python tools/timings.py grid [--runs 200] [--seconds 60] [--config PATH]
 
 Each prints the machine, then the median, the 95th percentile and the maximum, with the load
 average before and after, for ``docs/measurements.md``. Each timing has its CPU time beside its
@@ -36,6 +38,10 @@ A timing on a loaded machine is not a measurement: look at the load first.
   call alone on 1,000 contracts and a whole flush with all due (``tools/chain_timings.py``). With
   a recording's NAME, the same on the windows the recording holds, replayed at multiples of its
   pace. No broker and no network.
+- ``grid``: a ticket's P/L grid (PRF-01) on the fake broker: 200 prices by 60 dates of an iron
+  condor by the service, by the pricing core alone and by the route; the largest grid a request
+  may ask; and the evaluation that is made again as the market moves
+  (``tools/ticket_timings.py``). No broker and no network. With ``--config``, its ``[ticket]``.
 """
 
 import argparse
@@ -51,6 +57,7 @@ from typing import Any
 
 import chain_timings
 import surface_timings
+import ticket_timings
 from day_measures import IvTaker, machine, option_set, summary
 from s3t.broker.interface import EventBatch, EventType, StreamState, Sub
 from s3t.broker.replay import ReplayBroker
@@ -279,16 +286,18 @@ async def reader(config: Config, name: str, speeds: list[float]) -> int:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=(__doc__ or "").split("\n\n")[0])
-    parser.add_argument("what", choices=("calendar", "chains", "reader", "surface", "chain"))
+    parser.add_argument(
+        "what", choices=("calendar", "chains", "reader", "surface", "chain", "grid")
+    )
     parser.add_argument("name", nargs="?", help="the recording, for reader and chain")
-    parser.add_argument("--runs", type=int, help="for calendar, chains and surface")
+    parser.add_argument("--runs", type=int, help="for calendar, chains, surface, chain and grid")
     parser.add_argument("--symbols", default="SPY,SPX,AAPL", help="for surface: the underlyings")
     parser.add_argument(
         "--speeds", default="10,30,100,300", help="for reader: multiples of the pace"
     )
     parser.add_argument("--config", help="the configuration file (default: the usual search)")
     parser.add_argument(
-        "--seconds", type=float, default=120.0, help="for chain: how long the market moves"
+        "--seconds", type=float, help="for chain and grid: how long the market moves"
     )
     args = parser.parse_args()
     if args.what == "calendar":
@@ -309,11 +318,21 @@ def main() -> int:
             if args.name is None:
                 own = load_config(args.config) if args.config else None
                 return asyncio.run(
-                    chain_timings.synthetic(own, args.seconds, args.runs or 50, show)
+                    chain_timings.synthetic(own, args.seconds or 120.0, args.runs or 50, show)
                 )
             speeds = [float(x) for x in args.speeds.split(",")]
             return asyncio.run(
                 chain_timings.recorded(load_config(args.config), args.name, speeds, show)
+            )
+        finally:
+            print(f"load after: {load()}")
+    if args.what == "grid":
+        own = load_config(args.config) if args.config else None
+        print_machine()
+        print(f"load before: {load()}")
+        try:
+            return asyncio.run(
+                ticket_timings.grid(own, args.runs or 200, args.seconds or 60.0, show)
             )
         finally:
             print(f"load after: {load()}")

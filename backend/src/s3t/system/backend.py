@@ -18,7 +18,9 @@ The broker is chosen in the configuration (GEN-11) and logged.
 The state file is the same one whichever broker is chosen; the configuration names it.
 
 The process pool and the surface service (WP-1.1) are built here and do nothing by themselves: the
-pool starts its processes with the first fit, and the service fits only what a view watches.
+pool starts its processes with the first fit, and the service fits only what a view watches. The
+chain service (WP-1.2) and the ticket service (WP-1.3) are as idle without a view. The tickets
+that are stored carry the mark of the broker that is chosen here.
 
 A time that belongs to a login or a file is the wall clock's. Everything about the market is the
 broker's ``data_time``.
@@ -37,6 +39,7 @@ from argon2 import PasswordHasher
 
 from s3t.analysis.chain import ChainService
 from s3t.analysis.surface import SurfaceService
+from s3t.analysis.tickets import TicketService
 from s3t.broker.fake.broker import FakeBroker
 from s3t.broker.interface import Broker
 from s3t.broker.limits import Clock, Sleep
@@ -103,6 +106,7 @@ class Backend:
     pool: NumericsPool
     surface: SurfaceService
     chain: ChainService
+    tickets: TicketService
 
 
 async def _calendar(config: Config, at: datetime) -> ExchangeCalendar:
@@ -236,6 +240,19 @@ async def open_backend(
             sleep=clocks.sleep,
         )
         closing.push_async_callback(chain.aclose)
+        # Closed before the chain, whose views it holds (WP-1.3).
+        tickets = TicketService(
+            config.ticket,
+            source=source.kind,
+            store=store,
+            chain=chain,
+            market=market,
+            instruments=instruments,
+            most_windows=config.chain.most_windows,
+            now=clocks.now,
+            sleep=clocks.sleep,
+        )
+        closing.push_async_callback(tickets.aclose)
 
         process.start()
         copies.start()
@@ -262,6 +279,7 @@ async def open_backend(
             pool=pool,
             surface=surface,
             chain=chain,
+            tickets=tickets,
         )
 
 

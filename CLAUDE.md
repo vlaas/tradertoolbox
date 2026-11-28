@@ -87,7 +87,7 @@ cd backend && uv run python tools/live_day.py --config ../config/s3t.toml
 
 # timings for an idle machine: the calendar, the chains (3 live requests), a recording replayed,
 # the surface fit in the process pool (PRF-05; on the fake broker, no network; with --config
-# it takes [numerics] and [surface] from that file), and the chain's flush
+# it takes [numerics] and [surface] from that file), the chain's flush, and a ticket's grid
 cd backend && uv run python tools/timings.py calendar
 cd backend && uv run python tools/timings.py chains --config ../config/s3t.toml
 cd backend && uv run python tools/timings.py reader NAME --config ../config/s3t.toml
@@ -96,6 +96,8 @@ cd backend && uv run python tools/timings.py surface
 # its pace (the recording from <data_dir>/recordings; the state file is a temporary one)
 cd backend && uv run python tools/timings.py chain
 cd backend && uv run python tools/timings.py chain NAME --config ../config/s3t.toml --speeds 1,10
+# a ticket's P/L grid (PRF-01) and its evaluation, on the fake broker
+cd backend && uv run python tools/timings.py grid
 
 # record a session into <data_dir>/recordings/NAME (git-ignored); --fake needs no broker
 cd backend && uv run python tools/capture.py NAME --fake --minutes 1 --config ../config/s3t.toml

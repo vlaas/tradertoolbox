@@ -193,10 +193,10 @@ def _inside(modules: set[str], package: str) -> set[str]:
 def test_the_messages_do_not_know_what_carries_them() -> None:
     """API-08: one module is the carrier, and another one starts the server. The messages, the
     topics and what they are made of know neither."""
-    for name in ("channel", "topics", "status", "rows"):
+    for name in ("channel", "topics", "status", "rows", "chain_rows", "ticket_rows"):
         path = SRC / "api" / f"{name}.py"
         assert not _imports(path) & WEB, name
-        for carrier in ("ws", "server", "app", "guard", "routes", "frontend"):
+        for carrier in ("ws", "server", "app", "guard", "routes", "ticket_routes", "frontend"):
             assert not _inside(_modules(path), f"s3t.api.{carrier}"), f"{name}: {carrier}"
     websocket = {"starlette.websockets", "fastapi.WebSocket"}
     users = {p.name for p in (SRC / "api").glob("*.py") if _modules(p) & websocket}

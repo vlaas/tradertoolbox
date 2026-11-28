@@ -1,0 +1,874 @@
+"""The tickets as a service: stored, evaluated while a window shows them, and shared (WP-1.3).
+
+Requirements: STO-05 (stored, addressed by id, saved with a context snapshot), API-07 (the
+selected symbol and ticket are shared, so that windows follow each other), WB-09 (save, load,
+list), PRF-01 (the grid). What a ticket is and how it is evaluated is in ``s3t.analysis.ticket``.
+Decided 2026-11-28 (owner): a working ticket and saved copies; a mark of the data's source on
+each. The rest was proposed that day (requirements, section 3, "The ticket package").
+
+**Working tickets** live in the state file from their creation. An edit replaces the body and
+names the revision it was made from: a second window that edited an older revision is refused,
+so nothing is overwritten unseen. They are never deleted by the application itself.
+
+**Saved copies.** Save writes the body under its name with the context snapshot of that moment;
+a copy of the same name, underlying and source is replaced. Load puts a copy's body in place of
+a working ticket's. Editing never touches a copy.
+
+**The source** of the data (live, fake, replay) is on every row. Lists show the tickets of the
+running source only, and a ticket of another source is refused with the reason.
+
+**The marks of the legs come from the chain service** (``s3t.analysis.chain``): a ticket that
+is shown holds chain views with one window of one strike per option leg. So a leg has the
+chain's quote, IV and Greeks, with their source and their stale mark, and no second way to them
+exists. A leg without an own or a broker's IV takes the IV of the surface's smile at its strike,
+marked. A stock leg takes the price of the underlying.
+
+**One evaluation per ticket** that is shown, whatever the number of windows, made again when
+the chain says that something of its legs changed. It runs on the event loop; its time is in
+the status (PRF-05). Without a window the service does nothing.
+
+**The selection** is the symbol and the working ticket that the windows follow. It is kept in
+the settings, per source.
+"""
+
+import asyncio
+import logging
+import math
+import secrets
+import time
+from collections import deque
+from collections.abc import Callable, Coroutine, Sequence
+from dataclasses import dataclass, replace
+from datetime import UTC, date, datetime
+from typing import Any
+from zoneinfo import ZoneInfo
+
+from s3t.analysis.chain import (
+    ChainService,
+    ChainView,
+    ExpirationInfo,
+    Head,
+    Part,
+    Row,
+    Window,
+    WindowRefused,
+)
+from s3t.analysis.ticket import (
+    BROKER,
+    NONE,
+    OWN,
+    SURFACE,
+    Body,
+    Context,
+    Evaluation,
+    Expiry,
+    Grid,
+    GridRequest,
+    Leg,
+    NotValued,
+    Quote,
+    Ticket,
+    TicketInvalid,
+    check,
+    check_grid,
+    evaluate,
+    from_json,
+    generated_name,
+    grid,
+    snapshot,
+    to_json,
+)
+from s3t.broker.instruments import Security
+from s3t.broker.interface import BrokerError, EventType
+from s3t.broker.limits import Sleep
+from s3t.config import TicketConfig
+from s3t.market.registry import Instruments
+from s3t.market.state import MarketState
+from s3t.pricing.margin import MarginConfig
+from s3t.store.settings import get_setting, set_setting
+from s3t.store.state import StateStore
+from s3t.store.tickets import (
+    SavedRow,
+    TicketRow,
+    add_ticket,
+    delete_saved,
+    delete_ticket,
+    get_saved,
+    get_ticket,
+    list_saved,
+    list_tickets,
+    replace_ticket,
+    save_ticket,
+)
+
+READY_WAIT_S = 5.0
+"""How long a grid or a save waits for the first evaluation of a ticket that no window shows."""
+LOG_EVERY = 100
+LONGEST_SYMBOL = 32
+DAYS = 365.0  # the day count of s3t.pricing.forward
+
+_NY = ZoneInfo("America/New_York")
+_QUOTE = EventType.QUOTE
+
+LOG = logging.getLogger(__name__)
+
+
+class TicketUnknown(Exception):
+    """There is no such ticket or saved copy here: the message says which."""
+
+
+class TicketConflict(Exception):
+    """The ticket was changed since the revision that the edit was made from."""
+
+    def __init__(self, current: int) -> None:
+        super().__init__(f"the ticket is at revision {current} now")
+        self.current = current
+
+
+@dataclass(frozen=True)
+class Saved:
+    """A saved copy."""
+
+    id: str
+    underlying: str
+    name: str
+    body: Body
+    saved_at: datetime
+    snapshot: dict[str, Any] | None
+    """The context at the moment of saving (STO-05); None in a list."""
+
+
+@dataclass(frozen=True)
+class Selection:
+    """What the windows follow (API-07)."""
+
+    symbol: str | None
+    ticket: str | None
+    """The id of a working ticket of that symbol; None for none."""
+
+
+@dataclass(frozen=True)
+class TicketStatus:
+    """For the health route (SEC-08)."""
+
+    source: str
+    """The mark on the tickets that are stored now."""
+    shown: int
+    """Tickets that a window shows: each has one evaluation."""
+    subscribers: int
+    evaluations: int
+    evaluate_ms_median: float | None
+    evaluate_ms_max: float | None
+    """Of the last evaluations, wall time on the event loop."""
+    grids: int
+    grid_ms_median: float | None
+    grid_ms_max: float | None
+    """Of the last grids, wall time of the call with its gathering (PRF-01)."""
+    errors: int
+    """Unexpected errors of an evaluation. Each is logged, the first and then every hundredth."""
+
+
+class _Following:
+    """One chain view of a ticket that is shown, and what it said last."""
+
+    def __init__(self, view: ChainView) -> None:
+        self.view = view
+        self.infos: dict[int, ExpirationInfo] = {}
+        self.rows: dict[tuple[str, float], Row] = {}
+        self.head: Head | None = None
+        self.notes: tuple[str, ...] = ()
+        self.first = False
+        """Its snapshot has come."""
+        self.task: asyncio.Task[None] | None = None
+
+
+class _Shown:
+    """A ticket that at least one window shows."""
+
+    def __init__(self, ticket: Ticket) -> None:
+        self.ticket = ticket
+        self.following: list[_Following] = []
+        self.windows: frozenset[tuple[str, float]] | None = None
+        self.security: Security | None = None
+        self.evaluation: Evaluation | None = None
+        self.context: Context | None = None
+        self.number = 0
+        """Rises with every evaluation."""
+        self.users = 0
+        self.gone = False
+        """The ticket was deleted."""
+        self.changed = asyncio.Event()
+        self.waiters: set[asyncio.Event] = set()
+        self.tasks: list[asyncio.Task[None]] = []
+
+    def tell(self) -> None:
+        for waiter in self.waiters:
+            waiter.set()
+
+
+class TicketView:
+    """One window's hold on a ticket. Close it when the window goes."""
+
+    def __init__(self, service: "TicketService", shown: _Shown) -> None:
+        self._service, self._shown = service, shown
+        self._seen = 0
+        self._event = asyncio.Event()
+        self._closed = False
+        shown.waiters.add(self._event)
+
+    async def ready(self, seconds: float | None = None) -> bool:
+        """Wait for the first evaluation; with ``seconds``, at most that long. Whether it is
+        there. Raises :class:`TicketUnknown` when the ticket was deleted meanwhile."""
+        shown = self._shown
+        waited = 0.0
+        while shown.evaluation is None and not shown.gone and not self._closed:
+            if seconds is not None and waited >= seconds:
+                return False
+            self._event.clear()
+            if shown.evaluation is None and not shown.gone:
+                await self._service._wait(self._event, 0.25)
+            waited += 0.25
+        if shown.gone:
+            raise TicketUnknown("the ticket was deleted")
+        return shown.evaluation is not None
+
+    def snapshot(self) -> Evaluation:
+        """The latest evaluation. Call it after :meth:`ready`."""
+        shown = self._shown
+        if shown.evaluation is None:
+            raise RuntimeError("the ticket has no evaluation yet")
+        self._seen = shown.number
+        return shown.evaluation
+
+    async def next(self) -> Evaluation:
+        """The next evaluation after the one taken last. Raises :class:`TicketUnknown` when the
+        ticket was deleted."""
+        shown = self._shown
+        while True:
+            if self._closed:
+                raise RuntimeError("the view is closed")
+            if shown.gone:
+                raise TicketUnknown("the ticket was deleted")
+            if shown.evaluation is not None and shown.number != self._seen:
+                return self.snapshot()
+            self._event.clear()
+            if shown.number == self._seen and not shown.gone:
+                await self._event.wait()
+
+    def close(self) -> None:
+        if not self._closed:
+            self._closed = True
+            self._shown.waiters.discard(self._event)
+            self._event.set()
+            self._service._release(self._shown)
+
+
+class TicketService:
+    def __init__(
+        self,
+        config: TicketConfig,
+        *,
+        source: str,
+        store: StateStore,
+        chain: ChainService,
+        market: MarketState,
+        instruments: Instruments,
+        most_windows: int,
+        now: Callable[[], datetime] = lambda: datetime.now(UTC),
+        sleep: Sleep = asyncio.sleep,
+    ) -> None:
+        self._config, self._source, self._store, self._chain = config, source, store, chain
+        self._market, self._instruments, self._most_windows = market, instruments, most_windows
+        self._now, self._sleep = now, sleep
+        self._margin = MarginConfig.from_broker(config.margin)
+        self._shown: dict[str, _Shown] = {}
+        self._styles: dict[tuple[str, str], bool | None] = {}
+        self._tasks: set[asyncio.Task[None]] = set()
+        self._closed = False
+        self._selection: Selection | None = None
+        self._selection_number = 0
+        self._selection_waiters: set[asyncio.Event] = set()
+        self._evaluations = self._grids = self._errors = 0
+        self.evaluate_timings: deque[tuple[float, float]] = deque(maxlen=2000)
+        """Per evaluation: the wall and the CPU seconds on the event loop."""
+        self.grid_timings: deque[tuple[int, float, float]] = deque(maxlen=2000)
+        """Per grid: its cells (legs by dates by prices), the wall and the CPU seconds."""
+
+    def __repr__(self) -> str:
+        return f"TicketService({len(self._shown)} shown)"
+
+    @property
+    def selection_key(self) -> str:
+        return f"selection.{self._source}"
+
+    # ------------------------------------------------------------------ the records
+
+    async def create(self, underlying: str, body: Body | None = None) -> Ticket:
+        """A new working ticket. Raises :class:`TicketInvalid`."""
+        if not underlying or len(underlying) > LONGEST_SYMBOL or underlying != underlying.strip():
+            raise TicketInvalid("not a symbol")
+        checked = check(body or Body(), self._config.most_legs)
+        ticket_id, at, doc = secrets.token_hex(6), self._now(), to_json(checked)
+        row = await self._store.write(
+            lambda conn: add_ticket(conn, ticket_id, self._source, underlying, doc, at)
+        )
+        return _ticket(row)
+
+    async def get(self, ticket_id: str) -> Ticket:
+        """Raises :class:`TicketUnknown`: there is none, or it is of another source."""
+        row = await self._store.read(lambda conn: get_ticket(conn, ticket_id))
+        if row is None:
+            raise TicketUnknown("there is no such ticket")
+        self._same_source(row.source)
+        return _ticket(row)
+
+    async def replace(self, ticket_id: str, revision: int, body: Body) -> Ticket:
+        """Put a new body in place of the one of this revision. Raises :class:`TicketInvalid`,
+        :class:`TicketUnknown` and :class:`TicketConflict`."""
+        checked = check(body, self._config.most_legs)
+        await self.get(ticket_id)
+        doc, at = to_json(checked), self._now()
+        row = await self._store.write(
+            lambda conn: replace_ticket(conn, ticket_id, revision, doc, at)
+        )
+        if row is None:
+            raise TicketConflict((await self.get(ticket_id)).revision)
+        ticket = _ticket(row)
+        shown = self._shown.get(ticket_id)
+        if shown is not None:
+            shown.ticket = ticket
+            self._follow(shown)
+            shown.changed.set()
+        return ticket
+
+    async def delete(self, ticket_id: str) -> None:
+        """Raises :class:`TicketUnknown`."""
+        await self.get(ticket_id)
+        await self._store.write(lambda conn: delete_ticket(conn, ticket_id))
+        shown = self._shown.get(ticket_id)
+        if shown is not None:
+            shown.gone = True
+            shown.tell()
+        selection = await self.selection()
+        if selection.ticket == ticket_id:
+            await self._set_selection(Selection(selection.symbol, None))
+
+    async def working(self, underlying: str) -> list[Ticket]:
+        """The working tickets of an underlying, the one changed last first."""
+        rows = await self._store.read(lambda conn: list_tickets(conn, self._source, underlying))
+        return [_ticket(row) for row in rows]
+
+    async def save(self, ticket_id: str) -> Saved:
+        """Keep a copy of the ticket under its name, with the context of this moment (STO-05,
+        WB-09). A copy of the same name is replaced. Raises :class:`TicketUnknown` and
+        :class:`TicketInvalid` (an empty ticket)."""
+        if not (await self.get(ticket_id)).body.legs:
+            raise TicketInvalid("an empty ticket is not saved")
+        view = await self.open(ticket_id)
+        try:
+            await view.ready(READY_WAIT_S)
+            shown = view._shown
+            if shown.evaluation is None or shown.context is None:
+                self._evaluate(shown)  # with what is known by now
+            ticket, evaluation, context = shown.ticket, shown.evaluation, shown.context
+            assert evaluation is not None and context is not None
+        finally:
+            view.close()
+        legs = ticket.body.legs
+        name = ticket.body.name or generated_name(ticket.underlying, legs, context.today)
+        doc, context_doc, at = to_json(ticket.body), snapshot(evaluation, context), self._now()
+        saved_id = secrets.token_hex(6)
+        row = await self._store.write(
+            lambda conn: save_ticket(
+                conn, saved_id, self._source, ticket.underlying, name, doc, context_doc, at
+            )
+        )
+        return _saved(row)
+
+    async def saved(self, underlying: str) -> list[Saved]:
+        """The saved copies of an underlying, the newest first, without their snapshots."""
+        rows = await self._store.read(lambda conn: list_saved(conn, self._source, underlying))
+        return [_saved(row) for row in rows]
+
+    async def saved_copy(self, saved_id: str) -> Saved:
+        """One saved copy with its snapshot. Raises :class:`TicketUnknown`."""
+        row = await self._store.read(lambda conn: get_saved(conn, saved_id))
+        if row is None:
+            raise TicketUnknown("there is no such saved ticket")
+        self._same_source(row.source)
+        return _saved(row)
+
+    async def load(self, ticket_id: str, revision: int, saved_id: str) -> Ticket:
+        """Put the body of a saved copy in place of a working ticket's. Raises
+        :class:`TicketUnknown`, :class:`TicketInvalid` (another underlying) and
+        :class:`TicketConflict`."""
+        copy = await self.saved_copy(saved_id)
+        ticket = await self.get(ticket_id)
+        if copy.underlying != ticket.underlying:
+            raise TicketInvalid(f"the saved ticket is of {copy.underlying}")
+        return await self.replace(ticket_id, revision, copy.body)
+
+    async def delete_saved(self, saved_id: str) -> None:
+        """Raises :class:`TicketUnknown`."""
+        await self.saved_copy(saved_id)
+        await self._store.write(lambda conn: delete_saved(conn, saved_id))
+
+    def _same_source(self, source: str) -> None:
+        if source != self._source:
+            raise TicketUnknown(
+                f"a ticket of the {source} broker's data; the backend runs on {self._source} now"
+            )
+
+    # ------------------------------------------------------------------ a ticket that is shown
+
+    async def open(self, ticket_id: str) -> TicketView:
+        """A hold on a ticket: it is evaluated while one is held. Raises
+        :class:`TicketUnknown`."""
+        if self._closed:
+            raise RuntimeError("the ticket service is closed")
+        ticket = await self.get(ticket_id)
+        shown = self._shown.get(ticket_id)
+        if shown is None:
+            shown = self._shown[ticket_id] = _Shown(ticket)
+            shown.tasks.append(self._start(self._run(shown), f"ticket:{ticket_id}"))
+            shown.tasks.append(self._start(self._facts(shown), f"ticket-facts:{ticket_id}"))
+            self._follow(shown)
+        shown.users += 1
+        return TicketView(self, shown)
+
+    async def evaluation(self, ticket_id: str) -> Evaluation:
+        """The ticket evaluated now, for a caller that shows nothing (an MCP tool later). It
+        waits a few seconds for the first values. Raises :class:`TicketUnknown` and
+        :class:`NotValued`."""
+        view = await self.open(ticket_id)
+        try:
+            if not await view.ready(READY_WAIT_S):
+                raise NotValued("the ticket has no values yet")
+            return view.snapshot()
+        finally:
+            view.close()
+
+    async def grid(self, ticket_id: str, request: GridRequest) -> Grid:
+        """The P/L over price and date (PRC-09, PRB-12, PRF-01). Raises :class:`TicketUnknown`,
+        :class:`TicketInvalid` (the request) and :class:`NotValued`."""
+        check_grid(request, self._config.grid_prices, self._config.grid_dates)
+        view = await self.open(ticket_id)
+        try:
+            shown = view._shown
+            most = self._config.grid_values
+            if len(shown.ticket.body.legs) * request.prices * request.dates > most:
+                raise TicketInvalid(
+                    f"a grid has at most {most:,} values: its legs by its prices by its dates"
+                )
+            if not await view.ready(READY_WAIT_S):
+                raise NotValued("the ticket has no values yet")
+            started, used = time.perf_counter(), time.thread_time()
+            found = grid(shown.ticket, self._context(shown), request)
+            took, cpu = time.perf_counter() - started, time.thread_time() - used
+        finally:
+            view.close()
+        cells = len(shown.ticket.body.legs) * len(found.instants) * len(found.prices)
+        self.grid_timings.append((cells, took, cpu))
+        self._grids += 1
+        return found
+
+    def status(self) -> TicketStatus:
+        evaluate_ms = sorted(wall * 1000 for wall, _ in self.evaluate_timings)
+        grid_ms = sorted(wall * 1000 for _, wall, _ in self.grid_timings)
+        return TicketStatus(
+            source=self._source,
+            shown=len(self._shown),
+            subscribers=sum(s.users for s in self._shown.values()),
+            evaluations=self._evaluations,
+            evaluate_ms_median=_median(evaluate_ms),
+            evaluate_ms_max=round(evaluate_ms[-1], 3) if evaluate_ms else None,
+            grids=self._grids,
+            grid_ms_median=_median(grid_ms),
+            grid_ms_max=round(grid_ms[-1], 3) if grid_ms else None,
+            errors=self._errors,
+        )
+
+    async def aclose(self) -> None:
+        self._closed = True
+        for shown in list(self._shown.values()):
+            shown.gone = True
+            shown.tell()
+            self._drop(shown)
+        for task in list(self._tasks):
+            task.cancel()
+        await asyncio.gather(*self._tasks, return_exceptions=True)
+
+    # ------------------------------------------------------------------ the selection
+
+    async def selection(self) -> Selection:
+        if self._selection is None:
+            doc = await self._store.read(lambda conn: get_setting(conn, self.selection_key))
+            found = doc if isinstance(doc, dict) else {}
+            self._selection = Selection(found.get("symbol"), found.get("ticket"))
+        return self._selection
+
+    async def select(self, symbol: str | None, ticket_id: str | None) -> Selection:
+        """Set what the windows follow. With a ticket the symbol is its underlying. Raises
+        :class:`TicketUnknown` and :class:`TicketInvalid`."""
+        if ticket_id is not None:
+            ticket = await self.get(ticket_id)
+            if symbol is not None and symbol != ticket.underlying:
+                raise TicketInvalid(f"the ticket is of {ticket.underlying}")
+            symbol = ticket.underlying
+        if symbol is not None and (
+            not symbol or len(symbol) > LONGEST_SYMBOL or symbol != symbol.strip()
+        ):
+            raise TicketInvalid("not a symbol")
+        return await self._set_selection(Selection(symbol, ticket_id))
+
+    async def _set_selection(self, selection: Selection) -> Selection:
+        doc, at = {"symbol": selection.symbol, "ticket": selection.ticket}, self._now()
+        await self._store.write(lambda conn: set_setting(conn, self.selection_key, doc, at))
+        if selection != self._selection:
+            self._selection = selection
+            self._selection_number += 1
+            for waiter in self._selection_waiters:
+                waiter.set()
+        return selection
+
+    async def selection_after(self, number: int | None) -> tuple[int, Selection]:
+        """The selection and its number: at once when ``number`` is None or not the current
+        one, else when it changes."""
+        selection = await self.selection()
+        event = asyncio.Event()
+        self._selection_waiters.add(event)
+        try:
+            while number == self._selection_number:
+                event.clear()
+                if number == self._selection_number:
+                    await event.wait()
+        finally:
+            self._selection_waiters.discard(event)
+        selection = self._selection or selection
+        return self._selection_number, selection
+
+    # ------------------------------------------------------------------ inside
+
+    def _start(self, work: Coroutine[Any, Any, None], name: str) -> asyncio.Task[None]:
+        task = asyncio.create_task(work, name=name)
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
+        return task
+
+    async def _wait(self, event: asyncio.Event, seconds: float) -> None:
+        """Until the event is set or the time is over, on the service's clock."""
+        if event.is_set():
+            return
+        timer = asyncio.ensure_future(self._sleep(seconds))
+        woken = asyncio.ensure_future(event.wait())
+        try:
+            await asyncio.wait({timer, woken}, return_when=asyncio.FIRST_COMPLETED)
+        finally:
+            for task in (timer, woken):
+                task.cancel()
+            await asyncio.gather(timer, woken, return_exceptions=True)
+
+    def _release(self, shown: _Shown) -> None:
+        shown.users -= 1
+        if shown.users <= 0 and self._shown.get(shown.ticket.id) is shown:
+            self._drop(shown)
+
+    def _drop(self, shown: _Shown) -> None:
+        self._shown.pop(shown.ticket.id, None)
+        for following in shown.following:
+            self._unfollow(following)
+        shown.following = []
+        for task in shown.tasks:
+            task.cancel()
+
+    def _unfollow(self, following: _Following) -> None:
+        if following.task is not None:
+            following.task.cancel()
+        following.view.close()
+
+    def _follow(self, shown: _Shown) -> None:
+        """Hold the chain views of the ticket's option legs: a window of one strike each."""
+        ticket = shown.ticket
+        wanted = frozenset(
+            (leg.expiration, leg.strike)
+            for leg in ticket.body.legs
+            if leg.expiration is not None and leg.strike is not None
+        )
+        if wanted == shown.windows:
+            return
+        shown.windows = wanted
+        windows = [Window(key, strike, strike) for key, strike in sorted(wanted)]
+        size = self._most_windows
+        chunks = [windows[i : i + size] for i in range(0, len(windows), size)] or [[]]
+        before = shown.following
+        # The new views first, so that the chain keeps what both want.
+        shown.following = []
+        for chunk in chunks:
+            try:
+                view = self._chain.open(ticket.underlying, chunk)
+            except WindowRefused as e:  # not with windows of one strike
+                LOG.warning("ticket: a chain view was refused: %s", e)
+                continue
+            following = _Following(view)
+            following.task = self._start(self._take(shown, following), f"ticket-chain:{ticket.id}")
+            shown.following.append(following)
+        for following in before:
+            self._unfollow(following)
+
+    async def _take(self, shown: _Shown, following: _Following) -> None:
+        view = following.view
+        try:
+            await view.ready()
+            self._apply(following, view.snapshot())
+            following.first = True
+            shown.changed.set()
+            while True:
+                self._apply(following, await view.next())
+                shown.changed.set()
+        except (RuntimeError, WindowRefused):  # the view was closed, here or by the chain service
+            return
+
+    @staticmethod
+    def _apply(following: _Following, part: Part) -> None:
+        if part.snapshot:
+            following.infos, following.rows = {}, {}
+        for index, info in part.expirations:
+            following.infos[index] = info
+        for row in part.rows:
+            info = following.infos.get(row.expiration)
+            if info is not None:
+                following.rows[(info.key, row.strike)] = row
+        if part.head is not None:
+            following.head = part.head
+        if part.notes is not None:
+            following.notes = tuple(f"{n.subject}: {n.text}" for n in part.notes)
+
+    async def _facts(self, shown: _Shown) -> None:
+        """What the broker's documents say beside the chain: the security, for the quote of a
+        stock leg, and the exercise style of each root (PRC-10). Asked once per root."""
+        underlying = shown.ticket.underlying
+        while not self._closed:
+            try:
+                if shown.security is None:
+                    shown.security = await self._instruments.security(underlying)
+                    shown.changed.set()
+                roots = {
+                    leg.expiration.rsplit(":", 1)[0]
+                    for leg in shown.ticket.body.legs
+                    if leg.expiration is not None
+                }
+                missing = [r for r in sorted(roots) if (underlying, r) not in self._styles]
+                if missing:
+                    chain = await self._instruments.chain(underlying)
+                    for root in missing:
+                        style = await self._instruments.exercise(chain, root)
+                        self._styles[(underlying, root)] = (
+                            None if style is None else style == "american"
+                        )
+                    shown.changed.set()
+            except BrokerError:
+                pass  # tried again below; the evaluation says what it does not know
+            await self._sleep(5.0)
+
+    async def _run(self, shown: _Shown) -> None:
+        while True:
+            await shown.changed.wait()
+            shown.changed.clear()
+            if not shown.following or not all(f.first for f in shown.following):
+                continue  # until every view has said what it holds
+            try:
+                self._evaluate(shown)
+            except Exception:
+                self._errors += 1
+                if self._errors % LOG_EVERY == 1:
+                    LOG.exception(
+                        "ticket: an evaluation of %s failed (%d so far)",
+                        shown.ticket.id,
+                        self._errors,
+                    )
+                continue
+            shown.tell()
+
+    def _evaluate(self, shown: _Shown) -> None:
+        started, used = time.perf_counter(), time.thread_time()
+        context = self._context(shown)
+        shown.evaluation = evaluate(shown.ticket, context, self._margin)
+        shown.context = context
+        shown.number += 1
+        self.evaluate_timings.append((time.perf_counter() - started, time.thread_time() - used))
+        self._evaluations += 1
+
+    def _context(self, shown: _Shown) -> Context:
+        """What the chain and the market state say of the ticket's legs now."""
+        ticket = shown.ticket
+        at = self._market.now()
+        today = _today(at)
+        head = next((f.head for f in shown.following if f.head is not None), None)
+        rows: dict[tuple[str, float], Row] = {}
+        infos: dict[str, ExpirationInfo] = {}
+        notes: list[str] = []
+        for following in shown.following:
+            rows.update(following.rows)
+            infos.update({info.key: info for info in following.infos.values()})
+            notes += [n for n in following.notes if n not in notes]
+        view = shown.following[0].view if shown.following else None
+        expiries: dict[str, Expiry] = {}
+        smiles: dict[str, Any] = {}
+        for key in sorted({leg.expiration for leg in ticket.body.legs if leg.expiration}):
+            info = infos.get(key)
+            pricing = None if view is None else view.pricing(key)
+            if info is None or pricing is None:
+                continue
+            smiles[key] = pricing.smile
+            expiries[key] = Expiry(
+                key=key,
+                expiration_date=info.expiration_date,
+                settlement=info.settlement,
+                settles_at=info.settles_at,
+                settled=pricing.settled,
+                forward=pricing.forward,
+                tau=pricing.tau,
+                df=pricing.df,
+                proportional=pricing.proportional,
+                dividends=tuple(
+                    ((d.ex_date - today).days / DAYS, d.amount) for d in pricing.dividends
+                ),
+                american=self._styles.get((ticket.underlying, info.root)),
+                atm_iv=info.atm_iv,
+                broker_iv=info.broker_iv,
+                expected_move=info.expected_move,
+            )
+        spot = math.nan if head is None else head.spot
+        quotes = tuple(
+            self._stock_quote(shown, spot)
+            if leg.stock
+            else self._option_quote(leg, rows, infos, smiles)
+            for leg in ticket.body.legs
+        )
+        return Context(
+            at=at,
+            today=today,
+            kind=None if head is None else head.kind,
+            spot=spot,
+            spot_source=NONE if head is None else head.spot_source,
+            quotes=quotes,
+            expiries=expiries,
+            notes=tuple(notes),
+        )
+
+    def _stock_quote(self, shown: _Shown, spot: float) -> Quote:
+        bid = ask = math.nan
+        security = shown.security
+        if security is not None and security.kind != "index":
+            stream = [security.stream_symbol]
+            bid = self._market.column(_QUOTE, "bid", stream)[0]
+            ask = self._market.column(_QUOTE, "ask", stream)[0]
+        note = None if math.isfinite(spot) else "no price of the underlying"
+        return Quote(
+            shown.ticket.underlying,
+            1.0,
+            bid,
+            ask,
+            math.nan,
+            NONE,
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            OWN,
+            False,
+            note,
+        )
+
+    @staticmethod
+    def _option_quote(
+        leg: Leg,
+        rows: dict[tuple[str, float], Row],
+        infos: dict[str, ExpirationInfo],
+        smiles: dict[str, Any],
+    ) -> Quote | None:
+        assert leg.expiration is not None and leg.strike is not None
+        info = infos.get(leg.expiration)
+        if info is None:
+            return replace(_EMPTY, note="no open expiration of this key")
+        row = rows.get((leg.expiration, leg.strike))
+        side = None if row is None else (row.call if leg.right == "call" else row.put)
+        if side is None:
+            return replace(_EMPTY, multiplier=info.multiplier, note="this contract is not listed")
+        iv, iv_source = side.iv, side.source
+        if not math.isfinite(iv):
+            iv_source = NONE
+            smile = smiles.get(leg.expiration)
+            marginal = None if smile is None else smile.marginal()
+            if marginal is not None:
+                found = float(marginal.iv(leg.strike))
+                if math.isfinite(found) and found > 0:
+                    iv, iv_source = found, SURFACE
+        return Quote(
+            symbol=side.symbol,
+            multiplier=info.multiplier,
+            bid=side.bid,
+            ask=side.ask,
+            iv=iv,
+            iv_source=iv_source,
+            delta=side.delta,
+            gamma=side.gamma,
+            theta=side.theta,
+            vega=side.vega,
+            greeks_source=side.source,
+            stale=side.stale,
+            note=info.note,
+        )
+
+
+_EMPTY = Quote(
+    None,
+    100.0,
+    math.nan,
+    math.nan,
+    math.nan,
+    NONE,
+    math.nan,
+    math.nan,
+    math.nan,
+    math.nan,
+    NONE,
+    False,
+)
+
+
+def _today(at: datetime) -> date:
+    return at.astimezone(_NY).date()
+
+
+def _median(ordered: Sequence[float]) -> float | None:
+    if not ordered:
+        return None
+    middle = len(ordered) // 2
+    value = ordered[middle] if len(ordered) % 2 else (ordered[middle - 1] + ordered[middle]) / 2
+    return round(value, 3)
+
+
+def _ticket(row: TicketRow) -> Ticket:
+    return Ticket(
+        row.id, row.underlying, row.revision, from_json(row.body), row.created_at, row.updated_at
+    )
+
+
+def _saved(row: SavedRow) -> Saved:
+    return Saved(row.id, row.underlying, row.name, from_json(row.body), row.saved_at, row.snapshot)
+
+
+__all__ = (
+    "BROKER",
+    "NONE",
+    "OWN",
+    "SURFACE",
+    "Saved",
+    "Selection",
+    "TicketConflict",
+    "TicketService",
+    "TicketStatus",
+    "TicketUnknown",
+    "TicketView",
+)

@@ -63,7 +63,7 @@ async def test_what_it_reports(rig: ApiRig) -> None:
     market = doc["market"]
     assert market["values"]["quote"] == 1 and market["period"] == 0.5 and market["lost"] == 0
     # The stores.
-    assert doc["store"]["version"] == 2 and doc["store"]["size"] > 0
+    assert doc["store"]["version"] == 3 and doc["store"]["size"] > 0
     assert doc["copies"] == {"on": False, "last_at": None, "failures": 0, "last_error": None}
     # The reference data in use (REF-01, REF-04).
     assert doc["calendar"]["source"].startswith("exchange-calendars")
@@ -77,6 +77,10 @@ async def test_what_it_reports(rig: ApiRig) -> None:
     # The pool and the surfaces (PRF-05): a view of quotes starts neither.
     assert doc["pool"]["workers"] == 2 and doc["pool"]["started_at"] is None
     assert doc["surface"] == {"refresh_s": 30.0, "watched": []}
+    # The tickets (WP-1.3): none is shown, so nothing is evaluated.
+    tickets = doc["tickets"]
+    assert (tickets["source"], tickets["shown"], tickets["evaluations"]) == ("fake", 0, 0)
+    assert tickets["errors"] == 0 and tickets["grid_ms_max"] is None
 
 
 SURFACES = """source = "fake"

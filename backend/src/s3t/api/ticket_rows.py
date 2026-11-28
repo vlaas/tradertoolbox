@@ -1,0 +1,129 @@
+"""A ticket and its evaluation on the wire (``ticket.proto``; WP-1.3).
+
+The rules of ``market.proto`` hold: a number that is missing is unset, an instant is microseconds
+since 1970 in UTC as a double. What is unlimited is a flag and no number (PRC-08).
+"""
+
+import math
+from datetime import datetime
+
+from s3t.analysis.ticket import BROKER, OWN, SURFACE, Evaluation, LegMark
+from s3t.analysis.tickets import Selection
+from s3t.api.rows import micros
+from s3t.wire.v1 import ticket_pb2 as wire
+from s3t.wire.v1.chain_pb2 import (
+    GREEKS_SOURCE_BROKER,
+    GREEKS_SOURCE_NONE,
+    GREEKS_SOURCE_OWN,
+    GreeksSource,
+)
+
+_IV: dict[str, wire.IvSource] = {
+    OWN: wire.IV_SOURCE_OWN,
+    BROKER: wire.IV_SOURCE_BROKER,
+    SURFACE: wire.IV_SOURCE_SURFACE,
+}
+_GREEKS: dict[str, GreeksSource] = {OWN: GREEKS_SOURCE_OWN, BROKER: GREEKS_SOURCE_BROKER}
+_RIGHTS: dict[str | None, wire.TicketRight] = {
+    "call": wire.TICKET_RIGHT_CALL,
+    "put": wire.TICKET_RIGHT_PUT,
+}
+
+
+def _optional(x: float) -> float | None:
+    return x if math.isfinite(x) else None
+
+
+def _instant(at: datetime | None) -> float | None:
+    return None if at is None else micros(at)
+
+
+def leg_message(mark: LegMark) -> wire.TicketLeg:
+    leg = mark.leg
+    return wire.TicketLeg(
+        quantity=leg.quantity,
+        stock=leg.stock,
+        expiration=leg.expiration or "",
+        strike=leg.strike,
+        right=_RIGHTS.get(leg.right, wire.TICKET_RIGHT_UNSPECIFIED),
+        held=leg.held,
+        cost=leg.cost,
+        symbol=mark.symbol or "",
+        multiplier=mark.multiplier,
+        date="" if mark.expiration_date is None else mark.expiration_date.isoformat(),
+        settles_at_us=_instant(mark.settles_at),
+        bid=_optional(mark.bid),
+        ask=_optional(mark.ask),
+        mid=_optional(mark.mid),
+        iv=_optional(mark.iv),
+        iv_source=_IV.get(mark.iv_source, wire.IV_SOURCE_NONE),
+        delta=_optional(mark.delta),
+        gamma=_optional(mark.gamma),
+        theta=_optional(mark.theta),
+        vega=_optional(mark.vega),
+        greeks_source=_GREEKS.get(mark.greeks_source, GREEKS_SOURCE_NONE),
+        stale=mark.stale,
+        entry=_optional(mark.entry),
+        extrinsic=_optional(mark.extrinsic),
+        note=mark.note or "",
+    )
+
+
+def ticket_message(found: Evaluation) -> wire.Ticket:
+    ticket, totals, figures, margin = found.ticket, found.totals, found.payoff, found.margin
+    payoff = None
+    if figures is not None:
+        payoff = wire.TicketPayoff(
+            horizon=figures.horizon or "",
+            horizon_us=_instant(figures.horizon_at),
+            exact=figures.exact,
+            max_profit=None if figures.profit_unlimited else _optional(figures.max_profit),
+            max_loss=None if figures.loss_unlimited else _optional(figures.max_loss),
+            profit_unlimited=figures.profit_unlimited,
+            loss_unlimited=figures.loss_unlimited,
+            breakeven=figures.breakevens,
+            at_zero=figures.at_zero,
+        )
+    return wire.Ticket(
+        id=ticket.id,
+        underlying=ticket.underlying,
+        revision=ticket.revision,
+        name=ticket.body.name,
+        generated_name=found.generated_name,
+        strategy=found.strategy,
+        limit=ticket.body.limit,
+        basis=wire.TICKET_BASIS_NOW if ticket.body.basis == "now" else wire.TICKET_BASIS_COST,
+        created_us=micros(ticket.created_at),
+        updated_us=micros(ticket.updated_at),
+        data_time_us=micros(found.at),
+        spot=_optional(found.spot),
+        spot_source=found.spot_source,
+        leg=[leg_message(mark) for mark in found.legs],
+        totals=wire.TicketTotals(
+            units=totals.units,
+            per=totals.per,
+            mid=_optional(totals.mid),
+            natural=_optional(totals.natural),
+            limit=_optional(totals.limit),
+            limit_entered=totals.limit_entered,
+            pnl=_optional(totals.pnl),
+            extrinsic=_optional(totals.extrinsic),
+            delta=_optional(totals.delta),
+            gamma=_optional(totals.gamma),
+            theta=_optional(totals.theta),
+            vega=_optional(totals.vega),
+        ),
+        payoff=payoff,
+        margin=wire.TicketMargin(
+            requirement=_optional(margin.requirement),
+            effect=_optional(margin.effect),
+            method=margin.method,
+            note=margin.note or "",
+        ),
+        european_formula=found.european_formula,
+        note=found.notes,
+    )
+
+
+def selection_message(selection: Selection) -> wire.Selection:
+    return wire.Selection(symbol=selection.symbol or "", ticket=selection.ticket or "")

@@ -1,0 +1,265 @@
+"""A ticket's value over price and date: the P/L grid, and the payoff at the first expiry
+(PRC-08, PRC-09, PRB-12; stock and held legs for WB-13 to WB-15).
+
+New in WP-1.3 (2026-11-28); the rules were proposed that day (requirements, section 3, "The
+ticket package"). The breakeven rule and the rule for "unlimited" are those of `tt`'s scalar
+payoff functions (`tt_capture.py`: `breakevens`, `payoff_extremes`) and of the workbench mock-up;
+none of their code is here. `tt` is not a git repository, so there is no commit to name.
+
+**Legs.** One entry per leg in every array of :class:`Legs`. The quantity is signed: positive
+bought, negative sold; contracts for an option and shares for stock. A held leg is a leg like any
+other: its ``entry`` is its purchase price, or today's price when its profit counts from now.
+
+**The value of an option at another price and date** is Black-76 on the forward that its
+expiration would then have, at the contract's own IV (sticky strike; product definition 11.1):
+
+- an index pays in proportion to its level, so its forward is the price times a carry factor
+  that shrinks with the time left: ``F = x c^(rem/tau)``, ``c = F0 / S0`` (as ``carry.py``);
+- a stock or an ETF pays cash: ``F = (x - PV(t)) e^(r rem)``. Today's PV is the one that the
+  forward implies, ``S0 - F0 DF`` (``carry.implied_pv``, as the chain's Greeks take it). Of it,
+  the share that is still unpaid at t follows the dividend schedule; without a schedule it falls
+  in a line to nothing at the settlement.
+
+So the column of today at today's price is each contract's price at its IV, and its slope is the
+spot delta of ``escrowed.py`` or ``carry.py``. From its settlement instant on an option is worth
+its intrinsic value at the price of the underlying.
+
+**What-if** (PRB-12): ``shift`` is added to each contract's IV, one number or one per leg. A
+shifted IV is floored at :data:`SIGMA_FLOOR`.
+
+**The payoff** (PRC-08) is the P/L at the horizon, the first settlement among the option legs,
+without a shift. With one expiration it is a broken line and every figure is exact. With later
+legs it is a curve of the model above: breakevens and extremes are found on a scan from zero to
+``reach`` times the larger of the spot and the highest strike, refined once, and are values of a
+model, not bounds (``exact`` is false).
+
+- Profit or loss is unlimited when the P/L rises or falls without end as the price rises: the
+  shares and the calls (times their multiplier) do not sum to zero. Towards a price of zero
+  nothing is unlimited; ``at_zero`` is the value there.
+- A breakeven is a price at which the ticket passes between profit and no profit.
+
+Units are raw (PRC-04): prices per share, sigma per square root of a year, times in years. The
+P/L is in dollars, because the multiplier is in the legs. European exercise only (PRC-10).
+"""
+
+import math
+from typing import NamedTuple
+
+import numpy as np
+
+from s3t.pricing.black76 import black_price
+from s3t.pricing.bsm import _MIN_T
+
+SIGMA_FLOOR = 0.01  # a shifted IV does not go below one volatility point
+REACH = 3.0  # the scan of a curve ends at this multiple of the larger of spot and highest strike
+SCAN = 600  # steps of the scan
+FINE = 64  # steps of the second scan inside one step of the first
+PROFIT_TOL = 1e-9  # dollars: a P/L above it is a profit
+_TINY = 1e-12  # a forward does not go below it: the price of the underlying stays above its PV
+
+
+class Legs(NamedTuple):
+    """The legs of a ticket."""
+
+    quantity: np.ndarray
+    """Signed: contracts of an option, shares of stock."""
+    multiplier: np.ndarray
+    """Shares per contract; 1 for stock."""
+    stock: np.ndarray
+    """True for a stock leg. The fields below it that describe an option are not read then."""
+    strike: np.ndarray
+    is_call: np.ndarray
+    sigma: np.ndarray
+    """The contract's IV."""
+    entry: np.ndarray
+    """Per share: the price the P/L of the leg counts from."""
+
+
+class Carry(NamedTuple):
+    """Today's pricing facts of each leg's expiration, one entry per leg. A stock leg reads
+    none of them."""
+
+    spot: float
+    """The price of the underlying now."""
+    tau: np.ndarray
+    """Years from now to the settlement instant."""
+    df: np.ndarray
+    """The discount factor to it."""
+    forward: np.ndarray
+    """The forward of the expiration now."""
+    proportional: np.ndarray
+    """True for an index: its forward moves in proportion to its level."""
+    ex_time: np.ndarray | None = None
+    """Legs by dividends: years from now to each ex-date of the leg's schedule."""
+    ex_amount: np.ndarray | None = None
+    """Legs by dividends: the cash per share; zero where a row has fewer dividends."""
+
+
+class Payoff(NamedTuple):
+    horizon: float
+    """Years from now to the first settlement among the option legs; NaN without one."""
+    exact: bool
+    """Every option leg settles at the horizon: the figures are those of a broken line."""
+    max_profit: float
+    """Dollars: the largest P/L; ``inf`` when unlimited."""
+    max_loss: float
+    """Dollars: the least P/L, negative for a loss; ``-inf`` when unlimited."""
+    profit_unlimited: bool
+    loss_unlimited: bool
+    breakevens: tuple[float, ...]
+    """Prices of the underlying, rising."""
+    at_zero: float
+    """Dollars: the P/L at a price of zero."""
+
+
+def _columns(legs: Legs) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    quantity = np.asarray(legs.quantity, dtype=np.float64)
+    multiplier = np.asarray(legs.multiplier, dtype=np.float64)
+    return quantity, multiplier, np.asarray(legs.stock, dtype=bool)
+
+
+def values(legs: Legs, carry: Carry, times, prices, shift: float | np.ndarray = 0.0) -> np.ndarray:
+    """The value per share of every leg at every date and price: legs by dates by prices.
+    ``times`` are years from now, ``prices`` those of the underlying. ``shift`` is added to the
+    IV, one number or one per leg."""
+    quantity, _, stock = _columns(legs)
+    n = quantity.shape[0]
+    times = np.atleast_1d(np.asarray(times, dtype=np.float64))
+    prices = np.atleast_1d(np.asarray(prices, dtype=np.float64))
+    out = np.empty((n, times.size, prices.size))
+    out[stock] = prices
+    opt = np.flatnonzero(~stock)
+    if not opt.size:
+        return out
+
+    strike = np.asarray(legs.strike, dtype=np.float64)[opt]
+    is_call = np.asarray(legs.is_call, dtype=bool)[opt]
+    sigma = np.asarray(legs.sigma, dtype=np.float64)[opt]
+    moved = np.broadcast_to(np.asarray(shift, dtype=np.float64), (n,))[opt]
+    sigma = np.where(moved != 0.0, np.maximum(sigma + moved, SIGMA_FLOOR), sigma)
+
+    tau = np.asarray(carry.tau, dtype=np.float64)[opt]
+    df = np.asarray(carry.df, dtype=np.float64)[opt]
+    forward = np.asarray(carry.forward, dtype=np.float64)[opt]
+    proportional = np.asarray(carry.proportional, dtype=bool)[opt]
+    spot = float(carry.spot)
+
+    whole = np.maximum(tau, _MIN_T)
+    rate = -np.log(df) / whole
+    rem = tau[:, None] - times[None, :]  # legs by dates
+    left = np.maximum(rem, 0.0)
+    part = np.clip(rem / whole[:, None], 0.0, 1.0)
+    df_left = np.exp(-rate[:, None] * left)
+
+    # An index: the carry factor of the time that is left.
+    with np.errstate(divide="ignore", invalid="ignore"):
+        growth_index = np.exp(np.log(forward / spot)[:, None] * part)
+    # A stock or an ETF: the cash dividends that are not paid yet.
+    if carry.ex_time is None or carry.ex_amount is None:
+        unpaid = part
+    else:
+        ex_time = np.asarray(carry.ex_time, dtype=np.float64)[opt]
+        worth = np.asarray(carry.ex_amount, dtype=np.float64)[opt] * np.exp(
+            -rate[:, None] * np.where(np.isfinite(ex_time), ex_time, 0.0)
+        )
+        total = worth.sum(axis=1)
+        later = ex_time[:, None, :] > times[None, :, None]  # legs by dates by dividends
+        with np.errstate(divide="ignore", invalid="ignore"):
+            share = (worth[:, None, :] * later).sum(axis=2) / total[:, None]
+        unpaid = np.where(total[:, None] > 0.0, share, part)
+    pv = (spot - forward * df)[:, None] * np.exp(rate[:, None] * times[None, :]) * unpaid
+    growth = np.where(proportional[:, None], growth_index, np.exp(rate[:, None] * left))
+    pv = np.where(proportional[:, None], 0.0, pv)
+
+    x = prices[None, None, :]
+    at = np.maximum((x - pv[:, :, None]) * growth[:, :, None], _TINY)
+    k, call = strike[:, None, None], is_call[:, None, None]
+    model = black_price(at, k, left[:, :, None], df_left[:, :, None], sigma[:, None, None], call)
+    intrinsic = np.maximum(np.where(call, x - k, k - x), 0.0)
+    out[opt] = np.where(rem[:, :, None] > 0.0, model, intrinsic)
+    return out
+
+
+def pnl_grid(
+    legs: Legs,
+    carry: Carry,
+    times,
+    prices,
+    shift: float | np.ndarray = 0.0,
+    adjust: float = 0.0,
+) -> np.ndarray:
+    """The P/L of the ticket in dollars at every date and price: dates by prices (PRC-09).
+    ``adjust`` is added everywhere: the dollars by which the entry differs from the legs' own
+    entries (an entered limit price, WB-12)."""
+    quantity, multiplier, _ = _columns(legs)
+    worth = values(legs, carry, times, prices, shift)
+    entry = np.asarray(legs.entry, dtype=np.float64)
+    size = (quantity * multiplier)[:, None, None]
+    return adjust + np.sum(size * (worth - entry[:, None, None]), axis=0)
+
+
+def payoff(legs: Legs, carry: Carry, adjust: float = 0.0, *, reach: float = REACH) -> Payoff:
+    """The payoff at the first expiry: breakevens, maximum profit and loss, the unlimited flags
+    (PRC-08). ``adjust`` as in :func:`pnl_grid`."""
+    quantity, multiplier, stock = _columns(legs)
+    option = ~stock
+    size = quantity * multiplier
+    is_call = np.asarray(legs.is_call, dtype=bool)
+    up = float(np.sum(size[stock | (option & is_call)]))  # the slope above every strike
+
+    if option.any():
+        tau = np.asarray(carry.tau, dtype=np.float64)[option]
+        horizon = float(np.min(tau))
+        exact = bool(np.all(tau <= horizon))
+        strikes = np.unique(np.asarray(legs.strike, dtype=np.float64)[option])
+    else:
+        horizon, exact, strikes = math.nan, True, np.empty(0)
+    at = 0.0 if math.isnan(horizon) else horizon
+
+    def pnl(x: np.ndarray) -> np.ndarray:
+        return pnl_grid(legs, carry, [at], x, 0.0, adjust)[0]
+
+    if exact:
+        xs = np.concatenate(([0.0], strikes))
+        ys = pnl(xs)
+        roots = _crossings(xs, ys)
+        last = float(ys[-1])
+        if up != 0.0 and (last > PROFIT_TOL) != (up > 0.0):  # it crosses above the last kink
+            roots.append(max(float(xs[-1]), float(xs[-1]) - last / up))
+        seen = ys
+    else:
+        top = reach * max(float(carry.spot), float(strikes[-1]))
+        xs = np.unique(np.concatenate((np.linspace(0.0, top, SCAN + 1), strikes[strikes < top])))
+        ys = pnl(xs)
+        profit = ys > PROFIT_TOL
+        steps = set(np.flatnonzero(profit[:-1] != profit[1:]).tolist())
+        for i in (int(np.argmax(ys)), int(np.argmin(ys))):
+            steps |= {j for j in (i - 1, i) if 0 <= j < xs.size - 1}
+        order = sorted(steps)
+        fine = np.linspace(xs[order], xs[np.array(order) + 1], FINE + 1, axis=1)
+        inside = pnl(fine.ravel()).reshape(fine.shape)
+        roots = [
+            r for row_x, row_y in zip(fine, inside, strict=True) for r in _crossings(row_x, row_y)
+        ]
+        seen = np.concatenate((ys, inside.ravel()))
+
+    return Payoff(
+        horizon=horizon,
+        exact=exact,
+        max_profit=math.inf if up > 0.0 else float(np.max(seen)),
+        max_loss=-math.inf if up < 0.0 else float(np.min(seen)),
+        profit_unlimited=up > 0.0,
+        loss_unlimited=up < 0.0,
+        breakevens=tuple(float(r) for r in np.unique(np.round(np.array(roots), 9))),
+        at_zero=float(ys[0]),
+    )
+
+
+def _crossings(xs: np.ndarray, ys: np.ndarray) -> list[float]:
+    """Where a broken line through these points passes between profit and no profit."""
+    profit = ys > PROFIT_TOL
+    found: list[float] = []
+    for i in np.flatnonzero(profit[:-1] != profit[1:]).tolist():
+        a, b, fa, fb = float(xs[i]), float(xs[i + 1]), float(ys[i]), float(ys[i + 1])
+        found.append(min(max(a + (b - a) * fa / (fa - fb), a), b))
+    return found

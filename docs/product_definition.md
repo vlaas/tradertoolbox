@@ -454,6 +454,13 @@ times the straddle at the money and 0.3 and 0.1 times the first and second stran
 the expiration's forward (requirements, section 3, "The chain package"); the rest of the chain
 service's proposals with it.
 
+Decided on 2026-11-28 (WP-1.3): a ticket is a working ticket in the backend, which every window
+follows, with saved copies beside it: Save writes a copy under its name with the context of that
+moment, Load puts a copy back, and an edit never changes a copy. Every stored ticket carries the
+mark of the source of its data (live, synthetic, replay), and the state file stays one for all
+sources (requirements, section 3, "The ticket package"). The other proposals of that package are
+not decided yet.
+
 ### 11.1 Pricing conventions (decided 2026-11-20)
 
 `volcalc`'s methods are the default.

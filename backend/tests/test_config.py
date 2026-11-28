@@ -376,6 +376,24 @@ def test_the_section_of_the_chain(tmp_path: Path) -> None:
         )
 
 
+def test_the_section_of_the_tickets(tmp_path: Path) -> None:
+    """WP-1.3: the bounds of a ticket and of its grid, and the broker of the margin rules."""
+    plain = load_config(write(tmp_path, VALID.format(address="127.0.0.1")))
+    assert plain.ticket.model_dump() == {
+        "most_legs": 16,
+        "grid_prices": 400,
+        "grid_dates": 100,
+        "grid_values": 120_000,
+        "margin": "tastytrade",
+    }
+    more = '[ticket]\nmost_legs = 8\nmargin = "ibkr"\n'
+    config = load_config(write(tmp_path, VALID.format(address="127.0.0.1") + more))
+    assert (config.ticket.most_legs, config.ticket.margin) == (8, "ibkr")
+    for bad in ("most_legs = 0", 'margin = "schwab"', "grid_values = 10", "legs = 4"):
+        with pytest.raises(ConfigError, match="ticket"):
+            load_config(write(tmp_path, VALID.format(address="127.0.0.1") + f"[ticket]\n{bad}\n"))
+
+
 @pytest.mark.parametrize(
     ("text", "section"),
     [

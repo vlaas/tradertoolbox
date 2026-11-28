@@ -16,11 +16,15 @@ import { describe, expect, it } from 'vitest'
 import chainFixture from '../../proto/fixtures/chain.json'
 import chainSubscribeFixture from '../../proto/fixtures/chain_subscribe.json'
 import quotesFixture from '../../proto/fixtures/quotes.json'
+import selectionFixture from '../../proto/fixtures/selection.json'
 import statusFixture from '../../proto/fixtures/status.json'
 import subscribeFixture from '../../proto/fixtures/subscribe.json'
+import ticketFixture from '../../proto/fixtures/ticket.json'
+import ticketSubscribeFixture from '../../proto/fixtures/ticket_subscribe.json'
 import { GreeksSource } from './gen/s3t/wire/v1/chain_pb'
 import { ClientMessageSchema, NoteKind, ServerMessageSchema } from './gen/s3t/wire/v1/channel_pb'
 import { AuthState, DemandClass, SourceKind, StreamPhase } from './gen/s3t/wire/v1/status_pb'
+import { IvSource, TicketBasis, TicketRight } from './gen/s3t/wire/v1/ticket_pb'
 import { cell, rowCount } from './lib/columns'
 
 const nan = Number.NaN
@@ -211,6 +215,96 @@ function sameInBothLanguages<T extends DescMessage>(
   expect(toJson(schema, expected)).toEqual(fixture.json)
 }
 
+// The ticket topic and the selection (WP-1.3), as backend/tools/generate.py writes them.
+const ticketSubscribe: MessageInitShape<typeof ClientMessageSchema> = {
+  body: {
+    case: 'subscribe',
+    value: { id: 11, topic: { case: 'ticket', value: { id: 'a1b2c3d4e5f6' } } },
+  },
+}
+
+const ticket: MessageInitShape<typeof ServerMessageSchema> = {
+  id: 11,
+  snapshot: true,
+  body: {
+    case: 'ticket',
+    value: {
+      id: 'a1b2c3d4e5f6',
+      underlying: 'AAPL',
+      revision: 3,
+      generatedName: 'Covered call AAPL 18 Dec',
+      strategy: 'Covered call',
+      limit: 2.5,
+      basis: TicketBasis.COST,
+      createdUs: 1795186800000001,
+      updatedUs: 1795186860000000,
+      dataTimeUs: 1795186861500000,
+      spot: 230.15,
+      spotSource: 'quote',
+      leg: [
+        {
+          quantity: 100,
+          stock: true,
+          held: true,
+          cost: 221.4,
+          symbol: 'AAPL',
+          multiplier: 1,
+          bid: 230.14,
+          ask: 230.16,
+          mid: 230.15,
+          ivSource: IvSource.NONE,
+          delta: 1,
+          gamma: 0,
+          theta: 0,
+          vega: 0,
+          greeksSource: GreeksSource.OWN,
+          entry: 221.4,
+          extrinsic: 0,
+        },
+        {
+          quantity: -1,
+          expiration: 'AAPL:2026-12-18',
+          strike: 240,
+          right: TicketRight.CALL,
+          symbol: 'AAPL  261218C00240000',
+          multiplier: 100,
+          date: '2026-12-18',
+          settlesAtUs: 1797627600000000,
+          bid: 2.4,
+          iv: 0.2412,
+          ivSource: IvSource.SURFACE,
+          greeksSource: GreeksSource.NONE,
+          stale: true,
+          note: 'no ask',
+        },
+      ],
+      totals: { units: 1, per: 100, limit: 2.5, limitEntered: true, extrinsic: 0 },
+      payoff: {
+        horizon: 'AAPL:2026-12-18',
+        horizonUs: 1797627600000000,
+        exact: true,
+        maxProfit: 2110,
+        lossUnlimited: true,
+        breakeven: [218.9, 262.5],
+        atZero: -21890,
+      },
+      margin: {
+        requirement: 11507.5,
+        method: 'Reg-T estimate, tastytrade rules',
+        note: 'no price for the new legs',
+      },
+      europeanFormula: true,
+      note: ['AAPL: 2 of 4 quotes are cut by the subscription budget'],
+    },
+  },
+}
+
+const selection: MessageInitShape<typeof ServerMessageSchema> = {
+  id: 12,
+  snapshot: true,
+  body: { case: 'selection', value: { symbol: 'SPX' } },
+}
+
 describe('the messages of the connection', () => {
   it('a subscription, as a page writes it', () => {
     sameInBothLanguages(ClientMessageSchema, subscribeFixture, subscribe)
@@ -227,6 +321,30 @@ describe('the messages of the connection', () => {
   it('a subscription to a chain, and its snapshot', () => {
     sameInBothLanguages(ClientMessageSchema, chainSubscribeFixture, chainSubscribe)
     sameInBothLanguages(ServerMessageSchema, chainFixture, chain)
+  })
+
+  it('a subscription to a ticket, the ticket, and the selection', () => {
+    sameInBothLanguages(ClientMessageSchema, ticketSubscribeFixture, ticketSubscribe)
+    sameInBothLanguages(ServerMessageSchema, ticketFixture, ticket)
+    sameInBothLanguages(ServerMessageSchema, selectionFixture, selection)
+  })
+
+  it('keeps what a ticket does not have apart from zero', () => {
+    const message = fromBinary(ServerMessageSchema, bytes(ticketFixture.binary_hex))
+    if (message.body.case !== 'ticket') throw new Error('not a ticket')
+    const [shares, call] = message.body.value.leg
+    // Unlimited is a flag and no number (PRC-08); a generated name is no name (WB-09).
+    expect(message.body.value.payoff?.maxLoss).toBeUndefined()
+    expect(message.body.value.payoff?.lossUnlimited).toBe(true)
+    expect(message.body.value.payoff?.profitUnlimited).toBe(false)
+    expect(message.body.value.name).toBeUndefined()
+    expect(message.body.value.totals?.mid).toBeUndefined()
+    expect(message.body.value.totals?.extrinsic).toBe(0)
+    expect(shares?.strike).toBeUndefined()
+    expect(shares?.theta).toBe(0)
+    expect(call?.ask).toBeUndefined()
+    expect(call?.quantity).toBe(-1)
+    expect(call?.cost).toBeUndefined()
   })
 
   it('keeps an unset expected move apart from a missing column value', () => {

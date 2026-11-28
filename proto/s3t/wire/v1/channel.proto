@@ -19,6 +19,7 @@ package s3t.wire.v1;
 import "s3t/wire/v1/chain.proto";
 import "s3t/wire/v1/market.proto";
 import "s3t/wire/v1/status.proto";
+import "s3t/wire/v1/ticket.proto";
 
 message ClientMessage {
   oneof body {
@@ -33,6 +34,8 @@ message Subscribe {
     StatusTopic status = 2;
     QuotesTopic quotes = 3;
     ChainTopic chain = 4;
+    TicketTopic ticket = 5;
+    SelectionTopic selection = 6;
   }
 }
 
@@ -65,6 +68,14 @@ message ChainWindow {
   optional double high = 3;
 }
 
+// A working ticket with its evaluation (WP-1.3; ticket.proto). Every message is the whole ticket.
+message TicketTopic {
+  string id = 1;
+}
+
+// The symbol and the ticket that the windows follow (API-07). It is set over REST.
+message SelectionTopic {}
+
 message ServerMessage {
   uint32 id = 1;
   bool snapshot = 2;
@@ -75,6 +86,8 @@ message ServerMessage {
     Heartbeat heartbeat = 6;
     Bye bye = 7;
     Chain chain = 8;
+    Ticket ticket = 9;
+    Selection selection = 10;
   }
 }
 
