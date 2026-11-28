@@ -549,6 +549,13 @@ with a commit offered at its end. Decided 2026-11-28, owner: no new package star
      fail; a ticket's grid across an ex-date, through the service; a calendar on a stock with
      numbers; every column of the chain and ticket messages and of the Arrow table, both sides;
      the fallback of a failed slice.
+  6. **A changed demand does not wait behind the manager's wait for its turn** (added
+     2026-11-28, owner; found in part 1, section 8). The wait for a chunk's turn ends when the
+     demand changes, so the grant is computed at once (`subs/local.py`, `_work`). The test: a
+     pacer at its cap of changes, or in the pause after a rate error, and a demand that
+     changes; the new grant, its reduction notice and what the market state serves follow
+     within the gathering time, not after the wait. It is not of the ticket or the wire; it is
+     here because part 1 is closed.
 - *Part 3, the app's foundation, and OptionStrat:*
   1. The connection module knows the state of each subscription (waiting, current, refused),
      one base serves the topic stores, and the live rule asks it. A topic that failed is asked
@@ -1558,7 +1565,8 @@ Found but not planned into a package yet.
       Until then the grant is the old one: a reduction is not told, and the market state serves
       by the old grant. Seen while the test of the returning pair was written (a pacer that the
       test held stopped every new grant); read, not measured at a real pace. Proposed: the wait
-      for a turn ends when the demand changes.
+      for a turn ends when the demand changes. *Decided 2026-11-28 (owner): done in WP-1.3R,
+      part 2, item 6.*
     - **What the fixes rest on and nobody has seen:** Tastytrade's answer to a revoked grant;
       whether the stream's server sends an error for a subscription message other than the rate
       message; when the broker changes a chain document. The day run can show the third if it
