@@ -458,8 +458,22 @@ Decided on 2026-11-28 (WP-1.3): a ticket is a working ticket in the backend, whi
 follows, with saved copies beside it: Save writes a copy under its name with the context of that
 moment, Load puts a copy back, and an edit never changes a copy. Every stored ticket carries the
 mark of the source of its data (live, synthetic, replay), and the state file stays one for all
-sources (requirements, section 3, "The ticket package"). The other proposals of that package are
-not decided yet.
+sources (requirements, section 3, "The ticket package"). Decided the same day, after the package
+was built: the other proposals of the package, among them these, which add to 6.3:
+
+- The switch between purchase price and current price is one for all held legs of a ticket.
+- Mid, natural and limit price are of one unit, as a broker quotes them: two iron condors show
+  the price of one, with the number of units beside it. Dollar figures are of the whole ticket.
+- An entered limit keeps its side, credit or debit, when the mid crosses zero.
+- The strategy in the generated name comes from rules that can be extended. Sizes matter: an
+  unequal vertical is a call or put ratio spread, or a ratio backspread when more is bought than
+  sold. Shares cover options 100 a contract: 150 shares with one short call are a covered call,
+  50 shares with one are not.
+- The symbol and the ticket that the windows follow are a topic of their own, `selection`.
+- A P/L grid is bounded at 120,000 values, a setting.
+
+The mock-up's logic still has the earlier rules for the unit of the price, the side of the limit
+and the names.
 
 ### 11.1 Pricing conventions (decided 2026-11-20)
 

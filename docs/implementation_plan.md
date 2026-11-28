@@ -53,7 +53,7 @@ names its split point.
 | WP-0.9 | R0 live measurements and acceptance | S | in progress: tools and rehearsal 2026-11-27; the day run 2026-11-30 |
 | WP-1.1 | Forwards and surface | L | done 2026-11-28: part 1 (numerics, dividends, the fake) 2026-11-27; part 2 (pool, fit service, PRF-05 measured) 2026-11-28. On the synthetic market only: not verified live or on real quotes |
 | WP-1.2 | Chain service | M | done 2026-11-28: the service, the `chain` topic and the Arrow route; every proposal decided by the owner the same day. On the synthetic market and one recording only: not verified live |
-| WP-1.3 | Ticket model and evaluation | L | done 2026-11-28, both parts in one session; PRF-01 measured the same day on an idle machine (5.7 ms at most against 50 ms). Two items decided by the owner; the other proposals of the package are open (requirements, section 3, "The ticket package"). On the synthetic market only: not verified live |
+| WP-1.3 | Ticket model and evaluation | L | done 2026-11-28, both parts in one session; PRF-01 measured the same day on an idle machine (5.7 ms at most against 50 ms). Every proposal of the package decided by the owner the same day, item 14 changed: the strategy names are a module of their own (requirements, section 3, "The ticket package"). On the synthetic market only: not verified live |
 | WP-1.4 | Probabilities, stage a | L | not started |
 | WP-1.5 | Option chain grid | L | not started |
 | WP-1.6 | Ticket and probability panels | M | not started |
@@ -1198,12 +1198,22 @@ Found but not planned into a package yet.
     chain's tests about 60 s of it.
 
 - From WP-1.3 (2026-11-28):
-  - **Two items were decided by the owner on 2026-11-28:** a working ticket with saved copies, and a
-    mark of the data's source on every stored ticket. **The other proposals are open:** items 1 to
-    22 of requirements, section 3, "The ticket package". Those that differ from the mock-up or from
-    a requirement's wording: one basis per ticket (item 2, WB-15), prices per unit (item 3), a
-    signed limit (item 4), sizes that must match for a named strategy (item 14), the topic
-    `selection` added to API-05's list (item 19).
+  - **Every proposal of the package was decided by the owner on 2026-11-28** (requirements,
+    section 3, "The ticket package", items 1 to 22, and the two items of the plan before them: a
+    working ticket with saved copies, and a mark of the data's source on every stored ticket). As
+    proposed: one basis per ticket (item 2, WB-15), prices per unit (item 3), a signed limit
+    (item 4), the bound of 120,000 values on a grid (item 11), the topic `selection` (item 19),
+    and the rest. **Changed: item 14.** The strategy names are a module of their own,
+    `s3t.analysis.strategy`, with a list of rules that can be extended; an unequal vertical is a
+    ratio spread or a ratio backspread; shares cover options 100 a contract, and extra shares do
+    not change a name.
+  - **The mock-up's logic still has the earlier rules** (`docs/mockups/project/Main.dc.html`): it
+    shows twice the price for two units, its limit has no side of its own, it checks no sizes for
+    a name, and its Load list is not filtered by symbol. Change it when the ticket panel is built
+    (WP-1.6), or before, if the owner wants the mock-up to stay the reference.
+  - **Structures without a name yet,** each one a rule to add in `s3t.analysis.strategy`: jade
+    lizard, broken-wing butterfly, long and short butterfly apart, long iron condor, call and put
+    condor, covered put, risk reversal.
   - **Changed from the plan of this package:**
     - A grid is bounded in size (`[ticket] grid_values`, 120,000 values) and always computed on the
       event loop. The plan had named the process pool for a grid too large for the loop.

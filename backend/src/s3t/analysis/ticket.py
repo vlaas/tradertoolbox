@@ -22,7 +22,7 @@ signed like every price here, so it keeps its side when the mid crosses zero. It
 entry price: one adjustment in dollars to the P/L of the whole ticket.
 
 **The name** is generated from the strategy, the symbol and the expirations until the record has
-one of its own (WB-09). A named strategy needs matching sizes; everything else is custom.
+one of its own (WB-09). The strategy is named by the rules of ``s3t.analysis.strategy``.
 
 **Buying power** (PRC-11) is the Reg-T requirement of all legs by ``s3t.pricing.margin``, and
 the effect of the new legs: the requirement of all, less that of the held legs alone, less the
@@ -37,6 +37,8 @@ from typing import Any, Literal
 
 import numpy as np
 
+from s3t.analysis.strategy import Option, Position
+from s3t.analysis.strategy import name as strategy_name
 from s3t.instants import to_micros
 from s3t.pricing.margin import MarginConfig, Series, group_requirement
 from s3t.pricing.payoff import Carry, Legs, payoff, pnl_grid
@@ -203,73 +205,20 @@ def from_json(doc: Mapping[str, Any]) -> Body:
 # ---------------------------------------------------------------------- the name
 
 
-def _net(legs: Sequence[Leg]) -> tuple[int, list[tuple[date, str, float, str, int]]]:
-    """The net shares, and the option legs as (date, key, strike, right, quantity) with a held
-    and a new leg of one contract added up, in the order of date, right (puts first), strike."""
-    shares = sum(leg.quantity for leg in legs if leg.stock)
-    by_contract: dict[tuple[str, float, str], int] = {}
-    for leg in legs:
-        if leg.contract is not None:
-            by_contract[leg.contract] = by_contract.get(leg.contract, 0) + leg.quantity
+def position(legs: Sequence[Leg]) -> Position:
+    """What the legs hold on balance, for the naming rules: a held and a new leg of one
+    contract are added up."""
     options = [
-        (expiration_date(key), key, strike, right, quantity)
-        for (key, strike, right), quantity in by_contract.items()
-        if quantity != 0
+        Option(leg.expiration, expiration_date(leg.expiration), leg.strike, leg.right, leg.quantity)
+        for leg in legs
+        if leg.expiration is not None and leg.strike is not None and leg.right is not None
     ]
-    options.sort(key=lambda o: (o[0], o[1], o[3] == "call", o[2]))
-    return shares, options
+    return Position.of(sum(leg.quantity for leg in legs if leg.stock), options)
 
 
 def strategy(legs: Sequence[Leg]) -> str:
-    """The name of the structure. A named one has matching sizes; the rest is custom."""
-    shares, options = _net(legs)
-    n = len(options)
-    if not shares and not n:
-        return "Empty"
-    custom = f"Custom, {n + (1 if shares else 0)} legs"
-    if shares:
-        if not n:
-            return "Long stock" if shares > 0 else "Short stock"
-        covers = shares > 0 and all(shares == 100 * abs(o[4]) for o in options)
-        if covers and n == 1:
-            _, _, _, right, quantity = options[0]
-            if right == "call" and quantity < 0:
-                return "Covered call"
-            if right == "put" and quantity > 0:
-                return "Protective put"
-        if covers and n == 2 and len({o[1] for o in options}) == 1:
-            put, call = options  # puts come first
-            if put[3] == "put" and call[3] == "call" and put[4] > 0 > call[4]:
-                return "Collar"
-        return custom
-    one_expiration = len({o[1] for o in options}) == 1
-    sizes = {abs(o[4]) for o in options}
-    if n == 1:
-        _, _, _, right, quantity = options[0]
-        return f"{'Long' if quantity > 0 else 'Short'} {right}"
-    if n == 2 and len(sizes) == 1:
-        a, b = options
-        if a[3] == b[3] and a[4] * b[4] < 0:
-            if not one_expiration:
-                return "Calendar spread" if a[2] == b[2] else "Diagonal spread"
-            short = a if a[4] < 0 else b
-            long = b if short is a else a
-            credit = (short[2] > long[2]) == (a[3] == "put")
-            return f"{a[3].capitalize()} {'credit' if credit else 'debit'} spread"
-        if one_expiration and a[3] != b[3] and a[4] * b[4] > 0:
-            side = "Long" if a[4] > 0 else "Short"
-            return f"{side} {'straddle' if a[2] == b[2] else 'strangle'}"
-    if n == 3 and one_expiration and len({o[3] for o in options}) == 1:
-        low, mid, high = options
-        if low[4] == high[4] and mid[4] == -2 * low[4]:
-            return "Butterfly"
-    if n == 4 and one_expiration and len(sizes) == 1:
-        p1, p2, c1, c2 = options
-        rights = [o[3] for o in options] == ["put", "put", "call", "call"]
-        signs = p1[4] > 0 > p2[4] and c1[4] < 0 < c2[4]
-        if rights and signs and p2[2] <= c1[2]:
-            return "Iron butterfly" if p2[2] == c1[2] else "Iron condor"
-    return custom
+    """The name of the structure, by the rules of ``s3t.analysis.strategy``."""
+    return strategy_name(position(legs))
 
 
 def date_label(day: date, today: date) -> str:

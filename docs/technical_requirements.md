@@ -1031,7 +1031,8 @@ Facts found while building:
   it, outside the strictly checked edge.
 
 The ticket package (WP-1.3). The signatures are in `s3t.pricing.payoff`, `s3t.pricing.margin`,
-`s3t.analysis.ticket`, `s3t.analysis.tickets`, `s3t.store.tickets`, `s3t.api.ticket_rows` and
+`s3t.analysis.ticket`, `s3t.analysis.strategy`, `s3t.analysis.tickets`, `s3t.store.tickets`,
+`s3t.api.ticket_rows` and
 `s3t.api.ticket_routes`, the messages in `proto/s3t/wire/v1/ticket.proto` and `channel.proto`, the
 tables in migration `0003_ticket.sql`.
 
@@ -1050,7 +1051,9 @@ tables in migration `0003_ticket.sql`.
   (drawings, alerts) needs the same column. The other way, a state file per source, was not
   taken: the password and the settings would have been per file.
 
-**Proposed 2026-11-28 (WP-1.3) and built the same day. Not decided by the owner yet:**
+**Proposed 2026-11-28 (WP-1.3), built the same day, and decided the same day (owner, WP-1.3
+review): every item as proposed, except item 14, which the owner changed.** Asked one by one:
+items 2, 3, 4, 11 (the bound), 14 and 19. The others were accepted together.
 
 1. **The record.** A ticket belongs to one underlying. A leg is an option (the key of its
    expiration as the chain has it, a strike, a right) or stock, with a signed whole quantity:
@@ -1058,7 +1061,8 @@ tables in migration `0003_ticket.sql`.
    new leg of one contract are two legs; two legs of the same kind and contract are refused. At
    most `[ticket] most_legs = 16`.
 2. **One basis for the held legs of a ticket** (WB-15): from the purchase price, or from now.
-   WB-15 can be read as a switch per leg; the mock-up has one for the ticket.
+   WB-15 could be read as a switch per leg; the mock-up has one for the ticket, and so it is.
+   WB-15's wording was made exact with this decision.
 3. **Prices are per share of one unit, credit positive.** A unit is the new legs divided by what
    their quantities have in common, so two iron condors are quoted as one, as a broker quotes
    them. The mock-up shows twice the price. The ticket carries the units and `per`, the dollars
@@ -1118,12 +1122,23 @@ tables in migration `0003_ticket.sql`.
       them as left out).
     - As in the source: a naked put and a naked call of different expirations are margined as a
       strangle.
-14. **The strategy name**: the mock-up's list, with a vertical named by type and side as `tt`
-    does (put credit spread). Stock, long and short single options, the four verticals, calendar,
-    diagonal, straddle, strangle, butterfly, iron condor, iron butterfly, covered call, protective
-    put, collar. A named structure needs matching sizes; anything else is "Custom, n legs". A held
-    leg and a new leg of one contract are added up first. The mock-up checks no sizes and names
-    a 1 by 2 a vertical.
+14. **The strategy name. Changed by the owner (2026-11-28):** the naming is a module of its
+    own, `s3t.analysis.strategy`, so that it can be extended and names a position of the account
+    later (R5) by the same rules. Its input is a position, the net shares and net option legs of
+    one underlying; its output is the name. The rules are a list of functions tried in order; a
+    new structure is a new rule. A held leg and a new leg of one contract are added up first.
+    - The names: stock, long and short single options, the four verticals by type and side as
+      `tt` has them (put credit spread), calendar, diagonal, straddle, strangle, butterfly, iron
+      condor, iron butterfly, covered call, protective put, collar; anything else is "Custom, n
+      legs".
+    - Sizes matter. Two legs of one right and one expiration in unequal sizes are a **call or put
+      ratio spread** when more are sold than bought (+1 at 100, -2 at 105), and a **ratio
+      backspread** when more are bought. The proposal had called both custom.
+    - **Shares cover options 100 a contract.** A short call is a covered call when the shares
+      cover it: 150 shares and one call are a covered call, 50 shares and one call are custom.
+      Protective put and collar follow the same rule. The proposal had asked for exactly 100
+      shares a contract.
+    - The mock-up checks no sizes and names a 1 by 2 a vertical.
 15. **The generated name** (WB-09): strategy, symbol, the first expiration, and the last one when
     they differ: "Iron condor SPY 18 Dec". The backend makes it; the record has a name only when
     the user gave one.
@@ -1399,7 +1414,7 @@ State after WP-1.3 (2026-11-28): STO-05 is closed by tests. Migration 0003 bring
 | API-02 | TypeScript types for REST are generated from the OpenAPI schema; hand-written copies are not allowed. | R0 | T |
 | API-03 | Live data uses one WebSocket. The client subscribes to topics; the server sends a snapshot, then changes. After a reconnect the client resends its topics and gets fresh snapshots. | R0 | T |
 | API-04 | WebSocket messages are defined in `.proto` files with generated code on both sides. A development switch sends the same messages as readable JSON. | R0 | T |
-| API-05 | Topics: `chain`, `quotes`, `ticket`, `selection`, `candles`, `status`; later `positions`, `alerts`. `selection` was added at WP-1.3 (proposed 2026-11-28) for API-07. | R0 to R6 | T |
+| API-05 | Topics: `chain`, `quotes`, `ticket`, `selection`, `candles`, `status`; later `positions`, `alerts`. `selection` was added at WP-1.3 for API-07 (decided 2026-11-28). | R0 to R6 | T |
 | API-06 | Bulk snapshots (candle history, a whole expiry) travel as Arrow over REST. | R1 | T |
 | API-07 | The selected symbol and ticket are shared through the backend, so several windows follow each other. | R1 | T |
 | API-08 | The message layer does not depend on the carrier, so the WebSocket can be replaced later. | R0 | R |
@@ -1465,15 +1480,17 @@ The layout is that of the product definition, section 6.3.
 | WB-12 | The limit price is editable by typing and by one-cent steps. Untouched, it follows the market mid of the new legs. An entered value stays fixed, is visibly marked as entered, and is the entry price for the payoff and the ticket totals. One control returns it to following the market. | R1 | T |
 | WB-13 | Stock can be a leg, in shares, and takes part in payoff, Greeks, breakevens and probabilities. | R1 | T |
 | WB-14 | A held position (stock or option) can be added to a ticket and is marked as held. In R1 it is entered by hand with its purchase price; from R5 it can be picked from the account's positions. | R1, R5 | T |
-| WB-15 | A held leg shows its purchase price by default, with a switch to the current price. The switch also sets the basis of its profit and loss: from the purchase price, or from now. Net, natural and limit prices cover the new legs only. | R1 | T |
+| WB-15 | A held leg shows its purchase price by default, with a switch to the current price. The switch is one for all held legs of the ticket (made exact 2026-11-28). It also sets the basis of their profit and loss: from the purchase price, or from now. Net, natural and limit prices cover the new legs only, and are of one unit: the new legs divided by what their quantities have in common (decided 2026-11-28). | R1 | T |
 | WB-16 | Pointing at a price in the payoff graph shows the price, the probability of the underlying being below and above it at expiry and on the selected date, and the P/L there. | R1 | T |
 | WB-17 | A range control sets how far the price axis of the payoff graph and table reaches. Where the expiry line leaves the graph still rising or falling, a mark states it: unlimited, or the value reached at a price of zero. | R1 | T |
 
 State after WP-1.3 (2026-11-28): the backend part of WB-12 to WB-15 is closed by tests: the limit
 that follows the mid or is entered and is then the entry price; stock as a leg; held legs with
 their purchase price; the basis from cost or from now; net, natural and limit over the new legs
-only. The basis is one for the ticket, the prices are per unit, and the limit is signed: three
-proposals of section 3, "The ticket package". The frontend part is WP-1.6's.
+only. The basis is one for the ticket, the prices are per unit, and an entered limit keeps its
+side when the mid crosses zero: decided 2026-11-28 (section 3, "The ticket package", items 2 to
+4). The strategy of WB-09's generated name comes from `s3t.analysis.strategy` (item 14). The
+frontend part is WP-1.6's.
 
 ### 4.14 Chart
 

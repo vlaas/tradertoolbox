@@ -141,56 +141,18 @@ def test_a_held_and_a_new_leg_of_one_contract_are_two_legs() -> None:
 # ---------------------------------------------------------------------- the name
 
 
-@pytest.mark.parametrize(
-    "legs,name",
-    [
-        ([], "Empty"),
-        ([shares(100)], "Long stock"),
-        ([shares(-100)], "Short stock"),
-        ([opt(1, 100, "call")], "Long call"),
-        ([opt(-3, 100, "call")], "Short call"),
-        ([opt(1, 100, "put")], "Long put"),
-        ([opt(-1, 100, "put")], "Short put"),
-        ([opt(-1, 95, "put"), opt(1, 90, "put")], "Put credit spread"),
-        ([opt(1, 95, "put"), opt(-1, 90, "put")], "Put debit spread"),
-        ([opt(-1, 105, "call"), opt(1, 110, "call")], "Call credit spread"),
-        ([opt(1, 105, "call"), opt(-1, 110, "call")], "Call debit spread"),
-        ([opt(-1, 100, "call"), opt(1, 100, "call", JAN)], "Calendar spread"),
-        ([opt(-1, 100, "put"), opt(1, 95, "put", JAN)], "Diagonal spread"),
-        ([opt(-1, 100, "put"), opt(-1, 100, "call")], "Short straddle"),
-        ([opt(2, 100, "put"), opt(2, 100, "call")], "Long straddle"),
-        ([opt(-1, 90, "put"), opt(-1, 110, "call")], "Short strangle"),
-        ([opt(1, 90, "put"), opt(1, 110, "call")], "Long strangle"),
-        ([opt(1, 95, "call"), opt(-2, 100, "call"), opt(1, 105, "call")], "Butterfly"),
-        ([opt(-1, 95, "put"), opt(2, 100, "put"), opt(-1, 105, "put")], "Butterfly"),
-        (
-            [opt(1, 85, "put"), opt(-1, 90, "put"), opt(-1, 110, "call"), opt(1, 115, "call")],
-            "Iron condor",
-        ),
-        (
-            [opt(2, 95, "put"), opt(-2, 100, "put"), opt(-2, 100, "call"), opt(2, 105, "call")],
-            "Iron butterfly",
-        ),
-        ([shares(100), opt(-1, 105, "call")], "Covered call"),
-        ([shares(200, held=True, cost=98.0), opt(-2, 105, "call")], "Covered call"),
-        ([shares(100), opt(1, 95, "put")], "Protective put"),
-        ([shares(100), opt(1, 95, "put"), opt(-1, 105, "call")], "Collar"),
-        # Sizes that do not match, and what has no name here.
-        ([opt(1, 100, "call"), opt(-2, 105, "call")], "Custom, 2 legs"),
-        ([opt(-1, 90, "put"), opt(-2, 110, "call")], "Custom, 2 legs"),
-        ([shares(150), opt(-1, 105, "call")], "Custom, 2 legs"),
-        ([shares(-100), opt(-1, 95, "put")], "Custom, 2 legs"),
-        ([opt(-1, 85, "put"), opt(1, 90, "put"), opt(1, 110, "call"), opt(-1, 115, "call")],
-         "Custom, 4 legs"),
-        ([opt(1, 85, "put"), opt(-1, 100, "put"), opt(-1, 95, "call"), opt(1, 115, "call")],
-         "Custom, 4 legs"),
-        ([opt(-1, 90, "put"), opt(-1, 105, "call"), opt(1, 110, "call")], "Custom, 3 legs"),
-        ([opt(-1, 90, "put"), opt(-1, 110, "call", JAN)], "Custom, 2 legs"),
-    ],
-)  # fmt: skip
-def test_the_strategy(legs: list[Leg], name: str) -> None:
-    assert strategy(legs) == name
-    assert strategy(list(reversed(legs))) == name
+def test_the_strategy_of_a_ticket_is_that_of_its_position() -> None:
+    """The rules are in s3t.analysis.strategy (test_strategy.py); here the legs become a
+    position."""
+    condor = [opt(1, 85, "put"), opt(-1, 90, "put"), opt(-1, 110, "call"), opt(1, 115, "call")]
+    assert strategy(condor) == strategy(list(reversed(condor))) == "Iron condor"
+    assert strategy([shares(150), opt(-1, 105, "call")]) == "Covered call"
+    assert strategy([shares(100, held=True, cost=98.0), shares(100), opt(-2, 105, "call")]) == (
+        "Covered call"
+    )
+    assert strategy([opt(1, 100, "call"), opt(-2, 105, "call")]) == "Call ratio spread"
+    assert strategy([opt(-1, 100, "call"), opt(1, 100, "call", JAN)]) == "Calendar spread"
+    assert strategy([]) == "Empty"
 
 
 def test_a_held_leg_and_its_closing_leg_are_no_structure() -> None:

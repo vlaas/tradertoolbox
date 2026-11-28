@@ -5,6 +5,7 @@
 - ``surface_task``: the fit as a task of the process pool. A worker imports only this and the
   pricing core.
 - ``chain``: the option chain's views, with own IV and Greeks (WP-1.2).
+- ``strategy``: the name of a structure of options and shares, by a list of rules (WP-1.3).
 - ``ticket``: the ticket's record, its name and its evaluation from given marks (WP-1.3).
 - ``tickets``: the tickets as a service: stored, evaluated while shown, shared.
 """
