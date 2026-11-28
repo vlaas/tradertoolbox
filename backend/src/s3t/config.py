@@ -294,7 +294,7 @@ class DividendsConfig(_Section):
 
 
 class InstrumentsConfig(_Section):
-    """The instrument documents (MKT-01). Proposed 2026-11-28 (WP-1.3R, part 1)."""
+    """The instrument documents (MKT-01). Decided 2026-11-28 (owner, WP-1.3R, part 1)."""
 
     chain_max_age_s: float = Field(default=3600.0, ge=60, le=86_400)
     """Seconds after which an option chain is read again, on the time of the data. Until

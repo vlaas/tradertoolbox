@@ -1217,8 +1217,9 @@ Proposed in the review and not decided: a second reference market for the servic
 numbers computed outside the application.
 
 **WP-1.3R, part 1 (2026-11-28): the backend's robustness.** The brief of the part is decided
-(plan, section 4). The details below were proposed in the plan of the part, which the owner
-approved on 2026-11-28, and are built so. They are proposals until the owner confirms each.
+(plan, section 4). The details below were proposed in the plan of the part and are built so.
+**Decided 2026-11-28 (owner): every one of them, items 1 to 12, as proposed.** Item 1 came
+with the rule for `make properties`, item 2 after its effect was explained, the rest together.
 
 1. **The property tests draw the same examples on every run** (decided 2026-11-28, owner). Two
    hypothesis profiles in `backend/tests/conftest.py`, chosen by the variable
@@ -1229,27 +1230,30 @@ approved on 2026-11-28, and are built so. They are proposals until the owner con
    is closed** (the same decision; plan, section 1, definition of done), on an idle machine or
    with the background jobs niced, the load average recorded. With the deadline off its one
    time limit is hypothesis's check for inputs that take more than 30 s to draw.
-2. **Every error of a REST request is a broker error** (decided in the brief). Proposal: an
-   answer that cannot be decoded is retried like a network error and ends as
-   `BrokerUnavailable`.
+2. **Every error of a REST request is a broker error** (decided in the brief). An answer that
+   cannot be decoded is retried like a network error and ends as `BrokerUnavailable` (decided
+   2026-11-28, owner). The reason: such a body is most likely a transfer that was cut, and
+   every call of the client is a read or the token call, so trying again changes nothing at
+   the broker. An answer that decodes and is not JSON stays a `BrokerProtocolError` that is
+   not retried. Neither was ever seen from Tastytrade.
 3. **The stream session's loop survives an error it does not expect** (decided in the brief).
-   Proposal for "logged once": the trace is logged when the kind of the error is new, and again
+   Decided for "logged once": the trace is logged when the kind of the error is new, and again
    after a session that connected. Every occurrence is counted (`StreamStatus.loop_errors`) and
    is the reason of the phase `disconnected`. The trace is redacted before it is logged.
-4. **A token call is final only for the grant** (decided in the brief). Proposal: final is HTTP
+4. **A token call is final only for the grant** (decided in the brief). Decided: final is HTTP
    400 or 401 with the OAuth error `invalid_grant`, `invalid_client` or `unauthorized_client`
    (RFC 6749, section 5.2). **Not measured:** how Tastytrade answers a revoked grant was never
    seen. If its answer has another shape, the client keeps trying and says why.
-5. **The token endpoint is not hammered then** (proposal). When a token call has used its five
+5. **The token endpoint is not hammered then** (decided). When a token call has used its five
    tries on a 4xx that is not of the grant, the next token call is not made for 30 s, the
    longest wait of BRK-04. Reads in between fail at once with the error kept. As built, the
    hold follows a 4xx only: after a server error or a network error the next read tries at
    once, as before.
-6. **The status says so** (proposal): `RestStatus.last_error` and `last_error_at`, in the
+6. **The status says so** (decided): `RestStatus.last_error` and `last_error_at`, in the
    health record. `auth` stays what the token is. The status line of the app shows it with the
    change of `status.proto` in part 2.
 7. **A pair that left the grant and came back keeps its value** (decided in the brief, which
-   left the way open). Proposal: keep, not ask again. The market state serves the values of
+   left the way open). Decided: keep, not ask again. The market state serves the values of
    granted pairs only, from the moment the grant changes. The value of a pair that is not
    granted is kept aside while the connection still holds the pair, takes its events, and
    comes back when the pair is granted again in that time. Keeping costs no subscription
@@ -1259,24 +1263,24 @@ approved on 2026-11-28, and are built so. They are proposals until the owner con
    so that a value kept under one holding is never served under the next. A removal that a
    rate error followed is in doubt: its pairs are not held, the removal is repeated, and a
    pair of it that is wanted again is added again.
-8. **The session counts pairs** (decided in the brief, which left the way open). Proposal: the
+8. **The session counts pairs** (decided in the brief, which left the way open). Decided: the
    session keeps the keys of the current connection, event type and stream symbol, and not
    "the manager counts". The cap is the backstop against a fault of the manager, so it must not
    rest on the manager's count. A candle's start is not in the key.
 9. **A refused or failed subscription message** (decided in the brief: counted, and the fill
-   not called complete). Proposal for what follows: what was sent for that event type in the
+   not called complete). Decided for what follows: what was sent for that event type in the
    2 s before is not held for certain any more, and the manager sends nothing until the demand
    changes or a new session opens, the rule the hard cap has. What the server refused it
    refuses again, and a loop would spend the change budget. The count is
    `refused_messages` in the health record. As built, the 2 s also take back a message that the
    server did accept just before; it is sent again when the manager sends again.
-10. **A chain document has an age limit** (decided in the brief; the value proposed): 1 hour on
+10. **A chain document has an age limit** (decided in the brief; the value decided with the rest): 1 hour on
     the time of the data, `[instruments] chain_max_age_s`, 60 to 86,400. An estimate: when the
     broker changes a chain document was not measured. As built: the chain service and the
     surface service ask again when their chain is over its age; a document that says the same
     stays the same record, so no view is built anew for it; a read that fails gives the record
     held, is logged, and is tried again after 5 minutes.
-11. **The time of a loss** (decided in the brief). Proposal: `Lost.at` is the receipt time of
+11. **The time of a loss** (decided in the brief). Decided: `Lost.at` is the receipt time of
     the last batch lost, and `live_since` is set to it.
 12. **Smaller, as the brief says:** the scope guard warns once for a client when the access
     token is not a JWT with a scope, and uses the token; a candle start without a zone is
