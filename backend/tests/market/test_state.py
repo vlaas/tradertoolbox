@@ -12,9 +12,13 @@ from datetime import UTC, timedelta
 
 import pytest
 
+from broker.test_stream_session import option_quotes
+from s3t.broker.fake.clock import VirtualClock
+from s3t.broker.fake.market import SyntheticMarket
 from s3t.broker.interface import CandlePeriod, EventBatch, EventType, Quote, Sub, Trade
+from s3t.broker.limits import ChangePacer
 from s3t.config import SubscriptionsConfig
-from s3t.market.state import EVENTS, SWEEP_S, YIELD_EVERY, Flush, MarketState
+from s3t.market.state import EVENTS, YIELD_EVERY, Flush, MarketState
 from s3t.subs.feed import Lost, Priority
 
 from .conftest import ASOF, PERIOD, MarketRig, quotes
@@ -213,11 +217,10 @@ async def test_the_value_of_a_released_pair_is_dropped_and_flushed(rig: MarketRi
     assert rig.state.latest(QUOTE, "SPY") is not None
     assert flushes[-1].changed == {QUOTE: frozenset({"AAPL"})}  # the taker is told
 
-    # An event that was still on its way brings the value back for a moment only.
+    # An event that was still on its way when the removal went out is not served.
     await rig.publish(quotes(rig, AAPL=(199.0, 199.1)))
-    assert rig.state.latest(QUOTE, "AAPL") is not None
-    await rig.clock.advance(SWEEP_S + PERIOD)
     assert rig.state.latest(QUOTE, "AAPL") is None
+    assert rig.state.status().aside == 0
 
 
 async def test_a_pair_that_the_budget_cut_does_not_look_live(market, vclock) -> None:
@@ -245,12 +248,144 @@ async def test_a_pair_wanted_by_another_consumer_stays(rig: MarketRig) -> None:
     other.set([AAPL])
     await rig.want(SPY, AAPL)
     await rig.want(SPY)
-    await rig.clock.advance(SWEEP_S + PERIOD)
+    await rig.clock.advance(5 + PERIOD)
     assert rig.state.latest(QUOTE, "AAPL") is not None
     other.close()
     await rig.settled()
     await rig.clock.advance(PERIOD)
     assert rig.state.latest(QUOTE, "AAPL") is None
+
+
+# ---------------------------------------------------------------------- a pair that comes back
+#
+# The review of 2026-11-28. A pair that left the grant and came back before its removal was sent
+# lost its value for good: the market state had dropped it, and the manager saw nothing to send.
+
+
+class HeldPacer(ChangePacer):
+    """A pacer a test can stop, so that a change waits for its turn as long as the test says."""
+
+    hold = False
+
+    async def acquire(self, n: int) -> None:
+        while self.hold:
+            await self._sleep(0.1)
+        await super().acquire(n)
+
+
+async def test_a_view_changed_and_changed_back_loses_no_value(
+    market: SyntheticMarket, rig: MarketRig
+) -> None:
+    """The reviewer's case: 600 pairs on a closed market, where no value comes by itself."""
+    await rig.clock.advance(24 * 3600)  # Saturday
+    await rig.up()
+    options = option_quotes(market, 300)
+    view = [*options, *(Sub(sub.symbol, EventType.SUMMARY) for sub in options)]
+    rig.demand.set(view)
+    await rig.clock.advance(10)
+    assert all(rig.state.latest(sub.event, sub.symbol) is not None for sub in view)
+
+    rig.demand.set([SPY])  # the view changes
+    await rig.clock.advance(0.9)
+    rig.demand.set(view)  # and changes back, while removals still wait for their turn
+    await rig.clock.advance(120)
+    missing = [sub for sub in view if rig.state.latest(sub.event, sub.symbol) is None]
+    assert len(missing) == 0
+    status = rig.feed.status()
+    assert (status.pending, status.sent) == (0, 600)
+    assert rig.state.status().aside == 0
+
+
+async def test_a_value_is_kept_while_the_connection_holds_its_pair(
+    market: SyntheticMarket, vclock: VirtualClock
+) -> None:
+    pacer = HeldPacer(clock=vclock.monotonic, sleep=vclock.sleep)
+    rig = MarketRig(market, vclock, pacer=pacer)
+    try:
+        await rig.up()
+        await rig.want(SPY, AAPL)
+        flushes = rig.collect(rig.state.changes("test"))
+        messages = len(rig.sent("FEED_SUBSCRIPTION"))
+
+        pacer.hold = True  # the removal waits for its turn
+        rig.demand.set([SPY])
+        await rig.clock.advance(PERIOD + 0.06)
+        assert rig.state.latest(QUOTE, "AAPL") is None and math.isnan(bid(rig, "AAPL"))
+        assert flushes[-1].changed == {QUOTE: frozenset({"AAPL"})}
+        assert AAPL in rig.feed.held() and rig.state.status().aside == 1
+        # The connection still delivers the pair. Its events are kept, and not served.
+        await rig.publish(quotes(rig, AAPL=(199.0, 199.1)))
+        assert rig.state.latest(QUOTE, "AAPL") is None
+
+        # Wanted again when the removal's turn comes: the manager sees that the demand
+        # changed during the wait, computes the grant, and has nothing to send.
+        rig.demand.set([SPY, AAPL])
+        pacer.hold = False
+        await rig.clock.advance(0.2)
+        assert bid(rig, "AAPL") == 199.0  # the newest
+        latest = rig.state.latest(QUOTE, "AAPL")
+        assert latest is not None and rig.state.is_live(latest.received_at)
+        await rig.clock.advance(PERIOD)
+        assert flushes[-1].changed == {QUOTE: frozenset({"AAPL"})}  # the taker is told
+        await rig.clock.advance(5)
+        assert len(rig.sent("FEED_SUBSCRIPTION")) == messages  # nothing was sent for it
+        assert rig.state.status().aside == 0
+    finally:
+        await rig.aclose()
+
+
+async def test_a_pair_that_left_the_grant_is_not_served_before_the_flush(rig: MarketRig) -> None:
+    """A view that subscribes then would get the old value, and an empty row a moment later."""
+    await rig.up()
+    await rig.want(SPY, AAPL)
+    await rig.clock.advance(PERIOD)
+    flushes = rig.collect(rig.state.changes("test"))
+    rig.demand.set([SPY])
+    await rig.clock.advance(0.06)  # the grant is computed, and no flush has come yet
+    assert flushes == []
+    assert rig.state.latest(QUOTE, "AAPL") is None and math.isnan(bid(rig, "AAPL"))
+    assert rig.state.received(QUOTE, ["AAPL", "SPY"])[0] is None
+    assert rig.state.latest(QUOTE, "SPY") is not None
+    await rig.clock.advance(PERIOD)
+    assert flushes[-1].changed == {QUOTE: frozenset({"AAPL"})}
+
+
+async def test_a_pair_asked_for_again_shows_the_new_value_not_the_kept_one(
+    rig: MarketRig,
+) -> None:
+    """Its removal went out, so the value it had is not the connection's any more."""
+    await rig.up()
+    await rig.want(SPY, AAPL)
+    old = rig.state.latest(QUOTE, "AAPL")
+    await rig.want(SPY)
+    rig.dxlink.fixed_quotes["AAPL"] = (1.0, 2.0)
+    rig.demand.set([SPY, AAPL])
+    await rig.clock.advance(0.06)
+    new = rig.state.latest(QUOTE, "AAPL")
+    assert old is not None and new is not None and isinstance(new.record, Quote)
+    assert (new.record.bid, new.record.ask) == (1.0, 2.0) and new.received_at > old.received_at
+
+
+async def test_a_first_value_that_comes_while_its_pair_is_not_granted_is_kept(
+    market: SyntheticMarket, vclock: VirtualClock
+) -> None:
+    """A view that scrolls away before the first value came, and back before the removal went."""
+    pacer = HeldPacer(clock=vclock.monotonic, sleep=vclock.sleep)
+    rig = MarketRig(market, vclock, pacer=pacer)
+    try:
+        await rig.up()
+        await rig.want(SPY, AAPL)
+        pacer.hold = True
+        rig.demand.set([SPY])
+        await rig.clock.advance(0.06)
+        rig.state._aside[QUOTE].clear()  # as if its first value had not come yet
+        await rig.publish(quotes(rig, AAPL=(199.0, 199.1)))
+        rig.demand.set([SPY, AAPL])
+        pacer.hold = False
+        await rig.clock.advance(0.2)
+        assert bid(rig, "AAPL") == 199.0
+    finally:
+        await rig.aclose()
 
 
 # ---------------------------------------------------------------------- losses
@@ -303,6 +438,33 @@ async def test_lost_batches_leave_no_value_confirmed(rig: MarketRig) -> None:
     assert not rig.state.is_live(aapl.received_at) and not rig.state.is_live(None)
 
 
+async def test_after_a_loss_the_time_of_the_loss_decides(rig: MarketRig) -> None:
+    """The review of 2026-11-28: the time at which the loss was read decided, so the batches
+    that waited in the queue behind it counted as not live, though they came after it."""
+    await rig.up()
+    await rig.want(SPY, AAPL)
+    await rig.clock.advance(1)
+    lost_at = rig.clock.wall()
+    await rig.clock.advance(1)
+    await rig.publish(quotes(rig, SPY=(1.0, 2.0)))  # received after the loss
+    await rig.clock.advance(3)
+    rig.state._take(Lost(lost_at, 3))  # and the loss is read only now
+    spy, aapl = rig.state.latest(QUOTE, "SPY"), rig.state.latest(QUOTE, "AAPL")
+    assert spy is not None and aapl is not None
+    assert rig.state.live_since == lost_at
+    assert rig.state.is_live(spy.received_at) and not rig.state.is_live(aapl.received_at)
+
+
+async def test_a_loss_older_than_the_session_does_not_move_its_start_back(
+    rig: MarketRig,
+) -> None:
+    await rig.up()
+    since = rig.state.live_since
+    assert since is not None
+    rig.state._take(Lost(since - timedelta(seconds=5), 1))
+    assert rig.state.live_since == since
+
+
 async def test_an_item_that_fails_does_not_end_the_reader(
     rig: MarketRig, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -327,7 +489,7 @@ async def test_a_flush_that_fails_does_not_end_the_flushes(
     await rig.up()
     await rig.want(SPY)
     flushes = rig.collect(rig.state.changes("test"))
-    monkeypatch.setattr(rig.feed, "granted", lambda: 1 / 0)
+    monkeypatch.setattr(rig.state, "_tidy", lambda: 1 / 0)
     await rig.publish(quotes(rig, SPY=(1.0, 2.0)))
     await rig.clock.advance(PERIOD)
     assert flushes == [] and rig.state.failures == 1

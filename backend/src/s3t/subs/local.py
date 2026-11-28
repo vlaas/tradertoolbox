@@ -17,12 +17,25 @@ on 2026-11-23 (requirements, section 3):
   change budget in any 60 s. When the server says the rate is too high, every change waits,
   the rate is halved, and what was sent for that event type in the 2 s before is sent
   again: the server confirms nothing, and sending an accepted pair twice is harmless.
+- **It knows what the connection holds for certain** (:meth:`LocalFeed.held`; 2026-11-28,
+  WP-1.3R). A pair that was added and not removed since is held. A removal that a rate error
+  followed is in doubt: its pairs are not held, the removal is repeated, and a pair of it that
+  is wanted again is added again. It used to count as held, and a pair that the server had
+  dropped then never got a value. The market state keeps the value of a pair that left the
+  grant while the connection holds it, so a pair that comes back before its removal went out
+  costs no change and loses nothing.
 - **It gathers quick changes.** The grant is computed ``gather`` seconds after the first
   change, so a view that scrolls costs one computation. A pair wanted and dropped before
   its turn is never sent.
 - **It says where it is** (BRK-06): :class:`FillState` ``resubscribing`` when a session
   opens and something is granted, ``resubscribed`` when all of it was sent.
 - **It reports its use** (SUB-07): :meth:`LocalFeed.status`.
+- **A message that the server refused is not taken as sent** (2026-11-28, WP-1.3R; before,
+  only a rate error was acted on). A ``refused`` or ``error`` notice that names an event type
+  is counted. What was sent for that event type in the 2 s before is not held for certain any
+  more, and nothing is sent until the demand changes or a new session opens: what the server
+  refused it refuses again, and a loop would spend the change budget. A fill that it stops is
+  not called complete.
 - **The hard cap of the session** is never reached in correct operation. If the session
   refuses for it, the refusal is counted and logged, and nothing is sent until the demand
   changes or a new session opens.
@@ -37,7 +50,8 @@ import asyncio
 import logging
 import time
 from collections import deque
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Mapping, Sequence
+from datetime import datetime
 from typing import Literal
 
 from s3t.broker.interface import (
@@ -67,6 +81,8 @@ from s3t.subs.feed import (
 GATHER_S = 0.05
 RESEND_WINDOW_S = 2.0
 RETRY_AFTER_FAILURE_S = 5.0
+LOG_FIRST = 5
+"""Refused messages that are logged; every one is counted."""
 _EVENT_ORDER = {event: n for n, event in enumerate(EventType)}
 
 LOG = logging.getLogger(__name__)
@@ -114,6 +130,7 @@ class _Reader:
         self._queue: deque[FeedItem] = deque()
         self._batches = 0
         self._untold = 0
+        self._lost_at: datetime | None = None
         self.lost = 0
         """Batches this reader did not get."""
         self._ready = asyncio.Event()
@@ -129,13 +146,14 @@ class _Reader:
                 return
             if self._batches >= self._maxsize:
                 self._untold += 1
+                self._lost_at = item.received_at
                 self.lost += 1
                 self._feed._lost += 1
                 if self.lost == 1:
                     LOG.warning("feed: the reader %s cannot keep up; batches are lost", self.name)
                 return
         if self._untold:
-            self._queue.append(Lost(self._feed._now(), self._untold))
+            self._queue.append(Lost(self._lost_at or self._feed._now(), self._untold))
             self._untold = 0
         self._batches += batch
         self._queue.append(item)
@@ -193,7 +211,11 @@ class LocalFeed:
         self._connected = False
         self._filling = False
         self._blocked = False
-        self._sent: set[Sub] = set()
+        self._sent: dict[Sub, int] = {}
+        """What the connection holds for certain, each pair with the number of its send."""
+        self._sends = 0
+        self._doubt: set[Sub] = set()
+        """Pairs of a removal that may not have counted. Held or not: not known."""
         self._plan: deque[_Chunk] = deque()
         self._version = 0
         self._recent: deque[tuple[float, _Chunk]] = deque()
@@ -205,6 +227,8 @@ class LocalFeed:
         self._lost = 0
         self.cap_refusals = 0
         """Calls the session refused for its hard cap. Not zero means a fault."""
+        self.refused_messages = 0
+        """Subscription messages the server refused or failed on. Not zero means a fault."""
         self.failures = 0
         """Unexpected errors of the worker. It logs each one and goes on after a pause."""
 
@@ -237,6 +261,9 @@ class LocalFeed:
 
     def granted(self) -> Sequence[Sub]:
         return self._grant.subs
+
+    def held(self) -> Mapping[Sub, int]:
+        return self._sent
 
     async def settled(self) -> None:
         await self._settled.wait()
@@ -308,7 +335,7 @@ class LocalFeed:
         self._version += 1
         self._plan.clear()
         removes: dict[EventType, list[Sub]] = {}
-        for sub in self._sent:
+        for sub in (*self._sent, *self._doubt):
             if sub not in self._granted:
                 removes.setdefault(sub.event, []).append(sub)
         size = self._pacer.burst
@@ -335,11 +362,15 @@ class LocalFeed:
         self._publish(item)
         if isinstance(item, StreamState):
             self._on_state(item)
-        elif isinstance(item, StreamNotice) and item.kind == "rate":
-            self._on_rate_error(item)
+        elif isinstance(item, StreamNotice):
+            if item.kind == "rate":
+                self._on_rate_error(item)
+            elif item.event is not None:  # on the channel of an event type: a subscription
+                self._on_refusal(item, item.event)
 
     def _on_state(self, state: StreamState) -> None:
         self._sent.clear()
+        self._doubt.clear()
         self._recent.clear()
         self._settled.clear()
         self._connected = state.phase == "connected"
@@ -361,17 +392,7 @@ class LocalFeed:
     def _on_rate_error(self, notice: StreamNotice) -> None:
         """What was sent for this event type lately may not have counted: send it again."""
         pause = self._pacer.on_rate_error()
-        now = self._clock()
-        for at, (kind, event, subs) in self._recent:
-            if now - at > RESEND_WINDOW_S or notice.event not in (None, event):
-                continue
-            if kind == "add":
-                self._sent.difference_update(subs)
-            else:
-                self._sent.update(subs)
-        self._recent = deque(
-            entry for entry in self._recent if notice.event not in (None, entry[1][1])
-        )
+        self._take_back(notice.event)
         if pause:
             LOG.warning(
                 "feed: the server refused for the rate; changes wait %.0f s, now %.0f a second",
@@ -381,6 +402,43 @@ class LocalFeed:
         self._settled.clear()
         self._replan()
         self._wake.set()
+
+    def _on_refusal(self, notice: StreamNotice, event: EventType) -> None:
+        """The server refused a subscription message of this event type, or failed on it."""
+        self.refused_messages += 1
+        taken = self._take_back(event)
+        if taken:
+            self._blocked = True
+            self._settled.clear()
+            self._replan()  # the status shows them as not sent
+            self._wake.set()
+        if self.refused_messages <= LOG_FIRST:
+            LOG.error(
+                "feed: the server refused a %s subscription message (%s); %d pairs are not "
+                "taken as sent%s",
+                event.value,
+                notice.message,
+                taken,
+                ". Nothing is sent until the demand changes or a new session opens"
+                if taken
+                else "",
+            )
+
+    def _take_back(self, event: EventType | None) -> int:
+        """What was sent lately for this event type, or for any, may not have counted. An
+        addition is not held for certain. A removal is in doubt: it is repeated, and a pair
+        of it that is wanted again is added again. Returns the number of pairs."""
+        now, taken = self._clock(), 0
+        for at, (kind, sent_event, subs) in self._recent:
+            if now - at > RESEND_WINDOW_S or event not in (None, sent_event):
+                continue
+            taken += len(subs)
+            if kind == "add":
+                self._not_held(subs)
+            else:
+                self._doubt.update(subs)
+        self._recent = deque(entry for entry in self._recent if event not in (None, entry[1][1]))
+        return taken
 
     # ------------------------------------------------------------------ the worker
 
@@ -431,14 +489,20 @@ class LocalFeed:
             if version != self._version:
                 continue  # the session was lost while sending: nothing of it counts
             self._plan.popleft()
+            self._doubt.difference_update(subs)
             if kind == "add":
-                self._sent.update(subs)
+                self._sends += 1
+                self._sent.update(dict.fromkeys(subs, self._sends))
             else:
-                self._sent.difference_update(subs)
+                self._not_held(subs)
             now = self._clock()
             self._recent.append((now, chunk))
             while self._recent and now - self._recent[0][0] > RESEND_WINDOW_S:
                 self._recent.popleft()
+
+    def _not_held(self, subs: Collection[Sub]) -> None:
+        for sub in subs:
+            self._sent.pop(sub, None)
 
     def _refused(self, refusal: StreamRefused, kind: _Kind, count: int) -> None:
         if refusal.reason == "not_connected":

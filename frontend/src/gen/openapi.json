@@ -772,6 +772,10 @@
       "MarketStatus": {
         "description": "The market state at this moment, for the health route (WP-0.7).",
         "properties": {
+          "aside": {
+            "title": "Aside",
+            "type": "integer"
+          },
           "failures": {
             "title": "Failures",
             "type": "integer"
@@ -825,6 +829,7 @@
         },
         "required": [
           "values",
+          "aside",
           "period",
           "live_since",
           "last_batch_at",
@@ -1559,6 +1564,10 @@
             "title": "Rate Errors",
             "type": "integer"
           },
+          "refused_messages": {
+            "title": "Refused Messages",
+            "type": "integer"
+          },
           "resubscribing": {
             "title": "Resubscribing",
             "type": "boolean"
@@ -1583,7 +1592,8 @@
           "classes",
           "consumers",
           "failures",
-          "cap_refusals"
+          "cap_refusals",
+          "refused_messages"
         ],
         "title": "SubscriptionsReport",
         "type": "object"

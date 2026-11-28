@@ -125,6 +125,63 @@ async def test_a_rate_error_slows_down_and_sends_again(
     await rig.settled()
     assert rig.dxlink.subscriptions() == wire(subs)
     assert rig.dxlink.rejected_changes > 0 and rig.feed.status().stream.reconnects == 0
+    # The session's count is of pairs: what was sent twice counts once (WP-1.3R).
+    assert rig.feed.status().stream.subscribed == 300
+
+
+async def test_a_removal_in_doubt_after_a_rate_error_is_not_taken_as_held(
+    rig: FeedRig, market: SyntheticMarket
+) -> None:
+    """The server may have taken a removal that a rate error followed. A pair that is wanted
+    again then is asked for again; taken as held, it would never get a value (WP-1.3R)."""
+    await rig.up()
+    subs = option_quotes(market, 50)
+    chain = rig.feed.consumer("chain", Priority.VIEWS)
+    chain.set(subs)
+    await rig.settled()
+    chain.set(())
+    await rig.settled()
+    assert rig.dxlink.subscriptions() == set()  # the server took the removal
+
+    rig.dxlink.change_limit = (0, 60.0)  # the next message is one too many
+    other = rig.feed.consumer("other", Priority.VIEWS)
+    other.set([Sub("SPY", EventType.QUOTE)])
+    await rig.clock.advance(0.2)
+    assert [n.kind for n in rig.notices()] == ["rate"]
+    assert not set(subs) & set(rig.feed.held())
+    rig.dxlink.change_limit = (10_000, 60.0)
+    chain.set(subs)  # wanted again before the removal is repeated
+    await rig.clock.advance(20)  # not so long that the silence is taken for a stall
+    await rig.settled()
+    assert rig.feed.status().stream.reconnects == 0
+    assert rig.dxlink.subscriptions() == wire([*subs, Sub("SPY", EventType.QUOTE)])
+
+
+async def test_a_removal_in_doubt_is_repeated_when_the_pair_stays_unwanted(
+    rig: FeedRig, market: SyntheticMarket
+) -> None:
+    await rig.up()
+    subs = option_quotes(market, 50)
+    chain = rig.feed.consumer("chain", Priority.VIEWS)
+    chain.set(subs)
+    await rig.settled()
+
+    def count() -> int:
+        return sum("remove" in m for m in rig.sent("FEED_SUBSCRIPTION"))
+
+    chain.set(())
+    await rig.settled()
+    removals = count()
+    rig.dxlink.change_limit = (0, 60.0)
+    other = rig.feed.consumer("other", Priority.VIEWS)
+    other.set([Sub("SPY", EventType.QUOTE)])
+    await rig.clock.advance(0.2)
+    rig.dxlink.change_limit = (10_000, 60.0)
+    await rig.clock.advance(20)
+    await rig.settled()
+    assert rig.feed.status().stream.reconnects == 0
+    assert count() == removals + 1 and rig.feed.status().sent == 1
+    assert rig.dxlink.subscriptions() == wire([Sub("SPY", EventType.QUOTE)])
 
 
 async def test_a_pair_wanted_and_dropped_before_its_turn_is_never_sent(
@@ -283,6 +340,42 @@ async def test_a_refusal_for_the_hard_cap_is_counted_and_not_repeated(
     await rig.aclose()
 
 
+async def test_a_refused_subscription_message_is_counted_and_not_taken_as_sent(
+    rig: FeedRig, market: SyntheticMarket
+) -> None:
+    """The review of 2026-11-28: the manager acted on a rate notice only. After any other
+    refusal the pairs counted as sent and the fill was called complete."""
+    rig.dxlink.sub_cap = 150  # the fake's server takes the first message of 100 and no second
+    await rig.up()
+    subs = option_quotes(market, 300)
+    chain = rig.feed.consumer("chain", Priority.VIEWS)
+    chain.set(subs)
+    await rig.clock.advance(10)
+    assert [n.kind for n in rig.notices()] == ["refused"]  # and it does not go on sending
+    assert len(rig.dxlink.subscriptions()) == 100
+    status = rig.feed.status()
+    # What went out in the 2 s before is not held for certain, the first message with it.
+    assert rig.feed.refused_messages == 1 and (status.sent, status.pending) == (0, 300)
+    with pytest.raises(TimeoutError):
+        await asyncio.wait_for(rig.feed.settled(), timeout=0.01)
+
+    # A new session: the fill is refused again, and it is not called complete.
+    rig.dxlink.drop()
+    await rig.clock.advance(10)
+    assert rig.feed.status().stream.phase == "connected"
+    assert [f.phase for f in rig.fills()] == ["resubscribing"]
+    assert rig.feed.status().resubscribing and rig.feed.refused_messages == 2
+
+    # A demand that the server takes lifts it.
+    chain.set(subs[:150])
+    await rig.clock.advance(10)
+    await rig.settled()
+    assert rig.dxlink.subscriptions() == wire(subs[:150])
+    status = rig.feed.status()
+    assert (status.sent, status.pending, status.resubscribing) == (150, 0, False)
+    assert [f.phase for f in rig.fills()] == ["resubscribing", "resubscribed"]
+
+
 async def test_the_worker_survives_an_unexpected_error(rig: FeedRig) -> None:
     await rig.up()
     stream = rig.feed._stream
@@ -344,7 +437,10 @@ async def test_readers(rig: FeedRig) -> None:
     await rig.clock.advance(1)  # there is room again: the loss is told before the next batch
     told, batch = await take(slow, 2)
     assert isinstance(told, Lost) and told.batches == batches_seen - 3
-    assert isinstance(batch, EventBatch) and told.at <= rig.clock.wall()
+    # Its time is the receipt of the last batch lost, not of the batch that follows it: a value
+    # received in between is confirmed (WP-1.3R).
+    assert told.at == rig.batches()[batches_seen - 1].received_at
+    assert isinstance(batch, EventBatch) and told.at < batch.received_at
 
     # A closed reader ends its iteration and gets nothing more.
     slow.close()

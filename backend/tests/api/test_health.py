@@ -171,19 +171,21 @@ async def test_the_route_is_the_service(rig: ApiRig) -> None:
 async def test_faults_are_shown(rig: ApiRig) -> None:
     await rig.log_in()
     feed = rig.backend.feed
-    feed.failures, feed.cap_refusals = 2, 3
+    feed.failures, feed.cap_refusals, feed.refused_messages = 2, 3, 4
     use = (await health(rig))["subscriptions"]
-    assert (use["failures"], use["cap_refusals"]) == (2, 3)
+    assert (use["failures"], use["cap_refusals"], use["refused_messages"]) == (2, 3, 4)
 
 
 def test_every_field_of_the_use_is_reported() -> None:
     """A field that is added to a record is added here too."""
     feed = {f.name for f in fields(FeedStatus)}
-    assert feed - {"stream"} == set(SubscriptionsReport.model_fields) - {"failures", "cap_refusals"}
+    own = {"failures", "cap_refusals", "refused_messages"}
+    assert feed - {"stream"} == set(SubscriptionsReport.model_fields) - own
     for record, report in ((ClassUse, ClassReport), (ConsumerUse, ConsumerReport)):
         own = {"demand_class" if f.name == "priority" else f.name for f in fields(record)}
         assert own == set(report.model_fields)
-    report = subscriptions_report(FEED, failures=1, cap_refusals=2)
+    report = subscriptions_report(FEED, failures=1, cap_refusals=2, refused_messages=3)
+    assert (report.failures, report.cap_refusals, report.refused_messages) == (1, 2, 3)
     for name in feed - {"stream", "classes", "consumers"}:
         assert getattr(report, name) == getattr(FEED, name), name
     assert report.classes[0] == ClassReport(demand_class="views", wanted=11, granted=12, counted=13)

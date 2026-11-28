@@ -83,6 +83,8 @@ class SubscriptionsReport(BaseModel):
     """Unexpected errors of the manager. Not zero means a fault."""
     cap_refusals: int
     """Calls that the session refused for its hard cap. Not zero means a fault."""
+    refused_messages: int
+    """Subscription messages that the server refused or failed on. Not zero means a fault."""
 
 
 class Health(BaseModel):
@@ -133,7 +135,7 @@ def source_report(source: DataSource) -> SourceReport:
 
 
 def subscriptions_report(
-    status: FeedStatus, *, failures: int, cap_refusals: int
+    status: FeedStatus, *, failures: int, cap_refusals: int, refused_messages: int
 ) -> SubscriptionsReport:
     return SubscriptionsReport(
         resubscribing=status.resubscribing,
@@ -151,6 +153,7 @@ def subscriptions_report(
         consumers=_consumers(status.consumers),
         failures=failures,
         cap_refusals=cap_refusals,
+        refused_messages=refused_messages,
     )
 
 
@@ -190,7 +193,10 @@ async def health(backend: "Backend") -> Health:
         rest=redacted(backend.broker.rest_status()),
         stream=stream_report(feed.stream),
         subscriptions=subscriptions_report(
-            feed, failures=backend.feed.failures, cap_refusals=backend.feed.cap_refusals
+            feed,
+            failures=backend.feed.failures,
+            cap_refusals=backend.feed.cap_refusals,
+            refused_messages=backend.feed.refused_messages,
         ),
         market=backend.market.status(),
         store=await backend.store.status(),

@@ -20,13 +20,24 @@ What the rest of the application may rely on (decided 2026-11-24, WP-0.5):
   not at all when nothing changed. Each taker has its own sets of changed pairs. One that is
   late gets the union of what it missed in one flush, so nothing queues up and nothing is
   lost.
-- **The value of a pair that is no longer granted is dropped** at the next flush, and the
-  pair counts as changed. A released pair, or one the budget cut (SUB-03), would otherwise
-  keep its last value and look live. Events still on their way are dropped with the next
-  sweep.
+- **Only the value of a granted pair is served** (2026-11-28, WP-1.3R; it used to be dropped
+  at the next flush). A released pair, or one the budget cut (SUB-03), would otherwise keep
+  its last value and look live. The grant is looked at before every read and every batch, so a
+  value is gone from the moment the grant is, not from the next flush; the pair counts as
+  changed. An event that is still on its way after the removal is dropped.
+- **A value is kept aside while the connection still holds its pair** (the same decision). A
+  removal waits for its turn at the manager's pace, and until it is sent the pair's events
+  keep coming. When the pair is granted again in that time, the manager sends nothing, so the
+  value has to be here: it comes back as it is, the newest, and the pair counts as changed. It
+  used to be lost for good, on a closed market until the next session. A value aside belongs
+  to one holding of its pair (:meth:`s3t.subs.feed.Feed.held`): after the removal went out it
+  is never served again.
 - **After a reconnect the values stay.** :attr:`MarketState.live_since` says from which receipt
   time on a value is confirmed by the current session; None while there is no session. The
-  same holds when batches were lost: which pairs they held is not known.
+  same holds when batches were lost: which pairs they held is not known. It is then the
+  receipt time of the last batch lost, not the time at which the loss was read: the batches
+  that waited in the queue behind the loss came after it and are confirmed (2026-11-28,
+  WP-1.3R).
 """
 
 import asyncio
@@ -38,13 +49,11 @@ from datetime import datetime
 from itertools import repeat
 from typing import Any
 
-from s3t.broker.interface import FIELDS, RECORDS, EventBatch, EventType, Record, StreamState
+from s3t.broker.interface import FIELDS, RECORDS, EventBatch, EventType, Record, StreamState, Sub
 from s3t.broker.limits import Sleep
 from s3t.subs.feed import Feed, FeedItem, Lost
 
 EVENTS: tuple[EventType, ...] = tuple(e for e in EventType if e is not EventType.CANDLE)
-SWEEP_S = 5.0
-"""How often pairs that are not granted are looked for when the grant did not change."""
 YIELD_EVERY = 64
 """Items after which the reader lets the event loop run. A reader with a full queue would
 otherwise take all of it in one turn."""
@@ -86,7 +95,9 @@ class MarketStatus:
     """The market state at this moment, for the health route (WP-0.7)."""
 
     values: Mapping[EventType, int]
-    """Values held per event type."""
+    """Values held per event type: those of granted pairs."""
+    aside: int
+    """Values kept aside: of pairs that are not granted while the connection still holds them."""
     period: float
     """Seconds between flushes."""
     live_since: datetime | None
@@ -158,9 +169,12 @@ class MarketState:
         self._period = period
         self._reader = feed.reader("market", events=EVENTS)
         self._tables: dict[EventType, dict[str, _Row]] = {event: {} for event in EVENTS}
+        self._aside: dict[EventType, dict[str, tuple[_Row, int]]] = {e: {} for e in EVENTS}
+        """The values of pairs that are held and not granted, with the number of the holding."""
         self._takers: list[Changes] = []
         self._granted: Sequence[Any] = ()
-        self._since_sweep = 0.0
+        self._wanted: dict[EventType, set[str]] = {event: set() for event in EVENTS}
+        """The stream symbols of ``_granted`` per event type."""
         self._tasks: list[asyncio.Task[None]] = []
         self._closed = False
         self.live_since: datetime | None = None
@@ -177,12 +191,14 @@ class MarketState:
 
     def latest(self, event: EventType, symbol: str) -> Latest | None:
         """The latest value of a pair, by its stream symbol; None if there is none."""
+        self._sync()
         row = self._tables[event].get(symbol)
         return None if row is None else Latest(RECORDS[event](*row[0]), row[1])
 
     def column(self, event: EventType, field: str, symbols: Sequence[str]) -> list[float]:
         """One number per stream symbol, NaN where there is none: the input of an array
         operation (MKT-04) or of a wire column."""
+        self._sync()
         at = FIELDS[event].index(field)
         table, nan = self._tables[event], math.nan
         rows = (table.get(symbol) for symbol in symbols)
@@ -193,6 +209,7 @@ class MarketState:
     ) -> list[datetime | None]:
         """One instant of the records per stream symbol, None where there is none or the record
         has none (WP-1.2: the bid and ask times of quotes, for the age of a quote)."""
+        self._sync()
         at = FIELDS[event].index(field)
         table = self._tables[event]
         rows = (table.get(symbol) for symbol in symbols)
@@ -201,6 +218,7 @@ class MarketState:
 
     def received(self, event: EventType, symbols: Sequence[str]) -> list[datetime | None]:
         """The receipt time per stream symbol, None where there is no value."""
+        self._sync()
         table = self._tables[event]
         rows = (table.get(symbol) for symbol in symbols)
         return [None if row is None else row[1] for row in rows]
@@ -221,8 +239,10 @@ class MarketState:
         return taker
 
     def status(self) -> MarketStatus:
+        self._sync()
         return MarketStatus(
             values={event: len(table) for event, table in self._tables.items()},
+            aside=sum(map(len, self._aside.values())),
             period=self.period(),
             live_since=self.live_since,
             last_batch_at=self.last_batch_at,
@@ -280,7 +300,8 @@ class MarketState:
                 self._take(item)
             except Exception:
                 self._failed("an item of the feed")
-                self._unconfirmed()
+                lost = isinstance(item, EventBatch)
+                self._unconfirmed(item.received_at if lost else self.now())
             taken += 1
             if taken % YIELD_EVERY == 0:
                 await asyncio.sleep(0)
@@ -293,22 +314,38 @@ class MarketState:
             self.live_since = item.at if item.phase == "connected" else None
         elif isinstance(item, Lost):
             self.lost += item.batches
-            self._unconfirmed()
+            self._unconfirmed(item.at)
 
-    def _unconfirmed(self) -> None:
-        """Events did not get here, and of which pairs is not known: no value held now is
-        confirmed."""
+    def _unconfirmed(self, at: datetime) -> None:
+        """Events received then did not get here, and of which pairs is not known: no value
+        received before is confirmed. What was received from then on is."""
         if self.live_since is not None:
-            self.live_since = self.now()
+            self.live_since = max(self.live_since, at)
 
     def _ingest(self, batch: EventBatch) -> None:
         if not batch.count:
             return
-        symbols = batch.columns[0]
+        self._sync()
+        event, symbols = batch.event, batch.columns[0]
         rows = zip(zip(*batch.columns, strict=True), repeat(batch.received_at))
-        self._tables[batch.event].update(zip(symbols, rows, strict=True))
         self.last_batch_at = batch.received_at
-        self._mark(batch.event, symbols)
+        wanted = self._wanted[event]
+        if wanted.issuperset(symbols):  # nearly always: one pass in C
+            self._tables[event].update(zip(symbols, rows, strict=True))
+            self._mark(event, symbols)
+            return
+        # Some of its pairs are not granted. Held ones are kept aside; the rest were on their
+        # way when their removal went out.
+        table, aside, held = self._tables[event], self._aside[event], self._feed.held()
+        served: list[str] = []
+        for symbol, row in zip(symbols, rows, strict=True):
+            if symbol in wanted:
+                table[symbol] = row
+                served.append(symbol)
+            elif (number := held.get(Sub(symbol, event))) is not None:
+                aside[symbol] = (row, number)
+        if served:
+            self._mark(event, served)
 
     def _mark(self, event: EventType, symbols: Sequence[str]) -> None:
         for taker in self._takers:
@@ -321,27 +358,54 @@ class MarketState:
             period = self.period()
             await self._sleep(period)
             try:
-                self._sweep(period)
+                self._tidy()
                 for taker in list(self._takers):
                     taker._release()
             except Exception:
                 self._failed("a flush")
 
-    def _sweep(self, elapsed: float) -> None:
-        """Drop the values of pairs that are not granted: at once after the grant changed,
-        and every few seconds for events that were still on their way then."""
-        self._since_sweep += elapsed
+    def _sync(self) -> None:
+        """Bring the values in line with the grant if it changed: one comparison when it did
+        not. Before every read and every batch, so that no value of a pair that is not granted
+        is served, not even until the next flush."""
         granted = self._feed.granted()
-        if granted is self._granted and self._since_sweep < SWEEP_S:
-            return
-        self._granted, self._since_sweep = granted, 0.0
-        kept: dict[EventType, set[str]] = {event: set() for event in EVENTS}
+        if granted is not self._granted:
+            self._regranted(granted)
+
+    def _regranted(self, granted: Sequence[Sub]) -> None:
+        self._granted = granted
+        wanted: dict[EventType, set[str]] = {event: set() for event in EVENTS}
         for sub in granted:
-            if sub.event in kept:
-                kept[sub.event].add(sub.symbol)
+            if sub.event in wanted:
+                wanted[sub.event].add(sub.symbol)
+        self._wanted = wanted
+        held = self._feed.held()
         for event, table in self._tables.items():
-            gone = [symbol for symbol in table if symbol not in kept[event]]
+            aside, kept, changed = self._aside[event], wanted[event], []
+            for symbol in [symbol for symbol in aside if symbol in kept]:
+                row, number = aside.pop(symbol)
+                # Granted again. Its value is the connection's current one only if the pair
+                # was held all the time; else it was asked for again and a new value comes.
+                if held.get(Sub(symbol, event)) == number:
+                    table[symbol] = row
+                    changed.append(symbol)
+            for symbol in [symbol for symbol in table if symbol not in kept]:
+                row = table.pop(symbol)
+                number = held.get(Sub(symbol, event))
+                if number is not None:
+                    aside[symbol] = (row, number)
+                changed.append(symbol)
+            if changed:
+                self._mark(event, changed)
+
+    def _tidy(self) -> None:
+        """Once a flush: the grant, and the values aside whose pair the connection holds no
+        more (its removal went out, or the session was lost)."""
+        self._sync()
+        if not any(self._aside.values()):
+            return
+        held = self._feed.held()
+        for event, aside in self._aside.items():
+            gone = [s for s, (_, number) in aside.items() if held.get(Sub(s, event)) != number]
             for symbol in gone:
-                del table[symbol]
-            if gone:
-                self._mark(event, gone)
+                del aside[symbol]

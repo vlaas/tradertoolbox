@@ -27,7 +27,7 @@ The interface holds plain data and no callback, so a socket can carry it after t
 REST stays outside it.
 """
 
-from collections.abc import AsyncIterator, Collection, Sequence
+from collections.abc import AsyncIterator, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from enum import IntEnum
@@ -79,6 +79,8 @@ class Lost:
     """This reader's queue was full: so many batches did not reach it."""
 
     at: datetime
+    """UTC. The receipt time of the last batch that was lost (2026-11-28, WP-1.3R; it was the
+    time at which the reader was told). What was received from then on reached the reader."""
     batches: int
 
 
@@ -186,6 +188,14 @@ class Feed(Protocol):
     def granted(self) -> Sequence[Sub]:
         """The pairs granted now, to any consumer. A value of a pair that is not among them
         is not live: it was released, or cut by the budget."""
+        ...
+
+    def held(self) -> Mapping[Sub, int]:
+        """The pairs the current connection holds for certain, each with the number of the
+        send that added it. A pair among them that is not granted any more still gets its
+        events, until its removal is sent. The number tells one holding from the next: a value
+        received under one number is the connection's current one while the pair is held under
+        the same number (2026-11-28, WP-1.3R). Read it, do not change it."""
         ...
 
     async def settled(self) -> None:

@@ -613,6 +613,8 @@ export interface components {
          * @description The market state at this moment, for the health route (WP-0.7).
          */
         MarketStatus: {
+            /** Aside */
+            aside: number;
             /** Failures */
             failures: number;
             /** Flushes */
@@ -889,6 +891,8 @@ export interface components {
             pending: number;
             /** Rate Errors */
             rate_errors: number;
+            /** Refused Messages */
+            refused_messages: number;
             /** Resubscribing */
             resubscribing: boolean;
             /** Sent */
