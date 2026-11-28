@@ -30,6 +30,15 @@ Rules that hold for every package:
 - The listed requirements are met and their verification exists.
 - `make check` passes: lint, type checks, unit and integration tests, generated-code checks,
   licence check.
+- `make properties` passes: the property tests with new examples (decided 2026-11-28, owner).
+  `make check` draws the same examples on every run, so it finds no new failing input; this
+  step is where one is looked for. Run it on an idle machine, or with the background jobs
+  niced, and record the load average with the result. The time limit per example is off, but
+  one limit is left: hypothesis fails a test whose inputs take more than 30 s to draw (its
+  `too_slow` check; read in the library, not seen to fail). The whole run takes about 10 s
+  idle, so only heavy load reaches that. Such a failure names `HealthCheck.too_slow` and is
+  not a fault of the code: run it again when the machine is free. A failing input that it
+  finds is pinned with `@example` beside its fix, and the fix belongs to the package.
 - New measurements are added to `docs/measurements.md` with date, machine load and method.
 - The status table in section 2 is updated, and anything found but not done is added to
   section 8.
@@ -54,7 +63,7 @@ names its split point.
 | WP-1.1 | Forwards and surface | L | done 2026-11-28: part 1 (numerics, dividends, the fake) 2026-11-27; part 2 (pool, fit service, PRF-05 measured) 2026-11-28. On the synthetic market only: not verified live or on real quotes |
 | WP-1.2 | Chain service | M | done 2026-11-28: the service, the `chain` topic and the Arrow route; every proposal decided by the owner the same day. On the synthetic market and one recording only: not verified live |
 | WP-1.3 | Ticket model and evaluation | L | done 2026-11-28, both parts in one session; PRF-01 measured the same day on an idle machine (5.7 ms at most against 50 ms). Every proposal of the package decided by the owner the same day, item 14 changed: the strategy names are a module of their own (requirements, section 3, "The ticket package"). On the synthetic market only: not verified live |
-| WP-1.3R | Fixes from the review of 2026-11-28 | L | not started; part 1 before the day run of 2026-11-30 |
+| WP-1.3R | Fixes from the review of 2026-11-28 | L | in progress: part 1 (the backend's robustness) done 2026-11-28, on the fake broker only, its details proposals until confirmed (requirements, section 3); parts 2 and 3 not started |
 | WP-1.4 | Probabilities, stage a | L | not started; after WP-1.3R |
 | WP-1.5 | Option chain grid | L | not started |
 | WP-1.6 | Ticket and probability panels | M | not started |
@@ -72,6 +81,7 @@ release before them is accepted.
 | Layer | What is tested | Tools | Runs |
 |---|---|---|---|
 | Unit | Pure functions: pricing, payoff, probabilities, time model, bar building, stores | pytest, hypothesis; vitest | Every `make check` |
+| Properties, new examples | The property tests of the unit layer with inputs drawn anew (`backend/tests/conftest.py`) | pytest, hypothesis with the profile `explore` | `make properties`, before a package is closed, on an idle machine |
 | Component | One backend module against the fake broker or a temporary database | pytest with asyncio | Every `make check` |
 | Service | Services and routes against the replay broker, with fixed inputs and expected outputs | pytest, HTTP and WebSocket test clients | Every `make check` |
 | End to end | The app in a browser against the backend in replay mode | Playwright: Chromium, Firefox, WebKit | `make e2e`, before a package is closed |
@@ -496,7 +506,8 @@ with a commit offered at its end. Decided 2026-11-28, owner: no new package star
   the virtual clock. Where the fake cannot show a fault, give the fake what it lacks, and no
   more. No live broker call is needed. A detail that the findings leave open is proposed in the
   reply and written as a proposal.
-- *Part 1, the backend's robustness (before 2026-11-30):*
+- *Part 1, the backend's robustness (before 2026-11-30; done 2026-11-28, every item; what each
+  became is in the requirements, section 3, "WP-1.3R, part 1", and in section 8):*
   1. `make check` green and the same on every run: the tolerance of
      `test_the_figures_bound_the_line` grows with the slope; one hypothesis profile for
      `make check` (no deadline, examples that do not change from run to run), and a way to run
@@ -1397,15 +1408,29 @@ Found but not planned into a package yet.
     new examples on every run, and there is no hypothesis profile (several tests keep the default
     deadline of 200 ms, which a loaded machine can miss). The other steps pass: lint, types, 73
     frontend tests, the generated-code check, the licence check.
+    **Done 2026-11-28 (WP-1.3R, part 1).** Reproduced: 22 calls, 1.000004e-6. The tolerance
+    grows with the slope and the example is pinned. `backend/tests/conftest.py` has two
+    profiles: `make check` draws the same examples on every run and does not read the example
+    database; `make properties` draws new ones. `make check` passed twice in a row, 1,533
+    backend tests each time.
   - **Before the day run of WP-0.9 (2026-11-30):**
     - The stream session's loop ends without a word on an error it does not expect
       (`dxlink.py`, `_run`: it catches the session's own errors and `BrokerError` only). The
       phase then says "connecting" until a restart. One real way in: the REST client wraps
       `httpx.TransportError` only, and a decoding error of the token call is not one. Reproduced
       on the fake by the reviewer; the loop read by the planning session.
+      **Done 2026-11-28 (part 1).** Reproduced: the phase stayed `connecting`. The loop takes
+      such an error as a lost connection, counts it (`loop_errors`, health record) and logs
+      its trace, redacted, when its kind is new. The REST client turns every `httpx` request
+      error into a broker error; the fake can garble an answer for it.
     - Any 4xx but 429 on the token call is taken as a refused grant and ends all REST calls
       until a restart (`rest.py`). A passing 403 or 408 would do that to a day run. Read, not
       run. Proposed: final only for the OAuth errors of a bad grant, or after several in a row.
+      **Done 2026-11-28 (part 1).** Reproduced on the fake with a 403 and a 408. Final only
+      for `invalid_grant`, `invalid_client` and `unauthorized_client` on a 400 or 401. Any
+      other 4xx is retried; after five tries the token endpoint is left alone for 30 s, and
+      the health record says why (`rest.last_error`). **Not verified:** what Tastytrade
+      answers to a revoked grant was never seen; the fake's answer is an assumption.
   - **Before WP-1.4:**
     - The replica needs inputs that are not there: the broker's IV index is not typed in
       `MarketMetrics` (nor in the fake, nor in a recording); the metrics are read once a New York
@@ -1413,21 +1438,24 @@ Found but not planned into a package yet.
       (`tt/FINDINGS.md`: with the API's IV, same-day tickets miss by up to 6 points); the chain
       gives a leg one IV, the own one where the inversion worked, and the replica values a leg at
       the broker's. How often the broker renews the metrics is not known: read them twice, some
-      minutes apart, on a trading day.
+      minutes apart, on a trading day. *Carried: WP-1.4.*
     - The replica counts time to 16:00 New York on the wall clock, also on a half day. The
       application's settlement rule (13:00 on an early close, the morning for AM) is not its
-      clock.
+      clock. *Carried: WP-1.4.*
     - The replica's simulation is too slow for the event loop: 100,000 paths by weekdays by
       legs. The ticket is evaluated on the loop at every part of its chain views. The slow
       numbers need their own way: the pool, their own cadence, their own time of data.
+      *Carried: WP-1.4.*
     - A fitted slice is `ok` when it is free of arbitrage, whatever its distance to the quotes:
       nothing reads `Slice.rmse`, and the solver's answer is taken when it stopped at its limit
       (88 % of the calls on real quotes, above). One test slice is `ok` with an RMSE of 1.5
       volatility points (the reviewer's probe). A market-implied POP read from such a slice is
       wrong without a mark. Proposed: a bound on the RMSE, in the status of the slice.
+      *Carried: WP-1.3R, part 2, item 3; the study on real quotes WP-1.4.*
     - A leg without a bid has no mid, and then the whole ticket has no payoff and no margin
       (asserted as intended in `test_ticket.py`). The far wing of a real condor often has no bid.
       The owner's to decide: the ask's half, the model's value at the surface IV, or as it is.
+      *Decided 2026-11-28: the model's value. Carried: WP-1.3R, part 2, item 1.*
   - **Before WP-1.5 and WP-1.8, in the foundation they build on:**
     - A value is lost and not asked for again when its pair leaves the grant and comes back
       before the removal was sent: the market state drops it, the manager sees nothing to send
@@ -1435,46 +1463,81 @@ Found but not planned into a package yet.
       change of view and back within a second, 100 of 300 quotes and every summary were missing
       two minutes later. Open interest comes once a day, so it stays missing. The chain's grace
       period hides it for closed views; the `quotes` topic has none.
+      **Done 2026-11-28 (part 1).** Reproduced with 600 pairs on a closed market: 400 values
+      missing after 120 s (100 quotes and the 300 summaries), none after the fix. The market
+      state serves the values of granted pairs only, from the moment the grant changes, and
+      keeps a value aside while the connection still holds its pair (`Feed.held()`); a pair
+      that comes back in that time has its value at once and costs no subscription change. A
+      second way in was found and closed with it: a removal that a rate error followed
+      counted as not sent, so a pair the server had dropped was taken as held (reproduced: 50
+      pairs missing at the fake's server).
     - The app's live rule knows the connection and not the subscription (`lib/live.ts`,
       `stores/quotes.svelte.ts`): rows of a subscription that was refused, or that waits for its
       snapshot after a change, stay on the screen as live. Every later store would copy it.
       Proposed: the state of each subscription in the connection module, and one base for the
-      topic stores.
+      topic stores. *Carried: WP-1.3R, part 3, item 1.*
     - `connection.state` is one object, replaced at every heartbeat, so every effect that reads
       the phase runs every 5 s. Today: the status screen asks `/api/health` every 5 s and not
       every 30 s. Every request with the cookie is a use of the session, so **an open status
       screen is never logged out after 48 hours**, against the item "Done at WP-0.8" above.
-      Both read in the code by the planning session.
+      Both read in the code by the planning session. *Carried: part 3, items 2 and 3.*
     - The REST layer of the app has no common rule: a 401 does not lead to the login screen, no
       call has a time limit, and "You have logged out" is said when the call failed.
+      *Carried: part 3, item 4.*
     - The address holds the screen only, no parameter; every window first builds the status
       screen with its subscription; a setting changed in one window reaches the others on reload.
+      *Carried: part 3, item 5.*
     - A page of an older build is noticed only when the name of the wire changes.
+      *Carried: part 3, item 6.*
     - **The browser suite's failures** (above, "From WP-1.1, part 2"). The recorded guess does
       not hold: the server closes its socket before it ends the connections, and the app never
       drops rows by itself. Most likely (the reviewer, about two in three, not run): the page of
       the test before closes, the grant drops its pair, and a page that subscribes in the 50 ms
       before the next sweep gets the old values and then an empty row. Proposed for the test:
       wait for a fixed quote before the restart. It is the item two above seen from the browser.
+      *Carried: part 3, item 8.* Read again in part 1 (not run): the time in which a page gets
+      the old value is from the new grant to the next flush, up to 0.5 s, not 50 ms; and for one
+      pair the value came back, because its removal goes out at once and the add brings a new
+      one. What a test could see was an empty row for a moment. Part 1 took the cause of that
+      moment away: a value of a pair that is not granted is not served. `make e2e` ran once
+      after it, 51 of 51 passed; one run says little about a fault that came at times.
   - **Cheap now, dearer with every screen:** Tastytrade's session is part of the `Broker`
     protocol and of the wire: `quote_token()`, and `RestStatus` with the life of an OAuth token,
     which is a message of the status topic. The fake broker is a subclass of `Tastytrade`.
+    *Carried: WP-1.3R, part 2, item 4.*
   - **Smaller, each read and not run unless said:**
     - The session's count of subscriptions counts sends and not pairs: 10,500 against 10,000
       held after three rate errors (reproduced on the fake). At a full budget it reaches the cap
       and blocks every addition until a reconnect.
+      **Done 2026-11-28 (part 1).** Reproduced: 1,500 counted for 300 held. The session keeps
+      the keys of the current connection for its count; a pair sent twice counts once.
     - The manager acts on a `rate` notice only; a refused subscription message leaves its pairs
       as sent.
+      **Done 2026-11-28 (part 1).** Reproduced on the fake's cap. Such a notice is counted
+      (`refused_messages`, health record); what was sent for that event type in the 2 s before
+      is not taken as held; nothing is sent until the demand changes or a new session opens;
+      the fill is not called complete. **Not verified:** whether the real server sends such an
+      error at all; only the rate message was ever seen live.
     - A chain document is kept for the New York day from its first read.
+      **Done 2026-11-28 (part 1).** A chain over its age, 1 hour by default, is read again;
+      the chain service and the surface service ask again too, because each kept its own copy
+      for the day. A document that says the same stays the same record. The limit is an
+      estimate: when the broker changes a chain document was not measured.
     - A candle subscription without a start takes the system clock, and a start without a zone
       is taken; fix with the candle module (R2).
+      **Done 2026-11-28 (part 1):** a start without a zone is refused, a missing one is the
+      session's clock.
     - After a loss, batches still in a reader's queue count as not live.
+      **Done 2026-11-28 (part 1):** `Lost.at` is the receipt time of the last batch lost, and
+      `live_since` is set to it.
     - The guard on the grant's scope says nothing when the token cannot be read.
+      **Done 2026-11-28 (part 1):** one warning for a client; the token is used.
     - Theta and the P/L grid disagree for a stock whose forward implies a dividend that the
       schedule does not hold: the chain's theta holds that value fixed, the grid lets it run out
       in a line (-0.041 against -0.058 a day in a made-up case with a large implied value;
       equal with the dividend on the schedule; run by the planning session).
-    - A stock leg on an index is accepted.
+      *Carried: WP-1.3R, part 2, item 2.*
+    - A stock leg on an index is accepted. *Carried: part 2, item 2.*
   - **The tests above the pricing core prove agreement with a market made from the
     application's own code.** The fake prices with the application's Black-76, clock, calendar
     and dividend functions, at the application's default rate; its index has no yield, so the
@@ -1486,6 +1549,27 @@ Found but not planned into a package yet.
     tests (an index with a yield, a rate that is not the application's, a curve that is not
     flat) with numbers computed outside the application and frozen; and a first comparison with
     OptionStrat on a few structures now, not at WP-1.9.
+    *Carried: the missing tests to WP-1.3R, part 2, item 5; the comparison with OptionStrat to
+    part 3, item 9. The second reference market is not decided.*
+  - **Found in WP-1.3R, part 1, and not done:**
+    - **A changed demand waits behind the manager's wait for its turn.** The worker looks at
+      the demand only after the pacer let the chunk in turn through (`subs/local.py`, `_work`).
+      At the cap of changes a minute that wait is up to 60 s, after a rate error 5 s and more.
+      Until then the grant is the old one: a reduction is not told, and the market state serves
+      by the old grant. Seen while the test of the returning pair was written (a pacer that the
+      test held stopped every new grant); read, not measured at a real pace. Proposed: the wait
+      for a turn ends when the demand changes.
+    - **What the fixes rest on and nobody has seen:** Tastytrade's answer to a revoked grant;
+      whether the stream's server sends an error for a subscription message other than the rate
+      message; when the broker changes a chain document. The day run can show the third if it
+      compares the chain it reads each hour; that is not built.
+    - **The new figures are in the health record only:** `stream.loop_errors`,
+      `rest.last_error`, `subscriptions.refused_messages`, `market.aside`. The status line of
+      the app can show them with part 2's change of the wire.
+    - **`Instruments.current` knows the chain of a stock, an ETF or an index.** No service keeps
+      a futures chain yet; the one that does needs it there too.
+    - **The 2 s that a refused message takes back** hold also a message that the server did
+      accept just before. Its pairs are sent again later, which costs changes and no value.
   - **Proposed for WP-1.4, so that a new version of the replica costs little:**
     1. The replica's rules come into `pricing` under their version, as close to `tt_replica.py`
        as the rules of this repository allow, function for function. A test compares the two on
@@ -1509,5 +1593,5 @@ Found but not planned into a package yet.
    under "Read first". Do not read the whole documentation set.
 2. Check the status table and that the packages it depends on are done.
 3. Work to the definition of done in section 1.
-4. Before stopping: update the status table, `docs/measurements.md` and section 8, and say
-   what was verified and what was not.
+4. Before stopping: run `make properties` (definition of done, section 1), update the status
+   table, `docs/measurements.md` and section 8, and say what was verified and what was not.

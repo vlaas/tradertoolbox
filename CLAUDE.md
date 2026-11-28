@@ -50,6 +50,9 @@ holds.
   reported as such.
 - Timing measurements need an idle machine: the owner runs heavy data jobs on it. Record the
   load average with every timing.
+- Before a package is closed, run `make properties`, on an idle machine or with the background
+  jobs niced, and record the load average. A failure that names `HealthCheck.too_slow` is the
+  load, not the code: run it again. A failing input it finds is pinned with `@example`.
 - Offer a commit when a package or a document is complete; commit when the owner says so.
 - Documents are written plainly: short sentences, requirement identifiers where they exist,
   no figure without saying whether it was measured or estimated.
@@ -60,6 +63,7 @@ holds.
 make setup      # uv sync --locked in backend/, npm ci --ignore-scripts in frontend/
 make gen        # regenerate Protocol Buffers code, OpenAPI schema and types, the wire fixture
 make check      # ruff, Prettier, pyright, pytest, svelte-check, tsc, vitest, stale check, licences
+make properties # the property tests with new examples; make check draws the same ones every run
 make e2e        # build the frontend; Playwright in 3 browsers, each against its own backend on the
                 # fake broker (backend/tools/e2e_backend.py, with a test control on the next port)
 make licences   # the licence check alone (policy in backend/tools/licences.py)

@@ -140,7 +140,9 @@ The broker package (WP-0.3). Decided 2026-11-22:
   renewal runs at a time. A 401 on a read leads to one renewal and one retry; a second 401
   is an error. A refused renewal (400, 401 or 403 from the token endpoint) is not retried:
   the client makes no further call until a restart with a new grant. A grant with more than
-  read scope is refused the same way, and its token is dropped unused.
+  read scope is refused the same way, and its token is dropped unused. Amended 2026-11-28: a
+  renewal is refused only by what the broker says of the grant itself; any other 4xx is tried
+  again ("The review of 2026-11-28", part 1, items 4 to 6).
 - **Redaction** (SEC-05, GEN-03). A filter on every log handler masks every registered
   secret, `Bearer` values, JWT-shaped strings, and the secret fields of JSON bodies and query
   strings. It masks too much rather than too little. The registered secrets are the
@@ -188,7 +190,9 @@ WP-0.4 review):**
   server.
 - **The session keeps no subscription set and never resubscribes by itself.** `subscribe`
   and `unsubscribe` mean "send this now on the current connection", in messages of 100. A
-  call while the session is not connected is refused, not queued.
+  call while the session is not connected is refused, not queued. Amended 2026-11-28: it keeps
+  the keys of the pairs of the current connection, for the count of its cap only ("The review
+  of 2026-11-28", part 1, item 8).
 - **After a reconnect the session is open and empty, and says so.** The manager sends the
   granted set again, the highest class first, by the same rule as any other change: the
   difference between what is granted and what the current connection was sent. A new
@@ -409,7 +413,9 @@ are in note B, addenda "WP-0.5" and "WP-0.5, live". The signatures are in
 - **A pair that is no longer granted** has its value dropped at the next flush after the grant
   changed, and the pair counts as changed. The feed interface has `granted()` for it. A row that
   scrolls out of a view and back is blank until its first event; the grace period of SUB-04
-  softens that.
+  softens that. Amended 2026-11-28: the value is not served from the moment the grant changed,
+  and it is kept aside while the connection still holds the pair ("The review of 2026-11-28",
+  part 1, item 7).
 - **After a reconnect, and after lost batches, the values stay.** `live_since` says from which
   receipt time on a value is confirmed. After a loss a quiet contract is not confirmed until
   its next event, because only a reconnect subscribes again. If WP-0.9 sees losses, the feed
@@ -1209,6 +1215,76 @@ are the package WP-1.3R. **Decided 2026-11-28 (owner):**
 
 Proposed in the review and not decided: a second reference market for the service tests, with
 numbers computed outside the application.
+
+**WP-1.3R, part 1 (2026-11-28): the backend's robustness.** The brief of the part is decided
+(plan, section 4). The details below were proposed in the plan of the part, which the owner
+approved on 2026-11-28, and are built so. They are proposals until the owner confirms each.
+
+1. **The property tests draw the same examples on every run** (decided 2026-11-28, owner). Two
+   hypothesis profiles in `backend/tests/conftest.py`, chosen by the variable
+   `HYPOTHESIS_PROFILE`. `check` is the default and the one of `make check`: no deadline,
+   examples derived from the test, the example database not read. `explore` is the one of
+   `make properties`: no deadline, new examples, the database kept. A falsifying example found
+   there is pinned with `@example` beside its fix. **`make properties` is run before a package
+   is closed** (the same decision; plan, section 1, definition of done), on an idle machine or
+   with the background jobs niced, the load average recorded. With the deadline off its one
+   time limit is hypothesis's check for inputs that take more than 30 s to draw.
+2. **Every error of a REST request is a broker error** (decided in the brief). Proposal: an
+   answer that cannot be decoded is retried like a network error and ends as
+   `BrokerUnavailable`.
+3. **The stream session's loop survives an error it does not expect** (decided in the brief).
+   Proposal for "logged once": the trace is logged when the kind of the error is new, and again
+   after a session that connected. Every occurrence is counted (`StreamStatus.loop_errors`) and
+   is the reason of the phase `disconnected`. The trace is redacted before it is logged.
+4. **A token call is final only for the grant** (decided in the brief). Proposal: final is HTTP
+   400 or 401 with the OAuth error `invalid_grant`, `invalid_client` or `unauthorized_client`
+   (RFC 6749, section 5.2). **Not measured:** how Tastytrade answers a revoked grant was never
+   seen. If its answer has another shape, the client keeps trying and says why.
+5. **The token endpoint is not hammered then** (proposal). When a token call has used its five
+   tries on a 4xx that is not of the grant, the next token call is not made for 30 s, the
+   longest wait of BRK-04. Reads in between fail at once with the error kept. As built, the
+   hold follows a 4xx only: after a server error or a network error the next read tries at
+   once, as before.
+6. **The status says so** (proposal): `RestStatus.last_error` and `last_error_at`, in the
+   health record. `auth` stays what the token is. The status line of the app shows it with the
+   change of `status.proto` in part 2.
+7. **A pair that left the grant and came back keeps its value** (decided in the brief, which
+   left the way open). Proposal: keep, not ask again. The market state serves the values of
+   granted pairs only, from the moment the grant changes. The value of a pair that is not
+   granted is kept aside while the connection still holds the pair, takes its events, and
+   comes back when the pair is granted again in that time. Keeping costs no subscription
+   change. Asking again would cost two changes a pair and rest on the server sending a value
+   after a remove and an add, which is not measured. For it the feed interface has `held()`:
+   the pairs the connection holds for certain, each with the number of the send that added it,
+   so that a value kept under one holding is never served under the next. A removal that a
+   rate error followed is in doubt: its pairs are not held, the removal is repeated, and a
+   pair of it that is wanted again is added again.
+8. **The session counts pairs** (decided in the brief, which left the way open). Proposal: the
+   session keeps the keys of the current connection, event type and stream symbol, and not
+   "the manager counts". The cap is the backstop against a fault of the manager, so it must not
+   rest on the manager's count. A candle's start is not in the key.
+9. **A refused or failed subscription message** (decided in the brief: counted, and the fill
+   not called complete). Proposal for what follows: what was sent for that event type in the
+   2 s before is not held for certain any more, and the manager sends nothing until the demand
+   changes or a new session opens, the rule the hard cap has. What the server refused it
+   refuses again, and a loop would spend the change budget. The count is
+   `refused_messages` in the health record. As built, the 2 s also take back a message that the
+   server did accept just before; it is sent again when the manager sends again.
+10. **A chain document has an age limit** (decided in the brief; the value proposed): 1 hour on
+    the time of the data, `[instruments] chain_max_age_s`, 60 to 86,400. An estimate: when the
+    broker changes a chain document was not measured. As built: the chain service and the
+    surface service ask again when their chain is over its age; a document that says the same
+    stays the same record, so no view is built anew for it; a read that fails gives the record
+    held, is logged, and is tried again after 5 minutes.
+11. **The time of a loss** (decided in the brief). Proposal: `Lost.at` is the receipt time of
+    the last batch lost, and `live_since` is set to it.
+12. **Smaller, as the brief says:** the scope guard warns once for a client when the access
+    token is not a JWT with a scope, and uses the token; a candle start without a zone is
+    refused where the subscription is made (`Sub`), and a missing start is the session's clock.
+
+New in the health record and not on the wire: `stream.loop_errors`, `rest.last_error` and
+`last_error_at`, `subscriptions.refused_messages`, `market.aside` (values kept aside). The day
+run's samples take them.
 
 ## 4. Requirements
 
