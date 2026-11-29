@@ -1290,6 +1290,84 @@ New in the health record and not on the wire: `stream.loop_errors`, `rest.last_e
 `last_error_at`, `subscriptions.refused_messages`, `market.aside` (values kept aside). The day
 run's samples take them.
 
+**WP-1.3R, part 2 (2026-11-28 and 29): the ticket, the surface and the broker interface.** The
+brief of the part is decided (plan, section 4). The details below were proposed in the plan of
+the part. **Decided 2026-11-28 (owner): the plan as proposed.** Two things changed while
+building and are proposals until the owner confirms them: item 6 (a second text beside the
+note) and the margin's figure in item 9. Items 1 to 9 are built; the broker interface and the
+tests of every column follow below them when they are built.
+
+1. **A changed demand does not wait for a turn** (decided in the brief). The manager's wait for
+   a chunk's turn ends when the demand changes, when a session opens or closes, and when the
+   server sends a notice. The grant is then computed after the gathering time, whatever the
+   pacer holds back. A wait that is ended costs no change: the pacer counts only when it lets a
+   chunk through.
+2. **One rule for a dividend that the forward implies and the schedule does not hold**
+   (PRC-02, PRC-09). On a parity forward the PV of a stock's or an ETF's dividends is the one
+   the forward implies. Where the schedule has a dividend before the expiration, that PV
+   follows the schedule. Where it has none, it runs out in a line to the settlement:
+   `PV(t) = PV e^(r t) (tau - t) / tau`. Theta and charm are the time derivative of that rule
+   (`theta += delta PV / tau`, `charm += gamma PV / tau`, raw), so the chain's theta is the
+   slope in time of the ticket's grid. Until then theta held such a PV fixed.
+   - The reason for the line: held fixed, the value before the settlement does not meet the
+     payoff at the settlement. A value without a schedule is mostly carry (a rate that
+     differs, a borrow cost), which runs out with time; the index route treats its implied
+     yield the same way.
+   - Measured on a made-up case (spot 100, 60 days, implied PV 3.00, no schedule): theta was
+     -0.0365 a day and the grid's slope -0.0152; both are -0.0152 now. On the synthetic market
+     (AAPL with the broker stating no dividend): -0.1495 against -0.1411 before.
+   - What it costs: in the last hours the term divides a noisy PV by a short time, as the
+     index's implied yield does. The chain's test against the synthetic market's Greeks passes
+     with its tolerance unchanged.
+   - Not taken: splitting the implied PV into the scheduled part and a rest.
+3. **A stock leg on an index is refused** when a ticket is made, changed or loaded: 422, "an
+   index has no shares". The broker is asked what the underlying is only for a body with a
+   stock leg. If it cannot answer, the edit is refused as not checkable now (503). A symbol the
+   broker does not know is left to the evaluation, as before. A ticket stored before the rule is
+   valued as it was and carries a note.
+4. **A fitted slice says how it ended** (PRC-06). Two marks beside the status: `at_limit` (the
+   solver that gave the smile stopped at its limit of evaluations) and `loose` (the RMS
+   distance of the smile to its fitted quotes is above the bound). **The status stays what it
+   was:** `ok` means free of arbitrage and decides the fallback. Whether a loose slice should
+   take the fallback is for the study on real quotes (WP-1.4).
+5. **The bound: `[surface] max_rmse_volpts = 1.0`**, 0.01 to 10. An estimate. Seen on the
+   synthetic market: 0.006 to 0.1 points for an own fit, 0.03 to 0.06 for the fallback smile; a
+   smile that cannot meet its quotes (a frown) ends `ok` at 1.47 points. Not measured on real
+   quotes. Until this part nothing of `[surface]` reached the fit; this setting does.
+6. **Where the marks go.** The health record counts them per underlying (`loose`, `at_limit`).
+   The chain's expiration has `smile_model`, `smile_rmse`, `smile_loose`, `smile_at_limit`,
+   and the Arrow metadata the same. The limit alone is not said in words: on real quotes it is
+   the usual end of a fit (687 of 779, `docs/measurements.md`). **Changed while building
+   (proposal):** the words are a text of their own, `smile_note`, beside the expiration's
+   `note`. The plan had put them into `note`; but `note` means "its contracts have no own IV",
+   and the code and a test read its presence that way. `smile_note` says a loose smile with
+   its distance and the bound, and a smile that is the fallback of an own fit that failed.
+7. **A leg's IV source** has a new value, `surface_loose`: the smile at the strike, of an
+   expiration whose smile is marked. A leg whose IV or value comes from the smile carries
+   what the smile says of itself in its note, and "beyond the fitted strikes" when its strike
+   lies outside the strikes the smile was fitted on.
+8. **A leg without a usable mid is valued by the model** (decided 2026-11-28, owner; PRC-08,
+   PRC-11, PRC-13). The detail, as built:
+   - Which legs: an option that is listed and not settled, whose quote gives no mid (no bid
+     above zero, no ask at or above the bid, or no quote yet), on an expiration with a smile
+     and a forward. Without a smile or a forward it stays without a value, and the ticket says
+     what is missing.
+   - The value: Black-76 at the smile's IV at the strike, on the forward, the time and the
+     discount factor that the chain holds for the expiration. Not above the ask where there is
+     one; not below the bid where there is one (a bid without a usable ask).
+   - Its IV is the smile's (source `surface` or `surface_loose`). Its Greeks are the pricing
+     core's at that IV, in the chain's units, with the new source `surface`.
+   - The marks: `estimated` on the leg, on the ticket and on the grid's record; one note on
+     the ticket. The ticket's flag covers its prices, P/L, Greeks, payoff figures and margin.
+   - A new leg's entry is the model's value. The natural price stays the quote's.
+   - The snapshot of a saved copy has `estimated` per leg and for the ticket. Its version
+     stays 1: keys are added, none changes.
+   - Accepted: a leg whose first quote has not come yet is estimated for that moment.
+9. **Seen while testing it:** with a wing as far as the synthetic market's highest strike, the
+   Reg-T estimate of the condor is the short call's own requirement (12,190 dollars), not the
+   width of the spread (18,100). That is the ported model's rule for a spread whose long leg
+   gives less relief than the naked formula. It is not compared with the platform (WP-1.9).
+
 ## 4. Requirements
 
 ### 4.1 General

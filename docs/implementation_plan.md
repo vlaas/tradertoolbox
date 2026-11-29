@@ -63,7 +63,7 @@ names its split point.
 | WP-1.1 | Forwards and surface | L | done 2026-11-28: part 1 (numerics, dividends, the fake) 2026-11-27; part 2 (pool, fit service, PRF-05 measured) 2026-11-28. On the synthetic market only: not verified live or on real quotes |
 | WP-1.2 | Chain service | M | done 2026-11-28: the service, the `chain` topic and the Arrow route; every proposal decided by the owner the same day. On the synthetic market and one recording only: not verified live |
 | WP-1.3 | Ticket model and evaluation | L | done 2026-11-28, both parts in one session; PRF-01 measured the same day on an idle machine (5.7 ms at most against 50 ms). Every proposal of the package decided by the owner the same day, item 14 changed: the strategy names are a module of their own (requirements, section 3, "The ticket package"). On the synthetic market only: not verified live |
-| WP-1.3R | Fixes from the review of 2026-11-28 | L | in progress: part 1 (the backend's robustness) done 2026-11-28, on the fake broker only, every detail of it decided by the owner the same day (requirements, section 3, "WP-1.3R, part 1"); parts 2 and 3 not started |
+| WP-1.3R | Fixes from the review of 2026-11-28 | L | in progress: part 1 (the backend's robustness) done 2026-11-28, on the fake broker only, every detail of it decided by the owner the same day (requirements, section 3, "WP-1.3R, part 1"). Part 2: items 1, 2, 3 and 6 and four of the five tests of item 5 done 2026-11-29, on the fake broker only; item 4 (the broker interface) and the tests of every column open. Part 3 not started |
 | WP-1.4 | Probabilities, stage a | L | not started; after WP-1.3R |
 | WP-1.5 | Option chain grid | L | not started |
 | WP-1.6 | Ticket and probability panels | M | not started |
@@ -1459,10 +1459,25 @@ Found but not planned into a package yet.
       volatility points (the reviewer's probe). A market-implied POP read from such a slice is
       wrong without a mark. Proposed: a bound on the RMSE, in the status of the slice.
       *Carried: WP-1.3R, part 2, item 3; the study on real quotes WP-1.4.*
+      **Done 2026-11-29 (part 2).** Reproduced: the frown slice of the pricing tests is `ok` at
+      1.47 points. A slice has two marks beside its status, `loose` (RMSE above
+      `[surface] max_rmse_volpts`, 1.0 by default, an estimate) and `at_limit`. The status is
+      unchanged, so no smile changes. The chain's expiration, the Arrow metadata, the health
+      record and a leg's IV source carry them. **Not reproduced:** the 88 %; on the synthetic
+      slices of the pricing tests no solver stops at its limit, through the service some do.
+      **Carried to WP-1.4:** the bound's value on real quotes, and whether a loose slice should
+      take the fallback.
     - A leg without a bid has no mid, and then the whole ticket has no payoff and no margin
       (asserted as intended in `test_ticket.py`). The far wing of a real condor often has no bid.
       The owner's to decide: the ask's half, the model's value at the surface IV, or as it is.
       *Decided 2026-11-28: the model's value. Carried: WP-1.3R, part 2, item 1.*
+      **Done 2026-11-29 (part 2).** Such a leg is valued by Black-76 at the smile's IV at its
+      strike, inside its quote, with the core's Greeks at that IV; the leg, the ticket, the
+      grid and the saved snapshot say `estimated`. On the synthetic market the highest strike
+      has no bid by itself: the condor with it has its payoff and margin, and without the fix
+      the test waits in vain. The test that the review named asserted the missing payoff for
+      another leg, the one with no quote at all; it still holds, because without a smile
+      nothing changes.
   - **Before WP-1.5 and WP-1.8, in the foundation they build on:**
     - A value is lost and not asked for again when its pair leaves the grant and comes back
       before the removal was sent: the market state drops it, the manager sees nothing to send
@@ -1544,7 +1559,13 @@ Found but not planned into a package yet.
       in a line (-0.041 against -0.058 a day in a made-up case with a large implied value;
       equal with the dividend on the schedule; run by the planning session).
       *Carried: WP-1.3R, part 2, item 2.*
+      **Done 2026-11-29 (part 2).** Reproduced on a case of this session: -0.0365 against
+      -0.0152 a day. One rule: such a value runs out in a line to the settlement, and theta
+      and charm are its time derivative (requirements, section 3, "WP-1.3R, part 2", item 2).
+      Both are -0.0152 now; with the dividend on the schedule nothing changed.
     - A stock leg on an index is accepted. *Carried: part 2, item 2.*
+      **Done 2026-11-29 (part 2):** refused with 422 when a ticket is made, changed or loaded;
+      503 while the broker cannot say what the underlying is.
   - **The tests above the pricing core prove agreement with a market made from the
     application's own code.** The fake prices with the application's Black-76, clock, calendar
     and dividend functions, at the application's default rate; its index has no yield, so the
@@ -1558,6 +1579,38 @@ Found but not planned into a package yet.
     OptionStrat on a few structures now, not at WP-1.9.
     *Carried: the missing tests to WP-1.3R, part 2, item 5; the comparison with OptionStrat to
     part 3, item 9. The second reference market is not decided.*
+    **Done 2026-11-29 (part 2), four of the five; none found a fault in the code:**
+    - The ticket's gamma, theta and vega: totals worked out by hand from unequal Greeks
+      (`test_ticket.py`), and on the synthetic market against the market's own Greeks of a put
+      and two calls sold, where nothing cancels (`test_ticket_service.py`).
+    - A ticket's grid across an ex-date, through the service: an AAPL call over the ex-date of
+      1 December, every value against Black-76 written out in the test on the market's
+      dividend and rate, within 2 dollars. The hour of the day at which the dividend leaves is
+      not tested (below).
+    - A calendar on a stock: frozen numbers from a formula outside the application
+      (`test_payoff.py`), and AAPL through the service with the ex-date between the
+      expirations.
+    - The fallback of a failed slice: at pricing level against the true smile, and through
+      the service to the chain's expiration. A slice that fails by its quotes alone could not
+      be made (a bad smile ends `ok` and loose), so both tests force the failure where the
+      solver's answer is judged. **The old test never ran its fallback:** it accepted `fail` or
+      `ok`, and the slice was `ok`.
+    - Every column of the chain and ticket messages and of the Arrow table: *open, with the
+      broker interface (the rest of part 2).*
+  - **Found in WP-1.3R, part 2, and not done:**
+    - **A dividend leaves the forward at the hour of the data on its ex-date,** not at the
+      start of that day: the grid counts the years to an ex-date from the New York date and
+      the dates of the grid from the instant of the data (`analysis/tickets.py`, `_context`).
+      At 10:00 the step is at 10:00 on the ex-date. Read, not measured; under a day.
+    - **The fallback smile sits beside the own fit on the synthetic market:** 0.37 points at
+      the money for one SPY expiration (seen in the test). The synthetic smiles are not of one
+      SSVI family. Whether that holds on real quotes is WP-1.4's study.
+    - **The Reg-T estimate of a spread with a far wing** is the short leg's own requirement,
+      below the width (12,190 against 18,100 dollars on the synthetic market). The ported
+      model's rule; not compared with the platform (WP-1.9).
+    - **The words of a smile are a text of their own** (`smile_note`), not in the expiration's
+      note as the plan of the part said: the note means "no own IV". A proposal until the
+      owner confirms it (requirements, section 3, "WP-1.3R, part 2", item 6).
   - **Found in WP-1.3R, part 1, and not done:**
     - **A changed demand waits behind the manager's wait for its turn.** The worker looks at
       the demand only after the pacer let the chunk in turn through (`subs/local.py`, `_work`).
@@ -1567,6 +1620,10 @@ Found but not planned into a package yet.
       test held stopped every new grant); read, not measured at a real pace. Proposed: the wait
       for a turn ends when the demand changes. *Decided 2026-11-28 (owner): done in WP-1.3R,
       part 2, item 6.*
+      **Done 2026-11-29 (part 2).** Reproduced by three tests: at the cap of changes, in the
+      pause after a rate error, and with a pacer that the test stops, the new grant and its
+      reduction came only after the wait. The wait for a turn now ends when the demand
+      changes, a session opens or closes, or the server sends a notice.
     - **What the fixes rest on and nobody has seen:** Tastytrade's answer to a revoked grant;
       whether the stream's server sends an error for a subscription message other than the rate
       message; when the broker changes a chain document. The day run can show the third if it
