@@ -37,6 +37,7 @@ import time
 from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import parse_qsl, unquote
 
@@ -109,6 +110,7 @@ class FakeTastytrade:
         self._tokens: dict[str, float] = {}
         self._window: deque[float] = deque()
         self._scenario = _Scenario()
+        self._renewed: tuple[datetime, float] | None = None
         self.issued = 0
         """Access tokens issued so far."""
         self.issued_tokens: list[str] = []
@@ -127,6 +129,29 @@ class FakeTastytrade:
 
     def fail(self, n: int = 1, status: int = 503) -> None:
         self._scenario.fail.extend([status] * n)
+
+    def renew_metrics(self, at: datetime, shift: float = 0.0) -> None:
+        """From now on the market metrics state IV figures computed at ``at``: the IV index and
+        the IV of every expiration moved by ``shift`` from the market's own, which stay as they
+        are from the start. The real broker renews them about every 30 minutes."""
+        self._renewed = (at, shift)
+
+    def _metrics(self, symbol: str) -> dict[str, Any] | None:
+        doc = self.market.market_metrics(symbol)
+        if doc is None or self._renewed is None:
+            return doc
+        at, shift = self._renewed
+
+        def moved(text: Any) -> str:
+            return f"{float(text) + shift:.4f}"
+
+        ivs = "option-expiration-implied-volatilities"
+        return {
+            **doc,
+            "implied-volatility-index": moved(doc["implied-volatility-index"]),
+            "implied-volatility-updated-at": at.astimezone(UTC).isoformat().replace("+00:00", "Z"),
+            ivs: [{**e, "implied-volatility": moved(e["implied-volatility"])} for e in doc[ivs]],
+        }
 
     def disconnect(self, n: int = 1) -> None:
         self._scenario.disconnect += n
@@ -257,7 +282,7 @@ class FakeTastytrade:
             doc = {"token": token, "dxlink-url": self.dxlink_url, "level": "api"}
         elif record.path == "/market-metrics":
             symbols = dict(record.query).get("symbols", "")
-            items = [self.market.market_metrics(s) for s in symbols.split(",") if s]
+            items = [self._metrics(s) for s in symbols.split(",") if s]
             doc = {"items": [i for i in items if i is not None]}
         elif len(parts) == 3 and parts[:2] == ["instruments", "equities"]:
             doc = self.market.equity(parts[2])

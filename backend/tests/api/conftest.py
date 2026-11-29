@@ -45,9 +45,12 @@ daily_copy = false
 [broker]
 account_nickname = "main"
 """
+FAKE = 'source = "fake"\n[replica]\npaths = 2000\n'
+"""The fake broker, and few paths for the replica's simulation: a test backend runs it for every
+ticket a window shows, in a real worker of the pool."""
 
 
-def make_config(tmp_path: Path, more: str = 'source = "fake"\n') -> Config:
+def make_config(tmp_path: Path, more: str = FAKE) -> Config:
     """``more`` continues the section of the broker."""
     file = tmp_path / "s3t.toml"
     file.write_text(CONFIG + more)

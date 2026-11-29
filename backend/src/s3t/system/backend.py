@@ -165,7 +165,7 @@ async def open_backend(
     fits: Pool | None = None,
 ) -> AsyncGenerator[Backend]:
     """The running backend. ``broker`` stands in for the configured one in a test, and ``fits``
-    runs the surface fits in place of the process pool."""
+    runs the surface fits and the replica's simulations in place of the process pool."""
     clocks = clocks or Time()
     async with AsyncExitStack() as closing:
         if broker is None:
@@ -215,7 +215,12 @@ async def open_backend(
 
         # Neither starts anything here: no process, no subscription and no task (WP-1.1).
         instruments = Instruments(broker, chain_max_age=config.instruments.chain_max_age_s)
-        metrics = Metrics(broker)
+        metrics = Metrics(
+            broker,
+            iv_period=config.metrics.iv_period_s,
+            iv_slack=config.metrics.iv_slack_s,
+            iv_recheck=config.metrics.iv_recheck_s,
+        )
         dividends = Dividends(
             metrics, config.dividends.frequency, config.dividends.default_frequency
         )
@@ -258,6 +263,8 @@ async def open_backend(
             most_windows=config.chain.most_windows,
             now=clocks.now,
             sleep=clocks.sleep,
+            pool=fits or pool,
+            replica=config.replica,
         )
         closing.push_async_callback(tickets.aclose)
 

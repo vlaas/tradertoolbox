@@ -332,7 +332,8 @@ class TicketTopic:
         if not ticket_id or len(ticket_id) > LONGEST_KEY:
             raise TopicRefused(REFUSAL_KIND_INVALID, "not the id of a ticket")
         try:
-            view = await self._backend.tickets.open(ticket_id)
+            # A window shows the ticket: the replica's simulation runs for it (WP-1.4).
+            view = await self._backend.tickets.open(ticket_id, simulate=True)
         except TicketUnknown as e:
             raise TopicRefused(REFUSAL_KIND_INVALID, str(e)) from None
         try:

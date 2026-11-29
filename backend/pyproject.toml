@@ -85,3 +85,7 @@ pythonpath = ["tools"]
 # -rs prints the reason of every skip, so a run with missing local data is never read as a
 # full run (implementation plan, 3.2).
 addopts = "-rs --strict-markers"
+markers = [
+    "reference: agreement with frozen values of another implementation (implementation plan, 3.1)",
+    "captures: needs the owner's tt directory with the platform captures; skipped where it is absent",
+]

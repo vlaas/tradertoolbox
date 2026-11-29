@@ -15,6 +15,7 @@ left at a default, where a default says nothing.
 """
 
 import math
+from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
@@ -23,6 +24,7 @@ from google.protobuf import json_format
 
 from generate import CHAIN_FULL_VALUES, FULL_BUT, TICKET_FULL_VALUES, unvalued
 from s3t.analysis.chain import ExpirationInfo, ExpirationSnapshot, Head, Part, Row, Side, ViewNote
+from s3t.analysis.probability import Probability
 from s3t.analysis.ticket import (
     Body,
     Evaluation,
@@ -307,6 +309,23 @@ EVALUATION = Evaluation(
     european_formula=True,
     notes=("payoff: 1 settled legs are left out", "estimated: 1 leg has no usable mid"),
     estimated=True,
+    probabilities=(
+        Probability(
+            model="tastytrade_replica",
+            version="0.1",
+            kind="cvar",
+            value=-2150.5,
+            reason="not computed yet",
+            at=AT - timedelta(seconds=5),
+            iv_at=AT - timedelta(minutes=15),
+            estimated=True,
+            unreliable=True,
+            notes=("a leg of the ticket is valued by the pricing model",),
+            assumptions=("a replica of Tastytrade's platform, version 0.1",),
+            paths=100_000,
+            seed=7,
+        ),
+    ),
 )
 TICKET_MESSAGE: dict[str, Any] = TICKET_FULL_VALUES["ticket"]
 """The fixture `ticket_full` of the generator: what the builder must make of the evaluation."""
@@ -324,6 +343,32 @@ def test_every_field_of_a_ticket_message_carries_its_value() -> None:
         "IV_SOURCE_OWN",
         "IV_SOURCE_SURFACE_LOOSE",
     }
+
+
+def test_a_number_that_is_not_shown_has_its_reason_and_no_value() -> None:
+    """PRB-13: what is not shown is not on the wire as a number."""
+    waiting = replace(
+        EVALUATION.probabilities[0],
+        kind="p50",
+        value=None,
+        reason="the platform shows no P50 and no CVaR for an index option",
+        iv_at=None,
+        paths=None,
+        seed=None,
+    )
+    sent = ticket_message(replace(EVALUATION, probabilities=(waiting,))).probability[0]
+    assert sent.kind == ticket_pb2.PROBABILITY_KIND_P50 and not sent.HasField("value")
+    assert sent.reason == "the platform shows no P50 and no CVaR for an index option"
+    assert not sent.HasField("iv_time_us") and not sent.HasField("paths")
+    assert not sent.HasField("seed")
+    # A value that is no number is unset too.
+    odd = replace(EVALUATION.probabilities[0], value=math.nan)
+    assert (
+        not ticket_message(replace(EVALUATION, probabilities=(odd,)))
+        .probability[0]
+        .HasField("value")
+    )
+    assert ticket_message(replace(EVALUATION, probabilities=())).probability == []
 
 
 def test_what_a_ticket_does_not_have_is_unset_and_a_flag_says_unlimited() -> None:

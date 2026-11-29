@@ -142,6 +142,8 @@ async def test_the_recording_holds_no_secret_and_no_broker_key(recorded: Recorde
     for word in ("dividend-ex-date", "dividend-rate-per-share", "implied-volatility-index"):
         assert word not in rest, word
     assert '"ex_date":"2026-09-21"' in rest
+    # The IV index and the time of the IV figures, under the application's names (WP-1.4).
+    assert '"iv_index":0.' in rest and '"iv_updated_at":"2026-11-20T' in rest
     # The stream file holds the application's records: no dxFeed name, no NaN as text.
     for word in ("eventSymbol", "bidPrice", "eventFlags", "NaN", "{=m}", '"Quote"'):
         assert word not in stream_text, word
@@ -234,6 +236,43 @@ async def test_replay_gives_what_was_seen(recorded: Recorded) -> None:
         broker.stream(items.append)
     await broker.aclose()
     assert stream.status().phase == "closed"
+
+
+async def test_a_document_read_twice_is_answered_by_the_position_of_the_replay(
+    tmp_path: Path,
+) -> None:
+    """WP-1.4: the broker renews its IV figures through the day and a recording reads them again
+    and again. A replay gave the last read from its start on, so the figures of the afternoon
+    stood for the morning."""
+    clock = VirtualClock(ASOF)
+    fake = FakeBroker(clock=clock.monotonic, sleep=clock.sleep, now=clock.wall, burst=20)
+    directory = tmp_path / "recordings" / "renewed"
+    broker = RecordingBroker(fake, directory)
+    (first,) = await broker.market_metrics(["SPY"])
+    both_first = await broker.market_metrics(["SPY", "SPX"])
+    await clock.advance(1800)
+    fake.rest.renew_metrics(clock.wall(), shift=0.03)
+    (second,) = await broker.market_metrics(["SPY"])
+    both_second = await broker.market_metrics(["SPY", "SPX"])
+    await broker.aclose()
+    assert first.iv_index is not None and second.iv_index is not None
+    assert second.iv_index == pytest.approx(first.iv_index + 0.03, abs=1e-9)
+    assert second.iv_updated_at == ASOF + timedelta(seconds=1800) != first.iv_updated_at
+
+    replay = ReplayBroker(directory, paused=True)
+    assert replay.position == ASOF
+    assert await replay.market_metrics(["SPY"]) == [first]
+    assert await replay.market_metrics(["SPX"]) == [both_first[1]]  # from a read of several
+    replay.position = ASOF + timedelta(seconds=1799)
+    assert await replay.market_metrics(["SPY"]) == [first]
+    replay.position = ASOF + timedelta(seconds=1800)
+    assert await replay.market_metrics(["SPY"]) == [second]
+    assert await replay.market_metrics(["SPX"]) == [both_second[1]]
+    assert await replay.market_metrics(["SPY", "SPX"]) == both_second
+    # A read before the first one of the recording is answered with the first.
+    replay.position = ASOF - timedelta(hours=1)
+    assert await replay.market_metrics(["SPY"]) == [first]
+    await replay.aclose()
 
 
 async def test_the_metrics_of_one_symbol_come_from_a_read_of_several(recorded: Recorded) -> None:

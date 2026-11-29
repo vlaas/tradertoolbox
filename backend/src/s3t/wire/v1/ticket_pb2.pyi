@@ -28,6 +28,13 @@ class IvSource(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     IV_SOURCE_SURFACE: _ClassVar[IvSource]
     IV_SOURCE_NONE: _ClassVar[IvSource]
     IV_SOURCE_SURFACE_LOOSE: _ClassVar[IvSource]
+
+class ProbabilityKind(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
+    __slots__ = ()
+    PROBABILITY_KIND_UNSPECIFIED: _ClassVar[ProbabilityKind]
+    PROBABILITY_KIND_POP: _ClassVar[ProbabilityKind]
+    PROBABILITY_KIND_P50: _ClassVar[ProbabilityKind]
+    PROBABILITY_KIND_CVAR: _ClassVar[ProbabilityKind]
 TICKET_RIGHT_UNSPECIFIED: TicketRight
 TICKET_RIGHT_CALL: TicketRight
 TICKET_RIGHT_PUT: TicketRight
@@ -40,6 +47,10 @@ IV_SOURCE_BROKER: IvSource
 IV_SOURCE_SURFACE: IvSource
 IV_SOURCE_NONE: IvSource
 IV_SOURCE_SURFACE_LOOSE: IvSource
+PROBABILITY_KIND_UNSPECIFIED: ProbabilityKind
+PROBABILITY_KIND_POP: ProbabilityKind
+PROBABILITY_KIND_P50: ProbabilityKind
+PROBABILITY_KIND_CVAR: ProbabilityKind
 
 class TicketLeg(_message.Message):
     __slots__ = ("quantity", "stock", "expiration", "strike", "right", "held", "cost", "symbol", "multiplier", "date", "settles_at_us", "bid", "ask", "mid", "iv", "iv_source", "delta", "gamma", "theta", "vega", "greeks_source", "stale", "entry", "extrinsic", "note", "estimated")
@@ -159,8 +170,38 @@ class TicketMargin(_message.Message):
     note: str
     def __init__(self, requirement: _Optional[float] = ..., effect: _Optional[float] = ..., method: _Optional[str] = ..., note: _Optional[str] = ...) -> None: ...
 
+class Probability(_message.Message):
+    __slots__ = ("model", "version", "kind", "value", "reason", "data_time_us", "iv_time_us", "estimated", "unreliable", "note", "assumption", "paths", "seed")
+    MODEL_FIELD_NUMBER: _ClassVar[int]
+    VERSION_FIELD_NUMBER: _ClassVar[int]
+    KIND_FIELD_NUMBER: _ClassVar[int]
+    VALUE_FIELD_NUMBER: _ClassVar[int]
+    REASON_FIELD_NUMBER: _ClassVar[int]
+    DATA_TIME_US_FIELD_NUMBER: _ClassVar[int]
+    IV_TIME_US_FIELD_NUMBER: _ClassVar[int]
+    ESTIMATED_FIELD_NUMBER: _ClassVar[int]
+    UNRELIABLE_FIELD_NUMBER: _ClassVar[int]
+    NOTE_FIELD_NUMBER: _ClassVar[int]
+    ASSUMPTION_FIELD_NUMBER: _ClassVar[int]
+    PATHS_FIELD_NUMBER: _ClassVar[int]
+    SEED_FIELD_NUMBER: _ClassVar[int]
+    model: str
+    version: str
+    kind: ProbabilityKind
+    value: float
+    reason: str
+    data_time_us: float
+    iv_time_us: float
+    estimated: bool
+    unreliable: bool
+    note: _containers.RepeatedScalarFieldContainer[str]
+    assumption: _containers.RepeatedScalarFieldContainer[str]
+    paths: int
+    seed: int
+    def __init__(self, model: _Optional[str] = ..., version: _Optional[str] = ..., kind: _Optional[_Union[ProbabilityKind, str]] = ..., value: _Optional[float] = ..., reason: _Optional[str] = ..., data_time_us: _Optional[float] = ..., iv_time_us: _Optional[float] = ..., estimated: _Optional[bool] = ..., unreliable: _Optional[bool] = ..., note: _Optional[_Iterable[str]] = ..., assumption: _Optional[_Iterable[str]] = ..., paths: _Optional[int] = ..., seed: _Optional[int] = ...) -> None: ...
+
 class Ticket(_message.Message):
-    __slots__ = ("id", "underlying", "revision", "name", "generated_name", "strategy", "limit", "basis", "created_us", "updated_us", "data_time_us", "spot", "spot_source", "leg", "totals", "payoff", "margin", "european_formula", "note", "estimated")
+    __slots__ = ("id", "underlying", "revision", "name", "generated_name", "strategy", "limit", "basis", "created_us", "updated_us", "data_time_us", "spot", "spot_source", "leg", "totals", "payoff", "margin", "european_formula", "note", "estimated", "probability")
     ID_FIELD_NUMBER: _ClassVar[int]
     UNDERLYING_FIELD_NUMBER: _ClassVar[int]
     REVISION_FIELD_NUMBER: _ClassVar[int]
@@ -181,6 +222,7 @@ class Ticket(_message.Message):
     EUROPEAN_FORMULA_FIELD_NUMBER: _ClassVar[int]
     NOTE_FIELD_NUMBER: _ClassVar[int]
     ESTIMATED_FIELD_NUMBER: _ClassVar[int]
+    PROBABILITY_FIELD_NUMBER: _ClassVar[int]
     id: str
     underlying: str
     revision: int
@@ -201,7 +243,8 @@ class Ticket(_message.Message):
     european_formula: bool
     note: _containers.RepeatedScalarFieldContainer[str]
     estimated: bool
-    def __init__(self, id: _Optional[str] = ..., underlying: _Optional[str] = ..., revision: _Optional[int] = ..., name: _Optional[str] = ..., generated_name: _Optional[str] = ..., strategy: _Optional[str] = ..., limit: _Optional[float] = ..., basis: _Optional[_Union[TicketBasis, str]] = ..., created_us: _Optional[float] = ..., updated_us: _Optional[float] = ..., data_time_us: _Optional[float] = ..., spot: _Optional[float] = ..., spot_source: _Optional[str] = ..., leg: _Optional[_Iterable[_Union[TicketLeg, _Mapping]]] = ..., totals: _Optional[_Union[TicketTotals, _Mapping]] = ..., payoff: _Optional[_Union[TicketPayoff, _Mapping]] = ..., margin: _Optional[_Union[TicketMargin, _Mapping]] = ..., european_formula: _Optional[bool] = ..., note: _Optional[_Iterable[str]] = ..., estimated: _Optional[bool] = ...) -> None: ...
+    probability: _containers.RepeatedCompositeFieldContainer[Probability]
+    def __init__(self, id: _Optional[str] = ..., underlying: _Optional[str] = ..., revision: _Optional[int] = ..., name: _Optional[str] = ..., generated_name: _Optional[str] = ..., strategy: _Optional[str] = ..., limit: _Optional[float] = ..., basis: _Optional[_Union[TicketBasis, str]] = ..., created_us: _Optional[float] = ..., updated_us: _Optional[float] = ..., data_time_us: _Optional[float] = ..., spot: _Optional[float] = ..., spot_source: _Optional[str] = ..., leg: _Optional[_Iterable[_Union[TicketLeg, _Mapping]]] = ..., totals: _Optional[_Union[TicketTotals, _Mapping]] = ..., payoff: _Optional[_Union[TicketPayoff, _Mapping]] = ..., margin: _Optional[_Union[TicketMargin, _Mapping]] = ..., european_formula: _Optional[bool] = ..., note: _Optional[_Iterable[str]] = ..., estimated: _Optional[bool] = ..., probability: _Optional[_Iterable[_Union[Probability, _Mapping]]] = ...) -> None: ...
 
 class Selection(_message.Message):
     __slots__ = ("symbol", "ticket")

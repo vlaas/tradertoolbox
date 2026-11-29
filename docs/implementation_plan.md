@@ -64,7 +64,7 @@ names its split point.
 | WP-1.2 | Chain service | M | done 2026-11-28: the service, the `chain` topic and the Arrow route; every proposal decided by the owner the same day. On the synthetic market and one recording only: not verified live |
 | WP-1.3 | Ticket model and evaluation | L | done 2026-11-28, both parts in one session; PRF-01 measured the same day on an idle machine (5.7 ms at most against 50 ms). Every proposal of the package decided by the owner the same day, item 14 changed: the strategy names are a module of their own (requirements, section 3, "The ticket package"). On the synthetic market only: not verified live |
 | WP-1.3R | Fixes from the review of 2026-11-28 | L | done 2026-11-29, all three parts: part 1 (the backend's robustness) done 2026-11-28, on the fake broker only, every detail of it decided by the owner the same day (requirements, section 3, "WP-1.3R, part 1"). Part 2 (the ticket, the surface, the broker interface) done 2026-11-29, every item, on the fake broker only: not verified live or on real quotes (requirements, section 3, "WP-1.3R, part 2"); carried from it: the fake broker as its own implementation, the RMSE bound on real quotes (WP-1.4), and a frontend test of the Arrow table (WP-1.5); the two changes from the plan of the part were decided by the owner the same day (section 8). Part 3 (the app's foundation): items 1 to 8 done 2026-11-29, every one, on the fake broker and in three browsers, the plan of the part decided by the owner the same day (requirements, section 3, "WP-1.3R, part 3"); the browser suite passed ten times of ten; three details changed while building and were decided by the owner the same day, as built (section 8). Item 9, the first comparison with OptionStrat, done the same day: the maximum profit, the maximum loss and the breakevens at expiry of eight structures agree (`docs/acceptance/R1.md`). Not verified live or on real quotes; no page of the app was looked at |
-| WP-1.4 | Probabilities, stage a | L | not started; after WP-1.3R |
+| WP-1.4 | Probabilities, stage a | L | part 1 (the platform mode on the replica) done 2026-11-29, with the recording tool that came before it: the replica's rules ported under version 0.1 and pinned, the broker's IV figures typed and renewed, POP on the event loop, P50 and CVaR by a seeded simulation in the process pool, the numbers on the wire as a list. The plan of the part was decided by the owner the same day (requirements, section 3, "WP-1.4, part 1"); five details changed while building are proposals (section 8). On the fake broker and against `tt`'s stored captures only: not verified live, no renewal of the broker's figures was seen, and no page shows the numbers yet. Part 2 (market-implied numbers) not started |
 | WP-1.5 | Option chain grid | L | not started |
 | WP-1.6 | Ticket and probability panels | M | not started |
 | WP-1.7 | Payoff panel | M | not started |
@@ -606,10 +606,16 @@ with a commit offered at its end. Decided 2026-11-28, owner: no new package star
   leg, the wall clock to 16:00 New York); the rules' parameters as settings; the simulation in
   the process pool, on its own cadence; a check against `tt` and its captures that runs where
   `../tt` is there and is skipped, visibly, where it is not.
+  **Done 2026-11-29,** with a recording tool before it (`tools/surface_record.py`, for the
+  owner's run of 2026-11-30). What each became is in the requirements, section 3, "WP-1.4,
+  part 1", and in section 8. It closes PRC-12, PRB-02 and PRB-03, and its share of GEN-06 and
+  PRB-13.
 - *Build, part 2:* market-implied POP; expected P/L and CVaR at expiry as integrals; the
   probability below and above a price at an expiration and at an earlier date; probability of
   touch; the assignment flag; the model name and assumptions on every result; the guard for
-  numbers that are not shown.
+  numbers that are not shown. *From part 1:* the numbers are entries of `Evaluation.probabilities`
+  and of the wire's list, so this model adds entries under its own name; the study of the fit on
+  real quotes reads the recordings of 2026-11-30 (section 8).
 - *Closes:* PRC-12, PRB-01 to PRB-06, PRB-13, PRB-15, GEN-06.
 
 **WP-1.5 Option chain grid** (L; split after the static grid)
@@ -693,7 +699,7 @@ the release starts with.
 | The Protocol Buffers tool chain is awkward in one of the two languages | WP-0.1. Result, 2026-11-22: not awkward in either language. Bytes and canonical JSON written by Python decode and re-encode identically in TypeScript, in Node and in the three browsers | JSON messages with the same schema discipline, as the architecture note allows |
 | The chain grid drops frames with streaming cells | WP-1.5 | Update only visible rows; coarser update batches |
 | The surface fit is too slow or unstable on thin expirations | WP-1.1. Result, 2026-11-28. Speed: a fit of SPX takes 150 ms in a worker and the event loop is blocked for at most 5.6 ms (measured, synthetic market); a real slice takes about 85 ms, so a real surface takes seconds, in a worker (one slice seen, the surface computed). Stability: the real 0DTE slice of SPXW kept its own SVI in every minute of two days (a one-off). An expiration with few quotes, far-dated or of a small stock, is not answered (section 8) | SSVI only for those expirations; longer refresh timer |
-| The platform replicas drift from the platform | WP-1.4, and a recurring capture check | Mark the replica as approximate with the measured error |
+| The platform replicas drift from the platform | WP-1.4, and a recurring capture check. Result, 2026-11-29: the port equals `tt_replica.py` 0.1 on every stored capture, and a test fails when `tt` holds another version; the measured error is on every number. The capture check runs wherever `tt` is there; nothing takes new captures by itself | Mark the replica as approximate with the measured error |
 | The drawing plugin breaks its interface again (it did once) | The own interface module of R2 and the pinned version | Stay on the pinned version; the fallback of the charting note |
 | Scope grows inside a release | The requirement list per package | Move the item to section 8, not into the package |
 
@@ -1153,6 +1159,8 @@ Found but not planned into a package yet.
     - A `Marginal` names its model: `svi`, `ssvi`, or both for a date between two slices.
     - Probabilities are clipped to 0 and 1. A slice whose butterfly check fails can have a
       negative density; its flag says so, the clip does not.
+    - *All four carried to WP-1.4, part 2 (2026-11-29):* they are of the market-implied model.
+      Part 1 reads nothing of the surface.
   - **Not built, by the decision of 2026-11-27:** the wing freeze with quality gates and the
     smoothing of the parameters in time (`bt_dataset`).
   - **Not handled:** the early-exercise premium of American puts in the parity forward of a
@@ -1163,6 +1171,8 @@ Found but not planned into a package yet.
   - **The pytest markers `reference` and `captures`** of sections 3.1 and 3.2 do not exist.
     Tests on real documents are still one-off runs: the metrics parser read the 133 captured
     documents and the recording of 2026-11-27 that way.
+    **Done 2026-11-29 (WP-1.4, part 1):** both markers are registered, the tests of the replica
+    carry them, and a run ends with the count of tests skipped for missing local data.
   - `tests/pricing` takes about 80 s of the suite's 140 s (seen, not measured on an idle
     machine). Most of it was there before this package.
 
@@ -1351,6 +1361,10 @@ Found but not planned into a package yet.
     - The ticket says that an option can be exercised early (PRC-10). The assignment flag with its
       dollars (PRB-06) is to be added to the evaluation and to `ticket.proto`.
     - POP and the other numbers belong in the `ticket` topic's message, beside the payoff.
+    - *2026-11-29 (WP-1.4, part 1):* the last one is done: the message has a list of numbers,
+      one entry per number and model. The assignment flag and the use of the breakevens and of
+      the smile are carried to part 2. The platform mode needs neither: the replica has its own
+      profit windows, from the limit.
   - **For WP-1.6 (ticket panel):**
     - An edit is `PUT /api/tickets/{id}` with the whole body and the revision it was made from. On
       409 take the ticket of the topic and try again. Two legs of one contract are refused: the
@@ -1450,13 +1464,40 @@ Found but not planned into a package yet.
       gives a leg one IV, the own one where the inversion worked, and the replica values a leg at
       the broker's. How often the broker renews the metrics is not known: read them twice, some
       minutes apart, on a trading day. *Carried: WP-1.4.*
+      **Done 2026-11-29 (WP-1.4, part 1).** Reproduced, and found narrower than stated: the fake
+      and the two local recordings hold the IV index in their raw documents; only the typed
+      record dropped it. `MarketMetrics` has `iv_index` and `iv_updated_at`. The latest record
+      follows the broker's renewals by a rule on the stamp of its figures, and an open chain
+      view takes the new IV of each expiration and the new index without being built anew. A
+      side, a ticket's quote and a leg's mark keep the broker's IV beside the own one. **The
+      renewal was answered without a live read** (owner, 2026-11-29): the 173 documents in `tt`
+      hold 40 distinct stamps, at minutes 16 to 28 and 46 to 57, 30 minutes or a multiple apart,
+      all on weekdays between 11:00 and 16:00 New York. **Not verified:** a renewal seen live;
+      that the stamp is also the one of the IV per expiration; whether anything is renewed
+      outside the session. The recordings of 2026-11-30 read the metrics every 5 minutes and
+      will show the first.
     - The replica counts time to 16:00 New York on the wall clock, also on a half day. The
       application's settlement rule (13:00 on an early close, the morning for AM) is not its
       clock. *Carried: WP-1.4.*
+      **Done 2026-11-29 (part 1).** The replica's clock comes with the port: 16:00 New York on
+      the wall clock for POP, and for the simulation the part of today left to 16:00 with a
+      step at each weekday's close. A test gives a ticket an expiration that settles at 13:00
+      and sees the horizon of 16:00. **Found:** "the wall clock to 16:00" is POP's clock only;
+      the simulation's stands still after 16:00 and at a weekend. **Left open:** from 13:00 to
+      16:00 on a half day the application has the expiration as settled and the ticket has no
+      values, so the platform mode gives nothing, where the platform still shows a POP; and
+      which day the platform counts to for an AM-settled index option was not captured.
     - The replica's simulation is too slow for the event loop: 100,000 paths by weekdays by
       legs. The ticket is evaluated on the loop at every part of its chain views. The slow
       numbers need their own way: the pool, their own cadence, their own time of data.
       *Carried: WP-1.4.*
+      **Done 2026-11-29 (part 1).** Reproduced, and measured afterwards through the pool
+      (`docs/measurements.md`): 100,000 paths take 50 ms for one leg and 14 days, 454 ms for
+      four legs and 45 days, 3.9 s for four legs and 400 days; POP takes 16 to 60
+      microseconds. POP is computed at every evaluation on the loop. The simulation runs in
+      the process pool for a ticket that a window shows: at once for a new revision, else at
+      most every 30 s and only when an input changed, one run at a time. Each number has the
+      time of its own data. A test holds a run in the pool and sees the evaluations go on.
     - A fitted slice is `ok` when it is free of arbitrage, whatever its distance to the quotes:
       nothing reads `Slice.rmse`, and the solver's answer is taken when it stopped at its limit
       (88 % of the calls on real quotes, above). One test slice is `ok` with an RMSE of 1.5
@@ -1471,6 +1512,8 @@ Found but not planned into a package yet.
       slices of the pricing tests no solver stops at its limit, through the service some do.
       **Carried to WP-1.4:** the bound's value on real quotes, and whether a loose slice should
       take the fallback.
+      *Carried to WP-1.4, part 2 (2026-11-29):* both need real quotes of a whole chain. The
+      recordings that the owner makes on 2026-11-30 with `tools/surface_record.py` are for it.
     - A leg without a bid has no mid, and then the whole ticket has no payoff and no margin
       (asserted as intended in `test_ticket.py`). The far wing of a real condor often has no bid.
       The owner's to decide: the ask's half, the model's value at the surface IV, or as it is.
@@ -1760,6 +1803,68 @@ Found but not planned into a package yet.
        and the models of stage b are then more entries, not a new message.
     5. The measured fit is recorded with the version in `docs/measurements.md`, and shown as
        the replica's error.
+    **Done 2026-11-29 (WP-1.4, part 1), all five,** as the requirements have them (section 3,
+    "WP-1.4, part 1", items 1, 10, 11 to 13). With these differences: the start price of CVaR
+    is a setting with the limit as its default; a CVaR below 300 dollars is not marked when it
+    is the maximum loss, where the replica is exact; the version is on every number and in the
+    saved snapshot, with the seed and the paths.
+
+- From WP-1.4, part 1 (2026-11-29):
+  - **The plan of the part was decided by the owner on 2026-11-29,** every proposal as made
+    (requirements, section 3, "WP-1.4, part 1", items 1 to 15). **Five details changed or were
+    added while building and are proposals:** the simulation is also woken when a run becomes
+    possible; the capture comparison of `make check` runs 20,000 paths; an unreadable stamp of
+    the IV figures is no stamp; the test backends run 2,000 paths; `[paths] tt_dir`.
+  - **The recording tool** `tools/surface_record.py` is tried on the synthetic market: 2
+    minutes as a real process, SPY (28 expirations, 1,990 quote pairs) and AAPL (21, 731) with
+    the Greeks of the same contracts, filled after 30 s, nothing lost, a recording that a
+    replay opens. **Not verified by that:** one more streaming session on the same credentials
+    beside the backend and the `streamer`; the pair counts of the real chains (SPY at most
+    2,690, computed; AMD not known); what the account's cap does with them. AMD is not of the
+    synthetic market; AAPL stood in. Four of AAPL's 21 synthetic expirations stayed sparse
+    with wings asked for, not looked into.
+  - **For the windows of 2026-11-30:** the day run drops the stream at 10:30 and 14:30 New York
+    and removes a quote at 11:00, each watched for some minutes. The tool's time counts from
+    the moment every set has its wings.
+  - **Not verified, all of it live:** the IV index and the stamp in a live document read by
+    this code (the parser was run on the shapes of `tt`'s documents, not on a live answer); a
+    renewal; a ticket's numbers beside the platform's screen. The fit to the screen is the
+    stored captures', where the IV of the expiration was read from the screen: with the API's
+    IV, which is all the application has, `tt` found 18 of 26 and same-day tickets up to 6
+    points off. **That comparison, side by side on a trading day, belongs to WP-1.9.**
+  - **The Greeks pairs are the first that a short budget cuts** (the chain asks for them after
+    the quotes). A leg without the broker's IV has no P50 and no CVaR, with the reason. On the
+    fake a Greeks event comes once a minute, so the first run of a ticket can wait that long.
+  - **A long horizon takes seconds a run** (3.9 s for four legs and 400 days, measured).
+    Nothing bounds a run, and the pool cannot end one. One run at a time for the service
+    bounds the load on the two workers that the surface fits share.
+  - **The simulation is measured** (`docs/measurements.md`): 50 ms to 3.9 s a run in a worker
+    at 100,000 paths, by legs and weekdays; the event loop beside it late by 2.2 ms at most.
+    The 1-minute load was 2.3, minutes after the owner's data jobs were paused, so the machine
+    was not idle by the protocol. To be taken again on an idle machine before it is relied on:
+    `tools/timings.py simulation`.
+  - **A ticket that no window shows has no P50 and no CVaR:** a tool's question
+    (`TicketService.evaluation`) and a save of such a ticket get "not computed yet". The MCP
+    package decides whether a tool may ask for a run.
+  - **The underlying's quote has no age.** The platform mode takes its mid as it stands, also
+    when it is old; an option leg has a stale mark, the underlying has none.
+  - **`tt`'s captures are compared in `make check` on this machine** (about 7 s), because the
+    directory lies beside the repository. On another machine the three tests are skipped and
+    the run says so.
+  - **A simulation's numbers hang on numpy's random stream,** which numpy does not promise to
+    keep across versions. The frozen file names its versions (numpy 2.5.4); after an upgrade
+    that moves them, freeze again and look at what changed. Not run on Linux.
+  - **For WP-1.6 (the probabilities column):** the numbers are `ticket.probability`, three
+    entries of the model `tastytrade_replica` in the order POP, P50, CVaR. A number has a value
+    or a reason, never both; `estimated` and `unreliable` with their notes; the assumptions,
+    whose last line is the replica's error; `data_time_us` of its own, which for P50 and CVaR
+    is earlier than the ticket's; `iv_time_us`, the time of the broker's figures, which is
+    worth showing because old figures are the replica's largest error in the app. The platform
+    rounds POP to a whole percent and writes "> 99.5%" above it; the wire has the number.
+  - **For part 2:** the market-implied model adds its entries to the same list under its own
+    name, from `Marginal` and the forward. `s3t.analysis.replica` reads nothing it needs.
+  - **The health record has `metrics`** and the simulation's counters under `tickets`; the app
+    shows neither.
 
 ## 9. Starting a package in a fresh session
 

@@ -46,6 +46,7 @@ from datetime import UTC, date, datetime
 from typing import Any
 from zoneinfo import ZoneInfo
 
+from s3t.analysis import replica_task
 from s3t.analysis.chain import (
     ChainService,
     ChainView,
@@ -56,6 +57,16 @@ from s3t.analysis.chain import (
     Window,
     WindowRefused,
 )
+from s3t.analysis.probability import Probability
+from s3t.analysis.replica import (
+    NOT_YET,
+    Outcome,
+    gather,
+    signature,
+    simulation_need,
+    with_simulation,
+)
+from s3t.analysis.replica_task import Rules
 from s3t.analysis.ticket import (
     BROKER,
     NONE,
@@ -85,7 +96,7 @@ from s3t.analysis.ticket import (
 from s3t.broker.instruments import Security
 from s3t.broker.interface import BrokerError, EventType, ForbiddenCall, NotFound
 from s3t.broker.limits import Sleep
-from s3t.config import TicketConfig
+from s3t.config import ReplicaConfig, TicketConfig
 from s3t.market.registry import Instruments
 from s3t.market.state import MarketState
 from s3t.pricing.margin import MarginConfig
@@ -104,6 +115,7 @@ from s3t.store.tickets import (
     replace_ticket,
     save_ticket,
 )
+from s3t.system.pool import Pool
 
 READY_WAIT_S = 5.0
 """How long a grid or a save waits for the first evaluation of a ticket that no window shows."""
@@ -115,6 +127,18 @@ _NY = ZoneInfo("America/New_York")
 _QUOTE = EventType.QUOTE
 
 LOG = logging.getLogger(__name__)
+
+
+def rules_of(settings: ReplicaConfig) -> Rules:
+    """The rules of the platform mode as the settings state them."""
+    return Rules(
+        rate=settings.rate,
+        paths=settings.paths,
+        seed=settings.seed,
+        target=settings.profit_target,
+        tail=settings.tail,
+        cvar_start=settings.cvar_start,
+    )
 
 
 class TicketUnknown(Exception):
@@ -170,6 +194,20 @@ class TicketStatus:
     """Of the last grids, wall time of the call with its gathering (PRF-01)."""
     errors: int
     """Unexpected errors of an evaluation. Each is logged, the first and then every hundredth."""
+    simulations: int = 0
+    """Runs of the replica's simulation that gave their numbers (WP-1.4)."""
+    simulations_under_way: int = 0
+    """Handed to the pool, or waiting for the one before: one runs at a time."""
+    simulation_failures: int = 0
+    simulations_dropped: int = 0
+    """Runs whose ticket had a new revision when they ended."""
+    simulation_ms_last: float | None = None
+    """Of the last run, wall time in its worker."""
+    simulation_cpu_ms_last: float | None = None
+    simulation_took_ms_last: float | None = None
+    """Of the last run, from handing it to the pool until its numbers were back."""
+    simulated_at: datetime | None = None
+    """UTC, the time of the data of the last run."""
 
 
 class _Following:
@@ -204,6 +242,20 @@ class _Shown:
         self.changed = asyncio.Event()
         self.waiters: set[asyncio.Event] = set()
         self.tasks: list[asyncio.Task[None]] = []
+        # The replica's simulation (WP-1.4), for a ticket that a window shows:
+        self.simulated = False
+        """A window shows the ticket: its simulation runs."""
+        self.base: tuple[Probability, ...] = ()
+        """The numbers of the last evaluation as it gave them, before a run is put in."""
+        self.outcome: Outcome | None = None
+        """The last run of the simulation."""
+        self.run_of: tuple[object, ...] | None = None
+        """What the last run that was started hung on."""
+        self.looked: int | None = None
+        """The revision the simulation looked at last."""
+        self.ready = False
+        """The last evaluation had everything a run needs."""
+        self.wake = asyncio.Event()
 
     def tell(self) -> None:
         for waiter in self.waiters:
@@ -280,8 +332,18 @@ class TicketService:
         most_windows: int,
         now: Callable[[], datetime] = lambda: datetime.now(UTC),
         sleep: Sleep = asyncio.sleep,
+        pool: Pool | None = None,
+        replica: ReplicaConfig | None = None,
     ) -> None:
         self._config, self._source, self._store, self._chain = config, source, store, chain
+        self._pool, self._replica = pool, replica
+        self._rules = None if replica is None else rules_of(replica)
+        """The rules of the platform mode; None: a ticket has no probability numbers."""
+        self._one_run = asyncio.Lock()
+        self._simulations = self._simulating = self._simulation_failures = 0
+        self._simulations_dropped = 0
+        self._last_run: tuple[float, float, float, datetime] | None = None
+        """Of the last run: worker wall and CPU seconds, seconds there and back, its time."""
         self._market, self._instruments, self._most_windows = market, instruments, most_windows
         self._now, self._sleep = now, sleep
         self._margin = MarginConfig.from_broker(config.margin)
@@ -449,8 +511,10 @@ class TicketService:
 
     # ------------------------------------------------------------------ a ticket that is shown
 
-    async def open(self, ticket_id: str) -> TicketView:
-        """A hold on a ticket: it is evaluated while one is held. Raises
+    async def open(self, ticket_id: str, *, simulate: bool = False) -> TicketView:
+        """A hold on a ticket: it is evaluated while one is held. With ``simulate`` the
+        replica's simulation runs for it too, as long as the ticket is held by anyone: a window
+        asks for that, a save, a grid and a tool's question do not. Raises
         :class:`TicketUnknown`."""
         if self._closed:
             raise RuntimeError("the ticket service is closed")
@@ -461,6 +525,9 @@ class TicketService:
             shown.tasks.append(self._start(self._run(shown), f"ticket:{ticket_id}"))
             shown.tasks.append(self._start(self._facts(shown), f"ticket-facts:{ticket_id}"))
             self._follow(shown)
+        if simulate and not shown.simulated and self._rules is not None and self._pool is not None:
+            shown.simulated = True
+            shown.tasks.append(self._start(self._simulate(shown), f"ticket-replica:{ticket_id}"))
         shown.users += 1
         return TicketView(self, shown)
 
@@ -503,6 +570,7 @@ class TicketService:
     def status(self) -> TicketStatus:
         evaluate_ms = sorted(wall * 1000 for wall, _ in self.evaluate_timings)
         grid_ms = sorted(wall * 1000 for _, wall, _ in self.grid_timings)
+        last = self._last_run
         return TicketStatus(
             source=self._source,
             shown=len(self._shown),
@@ -514,6 +582,14 @@ class TicketService:
             grid_ms_median=_median(grid_ms),
             grid_ms_max=round(grid_ms[-1], 3) if grid_ms else None,
             errors=self._errors,
+            simulations=self._simulations,
+            simulations_under_way=self._simulating,
+            simulation_failures=self._simulation_failures,
+            simulations_dropped=self._simulations_dropped,
+            simulation_ms_last=None if last is None else round(last[0] * 1000, 3),
+            simulation_cpu_ms_last=None if last is None else round(last[1] * 1000, 3),
+            simulation_took_ms_last=None if last is None else round(last[2] * 1000, 3),
+            simulated_at=None if last is None else last[3],
         )
 
     async def aclose(self) -> None:
@@ -720,11 +796,88 @@ class TicketService:
     def _evaluate(self, shown: _Shown) -> None:
         started, used = time.perf_counter(), time.thread_time()
         context = self._context(shown)
-        shown.evaluation = evaluate(shown.ticket, context, self._margin)
+        found = evaluate(shown.ticket, context, self._margin, replica=self._rules)
+        shown.base = found.probabilities
+        shown.evaluation = self._with_run(shown, found)
         shown.context = context
         shown.number += 1
         self.evaluate_timings.append((time.perf_counter() - started, time.thread_time() - used))
         self._evaluations += 1
+        # The simulation is woken, not run: at the first values of a revision, and when a run
+        # became possible (the broker's IV of a leg came). Otherwise it keeps its own cadence.
+        ready = any(p.reason == NOT_YET for p in found.probabilities)
+        new = shown.looked != shown.ticket.revision
+        if shown.simulated and (new or (ready and not shown.ready)):
+            shown.wake.set()
+        shown.ready = ready
+
+    def _with_run(self, shown: _Shown, found: Evaluation) -> Evaluation:
+        """The evaluation with the last run of the simulation in its numbers."""
+        if self._rules is None or shown.outcome is None:
+            return found
+        numbers = with_simulation(
+            shown.base, shown.outcome, found.ticket.revision, self._rules, found.payoff
+        )
+        return found if numbers == found.probabilities else replace(found, probabilities=numbers)
+
+    async def _simulate(self, shown: _Shown) -> None:
+        """The replica's simulation of a ticket that a window shows, on its own cadence
+        (WP-1.4): in the process pool, never on the event loop. It runs at once at the first
+        values of a revision, then at most every ``[replica] refresh_s``, and only when what a
+        run hangs on has changed (``s3t.analysis.replica.signature``). One run at a time for the
+        whole service: the pool is shared with the surface fits. A run whose ticket has a new
+        revision when it ends is dropped, and the new revision runs at once."""
+        rules, settings, pool = self._rules, self._replica, self._pool
+        assert rules is not None and settings is not None and pool is not None
+        while True:
+            await self._wait(shown.wake, settings.refresh_s)
+            shown.wake.clear()
+            evaluation, context = shown.evaluation, shown.context
+            if evaluation is None or context is None:
+                continue
+            revision = evaluation.ticket.revision
+            shown.looked = revision
+            found = gather(evaluation.legs, evaluation.totals, context, evaluation.estimated)
+            if found.inputs is None or simulation_need(found) is not None:
+                continue  # the evaluation says why there is no number
+            run_of = (revision, *signature(found.inputs, rules, settings.clock_step_s))
+            if run_of == shown.run_of:
+                continue  # nothing it hangs on has changed: the numbers stand
+            shown.run_of = run_of
+            self._simulating += 1
+            handed = time.perf_counter()
+            try:
+                async with self._one_run:
+                    result = await pool.run(replica_task.simulate, found.inputs, rules)
+            except Exception:
+                shown.run_of = None  # tried again at the next turn
+                self._simulation_failures += 1
+                if self._simulation_failures % LOG_EVERY == 1:
+                    LOG.exception(
+                        "ticket: a simulation of %s failed (%d so far)",
+                        shown.ticket.id,
+                        self._simulation_failures,
+                    )
+                continue
+            finally:
+                self._simulating -= 1
+            if shown.ticket.revision != revision:
+                self._simulations_dropped += 1
+                shown.wake.set()
+                continue
+            self._simulations += 1
+            took = time.perf_counter() - handed
+            self._last_run = (result.wall_s, result.cpu_s, took, found.inputs.now)
+            shown.outcome = Outcome(
+                revision, found.inputs, found.iv_at, found.estimated, found.notes, result
+            )
+            current = shown.evaluation
+            if current is not None and current.ticket.revision == revision:
+                merged = self._with_run(shown, replace(current, probabilities=shown.base))
+                if merged.probabilities != current.probabilities:
+                    shown.evaluation = merged
+                    shown.number += 1
+                    shown.tell()
 
     def _context(self, shown: _Shown) -> Context:
         """What the chain and the market state say of the ticket's legs now."""
@@ -785,6 +938,8 @@ class TicketService:
             quotes=quotes,
             expiries=expiries,
             notes=tuple(notes),
+            iv_index=None if head is None else head.iv_index,
+            iv_at=None if head is None else head.iv_at,
         )
 
     def _stock_quote(self, shown: _Shown, spot: float) -> Quote:
@@ -852,6 +1007,7 @@ class TicketService:
             smile_iv=smile_iv,
             smile_loose=loose,
             smile_note=said,
+            broker_iv=side.broker_iv,
         )
 
 

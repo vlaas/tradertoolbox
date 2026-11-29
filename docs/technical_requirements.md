@@ -1600,6 +1600,142 @@ item.
       read. It rests on how that page is written today; a page it cannot read is an error, not
       a guess. WP-1.9 uses it for the checklist of WB-11.
 
+**WP-1.4, part 1 (2026-11-29): the platform mode on the replica.** The brief is in the plan,
+section 4; the findings it answers are in the plan, section 8, "Before WP-1.4". **Decided
+2026-11-29 (owner): every item below, as proposed in the plan of the part.** What changed while
+building is listed at the end and is a proposal until the owner has said so.
+
+1. **The replica is ported under its version** (PRC-12, PRC-03). `s3t.pricing.tastytrade_replica`
+   is `tt/tt_replica.py`, version 0.1 of 2026-11-28, function for function: `pop`, `simulate`,
+   `p50`, `cvar` and their pieces. Nothing is derived again, improved or tuned.
+   - Two differences, both forced. The zone of the platform's clock is an argument, because the
+     pricing library imports no zone database (PRC-01). The profit that counts, the profit
+     target and the tail are keyword arguments beside the rate, with the version's values as
+     defaults.
+   - `tt` is no git repository. The origin is named by the version and by the SHA-256 of the
+     source file, which the module holds.
+   - **It is pinned without market data** (GEN-07). `tools/freeze_replica_reference.py` runs the
+     replica itself on invented inputs and writes
+     `tests/pricing/reference/tastytrade_replica_0_1.json`: 23 POP values and 20 simulations.
+     The port gives the same numbers to 1e-9.
+   - **Against `tt`, at run time only.** Where the directory is there (`[paths] tt_dir`, else
+     `tt` beside the repository) three tests marked `captures` run: the version and the hash are
+     the ported ones (a failure, not a skip, when `tt` has moved on); the port equals the
+     replica on the frozen inputs; and on every capture's inputs it equals the replica to the
+     last digit and holds the thresholds of the replica's own test (PRB-02, PRB-03). Elsewhere
+     they are skipped with the words "local data", and the run counts such skips in its last
+     lines (plan 3.2, built now, with the markers `reference` and `captures`).
+   - **A new version of the replica** costs: the freezing tool, the module, the three constants
+     of its stated error.
+2. **It models one broker's platform and takes neutral inputs** (GEN-09). The model is named
+   for what it replicates: `tastytrade_replica`, as the margin model is named
+   (`[ticket] margin = "tastytrade"`). Its inputs come through the broker interface under
+   neutral names: `MarketMetrics.iv_index` and `iv_updated_at` (new), `ExpirationIV.iv`,
+   `Greeks.iv`, the underlying's quote. Any broker that states them feeds it. No key or shape of
+   a broker leaves `s3t.broker.tastytrade`; a test of the repository holds the two new keys
+   there.
+3. **Two models, two sets of inputs.** The platform mode reads only the mid of the underlying,
+   the broker's IV of the expiration, its IV index, its IV of each contract, the wall clock and
+   `[replica] rate`. It never reads the application's own IV, the surface, the forward, the rate
+   curve or the settlement instant; a test changes each of those and sees no number move. The
+   market-implied model of part 2 takes exactly those. They are meant to differ, and every
+   number names its model and version (GEN-06).
+4. **The platform's clocks are the replica's, not the application's.** POP counts the wall clock
+   to 16:00 New York on the expiration day, also on a half day, where the application settles at
+   13:00. The simulation counts whole calendar days plus the part of today left to 16:00, which
+   is zero after 16:00 and at a weekend, and steps at the close of each weekday, holidays
+   included. Both get the time of the data: the wall clock on the live and the fake broker, the
+   position in the recording on a replay.
+5. **The broker's IV figures follow its renewals** (`s3t.refdata.metrics`). Until now the
+   metrics were read once a New York day.
+   - `Metrics.of` stays the record of the day's first read: the dividends and the surface keep
+     one view of the day. `Metrics.latest` is the record as the broker renewed it; the chain
+     service asks it for an underlying with an open view, and a new record changes the
+     expirations' broker IV and the head's IV index of the views. Nothing is built anew.
+   - **The rule** (`[metrics]`): a record is due at the stamp of its IV figures plus 30 minutes
+     (`iv_period_s`) plus 2 (`iv_slack_s`), and never sooner than 5 minutes after it was read
+     (`iv_recheck_s`). A read that brings the same figures doubles the wait, from 5 minutes to
+     30. A record without a stamp is due every 30 minutes. A read that fails keeps the record
+     held and is tried again after 5 minutes.
+   - **Where the 30 minutes come from:** the 173 metrics documents that `tt` holds have 40
+     distinct stamps, at minutes 16 to 28 and 46 to 57 of an hour; successive stamps of a symbol
+     and day lie 30 minutes apart or a multiple of it. Every stamp lies on a weekday between
+     11:00 and 16:00 New York, also in documents read at a weekend. Counted on 2026-11-29, not
+     measured live. **Not verified:** that the stamp also covers the IV per expiration, whose
+     entries carry none; and renewals outside the hours of the captures.
+   - **What a refresh cannot do.** The replica's fit was measured with the IV read from the
+     platform's screen. With the API's IV, 18 of 26 captures matched, and same-day tickets
+     missed by up to 6 points (`tt/FINDINGS.md`). The application has the API's only. So every
+     number carries the time of the broker's figures beside its own.
+   - **A replay answers a read by its position:** the last read at or before it, or the first
+     of the recording. Until now the last read stood for the whole recording.
+6. **A leg keeps the broker's IV beside its own.** `Side.broker_iv`, `Quote.broker_iv` and
+   `LegMark.broker_iv` carry it whatever the source of the leg's IV; the head and the ticket's
+   context carry the IV index and the time of the figures. In process only: the chain's wire is
+   not changed.
+7. **POP is computed at every evaluation, on the event loop** (some tens of microseconds). **The
+   simulation runs in the process pool on its own cadence** (PRF-05; `s3t.analysis.tickets`,
+   `s3t.analysis.replica_task`):
+   - only for a ticket that a window shows (the `ticket` topic), not for a save, a grid or a
+     tool's question;
+   - at once at the first values of a revision, and when a run became possible;
+   - otherwise at most every `[replica] refresh_s` (30 s), and only when what a run hangs on
+     has changed: the legs with the broker's IV of each, the start price of CVaR, the mid of the
+     underlying, the IV index, the quantity, the New York date. The clock alone counts as a
+     change every `clock_step_s` (300 s) on a weekday before 16:00 New York, when the replica's
+     time moves;
+   - one run at a time for the whole service, because the pool is shared with the surface fits.
+     A run whose ticket has a new revision when it ends is dropped, and the new one runs at
+     once;
+   - until the first run of a revision the two numbers say "not computed yet".
+8. **The seed is one setting** (`[replica] seed`, 0), the same for every ticket and revision. It
+   is fixed for a revision, an edit changes the numbers by the edit alone, and two tickets share
+   their random numbers (PRB-09, later). The seed and the paths are on the number.
+9. **Paths:** `[replica] paths = 100000`, the replica's default: the value that the platform's
+   own 1,000 paths scatter around. The product definition, 6.4, said 1,000 and is reworded.
+10. **The rules that may move are settings** (`[replica]`): `rate = 0.0293` (measured in `tt`,
+    November 2026; not the application's curve), `profit_target = 0.5`, `tail = 0.05`,
+    `cvar_start = "limit"` or `"mid"` (which one the platform takes is open in `tt`).
+11. **What is not computed, with the reason on the number** (PRB-13):
+    - the replica has no rule for a stock leg, a held leg, legs of several expirations, or a
+      contract of other than 100 shares: none of the three numbers;
+    - no IV of the expiration from the broker: no POP. No IV index, or no IV of a leg from the
+      broker: no P50 and no CVaR, and the reason names the leg. The application's own IV does
+      not stand in: the inputs stay apart;
+    - an index option and a ticket that expires today: no P50 and no CVaR, as on the platform;
+    - past 16:00 New York on the expiration day: no POP.
+12. **What is marked.** `estimated`: the ticket has a leg that the pricing model values, or a
+    stock has no two-sided quote and its last trade stands in for the mid (an index has no
+    quote; its last value is the price, said in a note, not marked). `unreliable`, by the
+    findings of `tt`: a simulation run at a weekend; a horizon beyond 365 days, POP included; a
+    CVaR below 300 dollars, unless it is the ticket's maximum loss within 3 dollars, where the
+    replica is exact (19 of 19 captures).
+13. **The wire** (`ticket.proto`): `repeated Probability probability = 21`, one entry per number
+    and model: the model, its version, the kind (POP, P50, CVaR), the value or the reason, the
+    time of its data, the time of the broker's IV figures, estimated, unreliable, notes,
+    assumptions, paths and seed. A list and no fixed fields, so that the market-implied model is
+    more entries. The assumptions end with the replica's measured error (GEN-06). The
+    days-to-50 % histogram is not sent. The saved snapshot of a ticket holds the numbers too,
+    with the broker's IV of each leg and the IV index.
+14. **The health record** has `metrics` (reads again, renewals, failures) and, under `tickets`,
+    the runs of the simulation: done, under way, failed, dropped, the last run's times.
+15. **The recording tool** `tools/surface_record.py` (before the package): the backend around a
+    recorded broker as its own process, with its own port and data directory and
+    `[surface] max_dte` raised, so that every expiration gets its wings. It reads the metrics
+    every 5 minutes. Quote pairs only unless `--greeks` is given; on the live broker it gives up
+    above `--most-pairs` (5,000). Tried on the synthetic market only.
+
+Changed or added while building, each a proposal:
+
+- **The simulation is also woken when a run becomes possible:** the broker's IV of a leg comes
+  with its Greeks event, which may be later than the first quote.
+- **The capture comparison of `make check` runs 20,000 paths,** where the replica's own test runs
+  50,000, with its tolerances widened as that test widens them. It takes about 7 s.
+- **A stamp of the IV figures that cannot be read is no stamp;** an IV index that is no number is
+  an error of the document, as for the other numbers.
+- **The test backends run 2,000 paths.**
+- **`[paths] tt_dir`** is a new optional setting that only the tests marked `captures` read.
+
 ## 4. Requirements
 
 ### 4.1 General
@@ -1752,8 +1888,8 @@ The numbers and their stages are those of the product definition, section 6.4.
 | ID | Requirement | Release | Verify |
 |---|---|---|---|
 | PRB-01 | POP is offered from two models through one switch: market-implied (from the fitted smile) first, platform replica second. POP is the leading number on the ticket. | R1 | T |
-| PRB-02 | The platform replica of POP matches the `tt` capture set as well as the rules in `tt/FINDINGS.md` do today (86 of 87 captures). | R1 | T |
-| PRB-03 | The platform replicas of P50 and CVaR stay within the tolerances of `tt/FINDINGS.md` on the capture set. | R1 | T |
+| PRB-02 | The platform replica of POP matches the `tt` capture set as well as the replica in `tt` does: the port gives the same value as `tt_replica.py` for every capture, and holds the threshold of the replica's own test (version 0.1: within rounding in 93 % of the captures whose IV was read from the screen; measured 132 of 139). Reworded 2026-11-29 (section 3, "WP-1.4, part 1"): until then it named 86 of 87 captures, an earlier count. | R1 | T |
+| PRB-03 | The platform replicas of P50 and CVaR stay within the tolerances of the replica's own test on the capture set (version 0.1: P50 rms at most 2.3 points and 85 % within 3; CVaR rms at most 17 % and 80 % within 20 %; every value at the maximum loss within 3 dollars), and give the same values as `tt_replica.py` from the same seed. Reworded 2026-11-29 (section 3, "WP-1.4, part 1"). | R1 | T |
 | PRB-04 | Numbers at one date (POP, expected P/L, CVaR at expiry under the own model) are integrals over the distribution, not simulations. | R1 | T |
 | PRB-05 | Probability of touch is given per short strike and breakeven, closed form, with the strike's own IV. | R1 | T |
 | PRB-06 | The early-assignment flag has three states with the dollars at stake. No percentage is shown. | R1 | T |

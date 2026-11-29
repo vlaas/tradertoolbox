@@ -234,6 +234,74 @@ async def test_a_chain_that_changed_at_the_broker_reaches_an_open_view_within_it
         assert key in {e.key for _, e in view.snapshot().expirations}
 
 
+RENEWED = CHAIN + "[metrics]\niv_period_s = 60.0\niv_slack_s = 0.0\niv_recheck_s = 30.0\n"
+"""The rule of the broker's IV figures on a short clock: the fake's are 29 minutes old at the
+start, so they are due 30 seconds after the first read."""
+
+
+async def test_the_brokers_iv_figures_reach_an_open_view_as_the_broker_renews_them(
+    tmp_path: Path,
+) -> None:
+    """The review of 2026-11-28: the metrics were read once a New York day, while the broker's
+    IV of an expiration and its IV index move through the day. The platform's numbers are
+    computed from them. A renewal changes the figures of the view and builds nothing anew."""
+    async with chains(tmp_path, RENEWED) as rig:
+        api = rig.surface.api
+        key = await rig.key("SPY", 20)
+        view = await rig.open("SPY", Window(key))
+        first = await rig.computed(view)
+        book = rig.service._books["SPY"]
+        version, held = book.version, book.metrics
+        head = first.head
+        assert head is not None and held is not None
+        assert head.iv_index == held.iv_index and head.iv_index is not None
+        assert head.iv_at == api.fake.market.asof - timedelta(minutes=29)
+        before = info(first, key).broker_iv
+        assert before is not None
+
+        # Due, and nothing new at the broker: the record stays, and so does every figure.
+        await api.pass_time(45)
+        assert book.metrics is held and api.backend.metrics.status().reads_again >= 1
+
+        renewed_at = api.clock.wall()
+        api.fake.rest.renew_metrics(renewed_at, shift=0.02)
+        part = await rig.until(view, lambda p: p.head is not None and p.head.iv_at == renewed_at)
+        assert not part.snapshot and book.version == version  # nothing is built anew
+        assert part.head is not None
+        assert part.head.iv_index == pytest.approx(head.iv_index + 0.02, abs=1e-9)
+        assert info(part, key).broker_iv == pytest.approx(before + 0.02, abs=1e-9)
+        assert len(part.expirations) == len(first.expirations)  # every expiration's IV moved
+        assert book.metrics is not held and api.backend.metrics.status().renewed == 1
+        # The dividends stay those of the day's first read.
+        assert await api.backend.metrics.of("SPY") is held
+        view.close()
+
+
+async def test_a_side_keeps_the_brokers_iv_beside_its_own(tmp_path: Path) -> None:
+    """The review of 2026-11-28: a side had one IV, the own one where the inversion worked, and
+    the broker's was dropped. The platform's simulation values a leg at the broker's."""
+    async with chains(tmp_path) as rig:
+        key = await rig.key("SPY", 20)
+        view = await rig.open("SPY", Window(key))
+        await rig.fitted(view, key)
+
+        def ready(p: Part) -> bool:
+            sides = [s for r in near(p.rows, info(p, key).forward, 6) for s in (r.call, r.put)]
+            return all(
+                s is not None and s.source == OWN and rig.has_broker_greeks("SPY", s) for s in sides
+            ) and all(s is not None and math.isfinite(s.broker_iv) for s in sides)
+
+        part = await rig.holds(view, ready)
+        differ = 0
+        for row in near(part.rows, info(part, key).forward, 6):
+            for side in (row.call, row.put):
+                assert side is not None and side.source == OWN
+                assert side.broker_iv == rig.broker_greeks("SPY", side).iv
+                differ += side.broker_iv != side.iv
+        assert differ > 0  # the own IV is of the rounded mid: it is not the broker's
+        view.close()
+
+
 @pytest.mark.parametrize(
     ("symbol", "spot_source"), [("SPY", "quote"), ("SPX", "trade"), ("AAPL", "quote")]
 )

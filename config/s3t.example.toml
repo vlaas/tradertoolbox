@@ -44,6 +44,12 @@ state_file = "../data/state.sqlite"
 # repository the backend runs from.
 # frontend_dir = "../frontend/dist"
 
+# Optional. The directory of tt, with the replica of the platform's POP, P50 and CVaR and its
+# captures. Only the tests marked "captures" read it, to compare the port with the replica and with
+# what the platform showed; the backend does not. Without it they look for "tt" beside the
+# repository, and are skipped where neither is there.
+# tt_dir = "../../tt"
+
 [broker]
 # Optional. The broker the backend runs on (GEN-11): "live", "fake" (the synthetic market) or
 # "replay" (a local recording). On the fake and the replay the app marks every screen.
@@ -130,6 +136,18 @@ state_file = "../data/state.sqlite"
 # when the broker changes a chain document was not measured.
 # chain_max_age_s = 3600.0
 
+[metrics]
+# Optional. The renewal of the broker's IV figures: its IV of each expiration and its IV index,
+# which the replica of the platform's numbers is computed from. The broker renews them about every
+# 30 minutes in the regular session (counted from stored documents, not measured live).
+# Seconds between two renewals.
+# iv_period_s = 1800.0
+# Seconds past the period before the figures are asked for again.
+# iv_slack_s = 120.0
+# Seconds before figures that were not renewed are asked for again; doubled with every read that
+# brings the same, up to the period.
+# iv_recheck_s = 300.0
+
 [numerics]
 # Optional. The process pool for heavy numerics (PRF-05): the surface fits. The workers start
 # with the first fit, not with the backend.
@@ -177,3 +195,27 @@ state_file = "../data/state.sqlite"
 # grid_values = 120000
 # The broker whose Reg-T rules the buying-power estimate follows: "tastytrade" or "ibkr".
 # margin = "tastytrade"
+
+[replica]
+# Optional. The platform mode: the replica of Tastytrade's POP, P50 and CVaR (PRC-12), computed
+# from the broker's own figures. The defaults are the rules of the replica's version 0.1.
+# The drift and discount rate, a fraction a year: measured from captures of November 2026. It is
+# not the application's rate curve.
+# rate = 0.0293
+# Paths of the simulation behind P50 and CVaR. The platform itself runs about 1,000, so its own
+# values scatter; 100,000 give the value they scatter around.
+# paths = 100000
+# The seed, the same for every ticket and revision: the numbers move only with the inputs.
+# seed = 0
+# A path is closed when its gain reaches this share of the model's price.
+# profit_target = 0.5
+# CVaR is the mean of this share of the paths, the worst ones.
+# tail = 0.05
+# The price the CVaR is counted from: "limit" or "mid".
+# cvar_start = "limit"
+# Seconds between two runs of a ticket's simulation at the least, while a window shows it and an
+# input changed. A new revision is simulated at once.
+# refresh_s = 30.0
+# With no other input changed, the clock alone asks for a new run this often, on a weekday before
+# 16:00 New York.
+# clock_step_s = 300.0

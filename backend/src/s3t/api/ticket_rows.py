@@ -7,6 +7,7 @@ since 1970 in UTC as a double. What is unlimited is a flag and no number (PRC-08
 import math
 from datetime import datetime
 
+from s3t.analysis.probability import Probability
 from s3t.analysis.ticket import BROKER, OWN, SURFACE, SURFACE_LOOSE, Evaluation, LegMark
 from s3t.analysis.tickets import Selection
 from s3t.api.rows import micros
@@ -76,6 +77,32 @@ def leg_message(mark: LegMark) -> wire.TicketLeg:
     )
 
 
+_KIND = {
+    "pop": wire.PROBABILITY_KIND_POP,
+    "p50": wire.PROBABILITY_KIND_P50,
+    "cvar": wire.PROBABILITY_KIND_CVAR,
+}
+
+
+def probability_message(number: Probability) -> wire.Probability:
+    """One number of one model (GEN-06). A value that is no number is unset, with its reason."""
+    return wire.Probability(
+        model=number.model,
+        version=number.version,
+        kind=_KIND[number.kind],
+        value=None if number.value is None else _optional(number.value),
+        reason=number.reason or "",
+        data_time_us=micros(number.at),
+        iv_time_us=_instant(number.iv_at),
+        estimated=number.estimated,
+        unreliable=number.unreliable,
+        note=number.notes,
+        assumption=number.assumptions,
+        paths=number.paths,
+        seed=number.seed,
+    )
+
+
 def ticket_message(found: Evaluation) -> wire.Ticket:
     ticket, totals, figures, margin = found.ticket, found.totals, found.payoff, found.margin
     payoff = None
@@ -130,6 +157,7 @@ def ticket_message(found: Evaluation) -> wire.Ticket:
         european_formula=found.european_formula,
         note=found.notes,
         estimated=found.estimated,
+        probability=[probability_message(number) for number in found.probabilities],
     )
 
 

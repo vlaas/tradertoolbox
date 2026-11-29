@@ -24,8 +24,11 @@ NY = ZoneInfo("America/New_York")
 QUIET = "[stream]\nstall_after = 3600.0\n"
 """The fake stream may fall silent in a test without the session being given up for it."""
 REFRESH = 5.0
-SMALL = QUIET + f"[surface]\nmax_dte = 30\nwing_strikes = 8\nrefresh_s = {REFRESH}\n"
-"""Fewer pairs than the defaults ask for and a short timer, where a test is not about them."""
+SMALL_SURFACE = QUIET + f"[surface]\nmax_dte = 30\nwing_strikes = 8\nrefresh_s = {REFRESH}\n"
+SMALL = "[replica]\npaths = 2000\n" + SMALL_SURFACE
+"""Fewer pairs than the defaults ask for and a short timer, where a test is not about them; and
+few paths for the replica's simulation, which a test runs in place of the pool. The section of
+the surface is the last one: a test adds its own settings of the surface behind it."""
 
 
 class InPlace:
@@ -98,11 +101,11 @@ class SurfaceRig:
 
 @asynccontextmanager
 async def surfaces(
-    tmp_path: Path, more: str = SMALL, *, start: datetime = ASOF
+    tmp_path: Path, more: str = SMALL, *, start: datetime = ASOF, pool: InPlace | None = None
 ) -> AsyncIterator[SurfaceRig]:
     """The backend on the fake broker, its session up. ``more`` goes on after the section of the
-    broker in the configuration."""
-    pool = InPlace()
+    broker in the configuration. ``pool`` is a pool of the test's own in place of the plain one."""
+    pool = pool or InPlace()
     config = make_config(tmp_path, 'source = "fake"\n' + more)
     async with running(config, VirtualClock(start), fits=pool) as api:
         await api.up()

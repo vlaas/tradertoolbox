@@ -144,6 +144,48 @@ message TicketMargin {
   string note = 4;
 }
 
+// Which number a Probability is.
+enum ProbabilityKind {
+  PROBABILITY_KIND_UNSPECIFIED = 0;
+  // The probability of a profit at expiry. Percent.
+  PROBABILITY_KIND_POP = 1;
+  // The probability of reaching half of the profit before expiry. Percent.
+  PROBABILITY_KIND_P50 = 2;
+  // The mean result of the worst outcomes. Dollars for the whole ticket; a loss is below zero.
+  PROBABILITY_KIND_CVAR = 3;
+}
+
+// One probability or risk number of a ticket, as one model gives it (GEN-06, PRB-01). A ticket
+// has a list of them and no fixed fields, so that another model is more entries: the replica of
+// the broker's platform first (PRC-12), the market-implied model and later ones after it. Each
+// number has the time of its own data: a simulated one is of an earlier moment than the ticket.
+message Probability {
+  // The name of the model, for example `tastytrade_replica`: it says whose rules it follows.
+  string model = 1;
+  string version = 2;
+  ProbabilityKind kind = 3;
+  // Unset where the number is not shown; `reason` says why (PRB-13).
+  optional double value = 4;
+  // For people: why there is no value, for example `not computed yet`. Empty when there is one.
+  string reason = 5;
+  // The time of the data the number was computed from.
+  double data_time_us = 6;
+  // When the broker computed the IV figures the number rests on; unset where it rests on none
+  // of the broker's, or the broker states no time.
+  optional double iv_time_us = 7;
+  // An input is an estimate: a leg is valued by the pricing model, or a price stands in.
+  bool estimated = 8;
+  // The model is known to be weak here; a note says why.
+  bool unreliable = 9;
+  // For people: what is to be said of the inputs and of the number.
+  repeated string note = 10;
+  // For people: what the model assumes, and its measured error where it has one.
+  repeated string assumption = 11;
+  // Of a simulated number.
+  optional uint32 paths = 12;
+  optional uint32 seed = 13;
+}
+
 message Ticket {
   string id = 1;
   string underlying = 2;
@@ -176,6 +218,9 @@ message Ticket {
   // A leg is estimated: the prices, the P/L, the Greeks, the payoff figures and the margin of the
   // ticket contain the model's value of it.
   bool estimated = 20;
+  // The probability and risk numbers, one entry per number and model; empty when none is
+  // computed. With one model: its POP, P50 and CVaR, in that order.
+  repeated Probability probability = 21;
 }
 
 // What the windows follow (API-07). An empty text is none.

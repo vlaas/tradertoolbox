@@ -129,6 +129,7 @@ def test_broker_document_keys_stay_in_the_broker_module() -> None:
     assert {"streamer-symbol", "strike-price", "option-chains", "expires-at"} <= keys
     assert {"dividend-ex-date", "dividend-rate-per-share", "dividend-pay-date"} <= keys
     assert {"expected-report-date", "time-of-day", "option-expiration-implied-volatilities"} <= keys
+    assert {"implied-volatility-index", "implied-volatility-updated-at"} <= keys  # WP-1.4
     inside = (src / "broker" / "tastytrade", src / "broker" / "fake")
     leaks = {
         str(path.relative_to(src)): sorted(found)

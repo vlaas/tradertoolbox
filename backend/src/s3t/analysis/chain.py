@@ -205,6 +205,12 @@ class Head:
     """The next report date the broker states; None when it states none ahead."""
     earnings_time: TimeOfDay | None
     earnings_estimated: bool | None
+    iv_index: float | None = None
+    """The broker's IV index of the underlying, a fraction; None when it states none. With the
+    broker's IV of an expiration it is what the replica of the platform's numbers is computed
+    from (WP-1.4). Not the application's own IV, and not on the wire of the chain."""
+    iv_at: datetime | None = None
+    """UTC. When the broker computed its IV figures: the index and the IV per expiration."""
 
 
 @dataclass(frozen=True)
@@ -272,6 +278,10 @@ class Side(NamedTuple):
     """Whose IV and Greeks these are (PRC-13)."""
     volume: float
     open_interest: float
+    broker_iv: float = math.nan
+    """The broker's IV of the contract, also where ``iv`` is the application's own (WP-1.4): the
+    replica of the platform's simulation values a leg at it. NaN where the broker states none,
+    and from the settlement on. Not on the wire of the chain."""
 
 
 class Row(NamedTuple):
@@ -1009,6 +1019,9 @@ class ChainService:
                     book.version += 1
                     self._cells(book)
                     self._state_demand()
+            elif await self._renewed(book):
+                for view in book.views:
+                    view._mark_head()  # the IV index; the expirations follow below
             try:
                 self._flush({}, at, [book])
             except Exception:
@@ -1035,13 +1048,35 @@ class ChainService:
         except BrokerError:
             return False  # the one held stays; the next turn asks again
 
+    async def _renewed(self, book: _Book) -> bool:
+        """Whether the broker's IV figures were read again and are new (2026-11-29, WP-1.4): its
+        IV of each expiration and its IV index move through the day. The store of the metrics
+        gives the record it held when nothing changed, and when the read failed. New figures
+        change the expirations and the head of the views; nothing is built anew for them. The
+        dividends stay those of the day's first read (``Metrics.of``)."""
+        if book.chain is None or self._metrics.current(book.symbol, book.metrics):
+            return False
+        try:
+            metrics = await self._metrics.latest(book.symbol)
+        except BrokerError:
+            return False  # the ones held stay; the next turn asks again
+        if metrics is book.metrics:
+            return False
+        book.metrics = metrics
+        ivs = _expiration_ivs(metrics)
+        for x in book.exps:
+            e = x.expiration
+            broker_iv = ivs.get((e.expiration_date, e.settlement))
+            x.broker_iv = math.nan if broker_iv is None else broker_iv
+        return True
+
     async def _read(self, book: _Book) -> bool:
         """Read the documents of an underlying for the day of the data. False when that failed;
         ``book.unknown`` says that another try cannot help."""
         try:
             security = await self._instruments.security(book.symbol)
             chain = await self._instruments.chain(book.symbol)
-            metrics = await self._metrics.of(book.symbol)
+            metrics = await self._metrics.latest(book.symbol)
             source = await self._dividends.of(book.symbol) if security.kind != "index" else None
         except (NotFound, ForbiddenCall):
             book.problem = "the broker knows no stock, ETF or index of this symbol"
@@ -1056,11 +1091,7 @@ class ChainService:
             return False
         at = self._now()
         today = at.astimezone(_NY).date()
-        ivs = (
-            {}
-            if metrics is None
-            else {(x.expiration_date, x.settlement): x.iv for x in metrics.expiration_ivs}
-        )
+        ivs = _expiration_ivs(metrics)
         exps: list[_Exp] = []
         for e in chain.expirations:
             settles = settles_at(e, self._calendar) if e.family == "equity" else None
@@ -1246,6 +1277,8 @@ class ChainService:
             earnings=None if earnings is None else earnings[0],
             earnings_time=None if earnings is None else earnings[1],
             earnings_estimated=None if earnings is None else earnings[2],
+            iv_index=None if book.metrics is None else book.metrics.iv_index,
+            iv_at=None if book.metrics is None else book.metrics.iv_updated_at,
         )
 
     # ------------------------------------------------------------------ the flush
@@ -1450,6 +1483,7 @@ class ChainService:
                         source=source,
                         volume=_finite(volume[j]),
                         open_interest=_finite(interest[j]),
+                        broker_iv=math.nan if exp.over else _finite(b_iv[j]),
                     )
                 )
             call, put = sides
@@ -1470,6 +1504,13 @@ def _pairs(quotes: Sequence[str]) -> list[Sub]:
     subs += [Sub(s, _GREEKS) for s in ordered]
     subs += [Sub(s, event) for s in ordered for event in (_SUMMARY, _TRADE)]
     return subs
+
+
+def _expiration_ivs(metrics: MarketMetrics | None) -> dict[tuple[date, str], float | None]:
+    """The broker's IV of each expiration, by date and settlement."""
+    if metrics is None:
+        return {}
+    return {(x.expiration_date, x.settlement): x.iv for x in metrics.expiration_ivs}
 
 
 def _finite(x: float) -> float:

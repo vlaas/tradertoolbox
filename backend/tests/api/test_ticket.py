@@ -186,6 +186,25 @@ async def test_the_ticket_topic_sends_the_whole_ticket(rig: ApiRig) -> None:
     assert own.margin.effect == pytest.approx(-payoff.max_loss)
     assert own.european_formula  # PRC-10: SPY's options are American
 
+    # The platform mode's numbers come with the ticket, each with its model (WP-1.4, GEN-06).
+    numbers = {n.kind: n for n in own.probability}
+    assert list(numbers) == [
+        wire.PROBABILITY_KIND_POP,
+        wire.PROBABILITY_KIND_P50,
+        wire.PROBABILITY_KIND_CVAR,
+    ]
+    assert all(n.model == "tastytrade_replica" and n.version == "0.1" for n in own.probability)
+    pop = numbers[wire.PROBABILITY_KIND_POP]
+    assert 0 < pop.value < 100 and not pop.reason and pop.data_time_us == own.data_time_us
+    assert pop.HasField("iv_time_us") and not pop.HasField("paths") and pop.assumption
+    # The simulation runs in a worker on its own time: its numbers are there, or not yet.
+    for kind in (wire.PROBABILITY_KIND_P50, wire.PROBABILITY_KIND_CVAR):
+        number = numbers[kind]
+        if number.HasField("value"):
+            assert number.paths == 2000 and number.data_time_us <= own.data_time_us
+        else:
+            assert number.reason == "not computed yet"
+
 
 async def test_two_windows_follow_one_ticket(rig: ApiRig) -> None:
     """API-07: an edit that one window makes reaches the other."""

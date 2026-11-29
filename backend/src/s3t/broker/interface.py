@@ -103,7 +103,8 @@ class ExpirationIV:
 @dataclass(frozen=True)
 class MarketMetrics:
     """The market metrics of one underlying, as far as they are typed (WP-1.1: dividends;
-    WP-1.2: the earnings and the IV per expiration)."""
+    WP-1.2: the earnings and the IV per expiration; WP-1.4: the IV index and the time of the IV
+    figures)."""
 
     symbol: str
     dividend: DividendFacts | None = None
@@ -112,6 +113,15 @@ class MarketMetrics:
     """None where the broker states no report date: an ETF, an index."""
     expiration_ivs: tuple[ExpirationIV, ...] = ()
     """Sorted by date, AM before PM."""
+    iv_index: float | None = None
+    """The broker's one implied volatility of the underlying, over its expirations: a fraction
+    per year. The broker's figure, like the IV per expiration, and never mixed with the
+    application's own (VOL-02). None where the broker states none."""
+    iv_updated_at: datetime | None = None
+    """When the broker last computed its IV figures. Tastytrade renews them about every 30
+    minutes in the regular session (40 stamps in the 173 documents that ``tt`` holds, counted
+    2026-11-29). Its entries per expiration carry no time of their own; that this one is theirs
+    too is assumed. None where the broker states none."""
 
 
 type BrokerState = Literal["ready", "retrying", "refused"]
@@ -612,9 +622,10 @@ class Broker(Protocol):
 
     async def market_metrics(self, symbols: Sequence[str]) -> list[MarketMetrics]:
         """The market metrics, one record per known symbol: the dividend the broker states
-        (WP-1.1). The broker's document also holds the IV index with its rank and percentile,
-        the IV per expiration, historical volatility, earnings, liquidity and beta; they
-        join the record with the packages that use them."""
+        (WP-1.1), the earnings and the IV per expiration (WP-1.2), the IV index and the time of
+        the IV figures (WP-1.4). A broker's document may hold more (ranks and percentiles of
+        the IV, historical volatility, liquidity, beta); it joins the record with the packages
+        that use it."""
         ...
 
     def status(self) -> BrokerStatus:

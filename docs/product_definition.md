@@ -226,7 +226,7 @@ them than from a more elaborate risk-neutral model.
 | a | POP, platform replica | Lognormal with the expiry IV and a flat drift | T1 |
 | a | POP, market-implied | Risk-neutral distribution of the fitted smile (closed form from SVI) | T1 |
 | a | CVaR 5% and expected P/L at expiry, own | Integral over the same distribution. No simulation is needed for numbers at one date, so they carry no sampling noise (own addition; the report simulates them) | T1 |
-| a | P50 and CVaR, platform replica | About 1,000 lognormal paths at the IV index | T1 |
+| a | P50 and CVaR, platform replica | Lognormal paths at the broker's IV index, 100,000 by default (the platform runs about 1,000) | T1 |
 | a | Probability of touch, per short strike and breakeven | Constant volatility at the strike's own IV, risk-neutral, closed form | T1 |
 | a | Reaching 25, 50 or 75% of maximum profit before the management date; loss limit first; outcome mix with the mean result of each outcome | Constant-volatility simulation, 20,000 paths, labelled as such | T1 |
 | a | Stress worst loss | Fixed price grid (±15% for stocks, +6/−8% for broad indexes) with volatility shifts tied to the price move. A margin-style stress, not a probability | T1 |
@@ -246,9 +246,10 @@ Rules taken from the report:
   Brier score and PIT test, with entries split by volatility regime. The report estimates that
   a few years of data can separate models that differ by 5 percentage points of POP or more,
   and not by 1 or 2.
-- **Path count** is a setting. The replica defaults to about 1,000 paths, as the `tt`
-  captures show; own simulations default to 20,000, because 1,000 paths leave only 50 in the
-  5% tail. Two separate tests apply once the code exists: repeated runs with different seeds
+- **Path count** is a setting. The platform itself runs about 1,000 paths, as the `tt`
+  captures show, so its own values scatter. The replica defaults to 100,000, the value they
+  scatter around (decided 2026-11-29, owner, WP-1.4; until then this line said 1,000). Own
+  simulations default to 20,000, because 1,000 paths leave only 50 in the 5% tail. Two separate tests apply once the code exists: repeated runs with different seeds
   show how much a number moves at a given path count (no history needed), and the comparison
   with history shows whether the model is right. More paths cannot repair a wrong model.
 

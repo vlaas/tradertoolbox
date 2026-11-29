@@ -105,6 +105,10 @@ class PathsConfig(_Section):
     frontend_dir: Path | None = None
     """The built frontend that the backend serves (SEC-07); ``frontend/dist`` of the repository
     the backend runs from when not given."""
+    tt_dir: Path | None = None
+    """The optional directory of the owner's ``tt``: the replica of the platform's numbers and
+    its captures. Only the tests marked ``captures`` read it (implementation plan, 3.2); the
+    backend does not. Without it they look for ``tt`` beside the repository."""
 
     @property
     def recordings_dir(self) -> Path:
@@ -303,6 +307,21 @@ class InstrumentsConfig(_Section):
     broker changes a chain document was not measured."""
 
 
+class MetricsConfig(_Section):
+    """The renewal of the broker's IV figures (WP-1.4, part 1; decided 2026-11-29, owner). The
+    values come from the stamps in the 173 metrics documents that ``tt`` holds: about every 30
+    minutes in the regular session, none outside it. Counted, not measured live."""
+
+    iv_period_s: float = Field(default=1800.0, ge=60, le=86_400)
+    """Seconds between two renewals of the broker's IV figures."""
+    iv_slack_s: float = Field(default=120.0, ge=0, le=3600)
+    """Seconds past the period before the figures are asked for again: the broker's stamps lie
+    within some minutes of the half hour, not on it."""
+    iv_recheck_s: float = Field(default=300.0, ge=30, le=3600)
+    """Seconds before figures that were not renewed are asked for again; doubled with every
+    read that brings the same, up to the period. Also the wait after a read that failed."""
+
+
 class NumericsConfig(_Section):
     """The process pool for heavy numerics (PRF-05). Decided 2026-11-27 (owner, WP-1.1)."""
 
@@ -364,6 +383,37 @@ class TicketConfig(_Section):
     """The broker whose Reg-T rules the buying-power estimate follows (PRC-11)."""
 
 
+class ReplicaConfig(_Section):
+    """The platform mode: the replica of Tastytrade's POP, P50 and CVaR (PRC-12). Decided
+    2026-11-29 (owner, WP-1.4, part 1). What of its rules may move is a setting, with the value of
+    the replica's version 0.1 as the default."""
+
+    rate: float = Field(default=0.0293, ge=-0.05, le=0.5)
+    """The drift and discount rate of the replica, a fraction a year. Measured in ``tt`` from
+    captures of 11 to 27 November 2026; it probably follows a market rate. It is not the
+    application's rate curve."""
+    paths: int = Field(default=100_000, ge=100, le=2_000_000)
+    """Paths of the simulation behind P50 and CVaR. The platform itself runs about 1,000, so
+    its own values scatter (P50 by 1 to 1.5 points, CVaR by 8 to 17 %); 100,000 give the value
+    they scatter around."""
+    seed: int = Field(default=0, ge=0, le=4_294_967_295)
+    """The seed of the simulation, the same for every ticket and revision: the numbers move
+    only with the inputs, and two tickets share their random numbers."""
+    profit_target: float = Field(default=0.5, gt=0, le=1)
+    """A path is closed when its gain reaches this share of the model's price."""
+    tail: float = Field(default=0.05, gt=0, le=0.5)
+    """CVaR is the mean of this share of the paths, the worst ones."""
+    cvar_start: Literal["limit", "mid"] = "limit"
+    """The price the CVaR is counted from. Which of the two the platform takes is open in
+    ``tt``: not the limit when the market is closed."""
+    refresh_s: float = Field(default=30.0, ge=1, le=3600)
+    """Seconds between two runs of a ticket's simulation at the least, while a window shows it
+    and an input changed. A new revision is simulated at once."""
+    clock_step_s: float = Field(default=300.0, ge=10, le=86_400)
+    """With no other input changed, the clock alone asks for a new run this often, on a weekday
+    before 16:00 New York: only then does the replica's time move."""
+
+
 class Config(_Section):
     server: ServerConfig
     paths: PathsConfig
@@ -377,10 +427,12 @@ class Config(_Section):
     process: ProcessConfig = Field(default_factory=ProcessConfig)
     dividends: DividendsConfig = Field(default_factory=DividendsConfig)
     instruments: InstrumentsConfig = Field(default_factory=InstrumentsConfig)
+    metrics: MetricsConfig = Field(default_factory=MetricsConfig)
     numerics: NumericsConfig = Field(default_factory=NumericsConfig)
     surface: SurfaceConfig = Field(default_factory=SurfaceConfig)
     chain: ChainConfig = Field(default_factory=ChainConfig)
     ticket: TicketConfig = Field(default_factory=TicketConfig)
+    replica: ReplicaConfig = Field(default_factory=ReplicaConfig)
     source: Path
     """The file this configuration was read from."""
 

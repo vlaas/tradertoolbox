@@ -47,6 +47,9 @@ from typing import Any, Literal, NamedTuple
 
 import numpy as np
 
+from s3t.analysis import replica as platform
+from s3t.analysis.probability import Probability
+from s3t.analysis.replica_task import Rules
 from s3t.analysis.strategy import Option, Position
 from s3t.analysis.strategy import name as strategy_name
 from s3t.analysis.units import position_units
@@ -283,6 +286,9 @@ class Quote:
     smile_note: str | None = None
     """What is to be said of a value read from the smile: it is loose, the fallback, or read
     beyond the strikes it was fitted on."""
+    broker_iv: float = math.nan
+    """The broker's IV of the contract, also where ``iv`` is the application's own (WP-1.4): only
+    the replica of the platform reads it. NaN where the broker states none, and for stock."""
 
 
 @dataclass(frozen=True)
@@ -324,6 +330,11 @@ class Context:
     """One per leg of the ticket, in their order; None where nothing is known."""
     expiries: Mapping[str, Expiry]
     notes: tuple[str, ...] = ()
+    iv_index: float | None = None
+    """The broker's IV index of the underlying, a fraction; None where it states none. Only the
+    replica of the platform reads it (WP-1.4)."""
+    iv_at: datetime | None = None
+    """UTC. When the broker computed its IV figures: the index and the IV per expiration."""
 
 
 # ---------------------------------------------------------------------- what comes out
@@ -357,6 +368,9 @@ class LegMark:
     estimated: bool = False
     """The mid is the pricing model's value at the smile's IV, not the quote's: the leg has no
     usable mid. Its IV and Greeks are then the smile's and the model's too."""
+    broker_iv: float = math.nan
+    """The broker's IV of the contract, beside ``iv`` whatever its source (WP-1.4): what the
+    replica of the platform values the leg at. NaN where the broker states none."""
 
 
 @dataclass(frozen=True)
@@ -425,6 +439,9 @@ class Evaluation:
     estimated: bool = False
     """A leg is valued by the model: the prices, the P/L, the Greeks, the payoff figures and
     the margin of the ticket contain an estimate."""
+    probabilities: tuple[Probability, ...] = ()
+    """The probability and risk numbers, one entry per number and model (GEN-06; WP-1.4). Each
+    has its own time of data: a simulated one is of an earlier moment than the evaluation."""
 
 
 @dataclass(frozen=True)
@@ -593,6 +610,7 @@ def _marks(ticket: Ticket, context: Context) -> tuple[LegMark, ...]:
                 extrinsic=extrinsic,
                 note=note,
                 estimated=model is not None,
+                broker_iv=quote.broker_iv,
             )
         )
     return tuple(marks)
@@ -832,8 +850,12 @@ def _early_exercise(body: Body, context: Context) -> bool:
     return False
 
 
-def evaluate(ticket: Ticket, context: Context, margin: MarginConfig) -> Evaluation:
-    """Everything the ticket shows, from what the market says now."""
+def evaluate(
+    ticket: Ticket, context: Context, margin: MarginConfig, *, replica: Rules | None = None
+) -> Evaluation:
+    """Everything the ticket shows, from what the market says now. With the rules of the
+    replica it has the platform mode's numbers too (``s3t.analysis.replica``): POP, and P50 and
+    CVaR as "not computed yet", which the service replaces when its simulation has run."""
     body = ticket.body
     marks = _marks(ticket, context)
     totals, adjust = _totals(body, marks)
@@ -862,6 +884,9 @@ def evaluate(ticket: Ticket, context: Context, margin: MarginConfig) -> Evaluati
         european_formula=_early_exercise(body, context),
         notes=tuple(notes),
         estimated=bool(estimated),
+        probabilities=()
+        if replica is None
+        else platform.probabilities(marks, totals, context, bool(estimated), replica),
     )
 
 
@@ -908,7 +933,9 @@ def grid(ticket: Ticket, context: Context, request: GridRequest) -> Grid:
 
 def snapshot(evaluation: Evaluation, context: Context) -> dict[str, Any]:
     """The context that is stored with a saved ticket (STO-05): the underlying's price, the IV
-    figures, the legs' quotes and Greeks, the time. A number that is missing is null."""
+    figures, the legs' quotes and Greeks, the time. A number that is missing is null. Since
+    WP-1.4 also the broker's IV figures and the probability numbers, each with its model, the
+    model's version, its seed and its own time of data (GEN-06)."""
 
     def number(x: float) -> float | None:
         return x if math.isfinite(x) else None
@@ -921,6 +948,25 @@ def snapshot(evaluation: Evaluation, context: Context) -> dict[str, Any]:
         "spot": number(evaluation.spot),
         "spot_source": evaluation.spot_source,
         "estimated": evaluation.estimated,
+        "iv_index": context.iv_index,
+        "iv_at_us": None if context.iv_at is None else to_micros(context.iv_at),
+        "probabilities": [
+            {
+                "model": p.model,
+                "version": p.version,
+                "kind": p.kind,
+                "value": None if p.value is None else number(p.value),
+                "reason": p.reason,
+                "at_us": to_micros(p.at),
+                "iv_at_us": None if p.iv_at is None else to_micros(p.iv_at),
+                "estimated": p.estimated,
+                "unreliable": p.unreliable,
+                "notes": list(p.notes),
+                "paths": p.paths,
+                "seed": p.seed,
+            }
+            for p in evaluation.probabilities
+        ],
         "legs": [
             {
                 "symbol": m.symbol,
@@ -936,6 +982,7 @@ def snapshot(evaluation: Evaluation, context: Context) -> dict[str, Any]:
                 "greeks_source": m.greeks_source,
                 "stale": m.stale,
                 "estimated": m.estimated,
+                "broker_iv": number(m.broker_iv),
             }
             for m in evaluation.legs
         ],

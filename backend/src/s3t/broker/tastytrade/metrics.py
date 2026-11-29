@@ -26,11 +26,20 @@ B, addendum "WP-1.2"; types and counts, no values):
   ``expiration-date``, ``settlement-type`` (``AM`` or ``PM``), ``option-chain-type`` and
   ``implied-volatility``, a fraction as text; one entry lacked the value. There is no root key.
 
+What it states of its IV figures, read from the 173 documents that ``tt`` holds since (counted
+2026-11-29; types and times, no values):
+
+- ``implied-volatility-index`` is a fraction as text in every document.
+- ``implied-volatility-updated-at`` is an instant with ``Z`` and milliseconds in every document:
+  40 distinct ones, at minutes 16 to 28 and 46 to 57 of an hour, every one on a weekday between
+  11:00 and 16:00 New York, also in documents read at a weekend. Successive stamps of a symbol
+  and day lie 30 minutes apart, or a multiple of it. It is never the document's ``updated-at``.
+
 Not typed yet: everything else in the document.
 """
 
 from collections.abc import Callable, Mapping
-from datetime import date
+from datetime import date, datetime
 from typing import Any
 
 from s3t.broker.interface import (
@@ -124,12 +133,31 @@ def parse_expiration_ivs(doc: JsonObject) -> tuple[ExpirationIV, ...]:
     return tuple(sorted(found, key=lambda x: (x.expiration_date, x.settlement)))
 
 
+def _instant(doc: JsonObject, key: str) -> datetime | None:
+    """An instant with its zone; None for anything else. A stamp that cannot be read is no
+    stamp: it does not cost the rest of the document."""
+    value = doc.get(key)
+    if not isinstance(value, str):
+        return None
+    try:
+        instant = datetime.fromisoformat(value)
+    except ValueError:
+        return None
+    return instant if instant.tzinfo is not None else None
+
+
 def parse_metrics(doc: JsonObject) -> MarketMetrics:
     symbol = doc.get("symbol")
     if not isinstance(symbol, str) or not symbol:
         raise BrokerProtocolError("market metrics: a document without a symbol")
+    iv_index = _number(doc, "implied-volatility-index")
     return MarketMetrics(
-        symbol, parse_dividend(doc), parse_earnings(doc), parse_expiration_ivs(doc)
+        symbol,
+        parse_dividend(doc),
+        parse_earnings(doc),
+        parse_expiration_ivs(doc),
+        iv_index if iv_index is not None and iv_index > 0 else None,
+        _instant(doc, "implied-volatility-updated-at"),
     )
 
 

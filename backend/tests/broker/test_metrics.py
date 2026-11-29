@@ -2,7 +2,7 @@
 earnings and the IV per expiration, REF-03). The cases are the shapes of the live documents (note
 B, addenda "WP-1.1" and "WP-1.2"), with invented values."""
 
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 import pytest
 
@@ -201,3 +201,53 @@ def test_the_fakes_earnings_and_ivs(market: SyntheticMarket) -> None:
     assert all(x.iv is not None and 0 < x.iv < 3 for x in spx.expiration_ivs)
     dates = [(x.expiration_date, x.settlement) for x in spx.expiration_ivs]
     assert dates == sorted(dates)
+
+
+# ------------------------------------------------- WP-1.4: the IV index and the figures' time
+# The shapes of the 173 documents that ``tt`` holds (counted 2026-11-29): the index is a
+# fraction as text in every one, the stamp an instant with ``Z`` and milliseconds.
+
+IV_FIGURES = {
+    "implied-volatility-index": "0.2381",
+    "implied-volatility-updated-at": "2026-11-27T17:25:41.123Z",
+}
+
+
+def test_the_iv_index_and_the_time_of_the_iv_figures() -> None:
+    parsed = parse_metrics({**PAYER, **IV_FIGURES})
+    assert parsed.iv_index == 0.2381
+    assert parsed.iv_updated_at == datetime(2026, 11, 27, 17, 25, 41, 123000, tzinfo=UTC)
+    assert parsed.dividend == parse_metrics(PAYER).dividend
+
+
+@pytest.mark.parametrize(
+    ("change", "index", "stamped"),
+    [
+        ({"implied-volatility-index": None}, None, True),
+        ({"implied-volatility-index": "0.0"}, None, True),  # no value, as for an expiration
+        ({"implied-volatility-index": "-0.1"}, None, True),
+        ({"implied-volatility-updated-at": None}, 0.2381, False),
+        ({"implied-volatility-updated-at": "yesterday"}, 0.2381, False),
+        ({"implied-volatility-updated-at": "2026-11-27T17:25:41"}, 0.2381, False),  # no zone
+    ],
+)
+def test_an_iv_figure_that_is_not_stated(
+    change: dict[str, object], index: float | None, stamped: bool
+) -> None:
+    """A stamp that cannot be read is no stamp: it does not cost the rest of the document."""
+    parsed = parse_metrics({**PAYER, **IV_FIGURES, **change})
+    assert parsed.iv_index == index
+    assert (parsed.iv_updated_at is not None) == stamped
+    assert parse_metrics(PAYER).iv_index is None and parse_metrics(PAYER).iv_updated_at is None
+
+
+def test_an_iv_index_that_is_no_number() -> None:
+    with pytest.raises(BrokerProtocolError, match="implied-volatility-index is not a number"):
+        parse_metrics({**PAYER, "implied-volatility-index": "high"})
+
+
+def test_the_fakes_documents_state_the_iv_figures(market: SyntheticMarket) -> None:
+    for symbol in ("SPY", "SPX", "AAPL"):
+        parsed = parse_metrics(market.market_metrics(symbol) or {})
+        assert parsed.iv_index is not None and 0.05 < parsed.iv_index < 1.0, symbol
+        assert parsed.iv_updated_at == market.asof - timedelta(minutes=29), symbol

@@ -1,6 +1,6 @@
 """Timings for an idle machine (QA-08): the calendar, the chains, the reader (WP-0.9), the
-surface fit (WP-1.1, PRF-05), the chain's flush (WP-1.2, PRF-03) and a ticket's P/L grid (WP-1.3,
-PRF-01).
+surface fit (WP-1.1, PRF-05), the chain's flush (WP-1.2, PRF-03), a ticket's P/L grid (WP-1.3,
+PRF-01) and the replica's simulation (WP-1.4).
 
     uv run python tools/timings.py calendar [--runs 5]
     uv run python tools/timings.py chains [--runs 20] [--config PATH]
@@ -9,6 +9,7 @@ PRF-01).
     uv run python tools/timings.py chain [--seconds 120] [--runs 50] [--config PATH]
     uv run python tools/timings.py chain NAME --config PATH [--speeds 1,10,30]
     uv run python tools/timings.py grid [--runs 200] [--seconds 60] [--config PATH]
+    uv run python tools/timings.py simulation [--runs 10] [--config PATH]
 
 Each prints the machine, then the median, the 95th percentile and the maximum, with the load
 average before and after, for ``docs/measurements.md``. Each timing has its CPU time beside its
@@ -42,6 +43,11 @@ A timing on a loaded machine is not a measurement: look at the load first.
   condor by the service, by the pricing core alone and by the route; the largest grid a request
   may ask; and the evaluation that is made again as the market moves
   (``tools/ticket_timings.py``). No broker and no network. With ``--config``, its ``[ticket]``.
+- ``simulation``: the simulation behind the platform replica's P50 and CVaR in the process pool,
+  for one leg and four and for 14, 45 and 400 days, at the configured paths and at 1,000; the
+  lag of a timer on the event loop beside it; and POP on the loop
+  (``tools/replica_timings.py``). No broker, no market and no network. With ``--config``, its
+  ``[numerics]`` and ``[replica]``.
 """
 
 import argparse
@@ -56,6 +62,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 import chain_timings
+import replica_timings
 import surface_timings
 import ticket_timings
 from day_measures import IvTaker, machine, option_set, summary
@@ -290,7 +297,8 @@ async def reader(config: Config, name: str, speeds: list[float]) -> int:
 def main() -> int:
     parser = argparse.ArgumentParser(description=(__doc__ or "").split("\n\n")[0])
     parser.add_argument(
-        "what", choices=("calendar", "chains", "reader", "surface", "chain", "grid")
+        "what",
+        choices=("calendar", "chains", "reader", "surface", "chain", "grid", "simulation"),
     )
     parser.add_argument("name", nargs="?", help="the recording, for reader and chain")
     parser.add_argument("--runs", type=int, help="for calendar, chains, surface, chain and grid")
@@ -337,6 +345,14 @@ def main() -> int:
             return asyncio.run(
                 ticket_timings.grid(own, args.runs or 200, args.seconds or 60.0, show)
             )
+        finally:
+            print(f"load after: {load()}")
+    if args.what == "simulation":
+        own = load_config(args.config) if args.config else None
+        print_machine()
+        print(f"load before: {load()}")
+        try:
+            return asyncio.run(replica_timings.simulation(own, args.runs or 10, show))
         finally:
             print(f"load after: {load()}")
     config = load_config(args.config)

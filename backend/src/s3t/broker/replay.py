@@ -6,8 +6,11 @@ recording, and the app marks every screen "REPLAY <date>" (GEN-11).
 
 How it behaves (decided 2026-11-23):
 
-- **REST reads** return the recorded result of the same call and arguments, the latest if
-  it was read more than once. A call that was not recorded raises :class:`NotFound`.
+- **REST reads** return the recorded result of the same call and arguments. Of a document that
+  was read more than once, the read that held at the position of the replay: the last one at or
+  before it, or the first one of the recording (changed 2026-11-29, WP-1.4: until then the last
+  read stood for the whole recording, so the broker's IV figures of the afternoon were served
+  in the morning). A call that was not recorded raises :class:`NotFound`.
 - **The stream** emits the recorded items in their order, with new sequence numbers and the
   recorded receipt times. Of a batch it keeps the events of the pairs that are subscribed
   now. Recorded states, gaps and notices pass through, so a recorded drop is replayed as a
@@ -324,11 +327,12 @@ class ReplayBroker:
         self.position = self.started_at
         """UTC. The recorded time the replay has reached."""
         self._recorded_on = date.fromisoformat(meta["recorded_on"])
-        self._rest: dict[tuple[str, str], dict[str, Any]] = {}
+        self._rest: dict[tuple[str, str], list[dict[str, Any]]] = {}
+        """The reads of a call and its arguments, in the order of the recording."""
         with (directory / REST).open(encoding="utf-8") as f:
             for text in f:
                 line = json.loads(text)
-                self._rest[(line["call"], json.dumps(line["args"]))] = line
+                self._rest.setdefault((line["call"], json.dumps(line["args"])), []).append(line)
         self._stream: ReplayStream | None = None
 
     def __repr__(self) -> str:
@@ -341,9 +345,22 @@ class ReplayBroker:
         """Let a paused replay go on."""
         self.resumed.set()
 
+    def _current(self, lines: Sequence[dict[str, Any]]) -> dict[str, Any] | None:
+        """Of the reads of one document, the one that held at the position of the replay: the
+        last that gave a result at or before it, or the first one after it (2026-11-29, WP-1.4;
+        until then the last read of the recording stood for all of it)."""
+        found = None
+        for line in lines:
+            if "result" not in line:
+                continue
+            if found is not None and datetime.fromisoformat(line["at"]) > self.position:
+                break
+            found = line
+        return found
+
     def _read(self, call: str, *args: Any) -> Any:
-        line = self._rest.get((call, json.dumps(list(args))))
-        if line is None or "result" not in line:
+        line = self._current(self._rest.get((call, json.dumps(list(args))), ()))
+        if line is None:
             raise NotFound(f"{call}: not in the recording {self.directory.name}", status=404)
         return decode_result(call, line["result"], self._format, self._old)
 
@@ -372,11 +389,23 @@ class ReplayBroker:
         try:
             return self._read("market_metrics", list(symbols))
         except NotFound:
-            held: dict[str, MarketMetrics] = {}
-            for (call, _), line in self._rest.items():
-                if call == "market_metrics" and "result" in line:
+            # Every read that holds a symbol, in the order of the recording, then the one of
+            # them that held at the position.
+            reads: dict[str, list[dict[str, Any]]] = {}
+            for (call, _), lines in self._rest.items():
+                if call != "market_metrics":
+                    continue
+                for line in lines:
+                    if "result" not in line:
+                        continue
                     for metrics in decode_result(call, line["result"], self._format, self._old):
-                        held.setdefault(metrics.symbol, metrics)
+                        one = {"at": line["at"], "result": metrics}
+                        reads.setdefault(metrics.symbol, []).append(one)
+            held: dict[str, MarketMetrics] = {}
+            for symbol, lines in reads.items():
+                current = self._current(sorted(lines, key=lambda x: x["at"]))
+                if current is not None:
+                    held[symbol] = current["result"]
             if not held:
                 raise
             return [held[s] for s in symbols if s in held]

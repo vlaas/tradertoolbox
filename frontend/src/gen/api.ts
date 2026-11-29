@@ -610,6 +610,7 @@ export interface components {
              */
             data_time: string;
             market: components["schemas"]["MarketStatus"];
+            metrics: components["schemas"]["MetricsStatus"];
             pool: components["schemas"]["PoolStatus"];
             process: components["schemas"]["ProcessStatus"];
             rates: components["schemas"]["RatesStatus"];
@@ -703,6 +704,22 @@ export interface components {
             values: {
                 [key: string]: number;
             };
+        };
+        /**
+         * MetricsStatus
+         * @description For the health route (SEC-08).
+         */
+        MetricsStatus: {
+            /** Failed */
+            failed: number;
+            /** Held */
+            held: number;
+            /** Last Renewed At */
+            last_renewed_at: string | null;
+            /** Reads Again */
+            reads_again: number;
+            /** Renewed */
+            renewed: number;
         };
         /**
          * PoolStatus
@@ -978,6 +995,34 @@ export interface components {
             grids: number;
             /** Shown */
             shown: number;
+            /** Simulated At */
+            simulated_at?: string | null;
+            /** Simulation Cpu Ms Last */
+            simulation_cpu_ms_last?: number | null;
+            /**
+             * Simulation Failures
+             * @default 0
+             */
+            simulation_failures: number;
+            /** Simulation Ms Last */
+            simulation_ms_last?: number | null;
+            /** Simulation Took Ms Last */
+            simulation_took_ms_last?: number | null;
+            /**
+             * Simulations
+             * @default 0
+             */
+            simulations: number;
+            /**
+             * Simulations Dropped
+             * @default 0
+             */
+            simulations_dropped: number;
+            /**
+             * Simulations Under Way
+             * @default 0
+             */
+            simulations_under_way: number;
             /** Source */
             source: string;
             /** Subscribers */

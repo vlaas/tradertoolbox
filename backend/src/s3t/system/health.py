@@ -21,6 +21,7 @@ from s3t.analysis.tickets import TicketStatus
 from s3t.broker.interface import BrokerStatus, DataSource, StreamStatus
 from s3t.market.state import MarketStatus
 from s3t.refdata.calendar import CalendarStatus
+from s3t.refdata.metrics import MetricsStatus
 from s3t.refdata.rates import RatesStatus
 from s3t.secrets import redact
 from s3t.store.daily import CopiesStatus
@@ -105,6 +106,8 @@ class Health(BaseModel):
     copies: CopiesStatus
     calendar: CalendarStatus
     rates: RatesStatus
+    metrics: MetricsStatus
+    """The market metrics held, and how the broker's IV figures were read again (WP-1.4)."""
     process: ProcessStatus
     """The peak memory against its bound (PRF-09)."""
     pool: PoolStatus
@@ -114,7 +117,8 @@ class Health(BaseModel):
     chain: ChainStatus
     """The chain's views, their contracts and the time of the flush (MKT-04, PRF-03)."""
     tickets: TicketStatus
-    """The tickets that are shown, and the time of an evaluation and of a grid (PRF-01)."""
+    """The tickets that are shown, the time of an evaluation and of a grid (PRF-01), and the
+    runs of the replica's simulation (WP-1.4)."""
 
 
 def redacted[T](record: T) -> T:
@@ -210,6 +214,7 @@ async def health(backend: "Backend") -> Health:
         copies=redacted(backend.copies.status()),
         calendar=backend.calendar.status(),
         rates=redacted(backend.rates.status(data_time)),
+        metrics=backend.metrics.status(),
         process=backend.process.status(),
         pool=backend.pool.status(),
         surface=backend.surface.status(),

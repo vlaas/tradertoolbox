@@ -68,6 +68,7 @@ def test_the_package_is_found():
     assert {"bsm", "black76", "escrowed", "forward", "clocks", "rates"} <= names
     assert {"parity", "svi", "ssvi", "surface", "carry"} <= names  # WP-1.1
     assert {"payoff", "margin"} <= names  # WP-1.3
+    assert "tastytrade_replica" in names  # WP-1.4
 
 
 @pytest.mark.parametrize("path", MODULES, ids=lambda p: p.name)
@@ -97,8 +98,11 @@ def test_the_check_catches(source: str):
 
 
 def test_source_headers_name_the_origin():
-    """PRC-03: a module taken from another repository says which one and at which commit."""
-    sources = {"volcalc": "f53be83", "backtester": "0a296d2"}  # backtester: WP-1.2, moves.py
+    """PRC-03: a module taken from another repository says which one and at which commit. ``tt``
+    is no git repository: its replica is named by its version, and the module holds the SHA-256
+    of the source file, which ``test_tastytrade_replica.py`` compares where ``tt`` is there."""
+    # backtester: WP-1.2, moves.py. tt: WP-1.4, tastytrade_replica.py.
+    sources = {"volcalc": "f53be83", "backtester": "0a296d2", "tt": "version 0.1"}
     for path in MODULES:
         head = path.read_text().split('"""')[1]
         if "Source:" in head:
@@ -116,4 +120,5 @@ def test_source_headers_name_the_origin():
         "surface.py",
         "moves.py",  # WP-1.2, from backtester
         "margin.py",  # WP-1.3, from backtester
+        "tastytrade_replica.py",  # WP-1.4, from tt
     }

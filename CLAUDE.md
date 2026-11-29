@@ -38,6 +38,11 @@ holds.
   are configuration.
 - **The owner's other repositories** (`volcalc`, `tt`, `backtester`, `bt_dataset`,
   `streamer`, beside this one) are sources to read and port from. Never change them.
+- **The platform mode is `tt`'s replica as it is.** `s3t.pricing.tastytrade_replica` is a port of
+  `tt/tt_replica.py` under its version: its rules are not derived again, improved or tuned here.
+  It takes the broker's figures only; the application's own IV, surface, forward and settlement
+  instant belong to the market-implied model. A new version of the replica is ported again; the
+  tests marked `captures` say when (they run where `../tt` is there).
 
 ## How to work here
 
@@ -96,7 +101,8 @@ cd backend && uv run python tools/live_day.py --config ../config/s3t.toml
 
 # timings for an idle machine: the calendar, the chains (3 live requests), a recording replayed,
 # the surface fit in the process pool (PRF-05; on the fake broker, no network; with --config
-# it takes [numerics] and [surface] from that file), the chain's flush, and a ticket's grid
+# it takes [numerics] and [surface] from that file), the chain's flush, a ticket's grid, and the
+# replica's simulation
 cd backend && uv run python tools/timings.py calendar
 cd backend && uv run python tools/timings.py chains --config ../config/s3t.toml
 cd backend && uv run python tools/timings.py reader NAME --config ../config/s3t.toml
@@ -107,6 +113,8 @@ cd backend && uv run python tools/timings.py chain
 cd backend && uv run python tools/timings.py chain NAME --config ../config/s3t.toml --speeds 1,10
 # a ticket's P/L grid (PRF-01) and its evaluation, on the fake broker
 cd backend && uv run python tools/timings.py grid
+# the platform replica's simulation in the process pool, and POP: made-up inputs, no broker
+cd backend && uv run python tools/timings.py simulation
 
 # the application's payoff figures at expiry for structures with typed entry prices (the comparison
 # with OptionStrat, docs/acceptance/R1.md): no broker, no market; --markdown gives a table
@@ -119,6 +127,12 @@ cd backend && uv run python tools/expiry_figures.py --json | (cd ../frontend && 
 # record a session into <data_dir>/recordings/NAME (git-ignored); --fake needs no broker
 cd backend && uv run python tools/capture.py NAME --fake --minutes 1 --config ../config/s3t.toml
 
+# record the surface set of some underlyings with wings for every expiration, as a process of its
+# own beside a running backend: its own port and data directory (DIR/recordings/NAME). On the live
+# broker it is a stated check for the owner to run: one more session, some thousand subscriptions,
+# given up above --most-pairs. --fake tries it on the synthetic market (SPY, SPX, AAPL)
+cd backend && uv run python tools/surface_record.py NAME --symbols SPY,AMD --minutes 30 --port N --data-dir DIR --config ../config/s3t.toml
+
 # size of a recording's stream file, zstd against gzip, on the fake broker (keeps nothing)
 cd backend && uv run python tools/recording_size.py
 
@@ -128,6 +142,11 @@ cd backend && uv run python tools/state_backup.py --config ../config/s3t.toml
 
 # live check of the rate download from FRED: a stated check, 6 keyless requests, no broker
 cd backend && uv run python tools/rates_check.py --config ../config/s3t.toml
+
+# freeze the outputs of tt's replica of the platform's POP, P50 and CVaR for made-up inputs: the
+# frozen file pins the port (s3t.pricing.tastytrade_replica). It reads ../tt and writes nothing
+# there. Run it for a new version of the replica, then port the module again
+cd backend && uv run python -B tools/freeze_replica_reference.py --tt ../../tt
 
 # chart prototype (throw-away): see prototypes/chart/README.md
 cd prototypes/chart && npm install --ignore-scripts && npx playwright test

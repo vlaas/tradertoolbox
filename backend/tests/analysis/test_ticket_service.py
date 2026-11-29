@@ -18,7 +18,9 @@ from typing import Any
 import pytest
 from scipy.stats import norm
 
+from s3t.analysis import replica_task
 from s3t.analysis.chain import ExpirationInfo, Row, Side, Window
+from s3t.analysis.probability import Probability
 from s3t.analysis.ticket import (
     Body,
     Evaluation,
@@ -40,7 +42,7 @@ from s3t.broker.interface import BrokerUnavailable, EventType, Greeks
 from s3t.refdata.dividends import DividendSource
 from s3t.store.settings import get_setting
 
-from .conftest import NY, SMALL, SurfaceRig, surfaces
+from .conftest import NY, SMALL, SMALL_SURFACE, InPlace, SurfaceRig, surfaces
 
 pytestmark = pytest.mark.anyio
 
@@ -115,8 +117,10 @@ class TicketRig:
 
 
 @asynccontextmanager
-async def tickets(tmp_path: Path, start: datetime = QUIET_AT) -> AsyncIterator[TicketRig]:
-    async with surfaces(tmp_path, SMALL, start=start) as surface:
+async def tickets(
+    tmp_path: Path, start: datetime = QUIET_AT, *, more: str = SMALL, pool: InPlace | None = None
+) -> AsyncIterator[TicketRig]:
+    async with surfaces(tmp_path, more, start=start, pool=pool) as surface:
         yield TicketRig(surface)
 
 
@@ -903,4 +907,164 @@ async def test_the_greeks_of_a_ticket_against_the_markets_own(tmp_path: Path) ->
         for name in ("gamma", "theta", "vega"):
             assert abs(want[name]) > 10 * slack[name], name
         assert t.gamma < -1.0 and t.vega < -50.0 and t.theta > 10.0
+        view.close()
+
+
+# ------------------------------------------------- WP-1.4, part 1: the platform's numbers
+# The review of 2026-11-28: the replica's simulation walks 100,000 paths by weekdays by legs,
+# and a ticket is evaluated on the event loop at every part of its chain views. The simulation
+# has its own way: the pool, its own cadence, its own time of data.
+
+
+class Held(InPlace):
+    """A pool that runs the surface fits in place and holds a simulation until the test lets
+    it through."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.simulations: list[tuple[Any, ...]] = []
+        self.gate = asyncio.Event()
+        self.gate.set()
+        self.broken: Exception | None = None
+        """Raised in place of a simulation's numbers; the fits go on."""
+
+    async def run(self, fn: Callable[..., Any], /, *args: Any, **kwargs: Any) -> Any:
+        if fn is replica_task.simulate:
+            self.simulations.append(args)
+            await self.gate.wait()
+            if self.broken is not None:
+                raise self.broken
+            return fn(*args, **kwargs)
+        return await super().run(fn, *args, **kwargs)
+
+
+PLATFORM = SMALL_SURFACE + (
+    "[replica]\npaths = 3000\nseed = 11\nrefresh_s = 30.0\nclock_step_s = 300.0\n"
+)
+OPEN_AT = datetime(2026, 11, 20, 15, 0, tzinfo=UTC)  # Friday 10:00 New York: the market moves
+
+
+def platform(found: Evaluation) -> dict[str, Probability]:
+    assert [p.kind for p in found.probabilities] == ["pop", "p50", "cvar"]
+    return {p.kind: p for p in found.probabilities}
+
+
+async def test_the_simulation_runs_in_the_pool_on_its_own_cadence(tmp_path: Path) -> None:
+    pool = Held()
+    async with tickets(tmp_path, OPEN_AT, more=PLATFORM, pool=pool) as rig:
+        service, api = rig.service, rig.surface.api
+        key, (p1, c1) = await rig.near("SPY", 20, -5, 5)
+        body = Body((Leg(-1, key, p1, "put"), Leg(-1, key, c1, "call")))
+        made = await service.create("SPY", body)
+        pool.gate.clear()
+        view = await rig.call(service.open(made.id, simulate=True))
+        assert await rig.call(view.ready())
+
+        # While the simulation is held in the pool, the ticket is evaluated on and on, with POP.
+        await rig.until(view, lambda e: bool(pool.simulations))
+        before = service.status().evaluations
+        waiting = await rig.until(view, lambda e: service.status().evaluations >= before + 3)
+        numbers = platform(waiting)
+        assert numbers["pop"].value is not None and numbers["pop"].at == waiting.at
+        assert numbers["p50"].value is None and numbers["p50"].reason == "not computed yet"
+        assert numbers["cvar"].value is None and len(pool.simulations) == 1
+        assert service.status().simulations_under_way == 1
+
+        # The inputs it was handed are the broker's figures of that moment, as plain values.
+        inputs, rules = pool.simulations[0]
+        assert isinstance(inputs, replica_task.Inputs) and rules.paths == 3000 and rules.seed == 11
+        head = next(f.head for f in view._shown.following if f.head is not None)
+        assert inputs.iv_index == head.iv_index and inputs.now < waiting.at
+        assert all(leg[3] is not None for leg in inputs.legs)
+
+        # Let it through: one message more carries P50 and CVaR with their own, earlier time.
+        pool.gate.set()
+        done = await rig.until(view, lambda e: platform(e)["p50"].value is not None)
+        numbers = platform(done)
+        want = replica_task.simulate(inputs, rules)
+        assert (numbers["p50"].value, numbers["cvar"].value) == (want.p50, want.cvar)
+        assert numbers["p50"].at == inputs.now < done.at  # the time of its own data
+        assert numbers["pop"].at == done.at
+        assert (numbers["p50"].paths, numbers["p50"].seed) == (3000, 11)
+        assert numbers["p50"].iv_at == head.iv_at
+        status = service.status()
+        assert (status.simulations, status.simulations_under_way) == (1, 0)
+        assert status.simulation_ms_last is not None and status.simulated_at == inputs.now
+
+        # Not at every tick: the market moves twice a second, the next run is 30 seconds on.
+        started = api.clock.monotonic()
+        await rig.until(view, lambda e: len(pool.simulations) == 2, seconds=60)
+        waited = api.clock.monotonic() - started
+        assert 20.0 <= waited <= 32.0, waited
+        again, _ = pool.simulations[1]
+        assert again.now > inputs.now and again.spot != inputs.spot  # an input had changed
+
+        # A new revision is simulated at once, and the run of the old one is not shown for it.
+        await rig.until(view, lambda e: platform(e)["p50"].at == again.now)
+        count = len(pool.simulations)
+        edited = Body((Leg(-2, key, p1, "put"), Leg(-2, key, c1, "call")))
+        changed = await service.replace(made.id, made.revision, edited)
+        started = api.clock.monotonic()
+        fresh = await rig.until(
+            view,
+            lambda e: (
+                e.ticket.revision == changed.revision and platform(e)["p50"].value is not None
+            ),
+        )
+        assert api.clock.monotonic() - started < 10.0 and len(pool.simulations) == count + 1
+        assert pool.simulations[-1][0].quantity == 2
+        assert platform(fresh)["p50"].at == pool.simulations[-1][0].now
+        view.close()
+
+
+async def test_nothing_is_simulated_again_while_no_input_changes(tmp_path: Path) -> None:
+    """Outside the session the synthetic market stands still, and after 16:00 New York so does
+    the replica's clock: the numbers stay, and no run is made for them."""
+    pool = Held()
+    async with tickets(tmp_path, more=PLATFORM, pool=pool) as rig:  # Friday 17:00 New York
+        service = rig.service
+        key, (p1,) = await rig.near("SPY", 20, -5)
+        made = await service.create("SPY", Body((Leg(-1, key, p1, "put"),)))
+        view = await rig.call(service.open(made.id, simulate=True))
+        assert await rig.call(view.ready())
+        first = await rig.until(view, lambda e: platform(e)["p50"].value is not None)
+        assert len(pool.simulations) == 1
+        await rig.surface.api.pass_time(150)
+        assert len(pool.simulations) == 1
+        assert platform(view.snapshot())["p50"] == platform(first)["p50"]
+        view.close()
+
+
+async def test_a_ticket_that_no_window_shows_is_not_simulated(tmp_path: Path) -> None:
+    """A save, a grid and a tool's question evaluate a ticket; none of them starts a run."""
+    pool = Held()
+    async with tickets(tmp_path, more=PLATFORM, pool=pool) as rig:
+        service = rig.service
+        key, (p1,) = await rig.near("SPY", 20, -5)
+        made = await service.create("SPY", Body((Leg(-1, key, p1, "put"),)))
+        view = await rig.shown(made.id)  # a hold that is no window's
+        numbers = platform(await rig.valued(view))
+        assert numbers["pop"].value is not None and numbers["p50"].reason == "not computed yet"
+        asked = await rig.call(service.evaluation(made.id))
+        assert platform(asked)["cvar"].reason == "not computed yet"
+        await rig.call(service.save(made.id))
+        await rig.surface.api.pass_time(60)
+        assert pool.simulations == [] and service.status().simulations == 0
+        view.close()
+
+
+async def test_a_failed_simulation_is_counted_and_tried_again(tmp_path: Path) -> None:
+    pool = Held()
+    async with tickets(tmp_path, OPEN_AT, more=PLATFORM, pool=pool) as rig:
+        service = rig.service
+        key, (p1,) = await rig.near("SPY", 20, -5)
+        made = await service.create("SPY", Body((Leg(-1, key, p1, "put"),)))
+        pool.broken = RuntimeError("the pool broke")
+        view = await rig.call(service.open(made.id, simulate=True))
+        assert await rig.call(view.ready())
+        await rig.until(view, lambda e: service.status().simulation_failures >= 1)
+        assert platform(view.snapshot())["p50"].reason == "not computed yet"
+        pool.broken = None
+        await rig.until(view, lambda e: platform(e)["p50"].value is not None, seconds=60)
+        assert service.status().simulations == 1
         view.close()

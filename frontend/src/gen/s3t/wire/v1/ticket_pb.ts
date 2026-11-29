@@ -28,7 +28,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file s3t/wire/v1/ticket.proto.
  */
 export const file_s3t_wire_v1_ticket: GenFile = /*@__PURE__*/
-  fileDesc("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LndpcmUudjEuVGlja2V0VG90YWxzEikKBnBheW9mZhgQIAEoCzIZLnMzdC53aXJlLnYxLlRpY2tldFBheW9mZhIpCgZtYXJnaW4YESABKAsyGS5zM3Qud2lyZS52MS5UaWNrZXRNYXJnaW4SGAoQZXVyb3BlYW5fZm9ybXVsYRgSIAEoCBIMCgRub3RlGBMgAygJEhEKCWVzdGltYXRlZBgUIAEoCEIHCgVfbmFtZUIICgZfbGltaXRCBwoFX3Nwb3QiKwoJU2VsZWN0aW9uEg4KBnN5bWJvbBgBIAEoCRIOCgZ0aWNrZXQYAiABKAkqWAoLVGlja2V0UmlnaHQSHAoYVElDS0VUX1JJR0hUX1VOU1BFQ0lGSUVEEAASFQoRVElDS0VUX1JJR0hUX0NBTEwQARIUChBUSUNLRVRfUklHSFRfUFVUEAIqWAoLVGlja2V0QmFzaXMSHAoYVElDS0VUX0JBU0lTX1VOU1BFQ0lGSUVEEAASFQoRVElDS0VUX0JBU0lTX0NPU1QQARIUChBUSUNLRVRfQkFTSVNfTk9XEAIqlgEKCEl2U291cmNlEhkKFUlWX1NPVVJDRV9VTlNQRUNJRklFRBAAEhEKDUlWX1NPVVJDRV9PV04QARIUChBJVl9TT1VSQ0VfQlJPS0VSEAISFQoRSVZfU09VUkNFX1NVUkZBQ0UQAxISCg5JVl9TT1VSQ0VfTk9ORRAEEhsKF0lWX1NPVVJDRV9TVVJGQUNFX0xPT1NFEAViBnByb3RvMw", [file_s3t_wire_v1_chain]);
+  fileDesc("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CgJpZBgBIAEoCRISCgp1bmRlcmx5aW5nGAIgASgJEhAKCHJldmlzaW9uGAMgASgNEhEKBG5hbWUYBCABKAlIAIgBARIWCg5nZW5lcmF0ZWRfbmFtZRgFIAEoCRIQCghzdHJhdGVneRgGIAEoCRISCgVsaW1pdBgHIAEoAUgBiAEBEicKBWJhc2lzGAggASgOMhguczN0LndpcmUudjEuVGlja2V0QmFzaXMSEgoKY3JlYXRlZF91cxgJIAEoARISCgp1cGRhdGVkX3VzGAogASgBEhQKDGRhdGFfdGltZV91cxgLIAEoARIRCgRzcG90GAwgASgBSAKIAQESEwoLc3BvdF9zb3VyY2UYDSABKAkSIwoDbGVnGA4gAygLMhYuczN0LndpcmUudjEuVGlja2V0TGVnEikKBnRvdGFscxgPIAEoCzIZLnMzdC53aXJlLnYxLlRpY2tldFRvdGFscxIpCgZwYXlvZmYYECABKAsyGS5zM3Qud2lyZS52MS5UaWNrZXRQYXlvZmYSKQoGbWFyZ2luGBEgASgLMhkuczN0LndpcmUudjEuVGlja2V0TWFyZ2luEhgKEGV1cm9wZWFuX2Zvcm11bGEYEiABKAgSDAoEbm90ZRgTIAMoCRIRCgllc3RpbWF0ZWQYFCABKAgSLQoLcHJvYmFiaWxpdHkYFSADKAsyGC5zM3Qud2lyZS52MS5Qcm9iYWJpbGl0eUIHCgVfbmFtZUIICgZfbGltaXRCBwoFX3Nwb3QiKwoJU2VsZWN0aW9uEg4KBnN5bWJvbBgBIAEoCRIOCgZ0aWNrZXQYAiABKAkqWAoLVGlja2V0UmlnaHQSHAoYVElDS0VUX1JJR0hUX1VOU1BFQ0lGSUVEEAASFQoRVElDS0VUX1JJR0hUX0NBTEwQARIUChBUSUNLRVRfUklHSFRfUFVUEAIqWAoLVGlja2V0QmFzaXMSHAoYVElDS0VUX0JBU0lTX1VOU1BFQ0lGSUVEEAASFQoRVElDS0VUX0JBU0lTX0NPU1QQARIUChBUSUNLRVRfQkFTSVNfTk9XEAIqlgEKCEl2U291cmNlEhkKFUlWX1NPVVJDRV9VTlNQRUNJRklFRBAAEhEKDUlWX1NPVVJDRV9PV04QARIUChBJVl9TT1VSQ0VfQlJPS0VSEAISFQoRSVZfU09VUkNFX1NVUkZBQ0UQAxISCg5JVl9TT1VSQ0VfTk9ORRAEEhsKF0lWX1NPVVJDRV9TVVJGQUNFX0xPT1NFEAUqggEKD1Byb2JhYmlsaXR5S2luZBIgChxQUk9CQUJJTElUWV9LSU5EX1VOU1BFQ0lGSUVEEAASGAoUUFJPQkFCSUxJVFlfS0lORF9QT1AQARIYChRQUk9CQUJJTElUWV9LSU5EX1A1MBACEhkKFVBST0JBQklMSVRZX0tJTkRfQ1ZBUhADYgZwcm90bzM", [file_s3t_wire_v1_chain]);
 
 /**
  * @generated from message s3t.wire.v1.TicketLeg
@@ -389,6 +389,109 @@ export const TicketMarginSchema: GenMessage<TicketMargin> = /*@__PURE__*/
   messageDesc(file_s3t_wire_v1_ticket, 3);
 
 /**
+ * One probability or risk number of a ticket, as one model gives it (GEN-06, PRB-01). A ticket
+ * has a list of them and no fixed fields, so that another model is more entries: the replica of
+ * the broker's platform first (PRC-12), the market-implied model and later ones after it. Each
+ * number has the time of its own data: a simulated one is of an earlier moment than the ticket.
+ *
+ * @generated from message s3t.wire.v1.Probability
+ */
+export type Probability = Message<"s3t.wire.v1.Probability"> & {
+  /**
+   * The name of the model, for example `tastytrade_replica`: it says whose rules it follows.
+   *
+   * @generated from field: string model = 1;
+   */
+  model: string;
+
+  /**
+   * @generated from field: string version = 2;
+   */
+  version: string;
+
+  /**
+   * @generated from field: s3t.wire.v1.ProbabilityKind kind = 3;
+   */
+  kind: ProbabilityKind;
+
+  /**
+   * Unset where the number is not shown; `reason` says why (PRB-13).
+   *
+   * @generated from field: optional double value = 4;
+   */
+  value?: number | undefined;
+
+  /**
+   * For people: why there is no value, for example `not computed yet`. Empty when there is one.
+   *
+   * @generated from field: string reason = 5;
+   */
+  reason: string;
+
+  /**
+   * The time of the data the number was computed from.
+   *
+   * @generated from field: double data_time_us = 6;
+   */
+  dataTimeUs: number;
+
+  /**
+   * When the broker computed the IV figures the number rests on; unset where it rests on none
+   * of the broker's, or the broker states no time.
+   *
+   * @generated from field: optional double iv_time_us = 7;
+   */
+  ivTimeUs?: number | undefined;
+
+  /**
+   * An input is an estimate: a leg is valued by the pricing model, or a price stands in.
+   *
+   * @generated from field: bool estimated = 8;
+   */
+  estimated: boolean;
+
+  /**
+   * The model is known to be weak here; a note says why.
+   *
+   * @generated from field: bool unreliable = 9;
+   */
+  unreliable: boolean;
+
+  /**
+   * For people: what is to be said of the inputs and of the number.
+   *
+   * @generated from field: repeated string note = 10;
+   */
+  note: string[];
+
+  /**
+   * For people: what the model assumes, and its measured error where it has one.
+   *
+   * @generated from field: repeated string assumption = 11;
+   */
+  assumption: string[];
+
+  /**
+   * Of a simulated number.
+   *
+   * @generated from field: optional uint32 paths = 12;
+   */
+  paths?: number | undefined;
+
+  /**
+   * @generated from field: optional uint32 seed = 13;
+   */
+  seed?: number | undefined;
+};
+
+/**
+ * Describes the message s3t.wire.v1.Probability.
+ * Use `create(ProbabilitySchema)` to create a new message.
+ */
+export const ProbabilitySchema: GenMessage<Probability> = /*@__PURE__*/
+  messageDesc(file_s3t_wire_v1_ticket, 4);
+
+/**
  * @generated from message s3t.wire.v1.Ticket
  */
 export type Ticket = Message<"s3t.wire.v1.Ticket"> & {
@@ -510,6 +613,14 @@ export type Ticket = Message<"s3t.wire.v1.Ticket"> & {
    * @generated from field: bool estimated = 20;
    */
   estimated: boolean;
+
+  /**
+   * The probability and risk numbers, one entry per number and model; empty when none is
+   * computed. With one model: its POP, P50 and CVaR, in that order.
+   *
+   * @generated from field: repeated s3t.wire.v1.Probability probability = 21;
+   */
+  probability: Probability[];
 };
 
 /**
@@ -517,7 +628,7 @@ export type Ticket = Message<"s3t.wire.v1.Ticket"> & {
  * Use `create(TicketSchema)` to create a new message.
  */
 export const TicketSchema: GenMessage<Ticket> = /*@__PURE__*/
-  messageDesc(file_s3t_wire_v1_ticket, 4);
+  messageDesc(file_s3t_wire_v1_ticket, 5);
 
 /**
  * What the windows follow (API-07). An empty text is none.
@@ -543,7 +654,7 @@ export type Selection = Message<"s3t.wire.v1.Selection"> & {
  * Use `create(SelectionSchema)` to create a new message.
  */
 export const SelectionSchema: GenMessage<Selection> = /*@__PURE__*/
-  messageDesc(file_s3t_wire_v1_ticket, 5);
+  messageDesc(file_s3t_wire_v1_ticket, 6);
 
 /**
  * @generated from enum s3t.wire.v1.TicketRight
@@ -656,4 +767,43 @@ export enum IvSource {
  */
 export const IvSourceSchema: GenEnum<IvSource> = /*@__PURE__*/
   enumDesc(file_s3t_wire_v1_ticket, 2);
+
+/**
+ * Which number a Probability is.
+ *
+ * @generated from enum s3t.wire.v1.ProbabilityKind
+ */
+export enum ProbabilityKind {
+  /**
+   * @generated from enum value: PROBABILITY_KIND_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * The probability of a profit at expiry. Percent.
+   *
+   * @generated from enum value: PROBABILITY_KIND_POP = 1;
+   */
+  POP = 1,
+
+  /**
+   * The probability of reaching half of the profit before expiry. Percent.
+   *
+   * @generated from enum value: PROBABILITY_KIND_P50 = 2;
+   */
+  P50 = 2,
+
+  /**
+   * The mean result of the worst outcomes. Dollars for the whole ticket; a loss is below zero.
+   *
+   * @generated from enum value: PROBABILITY_KIND_CVAR = 3;
+   */
+  CVAR = 3,
+}
+
+/**
+ * Describes the enum s3t.wire.v1.ProbabilityKind.
+ */
+export const ProbabilityKindSchema: GenEnum<ProbabilityKind> = /*@__PURE__*/
+  enumDesc(file_s3t_wire_v1_ticket, 3);
 

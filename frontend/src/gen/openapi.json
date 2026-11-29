@@ -701,6 +701,9 @@
           "market": {
             "$ref": "#/components/schemas/MarketStatus"
           },
+          "metrics": {
+            "$ref": "#/components/schemas/MetricsStatus"
+          },
           "pool": {
             "$ref": "#/components/schemas/PoolStatus"
           },
@@ -752,6 +755,7 @@
           "copies",
           "calendar",
           "rates",
+          "metrics",
           "process",
           "pool",
           "surface",
@@ -963,6 +967,48 @@
           "failures"
         ],
         "title": "MarketStatus",
+        "type": "object"
+      },
+      "MetricsStatus": {
+        "description": "For the health route (SEC-08).",
+        "properties": {
+          "failed": {
+            "title": "Failed",
+            "type": "integer"
+          },
+          "held": {
+            "title": "Held",
+            "type": "integer"
+          },
+          "last_renewed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Renewed At"
+          },
+          "reads_again": {
+            "title": "Reads Again",
+            "type": "integer"
+          },
+          "renewed": {
+            "title": "Renewed",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "held",
+          "reads_again",
+          "renewed",
+          "failed",
+          "last_renewed_at"
+        ],
+        "title": "MetricsStatus",
         "type": "object"
       },
       "PoolStatus": {
@@ -1735,6 +1781,71 @@
           },
           "shown": {
             "title": "Shown",
+            "type": "integer"
+          },
+          "simulated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Simulated At"
+          },
+          "simulation_cpu_ms_last": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Simulation Cpu Ms Last"
+          },
+          "simulation_failures": {
+            "default": 0,
+            "title": "Simulation Failures",
+            "type": "integer"
+          },
+          "simulation_ms_last": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Simulation Ms Last"
+          },
+          "simulation_took_ms_last": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Simulation Took Ms Last"
+          },
+          "simulations": {
+            "default": 0,
+            "title": "Simulations",
+            "type": "integer"
+          },
+          "simulations_dropped": {
+            "default": 0,
+            "title": "Simulations Dropped",
+            "type": "integer"
+          },
+          "simulations_under_way": {
+            "default": 0,
+            "title": "Simulations Under Way",
             "type": "integer"
           },
           "source": {

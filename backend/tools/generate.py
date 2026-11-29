@@ -561,6 +561,24 @@ TICKET_FULL_VALUES: dict[str, Any] = {
         "european_formula": True,
         "note": ["payoff: 1 settled legs are left out", "estimated: 1 leg has no usable mid"],
         "estimated": True,
+        # One number with a value in every field; a real one has a value or a reason.
+        "probability": [
+            {
+                "model": "tastytrade_replica",
+                "version": "0.1",
+                "kind": "PROBABILITY_KIND_CVAR",
+                "value": -2150.5,
+                "reason": "not computed yet",
+                "data_time_us": 1795186795000000.0,
+                "iv_time_us": 1795185900000000.0,
+                "estimated": True,
+                "unreliable": True,
+                "note": ["a leg of the ticket is valued by the pricing model"],
+                "assumption": ["a replica of Tastytrade's platform, version 0.1"],
+                "paths": 100000,
+                "seed": 7,
+            }
+        ],
     },
 }
 FULL_BUT: dict[str, set[str]] = {

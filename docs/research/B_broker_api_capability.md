@@ -629,3 +629,32 @@ counts only; no value was kept. They are typed since WP-1.2 (`s3t.broker.tastytr
   document, SPY's among them.
 - **`dividend-next-date`** was a past date or today in 111 documents, before `dividend-ex-date`
   in 108 of them, and absent in 22. It stays unread.
+
+## Addendum 2026-11-29 (WP-1.4): the IV index and the time of the IV figures in the market metrics
+
+Read from the 173 `market_metrics.json` documents that `tt` holds now (nine symbols, captures
+of 11 to 28 November 2026). Types, counts and times only; no values. No live call was made.
+
+- **`implied-volatility-index`** is in every document, as text, and below 3 in every one: a
+  fraction per year. That settles the doubt of the addendum "WP-1.1" for this key: it is a
+  fraction for every symbol, not only for the one whose document was printed then.
+- **`implied-volatility-updated-at`** is in every document: an instant with `Z` and
+  milliseconds. It is never equal to the document's `updated-at`.
+- **The broker renews its IV figures about every 30 minutes in the regular session.** The 173
+  documents hold 40 distinct stamps. Their minutes of the hour are 16, 17, 19, 23, 24, 25, 26
+  and 28, and 46, 49, 53, 55, 56 and 57: two clusters, half an hour apart. Between successive
+  stamps of one symbol on one day lie 30 minutes (6 times), 60 (2), 90, 120, 210 (2) and 240:
+  30 or a multiple, as far as the captures were apart.
+- **No stamp lies outside the session.** Every one is on a weekday between 11:00 and 16:00 New
+  York, also in the documents captured after the close and at a weekend, which carry a stamp of
+  the session before. No stamp is of the first 90 minutes of a session: whether the broker
+  renews then, the documents do not show.
+- **The entries of `option-expiration-implied-volatilities` have no time of their own** (5,550
+  entries, four keys each). That the document's stamp is theirs too is assumed, not shown.
+- **Not measured:** a renewal seen live; how long after its stamp a new document is served.
+  `tools/surface_record.py` reads the metrics every 5 minutes and records each read with its
+  time, so the recordings of 2026-11-30 will show both.
+
+The application types both keys since WP-1.4 (`MarketMetrics.iv_index`, `iv_updated_at`) and
+reads the metrics of an underlying with an open chain view again by the stamp
+(`s3t.refdata.metrics`; requirements, section 3, "WP-1.4, part 1", item 5).
