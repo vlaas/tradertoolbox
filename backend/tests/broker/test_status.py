@@ -74,3 +74,78 @@ async def test_a_hold_after_429(
 async def test_configured_rate(make_client: MakeClient) -> None:
     status = make_client(rate=1.5, burst=3).rest_status()
     assert (status.rate, status.burst) == (1.5, 3)
+
+
+# ---------------------------------------------------------------------- the neutral state
+#
+# GEN-09 as amended on 2026-11-28 (WP-1.3R, part 2): the interface states the connection as every
+# broker has it. What is Tastytrade's own of its session is the detail, as named text.
+
+
+async def test_the_neutral_state_of_the_connection(
+    client: TastytradeRest, fake: FakeTastytrade, clock: FakeClock
+) -> None:
+    status = client.status()
+    assert (status.state, status.since, status.last_error) == ("ready", None, None)  # never asked
+    assert [(d.name, d.text) for d in status.detail] == [
+        ("Access token", "none yet"),
+        ("Renewals", "0"),
+    ]
+    await client.equity("SPY")
+    answered = clock.wall()
+    status = client.status()
+    assert (status.state, status.since) == ("ready", answered)
+    assert (status.rate, status.burst, status.requests_last_minute) == (2.0, 4, 2)
+    detail = {d.name: d for d in status.detail}
+    assert list(detail) == [
+        "Access token",
+        "Token expires",
+        "Token renews from",
+        "Last renewal",
+        "Renewals",
+    ]
+    assert (detail["Access token"].text, detail["Renewals"].text) == ("valid", "1")
+    # An instant is no text: the app shows it in the zone its user chose.
+    assert detail["Token renews from"].at == answered + timedelta(seconds=840)
+    assert detail["Token renews from"].text == "" and detail["Access token"].at is None
+
+    # A token call that fails for another reason than the grant is tried again, and says so.
+    clock.advance(900)
+    fake.fail(5, status=408)
+    with pytest.raises(Exception, match="HTTP 408"):
+        await client.equity("SPY")
+    failed = clock.wall()
+    status = client.status()
+    assert status.state == "retrying" and status.since is not None and status.since <= failed
+    assert status.last_error is not None and "HTTP 408" in status.last_error
+    assert status.last_error_at == failed
+    since = status.since
+    clock.advance(31)
+    await client.equity("SPY")
+    status = client.status()
+    assert (status.state, status.last_error, status.last_error_at) == ("ready", None, None)
+    assert status.since is not None and status.since == clock.wall() and status.since > since
+
+
+async def test_a_refused_grant_is_the_refused_state(
+    client: TastytradeRest, fake: FakeTastytrade, clock: FakeClock
+) -> None:
+    fake.refuse_renewal()
+    with pytest.raises(Exception, match="refused"):
+        await client.equity("SPY")
+    status = client.status()
+    assert (status.state, status.since, status.last_error_at) == ("refused",) + (clock.wall(),) * 2
+    assert status.last_error is not None and status.last_error == client.rest_status().refusal
+    assert {d.name: d.text for d in status.detail}["Access token"] == "refused"
+
+
+async def test_a_hold_is_the_use_of_the_limit_and_no_state(
+    client: TastytradeRest, fake: FakeTastytrade, clock: FakeClock
+) -> None:
+    await client.equity("SPY")
+    fake.throttle(1, retry_after=600)  # longer than the client waits: fails, holds
+    with pytest.raises(RateLimited):
+        await client.equity("SPY")
+    status = client.status()
+    assert status.state == "ready" and status.rate_limited == 1
+    assert status.held_until == clock.wall() + timedelta(seconds=600)

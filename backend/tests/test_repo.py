@@ -236,3 +236,77 @@ def test_one_implementation_of_the_numerics() -> None:
         if package in ("api", "system", "mcp"):
             assert "numpy" not in _imports(path), path.name
             assert not _inside(_modules(path), "s3t.pricing"), path.name
+
+
+# ---------------------------------------------------------------------- a neutral broker interface
+#
+# GEN-09 as amended on 2026-11-28 (the review; WP-1.3R, part 2): the interface, the wire and the
+# screens name what the application needs, not how Tastytrade provides it.
+
+
+def test_only_the_composition_and_the_fake_import_the_broker_module() -> None:
+    """The fake broker is the live client on fake transports, and the composition chooses the
+    broker. Nothing else knows the module of one broker."""
+    src = REPO / "backend" / "src" / "s3t"
+    inside = (src / "broker" / "tastytrade", src / "broker" / "fake", src / "system" / "backend.py")
+    names_it = re.compile(r"^\s*(from|import)\s+s3t\.broker\.tastytrade\b", re.MULTILINE)
+    leaks = sorted(
+        str(path.relative_to(src))
+        for path in src.rglob("*.py")
+        if not any(path == place or path.is_relative_to(place) for place in inside)
+        if names_it.search(path.read_text(encoding="utf-8"))
+    )
+    assert leaks == []
+
+
+def test_the_broker_interface_has_no_session_mechanics() -> None:
+    """The streaming token is how Tastytrade opens its stream, and the life of an OAuth token is
+    how it authenticates. Neither is something the application asks of a broker."""
+    from s3t.broker import interface
+
+    asked = {name for name in vars(interface.Broker) if not name.startswith("_")}
+    assert "status" in asked and not {"quote_token", "rest_status"} & asked
+    assert not any("token" in name.lower() for name in asked)
+    for name in ("QuoteToken", "RestStatus", "AuthState"):
+        assert not hasattr(interface, name), name
+    fields = set(interface.BrokerStatus.__dataclass_fields__)
+    assert fields == {
+        "state",
+        "since",
+        "last_error",
+        "last_error_at",
+        "rate",
+        "burst",
+        "requests_last_minute",
+        "held_until",
+        "rate_limited",
+        "detail",
+    }
+
+
+def test_the_status_on_the_wire_names_no_token_and_no_grant() -> None:
+    """The broker's own detail travels as named text that the app shows without knowing it."""
+    from s3t.wire.v1 import status_pb2
+
+    names: list[str] = []
+    for message in status_pb2.DESCRIPTOR.message_types_by_name.values():
+        names.append(message.name)
+        names += [field.name for field in message.fields]
+    for enum in status_pb2.DESCRIPTOR.enum_types_by_name.values():
+        names.append(enum.name)
+        names += [value.name for value in enum.values]
+    own = re.compile(r"token|auth|oauth|renew|refusal|dxlink|tastytrade", re.IGNORECASE)
+    assert [name for name in names if own.search(name)] == []
+    broker = status_pb2.DESCRIPTOR.message_types_by_name["BrokerState"]
+    assert [f.name for f in broker.fields] == [
+        "state",
+        "since_us",
+        "last_error",
+        "last_error_at_us",
+        "rate",
+        "burst",
+        "requests_last_minute",
+        "held_until_us",
+        "rate_limited",
+        "detail",
+    ]

@@ -18,7 +18,7 @@ from s3t import __version__
 from s3t.analysis.chain import ChainStatus
 from s3t.analysis.surface import SurfaceStatus
 from s3t.analysis.tickets import TicketStatus
-from s3t.broker.interface import DataSource, RestStatus, StreamStatus
+from s3t.broker.interface import BrokerStatus, DataSource, StreamStatus
 from s3t.market.state import MarketStatus
 from s3t.refdata.calendar import CalendarStatus
 from s3t.refdata.rates import RatesStatus
@@ -95,7 +95,9 @@ class Health(BaseModel):
     source: SourceReport
     account: str | None
     """The nickname of the account (GEN-03)."""
-    rest: RestStatus
+    broker: BrokerStatus
+    """The broker's connection for requests: a neutral state, and the broker's own detail as
+    named text (GEN-09). Until 2026-11-28 this was `rest`, the state of Tastytrade's token."""
     stream: StreamStatus
     subscriptions: SubscriptionsReport
     market: MarketStatus
@@ -123,6 +125,11 @@ def redacted[T](record: T) -> T:
         if isinstance(value, str):
             texts[field.name] = redact(value)
     return replace(record, **texts)  # type: ignore[type-var]
+
+
+def broker_report(status: BrokerStatus) -> BrokerStatus:
+    """The status with its texts redacted, those of the broker's own detail too."""
+    return replace(redacted(status), detail=tuple(redacted(d) for d in status.detail))
 
 
 def stream_report(status: StreamStatus) -> StreamStatus:
@@ -190,7 +197,7 @@ async def health(backend: "Backend") -> Health:
         data_time=data_time,
         source=source_report(backend.broker.source()),
         account=backend.config.broker.account_nickname,
-        rest=redacted(backend.broker.rest_status()),
+        broker=broker_report(backend.broker.status()),
         stream=stream_report(feed.stream),
         subscriptions=subscriptions_report(
             feed,

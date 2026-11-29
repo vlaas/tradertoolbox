@@ -203,7 +203,8 @@ class Day:
         iv = self.iv.samples.take() if self.iv else None
         ticks, self.ticks = self.ticks, []
         doc = (await health(self.backend)).model_dump(mode="json")
-        stream, use, market, rest = doc["stream"], doc["subscriptions"], doc["market"], doc["rest"]
+        stream, use, market = doc["stream"], doc["subscriptions"], doc["market"]
+        broker = doc["broker"]
         self.write(
             "minute",
             load=[round(x, 2) for x in os.getloadavg()],
@@ -252,9 +253,15 @@ class Day:
                 )
             },
             market={k: market[k] for k in ("lost", "flushes", "failures", "values", "aside")},
-            rest={
-                k: rest[k]
-                for k in ("auth", "requests_last_minute", "rate_limited", "renewals", "last_error")
+            # The broker's connection as the interface states it, with the broker's own detail
+            # as it names it. A file written before 2026-11-29 has `rest` here: the state of
+            # Tastytrade's access token, which the health record held then.
+            broker={
+                **{
+                    k: broker[k]
+                    for k in ("state", "requests_last_minute", "rate_limited", "last_error")
+                },
+                "detail": {d["name"]: d["text"] for d in broker["detail"] if d["text"]},
             },
             copies=doc["copies"],
             process=doc["process"],
@@ -485,7 +492,8 @@ def print_summary(path: Path, start: str, end: str) -> int:
     print(
         f"market at the end: {last['market']['lost']} lost, {last['market']['failures']} failures"
     )
-    print(f"rest at the end: {last['rest']}")
+    # A file of an older run has `rest`, a newer one `broker` (2026-11-29).
+    print(f"broker at the end: {last.get('broker', last.get('rest'))}")
     print(
         f"reader lost: {sum(m['reader_lost'] for m in minutes)}; IV failed: "
         f"{sum(m['iv_failed'] for m in minutes)} of {sum(sum(m['iv_counts']) for m in minutes)}"

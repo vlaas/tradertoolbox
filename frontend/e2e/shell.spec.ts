@@ -28,10 +28,14 @@ test('the login screen, then the status screen with its marks, and no page scrol
   await expect(page.getByTestId('status-stream')).toHaveText(/^Stream ok · 0\.5 s( · gap \d+ s)?$/)
   await expect(page.getByTestId('status-stream')).toHaveAttribute('title', /quotes every 0.5 s/)
   await expect(page.getByTestId('status-subscriptions')).toHaveText(/^Subs \d+\/[\d,]+$/)
-  await expect(page.getByTestId('status-rest')).toHaveText(
-    /^REST \d+\/min ≤2\/s · token renews \d\d:\d\d$/,
+  await expect(page.getByTestId('status-broker')).toHaveText(/^Broker \d+\/min ≤2\/s$/)
+  await expect(page.getByTestId('status-broker')).toHaveAttribute(
+    'title',
+    /2\.0 a second, 4 at once\. Access token: valid; .*Token renews from: \d\d:\d\d:\d\d ET/,
   )
-  await expect(page.getByTestId('status-rest')).toHaveAttribute('title', /2\.0 a second, 4 at once/)
+  // The status screen shows the neutral state, and the broker's own detail as it names it.
+  await expect(page.getByTestId('broker-state')).toHaveText('ready')
+  await expect(page.getByTestId('broker-detail')).toContainText('Access token')
   await expect(page.getByTestId('connection-lost')).toHaveCount(0)
   await expect(page.getByTestId('rates-source')).toHaveText('the flat rate, 4.00%')
   await expect(page.getByTestId('calendar-source')).toContainText('exchange-calendars')

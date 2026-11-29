@@ -34,18 +34,18 @@ import asyncio
 import json
 import math
 from collections.abc import Collection, Iterator, Sequence
-from datetime import date, datetime, timedelta
+from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
 from backports import zstd
-from pydantic import SecretStr
 
 from s3t.broker.instruments import Future, OptionChain, OptionContract, Security
 from s3t.broker.interface import (
     FIELDS,
     BrokerError,
     BrokerProtocolError,
+    BrokerStatus,
     CandlePeriod,
     DataSource,
     EventBatch,
@@ -53,8 +53,6 @@ from s3t.broker.interface import (
     Gap,
     MarketMetrics,
     NotFound,
-    QuoteToken,
-    RestStatus,
     StreamItem,
     StreamNotice,
     StreamPhase,
@@ -72,6 +70,7 @@ from s3t.broker.recording import (
     REST,
     STREAM,
     ColumnKind,
+    OldDecoders,
     decode_result,
 )
 from s3t.instants import from_micros
@@ -296,6 +295,7 @@ class ReplayBroker:
         speed: float | None = 1.0,
         sleep: Sleep = asyncio.sleep,
         paused: bool = False,
+        old: OldDecoders | None = None,
     ) -> None:
         if speed is not None and speed <= 0:
             raise ValueError("speed must be positive, or None for no waiting")
@@ -317,6 +317,8 @@ class ReplayBroker:
                 + " and ".join(str(v) for v in READS)
             )
         self._format: int = meta["format"]
+        self._old = old
+        """The decoders of what an old format stored as its broker's own documents."""
         self.meta: dict[str, Any] = meta
         self.started_at = datetime.fromisoformat(meta["started_at"])
         self.position = self.started_at
@@ -343,11 +345,7 @@ class ReplayBroker:
         line = self._rest.get((call, json.dumps(list(args))))
         if line is None or "result" not in line:
             raise NotFound(f"{call}: not in the recording {self.directory.name}", status=404)
-        return decode_result(call, line["result"], self._format)
-
-    async def quote_token(self) -> QuoteToken:
-        at = self.data_time()
-        return QuoteToken("replay:", SecretStr("replay"), "replay", at, at + timedelta(days=1))
+        return decode_result(call, line["result"], self._format, self._old)
 
     async def equity(self, symbol: str) -> Security:
         return self._read("equity", symbol)
@@ -377,20 +375,19 @@ class ReplayBroker:
             held: dict[str, MarketMetrics] = {}
             for (call, _), line in self._rest.items():
                 if call == "market_metrics" and "result" in line:
-                    for metrics in decode_result(call, line["result"], self._format):
+                    for metrics in decode_result(call, line["result"], self._format, self._old):
                         held.setdefault(metrics.symbol, metrics)
             if not held:
                 raise
             return [held[s] for s in symbols if s in held]
 
-    def rest_status(self) -> RestStatus:
-        return RestStatus(
-            auth="none",
-            token_expires_at=None,
-            renews_from=None,
-            last_renewal_at=None,
-            renewals=0,
-            refusal=None,
+    def status(self) -> BrokerStatus:
+        """A recording answers every read it holds: ready, with no limit in use."""
+        return BrokerStatus(
+            state="ready",
+            since=None,
+            last_error=None,
+            last_error_at=None,
             rate=0.0,
             burst=0,
             requests_last_minute=0,

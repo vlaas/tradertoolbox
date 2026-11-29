@@ -23,7 +23,7 @@ import ticketFixture from '../../proto/fixtures/ticket.json'
 import ticketSubscribeFixture from '../../proto/fixtures/ticket_subscribe.json'
 import { GreeksSource } from './gen/s3t/wire/v1/chain_pb'
 import { ClientMessageSchema, NoteKind, ServerMessageSchema } from './gen/s3t/wire/v1/channel_pb'
-import { AuthState, DemandClass, SourceKind, StreamPhase } from './gen/s3t/wire/v1/status_pb'
+import { BrokerPhase, DemandClass, SourceKind, StreamPhase } from './gen/s3t/wire/v1/status_pb'
 import { IvSource, TicketBasis, TicketRight } from './gen/s3t/wire/v1/ticket_pb'
 import { cell, rowCount } from './lib/columns'
 
@@ -178,13 +178,29 @@ const status: MessageInitShape<typeof ServerMessageSchema> = {
         resubscribing: true,
         lastGap: { sinceUs: 1, untilUs: 2, reason: 'lost' },
         aggregationPeriod: 0.5,
+        loopErrors: 1,
       },
       subscriptions: {
         granted: 3,
         budget: 10000,
+        refusedMessages: 2,
         classes: [{ demandClass: DemandClass.VIEWS, wanted: 4, granted: 3, counted: 3 }],
       },
-      rest: { auth: AuthState.VALID, rate: 2, burst: 4, heldUntilUs: 0 },
+      broker: {
+        state: BrokerPhase.RETRYING,
+        sinceUs: 1795186700000000,
+        lastError: 'the token call failed (HTTP 503)',
+        lastErrorAtUs: 1795186790000000,
+        rate: 2,
+        burst: 4,
+        requestsLastMinute: 3,
+        heldUntilUs: 0,
+        rateLimited: 1,
+        detail: [
+          { name: 'Access token', text: 'valid' },
+          { name: 'Token renews from', atUs: 1795187640000000 },
+        ],
+      },
     },
   },
 }
@@ -361,7 +377,11 @@ describe('the messages of the connection', () => {
     const message = fromBinary(ServerMessageSchema, bytes(statusFixture.binary_hex))
     if (message.body.case !== 'status') throw new Error('not a status')
     expect(message.body.value.liveSinceUs).toBeUndefined()
-    expect(message.body.value.rest?.heldUntilUs).toBe(0)
+    expect(message.body.value.broker?.heldUntilUs).toBe(0)
+    // The broker's own detail: a fact without an instant, and one without a text.
+    const [token, renews] = message.body.value.broker?.detail ?? []
+    expect([token?.text, token?.atUs]).toEqual(['valid', undefined])
+    expect([renews?.text, renews?.atUs]).toEqual(['', 1795187640000000])
     expect(message.body.value.stream?.lastDataAtUs).toBeUndefined()
   })
 

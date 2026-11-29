@@ -45,6 +45,7 @@ from s3t.broker.interface import Broker
 from s3t.broker.limits import Clock, Sleep
 from s3t.broker.replay import ReplayBroker
 from s3t.broker.tastytrade.broker import from_config
+from s3t.broker.tastytrade.metrics import RECORDING_DECODERS
 from s3t.config import Config
 from s3t.market.registry import Instruments
 from s3t.market.state import MarketState
@@ -120,7 +121,13 @@ async def make_broker(config: Config, clocks: Time) -> tuple[Broker, ExchangeCal
     chosen = config.broker
     if chosen.source == "replay":
         assert chosen.recording is not None  # the configuration requires it
-        replay = ReplayBroker(config.paths.recordings_dir / chosen.recording, sleep=clocks.sleep)
+        # A recording of an old format holds the documents of the broker that made it. Every
+        # recording so far is Tastytrade's, of the live broker or of the fake.
+        replay = ReplayBroker(
+            config.paths.recordings_dir / chosen.recording,
+            sleep=clocks.sleep,
+            old=RECORDING_DECODERS,
+        )
         return replay, await _calendar(config, replay.data_time())
     if chosen.source == "fake":
         start = chosen.fake_start

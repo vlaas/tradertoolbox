@@ -37,6 +37,7 @@ from s3t.broker.interface import (
 )
 from s3t.broker.recording import META, REST, STREAM, RecordingBroker, RecordingWriter
 from s3t.broker.replay import ReplayBroker, read_lines
+from s3t.broker.tastytrade.metrics import RECORDING_DECODERS
 
 from .conftest import ASOF
 
@@ -183,7 +184,10 @@ async def test_replay_gives_what_was_seen(recorded: Recorded) -> None:
     for missing in (broker.equity("NOSUCH"), broker.equity("AAPL"), broker.future("/ESZ6")):
         with pytest.raises(NotFound, match="not in the recording"):
             await missing
-    assert (await broker.quote_token()).token.get_secret_value() == "replay"
+    # A recording has no session to open: the interface asks no broker for a streaming token.
+    assert not hasattr(broker, "quote_token")
+    status = broker.status()
+    assert (status.state, status.since, status.detail) == ("ready", None, ())
 
     wanted = [s for s in SUBS if s != SUBS[2]]  # without the SPX trades
     items: list[StreamItem] = []
@@ -306,10 +310,17 @@ async def test_a_recording_of_version_2_is_still_read(recorded: Recorded, tmp_pa
         lines.append(json.dumps(line))
     (old / REST).write_text("\n".join(lines) + "\n")
     assert "dividend-ex-date" in (old / REST).read_text()
-    broker = ReplayBroker(old, paused=True)
+    # Format 2 stored the metrics as its broker's documents. The replay parses them with the
+    # decoder it is handed (the composition's part), and says so when it has none.
+    broker = ReplayBroker(old, paused=True, old=RECORDING_DECODERS)
     assert await broker.market_metrics(["SPY", "SPX"]) == docs["metrics"]
     assert await broker.option_chain("AAPL") == docs["chain"]
     await broker.aclose()
+    bare = ReplayBroker(old, paused=True)
+    assert await bare.option_chain("AAPL") == docs["chain"]  # a record already in format 2
+    with pytest.raises(BrokerProtocolError, match="format 2 holds its broker's own documents"):
+        await bare.market_metrics(["SPY", "SPX"])
+    await bare.aclose()
 
 
 async def test_a_recording_that_cannot_be_read(tmp_path: Path) -> None:

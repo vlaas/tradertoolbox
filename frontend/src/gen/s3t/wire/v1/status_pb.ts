@@ -15,7 +15,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file s3t/wire/v1/status.proto.
  */
 export const file_s3t_wire_v1_status: GenFile = /*@__PURE__*/
-  fileDesc("ChhzM3Qvd2lyZS92MS9zdGF0dXMucHJvdG8SC3MzdC53aXJlLnYxIoUCCgZTdGF0dXMSIwoGc291cmNlGAEgASgLMhMuczN0LndpcmUudjEuU291cmNlEhQKDGRhdGFfdGltZV91cxgCIAEoARIPCgdhY2NvdW50GAMgASgJEigKBnN0cmVhbRgEIAEoCzIYLnMzdC53aXJlLnYxLlN0cmVhbVN0YXRlEjEKDXN1YnNjcmlwdGlvbnMYBSABKAsyGi5zM3Qud2lyZS52MS5TdWJzY3JpcHRpb25zEiQKBHJlc3QYBiABKAsyFi5zM3Qud2lyZS52MS5SZXN0U3RhdGUSGgoNbGl2ZV9zaW5jZV91cxgHIAEoAUgAiAEBQhAKDl9saXZlX3NpbmNlX3VzIlIKBlNvdXJjZRIlCgRraW5kGAEgASgOMhcuczN0LndpcmUudjEuU291cmNlS2luZBIMCgRtYXJrGAIgASgJEhMKC3JlY29yZGVkX29uGAMgASgJIvYCCgtTdHJlYW1TdGF0ZRInCgVwaGFzZRgBIAEoDjIYLnMzdC53aXJlLnYxLlN0cmVhbVBoYXNlEhUKCHNpbmNlX3VzGAIgASgBSACIAQESDgoGcmVhc29uGAMgASgJEhwKD2Nvbm5lY3RlZF9hdF91cxgEIAEoAUgBiAEBEhwKD2xhc3RfZGF0YV9hdF91cxgFIAEoAUgCiAEBEhIKCnJlY29ubmVjdHMYBiABKA0SDgoGc3RhbGxzGAcgASgNEhUKDXJlc3Vic2NyaWJpbmcYCCABKAgSIgoIbGFzdF9nYXAYCSABKAsyEC5zM3Qud2lyZS52MS5HYXASHwoSYWdncmVnYXRpb25fcGVyaW9kGAogASgBSAOIAQESDwoHc3RhbGxlZBgLIAEoCEILCglfc2luY2VfdXNCEgoQX2Nvbm5lY3RlZF9hdF91c0ISChBfbGFzdF9kYXRhX2F0X3VzQhUKE19hZ2dyZWdhdGlvbl9wZXJpb2QiOQoDR2FwEhAKCHNpbmNlX3VzGAEgASgBEhAKCHVudGlsX3VzGAIgASgBEg4KBnJlYXNvbhgDIAEoCSJsCghDbGFzc1VzZRIuCgxkZW1hbmRfY2xhc3MYASABKA4yGC5zM3Qud2lyZS52MS5EZW1hbmRDbGFzcxIOCgZ3YW50ZWQYAiABKA0SDwoHZ3JhbnRlZBgDIAEoDRIPCgdjb3VudGVkGAQgASgNIvYBCg1TdWJzY3JpcHRpb25zEg8KB2dyYW50ZWQYASABKA0SDgoGYnVkZ2V0GAIgASgNEg8KB2NhbmRsZXMYAyABKA0SFQoNY2FuZGxlX2J1ZGdldBgEIAEoDRIMCgRzZW50GAUgASgNEg8KB3BlbmRpbmcYBiABKA0SGwoTY2hhbmdlc19sYXN0X21pbnV0ZRgHIAEoDRIVCg1jaGFuZ2VfYnVkZ2V0GAggASgNEhMKC3JhdGVfZXJyb3JzGAkgASgNEgwKBGxvc3QYCiABKA0SJgoHY2xhc3NlcxgLIAMoCzIVLnMzdC53aXJlLnYxLkNsYXNzVXNlIvUCCglSZXN0U3RhdGUSJAoEYXV0aBgBIAEoDjIWLnMzdC53aXJlLnYxLkF1dGhTdGF0ZRIgChN0b2tlbl9leHBpcmVzX2F0X3VzGAIgASgBSACIAQESGwoOcmVuZXdzX2Zyb21fdXMYAyABKAFIAYgBARIfChJsYXN0X3JlbmV3YWxfYXRfdXMYBCABKAFIAogBARIQCghyZW5ld2FscxgFIAEoDRIPCgdyZWZ1c2FsGAYgASgJEgwKBHJhdGUYByABKAESDQoFYnVyc3QYCCABKA0SHAoUcmVxdWVzdHNfbGFzdF9taW51dGUYCSABKA0SGgoNaGVsZF91bnRpbF91cxgKIAEoAUgDiAEBEhQKDHJhdGVfbGltaXRlZBgLIAEoDUIWChRfdG9rZW5fZXhwaXJlc19hdF91c0IRCg9fcmVuZXdzX2Zyb21fdXNCFQoTX2xhc3RfcmVuZXdhbF9hdF91c0IQCg5faGVsZF91bnRpbF91cyptCgpTb3VyY2VLaW5kEhsKF1NPVVJDRV9LSU5EX1VOU1BFQ0lGSUVEEAASFAoQU09VUkNFX0tJTkRfTElWRRABEhQKEFNPVVJDRV9LSU5EX0ZBS0UQAhIWChJTT1VSQ0VfS0lORF9SRVBMQVkQAyrNAQoLU3RyZWFtUGhhc2USHAoYU1RSRUFNX1BIQVNFX1VOU1BFQ0lGSUVEEAASFQoRU1RSRUFNX1BIQVNFX0lETEUQARIbChdTVFJFQU1fUEhBU0VfQ09OTkVDVElORxACEhoKFlNUUkVBTV9QSEFTRV9DT05ORUNURUQQAxIYChRTVFJFQU1fUEhBU0VfU1RBTExFRBAEEh0KGVNUUkVBTV9QSEFTRV9ESVNDT05ORUNURUQQBRIXChNTVFJFQU1fUEhBU0VfQ0xPU0VEEAYqlwEKC0RlbWFuZENsYXNzEhwKGERFTUFORF9DTEFTU19VTlNQRUNJRklFRBAAEhkKFURFTUFORF9DTEFTU19SRUNPUkRFUhABEhoKFkRFTUFORF9DTEFTU19QT1NJVElPTlMQAhIWChJERU1BTkRfQ0xBU1NfVklFV1MQAxIbChdERU1BTkRfQ0xBU1NfQkFDS0dST1VORBAEKq4BCglBdXRoU3RhdGUSGgoWQVVUSF9TVEFURV9VTlNQRUNJRklFRBAAEhMKD0FVVEhfU1RBVEVfTk9ORRABEhQKEEFVVEhfU1RBVEVfVkFMSUQQAhISCg5BVVRIX1NUQVRFX0RVRRADEhUKEUFVVEhfU1RBVEVfTEFQU0VEEAQSFwoTQVVUSF9TVEFURV9SRU5FV0lORxAFEhYKEkFVVEhfU1RBVEVfUkVGVVNFRBAGYgZwcm90bzM");
+  fileDesc("ChhzM3Qvd2lyZS92MS9zdGF0dXMucHJvdG8SC3MzdC53aXJlLnYxIo8CCgZTdGF0dXMSIwoGc291cmNlGAEgASgLMhMuczN0LndpcmUudjEuU291cmNlEhQKDGRhdGFfdGltZV91cxgCIAEoARIPCgdhY2NvdW50GAMgASgJEigKBnN0cmVhbRgEIAEoCzIYLnMzdC53aXJlLnYxLlN0cmVhbVN0YXRlEjEKDXN1YnNjcmlwdGlvbnMYBSABKAsyGi5zM3Qud2lyZS52MS5TdWJzY3JpcHRpb25zEhoKDWxpdmVfc2luY2VfdXMYByABKAFIAIgBARIoCgZicm9rZXIYCCABKAsyGC5zM3Qud2lyZS52MS5Ccm9rZXJTdGF0ZUIQCg5fbGl2ZV9zaW5jZV91c0oECAYQByJSCgZTb3VyY2USJQoEa2luZBgBIAEoDjIXLnMzdC53aXJlLnYxLlNvdXJjZUtpbmQSDAoEbWFyaxgCIAEoCRITCgtyZWNvcmRlZF9vbhgDIAEoCSKLAwoLU3RyZWFtU3RhdGUSJwoFcGhhc2UYASABKA4yGC5zM3Qud2lyZS52MS5TdHJlYW1QaGFzZRIVCghzaW5jZV91cxgCIAEoAUgAiAEBEg4KBnJlYXNvbhgDIAEoCRIcCg9jb25uZWN0ZWRfYXRfdXMYBCABKAFIAYgBARIcCg9sYXN0X2RhdGFfYXRfdXMYBSABKAFIAogBARISCgpyZWNvbm5lY3RzGAYgASgNEg4KBnN0YWxscxgHIAEoDRIVCg1yZXN1YnNjcmliaW5nGAggASgIEiIKCGxhc3RfZ2FwGAkgASgLMhAuczN0LndpcmUudjEuR2FwEh8KEmFnZ3JlZ2F0aW9uX3BlcmlvZBgKIAEoAUgDiAEBEg8KB3N0YWxsZWQYCyABKAgSEwoLbG9vcF9lcnJvcnMYDCABKA1CCwoJX3NpbmNlX3VzQhIKEF9jb25uZWN0ZWRfYXRfdXNCEgoQX2xhc3RfZGF0YV9hdF91c0IVChNfYWdncmVnYXRpb25fcGVyaW9kIjkKA0dhcBIQCghzaW5jZV91cxgBIAEoARIQCgh1bnRpbF91cxgCIAEoARIOCgZyZWFzb24YAyABKAkibAoIQ2xhc3NVc2USLgoMZGVtYW5kX2NsYXNzGAEgASgOMhguczN0LndpcmUudjEuRGVtYW5kQ2xhc3MSDgoGd2FudGVkGAIgASgNEg8KB2dyYW50ZWQYAyABKA0SDwoHY291bnRlZBgEIAEoDSKQAgoNU3Vic2NyaXB0aW9ucxIPCgdncmFudGVkGAEgASgNEg4KBmJ1ZGdldBgCIAEoDRIPCgdjYW5kbGVzGAMgASgNEhUKDWNhbmRsZV9idWRnZXQYBCABKA0SDAoEc2VudBgFIAEoDRIPCgdwZW5kaW5nGAYgASgNEhsKE2NoYW5nZXNfbGFzdF9taW51dGUYByABKA0SFQoNY2hhbmdlX2J1ZGdldBgIIAEoDRITCgtyYXRlX2Vycm9ycxgJIAEoDRIMCgRsb3N0GAogASgNEiYKB2NsYXNzZXMYCyADKAsyFS5zM3Qud2lyZS52MS5DbGFzc1VzZRIYChByZWZ1c2VkX21lc3NhZ2VzGAwgASgNIkgKDEJyb2tlckRldGFpbBIMCgRuYW1lGAEgASgJEgwKBHRleHQYAiABKAkSEgoFYXRfdXMYAyABKAFIAIgBAUIICgZfYXRfdXMizAIKC0Jyb2tlclN0YXRlEicKBXN0YXRlGAEgASgOMhguczN0LndpcmUudjEuQnJva2VyUGhhc2USFQoIc2luY2VfdXMYAiABKAFIAIgBARISCgpsYXN0X2Vycm9yGAMgASgJEh0KEGxhc3RfZXJyb3JfYXRfdXMYBCABKAFIAYgBARIMCgRyYXRlGAUgASgBEg0KBWJ1cnN0GAYgASgNEhwKFHJlcXVlc3RzX2xhc3RfbWludXRlGAcgASgNEhoKDWhlbGRfdW50aWxfdXMYCCABKAFIAogBARIUCgxyYXRlX2xpbWl0ZWQYCSABKA0SKQoGZGV0YWlsGAogAygLMhkuczN0LndpcmUudjEuQnJva2VyRGV0YWlsQgsKCV9zaW5jZV91c0ITChFfbGFzdF9lcnJvcl9hdF91c0IQCg5faGVsZF91bnRpbF91cyptCgpTb3VyY2VLaW5kEhsKF1NPVVJDRV9LSU5EX1VOU1BFQ0lGSUVEEAASFAoQU09VUkNFX0tJTkRfTElWRRABEhQKEFNPVVJDRV9LSU5EX0ZBS0UQAhIWChJTT1VSQ0VfS0lORF9SRVBMQVkQAyrNAQoLU3RyZWFtUGhhc2USHAoYU1RSRUFNX1BIQVNFX1VOU1BFQ0lGSUVEEAASFQoRU1RSRUFNX1BIQVNFX0lETEUQARIbChdTVFJFQU1fUEhBU0VfQ09OTkVDVElORxACEhoKFlNUUkVBTV9QSEFTRV9DT05ORUNURUQQAxIYChRTVFJFQU1fUEhBU0VfU1RBTExFRBAEEh0KGVNUUkVBTV9QSEFTRV9ESVNDT05ORUNURUQQBRIXChNTVFJFQU1fUEhBU0VfQ0xPU0VEEAYqlwEKC0RlbWFuZENsYXNzEhwKGERFTUFORF9DTEFTU19VTlNQRUNJRklFRBAAEhkKFURFTUFORF9DTEFTU19SRUNPUkRFUhABEhoKFkRFTUFORF9DTEFTU19QT1NJVElPTlMQAhIWChJERU1BTkRfQ0xBU1NfVklFV1MQAxIbChdERU1BTkRfQ0xBU1NfQkFDS0dST1VORBAEKngKC0Jyb2tlclBoYXNlEhwKGEJST0tFUl9QSEFTRV9VTlNQRUNJRklFRBAAEhYKEkJST0tFUl9QSEFTRV9SRUFEWRABEhkKFUJST0tFUl9QSEFTRV9SRVRSWUlORxACEhgKFEJST0tFUl9QSEFTRV9SRUZVU0VEEANiBnByb3RvMw");
 
 /**
  * @generated from message s3t.wire.v1.Status
@@ -51,17 +51,17 @@ export type Status = Message<"s3t.wire.v1.Status"> & {
   subscriptions?: Subscriptions | undefined;
 
   /**
-   * @generated from field: s3t.wire.v1.RestState rest = 6;
-   */
-  rest?: RestState | undefined;
-
-  /**
    * A quote or a trade is live when it was received at this instant or later (UI-05). Unset:
    * nothing is live.
    *
    * @generated from field: optional double live_since_us = 7;
    */
   liveSinceUs?: number | undefined;
+
+  /**
+   * @generated from field: s3t.wire.v1.BrokerState broker = 8;
+   */
+  broker?: BrokerState | undefined;
 };
 
 /**
@@ -171,6 +171,14 @@ export type StreamState = Message<"s3t.wire.v1.StreamState"> & {
    * @generated from field: bool stalled = 11;
    */
   stalled: boolean;
+
+  /**
+   * Errors that the session did not expect and went on from as from a lost connection. Not zero
+   * means a fault (2026-11-28).
+   *
+   * @generated from field: uint32 loop_errors = 12;
+   */
+  loopErrors: number;
 };
 
 /**
@@ -309,6 +317,14 @@ export type Subscriptions = Message<"s3t.wire.v1.Subscriptions"> & {
    * @generated from field: repeated s3t.wire.v1.ClassUse classes = 11;
    */
   classes: ClassUse[];
+
+  /**
+   * Subscription messages that the server refused or failed on. Not zero means a fault
+   * (2026-11-28).
+   *
+   * @generated from field: uint32 refused_messages = 12;
+   */
+  refusedMessages: number;
 };
 
 /**
@@ -319,81 +335,109 @@ export const SubscriptionsSchema: GenMessage<Subscriptions> = /*@__PURE__*/
   messageDesc(file_s3t_wire_v1_status, 5);
 
 /**
- * @generated from message s3t.wire.v1.RestState
+ * One fact of the broker's own, for people. The app shows the name and the text as they are and
+ * knows neither. An instant is in `at_us`, so that it is shown in the zone the user chose.
+ *
+ * @generated from message s3t.wire.v1.BrokerDetail
  */
-export type RestState = Message<"s3t.wire.v1.RestState"> & {
+export type BrokerDetail = Message<"s3t.wire.v1.BrokerDetail"> & {
   /**
-   * @generated from field: s3t.wire.v1.AuthState auth = 1;
+   * @generated from field: string name = 1;
    */
-  auth: AuthState;
+  name: string;
 
   /**
-   * @generated from field: optional double token_expires_at_us = 2;
+   * @generated from field: string text = 2;
    */
-  tokenExpiresAtUs?: number | undefined;
+  text: string;
 
   /**
-   * From this instant the next call renews the token first.
+   * @generated from field: optional double at_us = 3;
+   */
+  atUs?: number | undefined;
+};
+
+/**
+ * Describes the message s3t.wire.v1.BrokerDetail.
+ * Use `create(BrokerDetailSchema)` to create a new message.
+ */
+export const BrokerDetailSchema: GenMessage<BrokerDetail> = /*@__PURE__*/
+  messageDesc(file_s3t_wire_v1_status, 6);
+
+/**
+ * @generated from message s3t.wire.v1.BrokerState
+ */
+export type BrokerState = Message<"s3t.wire.v1.BrokerState"> & {
+  /**
+   * @generated from field: s3t.wire.v1.BrokerPhase state = 1;
+   */
+  state: BrokerPhase;
+
+  /**
+   * When this state began. Unset while the broker was never asked.
    *
-   * @generated from field: optional double renews_from_us = 3;
+   * @generated from field: optional double since_us = 2;
    */
-  renewsFromUs?: number | undefined;
+  sinceUs?: number | undefined;
 
   /**
-   * @generated from field: optional double last_renewal_at_us = 4;
-   */
-  lastRenewalAtUs?: number | undefined;
-
-  /**
-   * @generated from field: uint32 renewals = 5;
-   */
-  renewals: number;
-
-  /**
-   * Why the broker refused the grant.
+   * Why the broker could not be asked, or why it refuses. Empty while it is ready.
    *
-   * @generated from field: string refusal = 6;
+   * @generated from field: string last_error = 3;
    */
-  refusal: string;
+  lastError: string;
+
+  /**
+   * @generated from field: optional double last_error_at_us = 4;
+   */
+  lastErrorAtUs?: number | undefined;
 
   /**
    * The configured limit: requests per second on average, and requests at once.
    *
-   * @generated from field: double rate = 7;
+   * @generated from field: double rate = 5;
    */
   rate: number;
 
   /**
-   * @generated from field: uint32 burst = 8;
+   * @generated from field: uint32 burst = 6;
    */
   burst: number;
 
   /**
-   * @generated from field: uint32 requests_last_minute = 9;
+   * @generated from field: uint32 requests_last_minute = 7;
    */
   requestsLastMinute: number;
 
   /**
-   * While a 429 holds every request: the end of the hold.
+   * While the broker asked every request to wait: the end of the wait.
    *
-   * @generated from field: optional double held_until_us = 10;
+   * @generated from field: optional double held_until_us = 8;
    */
   heldUntilUs?: number | undefined;
 
   /**
-   * 429 answers so far.
+   * Times the broker answered that the limit was passed.
    *
-   * @generated from field: uint32 rate_limited = 11;
+   * @generated from field: uint32 rate_limited = 9;
    */
   rateLimited: number;
+
+  /**
+   * How the broker keeps its session, in its own words: with Tastytrade the state of the access
+   * token, when it expires and is renewed.
+   *
+   * @generated from field: repeated s3t.wire.v1.BrokerDetail detail = 10;
+   */
+  detail: BrokerDetail[];
 };
 
 /**
- * Describes the message s3t.wire.v1.RestState.
- * Use `create(RestStateSchema)` to create a new message.
+ * Describes the message s3t.wire.v1.BrokerState.
+ * Use `create(BrokerStateSchema)` to create a new message.
  */
-export const RestStateSchema: GenMessage<RestState> = /*@__PURE__*/
-  messageDesc(file_s3t_wire_v1_status, 6);
+export const BrokerStateSchema: GenMessage<BrokerState> = /*@__PURE__*/
+  messageDesc(file_s3t_wire_v1_status, 7);
 
 /**
  * @generated from enum s3t.wire.v1.SourceKind
@@ -509,48 +553,41 @@ export const DemandClassSchema: GenEnum<DemandClass> = /*@__PURE__*/
   enumDesc(file_s3t_wire_v1_status, 2);
 
 /**
- * @generated from enum s3t.wire.v1.AuthState
+ * The broker's connection for requests, as every broker has it (GEN-09 as amended 2026-11-28).
+ *
+ * @generated from enum s3t.wire.v1.BrokerPhase
  */
-export enum AuthState {
+export enum BrokerPhase {
   /**
-   * @generated from enum value: AUTH_STATE_UNSPECIFIED = 0;
+   * @generated from enum value: BROKER_PHASE_UNSPECIFIED = 0;
    */
   UNSPECIFIED = 0,
 
   /**
-   * @generated from enum value: AUTH_STATE_NONE = 1;
+   * Requests are answered, or none was needed yet.
+   *
+   * @generated from enum value: BROKER_PHASE_READY = 1;
    */
-  NONE = 1,
+  READY = 1,
 
   /**
-   * @generated from enum value: AUTH_STATE_VALID = 2;
+   * The broker could not be asked the last time; the next request tries again.
+   *
+   * @generated from enum value: BROKER_PHASE_RETRYING = 2;
    */
-  VALID = 2,
+  RETRYING = 2,
 
   /**
-   * @generated from enum value: AUTH_STATE_DUE = 3;
+   * The broker refuses this application's access: no request until the backend is started again.
+   *
+   * @generated from enum value: BROKER_PHASE_REFUSED = 3;
    */
-  DUE = 3,
-
-  /**
-   * @generated from enum value: AUTH_STATE_LAPSED = 4;
-   */
-  LAPSED = 4,
-
-  /**
-   * @generated from enum value: AUTH_STATE_RENEWING = 5;
-   */
-  RENEWING = 5,
-
-  /**
-   * @generated from enum value: AUTH_STATE_REFUSED = 6;
-   */
-  REFUSED = 6,
+  REFUSED = 3,
 }
 
 /**
- * Describes the enum s3t.wire.v1.AuthState.
+ * Describes the enum s3t.wire.v1.BrokerPhase.
  */
-export const AuthStateSchema: GenEnum<AuthState> = /*@__PURE__*/
+export const BrokerPhaseSchema: GenEnum<BrokerPhase> = /*@__PURE__*/
   enumDesc(file_s3t_wire_v1_status, 3);
 

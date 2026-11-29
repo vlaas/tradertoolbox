@@ -32,15 +32,12 @@ class DemandClass(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     DEMAND_CLASS_VIEWS: _ClassVar[DemandClass]
     DEMAND_CLASS_BACKGROUND: _ClassVar[DemandClass]
 
-class AuthState(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
+class BrokerPhase(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = ()
-    AUTH_STATE_UNSPECIFIED: _ClassVar[AuthState]
-    AUTH_STATE_NONE: _ClassVar[AuthState]
-    AUTH_STATE_VALID: _ClassVar[AuthState]
-    AUTH_STATE_DUE: _ClassVar[AuthState]
-    AUTH_STATE_LAPSED: _ClassVar[AuthState]
-    AUTH_STATE_RENEWING: _ClassVar[AuthState]
-    AUTH_STATE_REFUSED: _ClassVar[AuthState]
+    BROKER_PHASE_UNSPECIFIED: _ClassVar[BrokerPhase]
+    BROKER_PHASE_READY: _ClassVar[BrokerPhase]
+    BROKER_PHASE_RETRYING: _ClassVar[BrokerPhase]
+    BROKER_PHASE_REFUSED: _ClassVar[BrokerPhase]
 SOURCE_KIND_UNSPECIFIED: SourceKind
 SOURCE_KIND_LIVE: SourceKind
 SOURCE_KIND_FAKE: SourceKind
@@ -57,31 +54,28 @@ DEMAND_CLASS_RECORDER: DemandClass
 DEMAND_CLASS_POSITIONS: DemandClass
 DEMAND_CLASS_VIEWS: DemandClass
 DEMAND_CLASS_BACKGROUND: DemandClass
-AUTH_STATE_UNSPECIFIED: AuthState
-AUTH_STATE_NONE: AuthState
-AUTH_STATE_VALID: AuthState
-AUTH_STATE_DUE: AuthState
-AUTH_STATE_LAPSED: AuthState
-AUTH_STATE_RENEWING: AuthState
-AUTH_STATE_REFUSED: AuthState
+BROKER_PHASE_UNSPECIFIED: BrokerPhase
+BROKER_PHASE_READY: BrokerPhase
+BROKER_PHASE_RETRYING: BrokerPhase
+BROKER_PHASE_REFUSED: BrokerPhase
 
 class Status(_message.Message):
-    __slots__ = ("source", "data_time_us", "account", "stream", "subscriptions", "rest", "live_since_us")
+    __slots__ = ("source", "data_time_us", "account", "stream", "subscriptions", "live_since_us", "broker")
     SOURCE_FIELD_NUMBER: _ClassVar[int]
     DATA_TIME_US_FIELD_NUMBER: _ClassVar[int]
     ACCOUNT_FIELD_NUMBER: _ClassVar[int]
     STREAM_FIELD_NUMBER: _ClassVar[int]
     SUBSCRIPTIONS_FIELD_NUMBER: _ClassVar[int]
-    REST_FIELD_NUMBER: _ClassVar[int]
     LIVE_SINCE_US_FIELD_NUMBER: _ClassVar[int]
+    BROKER_FIELD_NUMBER: _ClassVar[int]
     source: Source
     data_time_us: float
     account: str
     stream: StreamState
     subscriptions: Subscriptions
-    rest: RestState
     live_since_us: float
-    def __init__(self, source: _Optional[_Union[Source, _Mapping]] = ..., data_time_us: _Optional[float] = ..., account: _Optional[str] = ..., stream: _Optional[_Union[StreamState, _Mapping]] = ..., subscriptions: _Optional[_Union[Subscriptions, _Mapping]] = ..., rest: _Optional[_Union[RestState, _Mapping]] = ..., live_since_us: _Optional[float] = ...) -> None: ...
+    broker: BrokerState
+    def __init__(self, source: _Optional[_Union[Source, _Mapping]] = ..., data_time_us: _Optional[float] = ..., account: _Optional[str] = ..., stream: _Optional[_Union[StreamState, _Mapping]] = ..., subscriptions: _Optional[_Union[Subscriptions, _Mapping]] = ..., live_since_us: _Optional[float] = ..., broker: _Optional[_Union[BrokerState, _Mapping]] = ...) -> None: ...
 
 class Source(_message.Message):
     __slots__ = ("kind", "mark", "recorded_on")
@@ -94,7 +88,7 @@ class Source(_message.Message):
     def __init__(self, kind: _Optional[_Union[SourceKind, str]] = ..., mark: _Optional[str] = ..., recorded_on: _Optional[str] = ...) -> None: ...
 
 class StreamState(_message.Message):
-    __slots__ = ("phase", "since_us", "reason", "connected_at_us", "last_data_at_us", "reconnects", "stalls", "resubscribing", "last_gap", "aggregation_period", "stalled")
+    __slots__ = ("phase", "since_us", "reason", "connected_at_us", "last_data_at_us", "reconnects", "stalls", "resubscribing", "last_gap", "aggregation_period", "stalled", "loop_errors")
     PHASE_FIELD_NUMBER: _ClassVar[int]
     SINCE_US_FIELD_NUMBER: _ClassVar[int]
     REASON_FIELD_NUMBER: _ClassVar[int]
@@ -106,6 +100,7 @@ class StreamState(_message.Message):
     LAST_GAP_FIELD_NUMBER: _ClassVar[int]
     AGGREGATION_PERIOD_FIELD_NUMBER: _ClassVar[int]
     STALLED_FIELD_NUMBER: _ClassVar[int]
+    LOOP_ERRORS_FIELD_NUMBER: _ClassVar[int]
     phase: StreamPhase
     since_us: float
     reason: str
@@ -117,7 +112,8 @@ class StreamState(_message.Message):
     last_gap: Gap
     aggregation_period: float
     stalled: bool
-    def __init__(self, phase: _Optional[_Union[StreamPhase, str]] = ..., since_us: _Optional[float] = ..., reason: _Optional[str] = ..., connected_at_us: _Optional[float] = ..., last_data_at_us: _Optional[float] = ..., reconnects: _Optional[int] = ..., stalls: _Optional[int] = ..., resubscribing: _Optional[bool] = ..., last_gap: _Optional[_Union[Gap, _Mapping]] = ..., aggregation_period: _Optional[float] = ..., stalled: _Optional[bool] = ...) -> None: ...
+    loop_errors: int
+    def __init__(self, phase: _Optional[_Union[StreamPhase, str]] = ..., since_us: _Optional[float] = ..., reason: _Optional[str] = ..., connected_at_us: _Optional[float] = ..., last_data_at_us: _Optional[float] = ..., reconnects: _Optional[int] = ..., stalls: _Optional[int] = ..., resubscribing: _Optional[bool] = ..., last_gap: _Optional[_Union[Gap, _Mapping]] = ..., aggregation_period: _Optional[float] = ..., stalled: _Optional[bool] = ..., loop_errors: _Optional[int] = ...) -> None: ...
 
 class Gap(_message.Message):
     __slots__ = ("since_us", "until_us", "reason")
@@ -142,7 +138,7 @@ class ClassUse(_message.Message):
     def __init__(self, demand_class: _Optional[_Union[DemandClass, str]] = ..., wanted: _Optional[int] = ..., granted: _Optional[int] = ..., counted: _Optional[int] = ...) -> None: ...
 
 class Subscriptions(_message.Message):
-    __slots__ = ("granted", "budget", "candles", "candle_budget", "sent", "pending", "changes_last_minute", "change_budget", "rate_errors", "lost", "classes")
+    __slots__ = ("granted", "budget", "candles", "candle_budget", "sent", "pending", "changes_last_minute", "change_budget", "rate_errors", "lost", "classes", "refused_messages")
     GRANTED_FIELD_NUMBER: _ClassVar[int]
     BUDGET_FIELD_NUMBER: _ClassVar[int]
     CANDLES_FIELD_NUMBER: _ClassVar[int]
@@ -154,6 +150,7 @@ class Subscriptions(_message.Message):
     RATE_ERRORS_FIELD_NUMBER: _ClassVar[int]
     LOST_FIELD_NUMBER: _ClassVar[int]
     CLASSES_FIELD_NUMBER: _ClassVar[int]
+    REFUSED_MESSAGES_FIELD_NUMBER: _ClassVar[int]
     granted: int
     budget: int
     candles: int
@@ -165,30 +162,39 @@ class Subscriptions(_message.Message):
     rate_errors: int
     lost: int
     classes: _containers.RepeatedCompositeFieldContainer[ClassUse]
-    def __init__(self, granted: _Optional[int] = ..., budget: _Optional[int] = ..., candles: _Optional[int] = ..., candle_budget: _Optional[int] = ..., sent: _Optional[int] = ..., pending: _Optional[int] = ..., changes_last_minute: _Optional[int] = ..., change_budget: _Optional[int] = ..., rate_errors: _Optional[int] = ..., lost: _Optional[int] = ..., classes: _Optional[_Iterable[_Union[ClassUse, _Mapping]]] = ...) -> None: ...
+    refused_messages: int
+    def __init__(self, granted: _Optional[int] = ..., budget: _Optional[int] = ..., candles: _Optional[int] = ..., candle_budget: _Optional[int] = ..., sent: _Optional[int] = ..., pending: _Optional[int] = ..., changes_last_minute: _Optional[int] = ..., change_budget: _Optional[int] = ..., rate_errors: _Optional[int] = ..., lost: _Optional[int] = ..., classes: _Optional[_Iterable[_Union[ClassUse, _Mapping]]] = ..., refused_messages: _Optional[int] = ...) -> None: ...
 
-class RestState(_message.Message):
-    __slots__ = ("auth", "token_expires_at_us", "renews_from_us", "last_renewal_at_us", "renewals", "refusal", "rate", "burst", "requests_last_minute", "held_until_us", "rate_limited")
-    AUTH_FIELD_NUMBER: _ClassVar[int]
-    TOKEN_EXPIRES_AT_US_FIELD_NUMBER: _ClassVar[int]
-    RENEWS_FROM_US_FIELD_NUMBER: _ClassVar[int]
-    LAST_RENEWAL_AT_US_FIELD_NUMBER: _ClassVar[int]
-    RENEWALS_FIELD_NUMBER: _ClassVar[int]
-    REFUSAL_FIELD_NUMBER: _ClassVar[int]
+class BrokerDetail(_message.Message):
+    __slots__ = ("name", "text", "at_us")
+    NAME_FIELD_NUMBER: _ClassVar[int]
+    TEXT_FIELD_NUMBER: _ClassVar[int]
+    AT_US_FIELD_NUMBER: _ClassVar[int]
+    name: str
+    text: str
+    at_us: float
+    def __init__(self, name: _Optional[str] = ..., text: _Optional[str] = ..., at_us: _Optional[float] = ...) -> None: ...
+
+class BrokerState(_message.Message):
+    __slots__ = ("state", "since_us", "last_error", "last_error_at_us", "rate", "burst", "requests_last_minute", "held_until_us", "rate_limited", "detail")
+    STATE_FIELD_NUMBER: _ClassVar[int]
+    SINCE_US_FIELD_NUMBER: _ClassVar[int]
+    LAST_ERROR_FIELD_NUMBER: _ClassVar[int]
+    LAST_ERROR_AT_US_FIELD_NUMBER: _ClassVar[int]
     RATE_FIELD_NUMBER: _ClassVar[int]
     BURST_FIELD_NUMBER: _ClassVar[int]
     REQUESTS_LAST_MINUTE_FIELD_NUMBER: _ClassVar[int]
     HELD_UNTIL_US_FIELD_NUMBER: _ClassVar[int]
     RATE_LIMITED_FIELD_NUMBER: _ClassVar[int]
-    auth: AuthState
-    token_expires_at_us: float
-    renews_from_us: float
-    last_renewal_at_us: float
-    renewals: int
-    refusal: str
+    DETAIL_FIELD_NUMBER: _ClassVar[int]
+    state: BrokerPhase
+    since_us: float
+    last_error: str
+    last_error_at_us: float
     rate: float
     burst: int
     requests_last_minute: int
     held_until_us: float
     rate_limited: int
-    def __init__(self, auth: _Optional[_Union[AuthState, str]] = ..., token_expires_at_us: _Optional[float] = ..., renews_from_us: _Optional[float] = ..., last_renewal_at_us: _Optional[float] = ..., renewals: _Optional[int] = ..., refusal: _Optional[str] = ..., rate: _Optional[float] = ..., burst: _Optional[int] = ..., requests_last_minute: _Optional[int] = ..., held_until_us: _Optional[float] = ..., rate_limited: _Optional[int] = ...) -> None: ...
+    detail: _containers.RepeatedCompositeFieldContainer[BrokerDetail]
+    def __init__(self, state: _Optional[_Union[BrokerPhase, str]] = ..., since_us: _Optional[float] = ..., last_error: _Optional[str] = ..., last_error_at_us: _Optional[float] = ..., rate: _Optional[float] = ..., burst: _Optional[int] = ..., requests_last_minute: _Optional[int] = ..., held_until_us: _Optional[float] = ..., rate_limited: _Optional[int] = ..., detail: _Optional[_Iterable[_Union[BrokerDetail, _Mapping]]] = ...) -> None: ...

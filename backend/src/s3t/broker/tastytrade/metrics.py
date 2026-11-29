@@ -29,6 +29,7 @@ B, addendum "WP-1.2"; types and counts, no values):
 Not typed yet: everything else in the document.
 """
 
+from collections.abc import Callable, Mapping
 from datetime import date
 from typing import Any
 
@@ -130,3 +131,14 @@ def parse_metrics(doc: JsonObject) -> MarketMetrics:
     return MarketMetrics(
         symbol, parse_dividend(doc), parse_earnings(doc), parse_expiration_ivs(doc)
     )
+
+
+def _documents(value: Any) -> list[MarketMetrics]:
+    return [parse_metrics(doc) for doc in value]
+
+
+RECORDING_DECODERS: Mapping[tuple[int, str], Callable[[Any], Any]] = {
+    (2, "market_metrics"): _documents
+}
+"""For the replay of a recording of format 2, which stored the market metrics as the documents
+of this broker (``s3t.broker.recording.BROKERS_OWN``). The composition hands it to the replay."""

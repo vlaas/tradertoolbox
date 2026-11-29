@@ -15,10 +15,12 @@ message Status {
   string account = 3;
   StreamState stream = 4;
   Subscriptions subscriptions = 5;
-  RestState rest = 6;
+  // Until 2026-11-28: `rest`, the state of Tastytrade's access token.
+  reserved 6;
   // A quote or a trade is live when it was received at this instant or later (UI-05). Unset:
   // nothing is live.
   optional double live_since_us = 7;
+  BrokerState broker = 8;
 }
 
 enum SourceKind {
@@ -64,6 +66,9 @@ message StreamState {
   // The last session was given up for its silence, and no data has come since. The phase of that
   // name lasts no time.
   bool stalled = 11;
+  // Errors that the session did not expect and went on from as from a lost connection. Not zero
+  // means a fault (2026-11-28).
+  uint32 loop_errors = 12;
 }
 
 // Data was lost between two sessions of the stream.
@@ -105,33 +110,46 @@ message Subscriptions {
   // Batches that did not reach a reader in the backend.
   uint32 lost = 10;
   repeated ClassUse classes = 11;
+  // Subscription messages that the server refused or failed on. Not zero means a fault
+  // (2026-11-28).
+  uint32 refused_messages = 12;
 }
 
-enum AuthState {
-  AUTH_STATE_UNSPECIFIED = 0;
-  AUTH_STATE_NONE = 1;
-  AUTH_STATE_VALID = 2;
-  AUTH_STATE_DUE = 3;
-  AUTH_STATE_LAPSED = 4;
-  AUTH_STATE_RENEWING = 5;
-  AUTH_STATE_REFUSED = 6;
+// The broker's connection for requests, as every broker has it (GEN-09 as amended 2026-11-28).
+enum BrokerPhase {
+  BROKER_PHASE_UNSPECIFIED = 0;
+  // Requests are answered, or none was needed yet.
+  BROKER_PHASE_READY = 1;
+  // The broker could not be asked the last time; the next request tries again.
+  BROKER_PHASE_RETRYING = 2;
+  // The broker refuses this application's access: no request until the backend is started again.
+  BROKER_PHASE_REFUSED = 3;
 }
 
-message RestState {
-  AuthState auth = 1;
-  optional double token_expires_at_us = 2;
-  // From this instant the next call renews the token first.
-  optional double renews_from_us = 3;
-  optional double last_renewal_at_us = 4;
-  uint32 renewals = 5;
-  // Why the broker refused the grant.
-  string refusal = 6;
+// One fact of the broker's own, for people. The app shows the name and the text as they are and
+// knows neither. An instant is in `at_us`, so that it is shown in the zone the user chose.
+message BrokerDetail {
+  string name = 1;
+  string text = 2;
+  optional double at_us = 3;
+}
+
+message BrokerState {
+  BrokerPhase state = 1;
+  // When this state began. Unset while the broker was never asked.
+  optional double since_us = 2;
+  // Why the broker could not be asked, or why it refuses. Empty while it is ready.
+  string last_error = 3;
+  optional double last_error_at_us = 4;
   // The configured limit: requests per second on average, and requests at once.
-  double rate = 7;
-  uint32 burst = 8;
-  uint32 requests_last_minute = 9;
-  // While a 429 holds every request: the end of the hold.
-  optional double held_until_us = 10;
-  // 429 answers so far.
-  uint32 rate_limited = 11;
+  double rate = 5;
+  uint32 burst = 6;
+  uint32 requests_last_minute = 7;
+  // While the broker asked every request to wait: the end of the wait.
+  optional double held_until_us = 8;
+  // Times the broker answered that the limit was passed.
+  uint32 rate_limited = 9;
+  // How the broker keeps its session, in its own words: with Tastytrade the state of the access
+  // token, when it expires and is renewed.
+  repeated BrokerDetail detail = 10;
 }

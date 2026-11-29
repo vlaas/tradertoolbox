@@ -12,11 +12,12 @@ from s3t.api import status as wire
 from s3t.api.topics import REFRESH_S
 from s3t.broker.fake.clock import VirtualClock
 from s3t.broker.interface import (
-    AuthState,
+    BrokerDetail,
+    BrokerState,
+    BrokerStatus,
     DataSource,
     EventType,
     Gap,
-    RestStatus,
     StreamPhase,
     StreamStatus,
     Sub,
@@ -46,10 +47,14 @@ FEED = FeedStatus(
     classes=(ClassUse(Priority.VIEWS, 11, 12, 13),),
     consumers=(ConsumerUse("a view", Priority.VIEWS, 14, 15),),
 )  # fmt: skip
-REST = RestStatus(
-    auth="due", token_expires_at=AT, renews_from=AT - timedelta(seconds=60), last_renewal_at=AT,
-    renewals=2, refusal="why", rate=2.5, burst=4, requests_last_minute=5,
-    held_until=AT + timedelta(seconds=9), rate_limited=6,
+BROKER = BrokerStatus(
+    state="retrying", since=AT - timedelta(seconds=30), last_error="why", last_error_at=AT,
+    rate=2.5, burst=4, requests_last_minute=5, held_until=AT + timedelta(seconds=9),
+    rate_limited=6,
+    detail=(
+        BrokerDetail("Access token", "due"),
+        BrokerDetail("Token renews from", "", AT - timedelta(seconds=60)),
+    ),
 )  # fmt: skip
 
 
@@ -68,20 +73,24 @@ def test_every_field_of_the_records_reaches_the_message() -> None:
     """A field that is added to a record is added here, or left out by name."""
     stream = {f.name for f in fields(StreamStatus)}
     left_out = {"subscribed", "candles", "limit", "candle_limit"}  # the manager's figures say it
-    # faults: the health route
-    left_out |= {"parse_errors", "sink_errors", "ignored_events", "loop_errors"}
+    # faults of the parsing: the health route. The loop's errors are on the wire (WP-1.3R).
+    left_out |= {"parse_errors", "sink_errors", "ignored_events"}
     on_wire = {name.removesuffix("_us") for name in names(pb.StreamState)}
     assert stream - left_out == on_wire - {"resubscribing"}
 
     feed = {f.name for f in fields(FeedStatus)}
-    assert feed - {"stream", "resubscribing", "consumers"} == names(pb.Subscriptions)
+    # refused_messages is the manager's own count, beside the feed's status (WP-1.3R)
+    on_wire = names(pb.Subscriptions) - {"refused_messages"}
+    assert feed - {"stream", "resubscribing", "consumers"} == on_wire
     use = {"demand_class" if f.name == "priority" else f.name for f in fields(ClassUse)}
     assert use == names(pb.ClassUse)
 
-    rest = {f.name for f in fields(RestStatus)}
-    # the health route, until the status message changes (WP-1.3R, part 2)
-    rest -= {"last_error", "last_error_at"}
-    assert rest == {name.removesuffix("_us") for name in names(pb.RestState)}
+    # The broker's connection is the neutral record whole, its last error included (WP-1.3R,
+    # part 2: until then the wire carried the state of Tastytrade's access token).
+    broker = {f.name for f in fields(BrokerStatus)}
+    assert broker == {name.removesuffix("_us") for name in names(pb.BrokerState)}
+    detail = {f.name for f in fields(BrokerDetail)}
+    assert detail == {name.removesuffix("_us") for name in names(pb.BrokerDetail)}
 
 
 def test_the_values_of_the_records() -> None:
@@ -97,20 +106,25 @@ def test_the_values_of_the_records() -> None:
     gap = stream.last_gap
     assert (gap.since_us, gap.until_us, gap.reason) == (US, US + 3e6, "lost")
     assert stream.aggregation_period == 0.5
+    assert wire.stream(replace(STREAM, loop_errors=3), resubscribing=True).loop_errors == 3
 
-    use = wire.subscriptions(FEED)
-    for name in names(pb.Subscriptions) - {"classes"}:
+    use = wire.subscriptions(FEED, refused_messages=16)
+    for name in names(pb.Subscriptions) - {"classes", "refused_messages"}:
         assert getattr(use, name) == getattr(FEED, name), name
+    assert use.refused_messages == 16
     (views,) = use.classes
     assert views.demand_class == pb.DEMAND_CLASS_VIEWS
     assert (views.wanted, views.granted, views.counted) == (11, 12, 13)
 
-    rest = wire.rest(REST)
-    assert rest.auth == pb.AUTH_STATE_DUE and rest.refusal == "why"
-    assert (rest.token_expires_at_us, rest.renews_from_us) == (US, US - 60e6)
-    assert (rest.last_renewal_at_us, rest.held_until_us) == (US, US + 9e6)
-    assert (rest.renewals, rest.rate, rest.burst) == (2, 2.5, 4)
-    assert (rest.requests_last_minute, rest.rate_limited) == (5, 6)
+    broker = wire.broker(BROKER)
+    assert broker.state == pb.BROKER_PHASE_RETRYING and broker.last_error == "why"
+    assert (broker.since_us, broker.last_error_at_us) == (US - 30e6, US)
+    assert (broker.rate, broker.burst, broker.held_until_us) == (2.5, 4, US + 9e6)
+    assert (broker.requests_last_minute, broker.rate_limited) == (5, 6)
+    # The broker's own detail, as it was given: the names and the texts are not the application's.
+    token, renews = broker.detail
+    assert (token.name, token.text, token.HasField("at_us")) == ("Access token", "due", False)
+    assert (renews.name, renews.text, renews.at_us) == ("Token renews from", "", US - 60e6)
 
 
 def test_what_is_missing_is_unset_and_not_zero() -> None:
@@ -127,19 +141,18 @@ def test_what_is_missing_is_unset_and_not_zero() -> None:
         "aggregation_period",
     ):
         assert not stream.HasField(name), name
-    none = replace(REST, token_expires_at=None, renews_from=None, last_renewal_at=None,
-                   held_until=None, refusal=None)  # fmt: skip
-    rest = wire.rest(none)
-    for name in ("token_expires_at_us", "renews_from_us", "last_renewal_at_us", "held_until_us"):
-        assert not rest.HasField(name), name
-    assert rest.refusal == ""
+    none = replace(BROKER, since=None, last_error=None, last_error_at=None, held_until=None)
+    broker = wire.broker(none)
+    for name in ("since_us", "last_error_at_us", "held_until_us"):
+        assert not broker.HasField(name), name
+    assert broker.last_error == "" and not broker.detail[0].HasField("at_us")
 
 
 @pytest.mark.parametrize(
     ("mapping", "known", "enum"),
     [
         (wire.PHASES, get_args(StreamPhase.__value__), pb.StreamPhase),
-        (wire.AUTH, get_args(AuthState.__value__), pb.AuthState),
+        (wire.BROKER, get_args(BrokerState.__value__), pb.BrokerPhase),
         (wire.CLASSES, tuple(Priority), pb.DemandClass),
         (wire.SOURCES, ("live", "fake", "replay"), pb.SourceKind),
     ],
@@ -168,24 +181,36 @@ def test_every_text_is_redacted_once_more() -> None:
         replace(STREAM, reason=f"lost {secret}", last_gap=replace(GAP, reason=secret)),
         resubscribing=False,
     )
-    rest = wire.rest(replace(REST, refusal=f"grant {secret}"))
-    for message in (stream, rest):
+    told = replace(
+        BROKER,
+        last_error=f"grant {secret}",
+        detail=(BrokerDetail("Access token", f"refused {secret}"),),
+    )
+    broker = wire.broker(told)
+    for message in (stream, broker):
         assert secret.encode() not in message.SerializeToString()
-    assert "***" in stream.reason and "***" in rest.refusal and "***" in stream.last_gap.reason
+    assert "***" in stream.reason and "***" in stream.last_gap.reason
+    assert "***" in broker.last_error and "***" in broker.detail[0].text
 
 
 def test_what_trembles_is_not_a_change() -> None:
     """The broker client computes an instant from two clocks each time it is asked."""
 
     def status(**change: Any) -> pb.Status:
-        return pb.Status(rest=wire.rest(replace(REST, **change)), data_time_us=1.0)
+        return pb.Status(broker=wire.broker(replace(BROKER, **change)), data_time_us=1.0)
+
+    def renews(at: datetime) -> tuple[BrokerDetail, ...]:
+        return (BROKER.detail[0], BrokerDetail("Token renews from", "", at))
 
     us = timedelta(microseconds=1)
-    assert wire.same(status(), status(token_expires_at=AT + 900 * us))
+    assert wire.same(status(), status(held_until=AT + timedelta(seconds=9) + 900 * us))
+    assert wire.same(status(), status(detail=renews(AT - timedelta(seconds=60) + 900 * us)))
     assert wire.same(status(), status(requests_last_minute=99))
-    assert not wire.same(status(), status(token_expires_at=AT + timedelta(minutes=15)))
+    assert not wire.same(status(), status(detail=renews(AT + timedelta(minutes=15))))
+    assert not wire.same(status(), status(detail=BROKER.detail[:1]))
     assert not wire.same(status(), status(held_until=None))
-    assert not wire.same(status(), status(auth="renewing"))
+    assert not wire.same(status(), status(state="refused"))
+    assert not wire.same(status(), status(detail=(BrokerDetail("Access token", "valid"),)))
 
 
 # ---------------------------------------------------------------------- the topic
@@ -203,7 +228,13 @@ async def test_the_snapshot(rig: ApiRig) -> None:
     assert status.stream.phase == pb.STREAM_PHASE_CONNECTED
     assert status.stream.aggregation_period == 0.5
     assert (status.subscriptions.budget, status.subscriptions.granted) == (10_000, 0)
-    assert status.rest.auth == pb.AUTH_STATE_VALID and status.rest.rate == 2.0
+    assert status.broker.state == pb.BROKER_PHASE_READY and status.broker.rate == 2.0
+    assert status.broker.HasField("since_us") and not status.broker.last_error
+    # What Tastytrade's client says of its session reaches the app as text it does not know.
+    detail = {d.name: d for d in status.broker.detail}
+    assert detail["Access token"].text == "valid" and detail["Renewals"].text == "1"
+    assert detail["Token renews from"].HasField("at_us")
+    assert (status.stream.loop_errors, status.subscriptions.refused_messages) == (0, 0)
     assert status.HasField("live_since_us")
 
 
@@ -279,16 +310,19 @@ async def test_a_refused_grant_and_a_hold_are_published(rig: ApiRig) -> None:
     rig.fake.rest.throttle(1, retry_after=20)
     socket.subscribe(quotes={"symbol": ["SPY"]})
     await rig.pass_time(1.5)
-    rest = statuses(socket)[-1].rest
-    assert rest.rate_limited == 1 and rest.held_until_us > rig.clock.wall().timestamp() * 1e6
+    broker = statuses(socket)[-1].broker
+    assert broker.rate_limited == 1 and broker.held_until_us > rig.clock.wall().timestamp() * 1e6
+    assert broker.state == pb.BROKER_PHASE_READY  # a hold is the use of the limit, no state
     await rig.pass_time(25)
-    assert not statuses(socket)[-1].rest.HasField("held_until_us")
+    assert not statuses(socket)[-1].broker.HasField("held_until_us")
     rig.fake.rest.expire_tokens()
     rig.fake.rest.refuse_renewal()
     socket.subscribe(quotes={"symbol": ["AAPL"]})
     await rig.pass_time(2)
-    rest = statuses(socket)[-1].rest
-    assert rest.auth == pb.AUTH_STATE_REFUSED and rest.refusal
+    broker = statuses(socket)[-1].broker
+    assert broker.state == pb.BROKER_PHASE_REFUSED and broker.last_error
+    assert broker.HasField("since_us") and broker.HasField("last_error_at_us")
+    assert {d.name: d.text for d in broker.detail}["Access token"] == "refused"
 
 
 async def test_nothing_is_sent_while_nothing_changes(tmp_path: Path) -> None:

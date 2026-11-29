@@ -5,12 +5,12 @@
   import { onDestroy, untrack } from 'svelte'
   import Panel from '../components/Panel.svelte'
   import { NoteKind, RefusalKind } from '../gen/s3t/wire/v1/channel_pb'
-  import { DemandClass } from '../gen/s3t/wire/v1/status_pb'
+  import { type BrokerDetail, DemandClass } from '../gen/s3t/wire/v1/status_pb'
   import { CallFailed, features, type Features, health, type Health } from '../lib/api'
   import { count, dateTime, decimal, micros, time } from '../lib/format'
   import { rowState } from '../lib/live'
   import { symbolsOf } from '../lib/quoterows'
-  import { authName, connectionPart, phaseName } from '../lib/statusline'
+  import { brokerStateName, connectionPart, phaseName } from '../lib/statusline'
   import { exchangeZone, MARKET_ZONE, zoneName } from '../lib/zones'
   import { connection } from '../stores/connection.svelte'
   import { QuoteList } from '../stores/quotes.svelte'
@@ -91,6 +91,9 @@
   const zone = $derived(shownZone())
   const quoteZone = $derived(shownZone(MARKET_ZONE))
   const instant = (us: number | undefined | null) => dateTime(us ?? null, zone)
+  // One fact of the broker's own: its text, and its instant in the zone shown (GEN-09).
+  const own = (d: BrokerDetail) =>
+    [d.text, d.atUs === undefined ? '' : instant(d.atUs)].filter((x) => x !== '').join(' ') || '—'
   const iso = (text: string | null | undefined) => dateTime(micros(text), zone)
 </script>
 
@@ -137,6 +140,7 @@
         s?.stream?.aggregationPeriod === undefined ? '—' : `${s.stream.aggregationPeriod} s`,
       )}
       {@render fact('Reason', s?.stream?.reason || '—')}
+      {@render fact('Unexpected errors', count(s?.stream?.loopErrors))}
       {@render fact(
         'Last gap',
         s?.stream?.lastGap
@@ -171,6 +175,7 @@
       )}
       {@render fact('Rate errors', count(u?.rateErrors))}
       {@render fact('Batches lost', count(u?.lost))}
+      {@render fact('Messages refused', count(u?.refusedMessages))}
     </dl>
     {#if u?.classes.length}
       <table class="figures">
@@ -192,27 +197,39 @@
     {/if}
   </Panel>
 
-  <Panel title="REST" {old}>
+  <Panel title="Broker" {old}>
     {#snippet info()}
       <p>
-        The broker's REST client (BRK-09). The token is renewed when a call needs it, so it lapses
-        in a quiet spell; that is no fault. The limit is the configured one: requests per second on
-        average, and at once. A 429 holds every request until the time the broker named.
+        The broker's connection for requests (BRK-09). Ready: requests are answered. Retrying: the
+        broker could not be asked, and the next request tries again. Refused: the broker refuses the
+        access until the backend is started again. The limit is the configured one: requests per
+        second on average, and at once. Held until: every request waits, because the broker said the
+        limit was passed.
+      </p>
+      <p>
+        The last rows are the broker's own, as it names them: the app shows them and knows none.
+        With Tastytrade they are the state of the access token, which is renewed when a request
+        needs it: it lapses in a quiet spell, and that is no fault.
       </p>
     {/snippet}
-    {@const r = s?.rest}
+    {@const b = s?.broker}
     <dl class="facts">
-      {@render fact('Token', r ? authName(r.auth) : '—', 'rest-auth')}
-      {@render fact('Expires', instant(r?.tokenExpiresAtUs))}
-      {@render fact('Renews from', instant(r?.renewsFromUs))}
-      {@render fact('Last renewal', instant(r?.lastRenewalAtUs))}
-      {@render fact('Renewals', count(r?.renewals))}
-      {@render fact('Refusal', r?.refusal || '—')}
-      {@render fact('Requests, last minute', count(r?.requestsLastMinute))}
-      {@render fact('Limit', r ? `${decimal(r.rate, 1)}/s, burst ${count(r.burst)}` : '—')}
-      {@render fact('Held until', instant(r?.heldUntilUs))}
-      {@render fact('429 answers', count(r?.rateLimited))}
+      {@render fact('State', b ? brokerStateName(b.state) : '—', 'broker-state')}
+      {@render fact('Since', instant(b?.sinceUs))}
+      {@render fact('Last error', b?.lastError || '—', 'broker-error')}
+      {@render fact('Error at', instant(b?.lastErrorAtUs))}
+      {@render fact('Requests, last minute', count(b?.requestsLastMinute))}
+      {@render fact('Limit', b ? `${decimal(b.rate, 1)}/s, burst ${count(b.burst)}` : '—')}
+      {@render fact('Held until', instant(b?.heldUntilUs))}
+      {@render fact('Limit passed', count(b?.rateLimited))}
     </dl>
+    {#if b?.detail.length}
+      <dl class="facts" data-testid="broker-detail">
+        {#each b.detail as d (d.name)}
+          {@render fact(d.name, own(d))}
+        {/each}
+      </dl>
+    {/if}
   </Panel>
 
   <Panel title="Live quotes">

@@ -1,13 +1,13 @@
 <script lang="ts">
   // The status bar (product definition 6.3; BRK-06, BRK-09, SUB-07, GEN-11, UI-05). The order was
   // decided 2026-11-27 (owner): the browser's connection, the broker's stream, the subscription
-  // use, the REST state, the mark; then the time of the data, "Read-only" and the information icon
+  // use, the broker's requests, the mark; then the time of the data, "Read-only" and the information icon
   // that explains the figures. Compact: each part says its whole sentence when pointed at, and the
   // status screen has every figure.
   import { dateTime, hm } from '../lib/format'
   import {
     connectionPart,
-    restPart,
+    brokerPart,
     streamPart,
     subscriptionsPart,
     type Part,
@@ -32,7 +32,7 @@
     { id: 'connection', part: connectionPart(connection.state, now) },
     { id: 'stream', part: streamPart(current?.stream, nowUs, zone) },
     { id: 'subscriptions', part: subscriptionsPart(current?.subscriptions) },
-    { id: 'rest', part: restPart(current?.rest, nowUs, zone) },
+    { id: 'broker', part: brokerPart(current?.broker, nowUs, zone) },
   ])
 </script>
 
@@ -70,10 +70,12 @@
       then the changes pending and the batches lost, when there are any.
     </p>
     <p>
-      <strong>REST 5/min ≤2/s</strong>: the broker's requests in the last minute, and the limit a
-      second. <strong>token renews 10:14</strong>: from then the next call renews the access token;
-      it lapses in a quiet spell, which is no fault. <strong>held … (429)</strong>: every request
-      waits after the broker answered 429.
+      <strong>Broker 5/min ≤2/s</strong>: the requests to the broker in the last minute, and the
+      limit a second. <strong>retrying</strong>: the broker could not be asked, and the next request
+      tries again. <strong>refused</strong>: the broker refuses the access until the backend is
+      started again. <strong>held 10:14</strong>: every request waits until then, because the broker
+      said the limit was passed. The sentence of the part has the broker's own detail, as the broker
+      names it.
     </p>
     <p>
       <strong>SYNTHETIC DATA</strong> or <strong>REPLAY</strong>: the backend does not run on the

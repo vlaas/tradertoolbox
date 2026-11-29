@@ -63,7 +63,6 @@ from s3t.broker.interface import (
     EventBatch,
     EventType,
     Gap,
-    QuoteToken,
     StreamItem,
     StreamNotice,
     StreamPhase,
@@ -75,6 +74,7 @@ from s3t.broker.interface import (
 )
 from s3t.broker.limits import Backoff, Clock, Sleep
 from s3t.broker.tastytrade.convert import EVENT_FIELDS, EVENT_OF, WIRE_NAME, Decoder, wire_symbol
+from s3t.broker.tastytrade.session import QuoteToken
 from s3t.broker.tastytrade.ws import Connect, Connection, ConnectionLost, open_websocket
 from s3t.secrets import redact
 

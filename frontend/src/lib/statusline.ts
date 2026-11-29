@@ -1,5 +1,6 @@
 /** The texts of the status bar (BRK-06, BRK-09, SUB-07, UI-05). The order was decided 2026-11-27
- * (owner, WP-0.8 review): the browser's connection, the stream, the subscriptions, REST, the mark.
+ * (owner, WP-0.8 review): the browser's connection, the stream, the subscriptions, the broker's
+ * requests, the mark.
  * The bar is compact and easy to grasp: short texts, abbreviated where it can be. Each part has a
  * `title` with the whole sentence, and the information icon of the bar explains the figures.
  *
@@ -8,8 +9,9 @@
  * its data, which is the fake broker's own clock on the fake broker. Times are written in `zone`
  * (UI-12). */
 import {
-  AuthState,
-  type RestState,
+  type BrokerDetail,
+  BrokerPhase,
+  type BrokerState,
   SourceKind,
   type Source,
   type StreamState,
@@ -80,12 +82,23 @@ export function phaseName(phase: StreamPhase): string {
   return PHASES[phase] ?? 'unknown'
 }
 
-/** The broker's stream (BRK-06): connected, resubscribing, stalled, a gap. */
+/** The broker's stream (BRK-06): connected, resubscribing, stalled, a gap. An error that the
+ * session did not expect is a fault of the backend: the part says so until a restart. */
 export function streamPart(
   stream: StreamState | undefined,
   nowUs: number | null,
   zone: string = MARKET_ZONE,
 ): Part {
+  const part = streamState(stream, nowUs, zone)
+  if (stream === undefined || stream.loopErrors === 0) return part
+  return {
+    text: part.text,
+    title: `${part.title} ${count(stream.loopErrors)} unexpected errors of the session: see the log.`,
+    level: part.level === 'ok' ? 'warn' : part.level,
+  }
+}
+
+function streamState(stream: StreamState | undefined, nowUs: number | null, zone: string): Part {
   if (stream === undefined) return { text: 'Stream ?', title: 'No status yet.', level: 'quiet' }
   const z = zoneName(zone)
   const g = stream.lastGap
@@ -146,71 +159,81 @@ export function subscriptionsPart(s: Subscriptions | undefined): Part {
   if (s === undefined) return { text: 'Subs ?', title: 'No status yet.', level: 'quiet' }
   const pending = s.pending > 0 ? ` · ${count(s.pending)} pending` : ''
   const lost = s.lost > 0 ? ` · ${count(s.lost)} lost` : ''
-  const level: Level = s.lost > 0 || s.rateErrors > 0 ? 'warn' : 'ok'
+  const refused = s.refusedMessages > 0 ? ` · ${count(s.refusedMessages)} refused` : ''
+  const level: Level = s.lost > 0 || s.rateErrors > 0 || s.refusedMessages > 0 ? 'warn' : 'ok'
   return {
-    text: `Subs ${count(s.granted)}/${count(s.budget)}${pending}${lost}`,
+    text: `Subs ${count(s.granted)}/${count(s.budget)}${pending}${lost}${refused}`,
     title:
       `Subscriptions: ${count(s.granted)} of ${count(s.budget)} granted, ${count(s.pending)} ` +
-      `changes pending, ${count(s.lost)} batches lost, ${count(s.rateErrors)} rate errors.`,
+      `changes pending, ${count(s.lost)} batches lost, ${count(s.rateErrors)} rate errors.` +
+      (s.refusedMessages > 0
+        ? ` The server refused ${count(s.refusedMessages)} subscription messages: see the log.`
+        : ''),
     level,
   }
 }
 
-const AUTH: Record<AuthState, string> = {
-  [AuthState.UNSPECIFIED]: 'token unknown',
-  [AuthState.NONE]: 'no token yet',
-  [AuthState.VALID]: 'token valid',
-  [AuthState.DUE]: 'token due: the next call renews it',
-  [AuthState.LAPSED]: 'token lapsed: the next call renews it',
-  [AuthState.RENEWING]: 'renewing the token',
-  [AuthState.REFUSED]: 'grant refused',
+const BROKER: Record<BrokerPhase, string> = {
+  [BrokerPhase.UNSPECIFIED]: 'unknown',
+  [BrokerPhase.READY]: 'ready',
+  [BrokerPhase.RETRYING]: 'retrying',
+  [BrokerPhase.REFUSED]: 'refused',
 }
 
-const AUTH_SHORT: Record<AuthState, string> = {
-  [AuthState.UNSPECIFIED]: 'token ?',
-  [AuthState.NONE]: 'no token',
-  [AuthState.VALID]: 'token ok',
-  [AuthState.DUE]: 'token due',
-  [AuthState.LAPSED]: 'token lapsed',
-  [AuthState.RENEWING]: 'token renewing',
-  [AuthState.REFUSED]: 'grant refused',
+export function brokerStateName(state: BrokerPhase): string {
+  return BROKER[state] ?? 'unknown'
 }
 
-export function authName(auth: AuthState): string {
-  return AUTH[auth] ?? 'token unknown'
+/** The value of one fact of the broker's own: its text, and its instant in `zone`. The app
+ * knows neither the name nor the text (GEN-09): it shows what the broker module said. */
+export function detailValue(detail: BrokerDetail, zone: string = MARKET_ZONE): string {
+  const at = detail.atUs === undefined ? '' : `${time(detail.atUs, zone)} ${zoneName(zone)}`
+  return [detail.text, at].filter((part) => part !== '').join(' ') || '—'
 }
 
-/** The REST state (BRK-09): the requests of the last minute beside the limit, the token with the
- * time from which the next call renews it, a hold after a 429. */
-export function restPart(
-  rest: RestState | undefined,
+/** The broker's connection for requests (BRK-09): the requests of the last minute beside the
+ * limit, a state that is not `ready`, and a wait that the broker asked for while it lasts. The
+ * broker's own detail (with Tastytrade the state of its access token) is in the title. */
+export function brokerPart(
+  broker: BrokerState | undefined,
   nowUs: number | null,
   zone: string = MARKET_ZONE,
 ): Part {
-  if (rest === undefined) return { text: 'REST ?', title: 'No status yet.', level: 'quiet' }
+  if (broker === undefined) return { text: 'Broker ?', title: 'No status yet.', level: 'quiet' }
   const z = zoneName(zone)
-  const renews = rest.auth === AuthState.VALID && rest.renewsFromUs !== undefined
-  const token = renews ? `token renews ${hm(rest.renewsFromUs, zone)}` : AUTH_SHORT[rest.auth]
   const held =
-    rest.heldUntilUs !== undefined && nowUs !== null && rest.heldUntilUs > nowUs
-      ? rest.heldUntilUs
+    broker.heldUntilUs !== undefined && nowUs !== null && broker.heldUntilUs > nowUs
+      ? broker.heldUntilUs
       : null
-  const rate = `${count(rest.requestsLastMinute)}/min ≤${decimal(rest.rate, 0)}/s`
+  const rate = `${count(broker.requestsLastMinute)}/min ≤${decimal(broker.rate, 0)}/s`
+  const why = broker.lastError ? `: ${broker.lastError}` : ''
+  let state = ''
   let title =
-    `REST: ${count(rest.requestsLastMinute)} requests in the last minute; the limit is ` +
-    `${decimal(rest.rate, 1)} a second, ${count(rest.burst)} at once. ${authName(rest.auth)}`
-  if (renews) title += `; the next call renews it from ${time(rest.renewsFromUs, zone)} ${z}`
-  if (rest.auth === AuthState.REFUSED && rest.refusal) title += `: ${rest.refusal}`
-  title += '.'
-  if (held !== null) title += ` Every request is held until ${time(held, zone)} ${z} after a 429.`
+    `Broker: ${count(broker.requestsLastMinute)} requests in the last minute; the limit is ` +
+    `${decimal(broker.rate, 1)} a second, ${count(broker.burst)} at once.`
+  if (broker.state === BrokerPhase.REFUSED) {
+    state = ' · refused'
+    title += ` The broker refuses the access${why}; no request is made until the backend is started again.`
+  } else if (broker.state === BrokerPhase.RETRYING) {
+    state = ' · retrying'
+    title += ` The broker could not be asked${why}; the next request tries again.`
+  } else if (broker.state !== BrokerPhase.READY) {
+    state = ' · ?'
+  }
+  if (held !== null) {
+    title += ` Every request waits until ${time(held, zone)} ${z}: the broker said the limit was passed.`
+  }
+  if (broker.detail.length > 0) {
+    title += ` ${broker.detail.map((d) => `${d.name}: ${detailValue(d, zone)}`).join('; ')}.`
+  }
   const level: Level =
-    rest.auth === AuthState.REFUSED
+    broker.state === BrokerPhase.REFUSED
       ? 'error'
-      : held !== null || rest.auth === AuthState.RENEWING
+      : held !== null || broker.state !== BrokerPhase.READY
         ? 'warn'
         : 'ok'
   return {
-    text: `REST ${rate} · ${token}${held === null ? '' : ` · held ${hm(held, zone)} (429)`}`,
+    text: `Broker ${rate}${state}${held === null ? '' : ` · held ${hm(held, zone)}`}`,
     title,
     level,
   }

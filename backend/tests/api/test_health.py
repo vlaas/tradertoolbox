@@ -13,6 +13,7 @@ from s3t.analysis.surface import WatchedStatus
 from s3t.api.app import create_api
 from s3t.api.chain_rows import ARROW_TYPE
 from s3t.broker.fake.clock import VirtualClock
+from s3t.broker.interface import BrokerDetail
 from s3t.pricing.surface import OK
 from s3t.subs.feed import ClassUse, ConsumerUse, FeedStatus, Priority
 from s3t.system import health as service
@@ -47,7 +48,11 @@ async def test_what_it_reports(rig: ApiRig) -> None:
     assert doc["source"] == {"kind": "fake", "mark": "SYNTHETIC DATA", "recorded_on": None}
     assert doc["account"] == "main"  # the nickname (GEN-03)
     # The broker connection and the stream (BRK-06, BRK-09).
-    assert doc["rest"]["auth"] == "valid" and doc["rest"]["rate"] == 2.0
+    broker = doc["broker"]
+    assert (broker["state"], broker["rate"], broker["last_error"]) == ("ready", 2.0, None)
+    assert broker["since"] is not None and "rest" not in doc
+    # Tastytrade's own of its session is named text, which nothing here interprets (GEN-09).
+    assert {d["name"]: d["text"] for d in broker["detail"]}["Access token"] == "valid"
     assert doc["stream"]["phase"] == "connected" and doc["stream"]["subscribed"] == 3
     # The use (SUB-07).
     use = doc["subscriptions"]
@@ -198,13 +203,16 @@ async def test_every_text_is_redacted(rig: ApiRig, monkeypatch: pytest.MonkeyPat
 
     secret = "canary-health-text-31c0"
     REDACTOR.register(secret)
-    status = rig.backend.broker.rest_status()
-    monkeypatch.setattr(
-        rig.backend.broker, "rest_status", lambda: replace(status, refusal=f"with {secret}")
+    status = rig.backend.broker.status()
+    told = replace(
+        status,
+        last_error=f"with {secret}",
+        detail=(*status.detail, BrokerDetail("Session", f"of {secret}")),
     )
+    monkeypatch.setattr(rig.backend.broker, "status", lambda: told)
     await rig.log_in()
     answer = await rig.http.get("/api/health")
-    assert secret not in answer.text and "with ***" in answer.text
+    assert secret not in answer.text and "with ***" in answer.text and "of ***" in answer.text
 
 
 BULK = {("/api/chain/{underlying}/{expiration}", "200")}

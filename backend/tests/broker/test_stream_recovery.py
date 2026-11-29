@@ -16,12 +16,12 @@ from s3t.broker.interface import (
     CandlePeriod,
     EventBatch,
     EventType,
-    QuoteToken,
     StreamState,
     Sub,
 )
 from s3t.broker.tastytrade.convert import WIRE_NAME, wire_symbol
 from s3t.broker.tastytrade.dxlink import regular_hours
+from s3t.broker.tastytrade.session import QuoteToken
 
 from .conftest import ASOF, CLIENT_SECRET, StreamRig
 from .test_stream_session import option_quotes

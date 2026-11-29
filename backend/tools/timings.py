@@ -62,6 +62,7 @@ from day_measures import IvTaker, machine, option_set, summary
 from s3t.broker.interface import EventBatch, EventType, StreamState, Sub
 from s3t.broker.replay import ReplayBroker
 from s3t.broker.tastytrade import instruments as parse
+from s3t.broker.tastytrade.metrics import RECORDING_DECODERS
 from s3t.broker.tastytrade.rest import TastytradeRest
 from s3t.config import Config, load_config
 from s3t.market.state import MarketState
@@ -173,7 +174,9 @@ async def replay_once(config: Config, name: str, speed: float) -> dict[str, floa
     """One replay at a multiple of the recorded pace, through the feed, the market state and
     the IV taker. The market state's reader has its usual queue (2,000 batches); what it
     loses says that the path did not keep up."""
-    broker = ReplayBroker(config.paths.recordings_dir / name, speed=speed, paused=True)
+    broker = ReplayBroker(
+        config.paths.recordings_dir / name, speed=speed, paused=True, old=RECORDING_DECODERS
+    )
     pairs = recorded_pairs(broker)
     feed = LocalFeed(broker, config.subscriptions)
     market = MarketState(feed, now=broker.data_time, period=config.stream.aggregation_period)

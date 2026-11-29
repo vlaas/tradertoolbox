@@ -3,8 +3,8 @@
 import { create } from '@bufbuild/protobuf'
 import { describe, expect, it } from 'vitest'
 import {
-  AuthState,
-  RestStateSchema,
+  BrokerPhase,
+  BrokerStateSchema,
   SourceKind,
   SourceSchema,
   StreamPhase,
@@ -14,8 +14,9 @@ import {
 import type { ConnectionState } from './connection'
 import {
   connectionLost,
+  brokerPart,
   connectionPart,
-  restPart,
+  detailValue,
   sourceMark,
   streamPart,
   subscriptionsPart,
@@ -132,40 +133,94 @@ describe('the subscriptions', () => {
       level: 'warn',
     })
   })
+
+  it('says a subscription message that the server refused: a fault', () => {
+    const refused = subscriptionsPart(
+      create(SubscriptionsSchema, { granted: 3, budget: 10, refusedMessages: 2 }),
+    )
+    expect(refused).toMatchObject({ text: 'Subs 3/10 · 2 refused', level: 'warn' })
+    expect(refused.title).toContain('The server refused 2 subscription messages: see the log.')
+  })
 })
 
-describe('the REST state', () => {
-  const rest = (patch: object) =>
-    create(RestStateSchema, { rate: 2, burst: 4, requestsLastMinute: 3, ...patch })
+describe('the broker’s connection for requests', () => {
+  // GEN-09 as amended on 2026-11-28: the state is every broker's, and what is Tastytrade's own
+  // (its access token) is detail that the app shows without knowing it.
+  const broker = (patch: object) =>
+    create(BrokerStateSchema, {
+      state: BrokerPhase.READY,
+      rate: 2,
+      burst: 4,
+      requestsLastMinute: 3,
+      ...patch,
+    })
+  const token = [
+    { name: 'Access token', text: 'valid' },
+    { name: 'Token renews from', text: '', atUs: T + 60 * S },
+  ]
 
-  it('has the requests beside the limit, and the time from which the token is renewed', () => {
-    const valid = restPart(rest({ auth: AuthState.VALID, renewsFromUs: T + 60 * S }), T)
-    expect(valid).toEqual({
-      text: 'REST 3/min ≤2/s · token renews 10:01',
+  it('has the requests beside the limit, and the broker’s own detail in its sentence', () => {
+    expect(brokerPart(broker({ detail: token }), T)).toEqual({
+      text: 'Broker 3/min ≤2/s',
       title:
-        'REST: 3 requests in the last minute; the limit is 2.0 a second, 4 at once. token valid; ' +
-        'the next call renews it from 10:01:00 ET.',
+        'Broker: 3 requests in the last minute; the limit is 2.0 a second, 4 at once. ' +
+        'Access token: valid; Token renews from: 10:01:00 ET.',
       level: 'ok',
     })
-    expect(restPart(rest({ auth: AuthState.RENEWING }), T)).toMatchObject({
-      text: 'REST 3/min ≤2/s · token renewing',
-      level: 'warn',
-    })
-    const inUtc = restPart(rest({ auth: AuthState.VALID, renewsFromUs: T + 60 * S }), T, 'UTC')
-    expect(inUtc.text).toBe('REST 3/min ≤2/s · token renews 15:01')
+    // An instant of the detail is written in the zone chosen (UI-12).
+    expect(brokerPart(broker({ detail: token }), T, 'UTC').title).toContain(
+      'Token renews from: 15:01:00 UTC.',
+    )
+    // The app knows no name: another broker's detail is shown the same way.
+    const other = [{ name: 'Session key', text: 'rotates daily' }]
+    expect(brokerPart(broker({ detail: other }), T).title).toContain('Session key: rotates daily.')
+    expect(brokerPart(broker({}), T).title).toBe(
+      'Broker: 3 requests in the last minute; the limit is 2.0 a second, 4 at once.',
+    )
+    expect(brokerPart(undefined, T)).toMatchObject({ text: 'Broker ?', level: 'quiet' })
   })
 
-  it('names a refused grant, and a hold after a 429 while it lasts', () => {
-    const refused = restPart(rest({ auth: AuthState.REFUSED, refusal: 'invalid_grant' }), T)
-    expect(refused).toMatchObject({ text: 'REST 3/min ≤2/s · grant refused', level: 'error' })
-    expect(refused.title).toContain('grant refused: invalid_grant.')
-    const held = rest({ auth: AuthState.VALID, heldUntilUs: T + 30 * S })
-    expect(restPart(held, T)).toMatchObject({
-      text: 'REST 3/min ≤2/s · token ok · held 10:00 (429)',
+  it('says a broker that is retried or refuses, with the reason', () => {
+    const retrying = brokerPart(
+      broker({ state: BrokerPhase.RETRYING, lastError: 'the token call failed (HTTP 408)' }),
+      T,
+    )
+    expect(retrying).toMatchObject({ text: 'Broker 3/min ≤2/s · retrying', level: 'warn' })
+    expect(retrying.title).toContain(
+      'The broker could not be asked: the token call failed (HTTP 408); the next request tries again.',
+    )
+    const refused = brokerPart(
+      broker({ state: BrokerPhase.REFUSED, lastError: 'invalid_grant' }),
+      T,
+    )
+    expect(refused).toMatchObject({ text: 'Broker 3/min ≤2/s · refused', level: 'error' })
+    expect(refused.title).toContain(
+      'The broker refuses the access: invalid_grant; no request is made until the backend is started again.',
+    )
+    expect(brokerPart(broker({ state: BrokerPhase.UNSPECIFIED }), T)).toMatchObject({
+      text: 'Broker 3/min ≤2/s · ?',
       level: 'warn',
     })
-    expect(restPart(held, T).title).toContain('held until 10:00:30 ET after a 429')
-    expect(restPart(held, T + 31 * S).text).not.toContain('held')
+  })
+
+  it('names a wait that the broker asked for, while it lasts', () => {
+    const held = broker({ heldUntilUs: T + 30 * S })
+    expect(brokerPart(held, T)).toMatchObject({
+      text: 'Broker 3/min ≤2/s · held 10:00',
+      level: 'warn',
+    })
+    expect(brokerPart(held, T).title).toContain(
+      'Every request waits until 10:00:30 ET: the broker said the limit was passed.',
+    )
+    expect(brokerPart(held, T + 31 * S)).toMatchObject({ text: 'Broker 3/min ≤2/s', level: 'ok' })
+  })
+
+  it('writes one fact of the broker’s own as its text and its instant', () => {
+    const fact = (patch: object) => broker({ detail: [{ name: 'x', ...patch }] }).detail[0]
+    expect(detailValue(fact({ text: 'valid' }))).toBe('valid')
+    expect(detailValue(fact({ atUs: T }))).toBe('10:00:00 ET')
+    expect(detailValue(fact({ text: 'about', atUs: T }), 'UTC')).toBe('about 15:00:00 UTC')
+    expect(detailValue(fact({}))).toBe('—')
   })
 })
 

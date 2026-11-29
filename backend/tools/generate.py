@@ -106,16 +106,33 @@ STATUS_VALUES: dict[str, Any] = {
             "resubscribing": True,
             "last_gap": {"since_us": 1.0, "until_us": 2.0, "reason": "lost"},
             "aggregation_period": 0.5,
+            "loop_errors": 1,
             # last_data_at_us is unset: an instant that is missing.
         },
         "subscriptions": {
             "granted": 3,
             "budget": 10000,
+            "refused_messages": 2,
             "classes": [
                 {"demand_class": "DEMAND_CLASS_VIEWS", "wanted": 4, "granted": 3, "counted": 3}
             ],
         },
-        "rest": {"auth": "AUTH_STATE_VALID", "rate": 2.0, "burst": 4, "held_until_us": 0.0},
+        "broker": {
+            "state": "BROKER_PHASE_RETRYING",
+            "since_us": 1795186700000000.0,
+            "last_error": "the token call failed (HTTP 503)",
+            "last_error_at_us": 1795186790000000.0,
+            "rate": 2.0,
+            "burst": 4,
+            "requests_last_minute": 3,
+            "held_until_us": 0.0,
+            "rate_limited": 1,
+            # The broker's own detail: the app shows it and knows no name of it.
+            "detail": [
+                {"name": "Access token", "text": "valid"},
+                {"name": "Token renews from", "at_us": 1795187640000000.0},
+            ],
+        },
         # live_since_us is unset: nothing is live.
     },
 }

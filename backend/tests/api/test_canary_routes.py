@@ -166,7 +166,7 @@ async def test_canaries_never_leave(tmp_path: Path, captured: io.StringIO) -> No
                 fake.rest.refuse_renewal()
                 symbols = {"symbol": ["AAPL"]}
                 await ws.send(_client({"subscribe": {"id": 3, "quotes": symbols}}))
-                await until(lambda: any("AUTH_STATE_REFUSED" in m for m in messages))
+                await until(lambda: any("BROKER_PHASE_REFUSED" in m for m in messages))
                 await use(http, "GET", "/api/health")
                 await use(http, "POST", "/api/logout")
                 await asyncio.wait_for(reader, 5)
@@ -195,7 +195,7 @@ async def test_canaries_never_leave(tmp_path: Path, captured: io.StringIO) -> No
     assert len(fake.rest.quote_tokens) == 2 and len(messages) > 5
     assert [a[:3] for a in answers] == ["503", "401", "422", "200", "200", "200", "200", "200",
                                         "404", "200", "204"]  # fmt: skip
-    assert '"auth":"refused"' in answers[-2]
+    assert '"state":"refused"' in answers[-2]
     assert "***" in text and "accounts:<acct>:owner" in text
     assert "websockets" in text and "uvicorn.access" in text and "$argon2id$" in surfaces["files"]
 

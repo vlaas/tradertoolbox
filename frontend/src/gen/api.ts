@@ -314,8 +314,6 @@ export interface components {
             /** Message */
             message: string;
         };
-        /** @enum {string} */
-        AuthState: "none" | "valid" | "due" | "lapsed" | "renewing" | "refused";
         /**
          * BodyRecord
          * @description What a ticket is, apart from its id.
@@ -333,6 +331,53 @@ export interface components {
             limit?: number | null;
             /** Name */
             name?: string | null;
+        };
+        /**
+         * BrokerDetail
+         * @description One fact of the broker's own that the application shows and does not interpret: how its
+         *     session stands, in the broker module's words. An instant goes in ``at`` and not into the
+         *     text, so that the app shows it in the zone the user chose.
+         */
+        BrokerDetail: {
+            /** At */
+            at?: string | null;
+            /** Name */
+            name: string;
+            /** Text */
+            text: string;
+        };
+        /** @enum {string} */
+        BrokerState: "ready" | "retrying" | "refused";
+        /**
+         * BrokerStatus
+         * @description The state of the broker's connection for requests, for the status bar and the health
+         *     route (BRK-09). Neutral since 2026-11-28 (GEN-09 as amended; WP-1.3R): it says what the
+         *     application needs to know of any broker. How one broker keeps its session (a token, its
+         *     life, its renewals) is that broker's ``detail``.
+         */
+        BrokerStatus: {
+            /** Burst */
+            burst: number;
+            /**
+             * Detail
+             * @default []
+             */
+            detail: components["schemas"]["BrokerDetail"][];
+            /** Held Until */
+            held_until: string | null;
+            /** Last Error */
+            last_error: string | null;
+            /** Last Error At */
+            last_error_at: string | null;
+            /** Rate */
+            rate: number;
+            /** Rate Limited */
+            rate_limited: number;
+            /** Requests Last Minute */
+            requests_last_minute: number;
+            /** Since */
+            since: string | null;
+            state: components["schemas"]["BrokerState"];
         };
         /**
          * CalendarStatus
@@ -533,6 +578,7 @@ export interface components {
         Health: {
             /** Account */
             account: string | null;
+            broker: components["schemas"]["BrokerStatus"];
             calendar: components["schemas"]["CalendarStatus"];
             chain: components["schemas"]["ChainStatus"];
             copies: components["schemas"]["CopiesStatus"];
@@ -545,7 +591,6 @@ export interface components {
             pool: components["schemas"]["PoolStatus"];
             process: components["schemas"]["ProcessStatus"];
             rates: components["schemas"]["RatesStatus"];
-            rest: components["schemas"]["RestStatus"];
             source: components["schemas"]["SourceReport"];
             /**
              * Started At
@@ -703,51 +748,6 @@ export interface components {
             body: components["schemas"]["BodyRecord"];
             /** Revision */
             revision: number;
-        };
-        /**
-         * RestStatus
-         * @description The state of the REST connection, for the status bar and the health route (BRK-09).
-         *
-         *     ``auth`` is one of:
-         *
-         *     - ``none``: no access token yet; the first call fetches one.
-         *     - ``valid``: a token is held with more than the renewal margin (60 s) left.
-         *     - ``due``: the token is inside the margin; the next call renews it first.
-         *     - ``lapsed``: the token has expired while nothing was called; the next call renews it.
-         *       This is normal after a quiet spell, because renewal happens on use.
-         *     - ``renewing``: a renewal is under way.
-         *     - ``refused``: the broker refused the grant, or the grant has more than read scope.
-         *       No call is made until the backend is restarted with a new grant; ``refusal`` says why.
-         *
-         *     A token call that failed for another reason is tried again; ``last_error`` says so and
-         *     ``auth`` stays what the token is.
-         */
-        RestStatus: {
-            auth: components["schemas"]["AuthState"];
-            /** Burst */
-            burst: number;
-            /** Held Until */
-            held_until: string | null;
-            /** Last Error */
-            last_error?: string | null;
-            /** Last Error At */
-            last_error_at?: string | null;
-            /** Last Renewal At */
-            last_renewal_at: string | null;
-            /** Rate */
-            rate: number;
-            /** Rate Limited */
-            rate_limited: number;
-            /** Refusal */
-            refusal: string | null;
-            /** Renewals */
-            renewals: number;
-            /** Renews From */
-            renews_from: string | null;
-            /** Requests Last Minute */
-            requests_last_minute: number;
-            /** Token Expires At */
-            token_expires_at: string | null;
         };
         /** SavedList */
         SavedList: {

@@ -108,7 +108,7 @@ async def test_a_replay_shows_what_was_recorded(recorded: Recorded) -> None:
     assert health["started_at"].startswith("2027-11-20")
     assert health["calendar"]["last"] == "2033-12-31"
     assert health["rates"]["downloads"] is False and health["rates"]["next_refresh_at"] is None
-    assert health["stream"]["limit"] == 0 and health["rest"]["auth"] == "none"
+    assert health["stream"]["limit"] == 0 and health["broker"]["state"] == "ready"
     available = [f["name"] for f in features["features"] if f["available"]]
     assert available == ["quotes", "chain", "ticket"]
 

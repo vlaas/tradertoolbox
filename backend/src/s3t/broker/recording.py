@@ -10,8 +10,8 @@ The format, version 3. A directory with three files (decided 2026-11-23). Versio
 the typed records of the instruments and chains where version 1 wrote the broker's documents
 (2026-11-24, WP-0.5); no recording of version 1 existed. Version 3 writes the market metrics as
 their record too (2026-11-27, WP-1.1). A recording of version 2 is still read: its metrics are
-Tastytrade's documents, of the live broker or of the fake, and are parsed when they are read
-(:func:`decode_result`). The files:
+its broker's own documents, and the replay parses them with the decoder that the composition
+hands it (:func:`decode_result`, :data:`BROKERS_OWN`). The files:
 
 - ``meta.json``: the format version, the name, the kind of broker recorded, the start in
   UTC and the New York date of the start (for the "REPLAY" mark, GEN-11). It is written at
@@ -54,7 +54,7 @@ import math
 import queue
 import threading
 import time
-from collections.abc import Collection, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import fields
 from datetime import datetime
 from pathlib import Path
@@ -71,14 +71,14 @@ from s3t.broker.interface import (
     RECORDS,
     Broker,
     BrokerError,
+    BrokerProtocolError,
+    BrokerStatus,
     CandlePeriod,
     DataSource,
     EventBatch,
     EventType,
     Gap,
     MarketMetrics,
-    QuoteToken,
-    RestStatus,
     Stream,
     StreamItem,
     StreamSink,
@@ -86,7 +86,6 @@ from s3t.broker.interface import (
     StreamStatus,
     Sub,
 )
-from s3t.broker.tastytrade.metrics import parse_metrics
 from s3t.instants import to_micros
 
 FORMAT = 3
@@ -138,10 +137,30 @@ def encode_result(call: str, result: Any) -> Any:
     return result if adapter is None else adapter.dump_python(result, mode="json")
 
 
-def decode_result(call: str, value: Any, version: int = FORMAT) -> Any:
-    """The result of a read as the interface gives it. `version` is that of the recording."""
-    if call == "market_metrics" and version < 3:
-        return [parse_metrics(doc) for doc in value]
+type OldDecoders = Mapping[tuple[int, str], Callable[[Any], Any]]
+"""By the format of a recording and the name of a read: what makes the stored result into the
+records of the interface, where an old format stored a broker's own documents."""
+
+BROKERS_OWN = frozenset({(2, "market_metrics")})
+"""The reads that an old format stored as its broker's own documents. Format 2 wrote the market
+metrics as Tastytrade gave them. This module knows that such a result needs a decoder, and not
+whose documents they are: the composition hands the decoder in (GEN-09; until 2026-11-28 this
+module imported Tastytrade's parser)."""
+
+
+def decode_result(
+    call: str, value: Any, version: int = FORMAT, old: OldDecoders | None = None
+) -> Any:
+    """The result of a read as the interface gives it. `version` is that of the recording.
+    Raises :class:`BrokerProtocolError` for a result of an old format without its decoder."""
+    if (version, call) in BROKERS_OWN:
+        decoder = None if old is None else old.get((version, call))
+        if decoder is None:
+            raise BrokerProtocolError(
+                f"{call}: a recording of format {version} holds its broker's own documents, "
+                "and the replay was given no decoder for them"
+            )
+        return decoder(value)
     adapter = RESULTS.get(call)
     return value if adapter is None else adapter.validate_python(value)
 
@@ -380,9 +399,6 @@ class RecordingBroker:
         self._writer.put(REST, {**line, "result": result})
         return result
 
-    async def quote_token(self) -> QuoteToken:
-        return await self._inner.quote_token()  # a secret: never recorded
-
     async def equity(self, symbol: str) -> Security:
         return await self._read("equity", symbol)
 
@@ -404,8 +420,8 @@ class RecordingBroker:
     async def market_metrics(self, symbols: Sequence[str]) -> list[MarketMetrics]:
         return await self._read("market_metrics", list(symbols))
 
-    def rest_status(self) -> RestStatus:
-        return self._inner.rest_status()
+    def status(self) -> BrokerStatus:
+        return self._inner.status()
 
     def stream(self, sink: StreamSink) -> Stream:
         def tee(item: StreamItem) -> None:

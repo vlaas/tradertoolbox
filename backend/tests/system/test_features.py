@@ -10,7 +10,7 @@ from fastapi.routing import APIRoute, APIWebSocketRoute, iter_route_contexts
 from s3t.api.app import create_api
 from s3t.api.routes import FeatureGate, needs
 from s3t.api.topics import make_topics
-from s3t.broker.interface import Broker, RestStatus
+from s3t.broker.interface import Broker, BrokerStatus
 from s3t.broker.replay import ReplayBroker
 from s3t.system.features import FEATURES, QUOTES, Feature, Features, Tier
 from s3t.wire.v1.channel_pb2 import Subscribe
@@ -23,14 +23,14 @@ HISTORY = Feature("history", "Simulation on history", (Tier.T3,), "unavailable")
 
 
 class FakeStatus:
-    """A broker that only states its REST status."""
+    """A broker that only states the status of its connection."""
 
     def __init__(self, **change: Any) -> None:
-        status = ReplayBroker.rest_status(cast(Any, None))
-        self.status: RestStatus = replace(status, **change)
+        status = ReplayBroker.status(cast(Any, None))
+        self._status: BrokerStatus = replace(status, **change)
 
-    def rest_status(self) -> RestStatus:
-        return self.status
+    def status(self) -> BrokerStatus:
+        return self._status
 
 
 def features(t3: Path | None = None, *declared: Feature, **status: Any) -> Features:
@@ -68,14 +68,15 @@ async def test_the_historical_store(tmp_path: Path) -> None:
 
 
 async def test_a_refused_grant_takes_the_broker_data_away() -> None:
-    service = features(None, QUOTES, auth="refused", refusal="the grant was revoked")
+    service = features(None, QUOTES, state="refused", last_error="the grant was revoked")
     assert await service.refusal(QUOTES) == "the broker refuses its data: the grant was revoked"
-    for state in ("none", "valid", "due", "lapsed", "renewing"):
-        assert await features(None, QUOTES, auth=state).refusal(QUOTES) is None
+    for state in ("ready", "retrying"):
+        told = features(None, QUOTES, state=state, last_error="a passing fault")
+        assert await told.refusal(QUOTES) is None
 
 
 async def test_a_feature_that_needs_two_tiers_names_both() -> None:
-    service = features(None, VOLATILITY, auth="refused", refusal="no")
+    service = features(None, VOLATILITY, state="refused", last_error="no")
     reason = await service.refusal(VOLATILITY)
     assert reason == "the broker refuses its data: no; no historical store is configured"
 

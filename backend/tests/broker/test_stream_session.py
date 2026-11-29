@@ -15,13 +15,13 @@ from s3t.broker.interface import (
     CandlePeriod,
     EventType,
     Quote,
-    QuoteToken,
     StreamRefused,
     StreamState,
     Sub,
     Trade,
 )
 from s3t.broker.tastytrade.convert import EVENT_FIELDS
+from s3t.broker.tastytrade.session import QuoteToken
 
 from .conftest import ASOF, StreamRig
 

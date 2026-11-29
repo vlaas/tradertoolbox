@@ -26,6 +26,14 @@ the chains and the metrics.
 The stream is typed too (decided 2026-11-23): no field name of the broker's feed and no
 value "as received" crosses this interface. The broker module converts every event into the
 records below.
+
+The interface is neutral (GEN-09 as amended 2026-11-28; WP-1.3R, part 2): it names what the
+application needs, not how one broker provides it. How a broker opens its stream and keeps its
+session is that broker's own. So there is no call for a streaming token here, and the state of
+the connection is :class:`BrokerStatus`: a state every broker has, the use of the request
+limit, and the broker's own detail as named text that the application shows and does not
+interpret. A test of the repository holds this, and that only the composition and the fake
+broker import the module of a broker.
 """
 
 import re
@@ -34,8 +42,6 @@ from dataclasses import dataclass, fields
 from datetime import date, datetime
 from enum import StrEnum
 from typing import Any, Literal, Protocol
-
-from pydantic import SecretStr
 
 from s3t.broker.instruments import Future, OptionChain, OptionContract, Security
 
@@ -108,65 +114,54 @@ class MarketMetrics:
     """Sorted by date, AM before PM."""
 
 
-@dataclass(frozen=True)
-class QuoteToken:
-    """The token and address for the streaming session."""
+type BrokerState = Literal["ready", "retrying", "refused"]
+"""The state of the broker's connection for requests, as every broker has it:
 
-    url: str
-    token: SecretStr
-    level: str
-    issued_at: datetime
-    """UTC."""
-    expires_at: datetime
-    """UTC. As the response states it (seen live 2026-11-23); 24 hours after issue where a
-    response carries none (note B, section 1)."""
-
-
-type AuthState = Literal["none", "valid", "due", "lapsed", "renewing", "refused"]
+- ``ready``: requests are answered, or none was needed yet and nothing is wrong.
+- ``retrying``: the broker could not be asked the last time; the next request tries again.
+  ``last_error`` says why.
+- ``refused``: the broker refuses this application's access. No request is made until the
+  backend is started again with access that the broker takes; ``last_error`` says why.
+"""
 
 
 @dataclass(frozen=True)
-class RestStatus:
-    """The state of the REST connection, for the status bar and the health route (BRK-09).
+class BrokerDetail:
+    """One fact of the broker's own that the application shows and does not interpret: how its
+    session stands, in the broker module's words. An instant goes in ``at`` and not into the
+    text, so that the app shows it in the zone the user chose."""
 
-    ``auth`` is one of:
-
-    - ``none``: no access token yet; the first call fetches one.
-    - ``valid``: a token is held with more than the renewal margin (60 s) left.
-    - ``due``: the token is inside the margin; the next call renews it first.
-    - ``lapsed``: the token has expired while nothing was called; the next call renews it.
-      This is normal after a quiet spell, because renewal happens on use.
-    - ``renewing``: a renewal is under way.
-    - ``refused``: the broker refused the grant, or the grant has more than read scope.
-      No call is made until the backend is restarted with a new grant; ``refusal`` says why.
-
-    A token call that failed for another reason is tried again; ``last_error`` says so and
-    ``auth`` stays what the token is.
-    """
-
-    auth: AuthState
-    token_expires_at: datetime | None
-    """UTC. None without a token."""
-    renews_from: datetime | None
-    """UTC. From this instant the next call renews the token first."""
-    last_renewal_at: datetime | None
+    name: str
+    text: str
+    at: datetime | None = None
     """UTC."""
-    renewals: int
-    refusal: str | None
+
+
+@dataclass(frozen=True)
+class BrokerStatus:
+    """The state of the broker's connection for requests, for the status bar and the health
+    route (BRK-09). Neutral since 2026-11-28 (GEN-09 as amended; WP-1.3R): it says what the
+    application needs to know of any broker. How one broker keeps its session (a token, its
+    life, its renewals) is that broker's ``detail``."""
+
+    state: BrokerState
+    since: datetime | None
+    """UTC. When this state began; None while the broker was never asked."""
+    last_error: str | None
+    """Why the broker could not be asked, or why it refuses. None while it is ready."""
+    last_error_at: datetime | None
+    """UTC."""
     rate: float
     """The configured limit: requests per second on average."""
     burst: int
     """The configured limit: requests at once after a quiet spell."""
     requests_last_minute: int
-    """Requests sent in the last 60 s, the token renewals included."""
+    """Requests sent in the last 60 s."""
     held_until: datetime | None
-    """UTC. While a 429 holds every request: the end of the hold."""
+    """UTC. While the broker asked every request to wait: the end of the wait."""
     rate_limited: int
-    """429 answers so far."""
-    last_error: str | None = None
-    """Why the last token call failed, while it is tried again. None after a renewal."""
-    last_error_at: datetime | None = None
-    """UTC."""
+    """Times the broker answered that the limit was passed."""
+    detail: tuple[BrokerDetail, ...] = ()
 
 
 # ---------------------------------------------------------------------- the stream (WP-0.4)
@@ -589,10 +584,6 @@ class StreamRefused(BrokerError):
 class Broker(Protocol):
     """What the application asks of a broker. Every method is a read."""
 
-    async def quote_token(self) -> QuoteToken:
-        """The token and address for the streaming session."""
-        ...
-
     async def equity(self, symbol: str) -> Security:
         """A stock, an ETF or an index."""
         ...
@@ -626,8 +617,8 @@ class Broker(Protocol):
         join the record with the packages that use them."""
         ...
 
-    def rest_status(self) -> RestStatus:
-        """The state of the REST connection, at this moment (BRK-09)."""
+    def status(self) -> BrokerStatus:
+        """The state of the connection for requests, at this moment (BRK-09)."""
         ...
 
     def stream(self, sink: StreamSink) -> Stream:

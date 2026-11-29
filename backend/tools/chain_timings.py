@@ -34,6 +34,7 @@ from s3t.api.chain_rows import chain_message
 from s3t.broker.fake.broker import FakeBroker
 from s3t.broker.interface import EventBatch, EventType, StreamState
 from s3t.broker.replay import ReplayBroker
+from s3t.broker.tastytrade.metrics import RECORDING_DECODERS
 from s3t.config import Config
 from s3t.system.backend import Backend, open_backend
 from surface_timings import Lag, fake_config
@@ -269,7 +270,9 @@ async def recorded(own: Config, name: str, speeds: Sequence[float], show: Show) 
     for speed in speeds:
         with tempfile.TemporaryDirectory(prefix="s3t-timings-") as directory:
             config = fake_config(Path(directory), own)
-            broker = ReplayBroker(own.paths.recordings_dir / name, speed=speed, paused=True)
+            broker = ReplayBroker(
+                own.paths.recordings_dir / name, speed=speed, paused=True, old=RECORDING_DECODERS
+            )
             quoted = {p.symbol for p in recorded_pairs(broker) if p.event is EventType.QUOTE}
             async with open_backend(config, broker=broker) as backend:
                 wanted: dict[str, list[Window]] = {}

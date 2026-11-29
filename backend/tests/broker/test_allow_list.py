@@ -139,4 +139,5 @@ def test_the_client_has_only_reads() -> None:
         "option_chain",
         "quote_token",
         "rest_status",
+        "status",  # the neutral state of the interface, beside the client's own (WP-1.3R)
     }

@@ -96,10 +96,10 @@ class Features:
     async def _why_absent(self, tier: Tier) -> str | None:
         match tier:
             case Tier.T1:
-                rest = self._broker.rest_status()
-                if rest.auth != "refused":
+                broker = self._broker.status()
+                if broker.state != "refused":
                     return None
-                why = redact(rest.refusal or "no reason given")
+                why = redact(broker.last_error or "no reason given")
                 return f"the broker refuses its data: {why}"
             case Tier.T2:
                 # R3 brings the recorder of the daily snapshots (STO-03).

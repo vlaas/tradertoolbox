@@ -10,8 +10,9 @@ from websockets.asyncio.server import serve
 
 from s3t.broker.fake.market import SyntheticMarket
 from s3t.broker.fake.stream import FakeDxLink
-from s3t.broker.interface import EventBatch, EventType, QuoteToken, StreamItem, StreamState, Sub
+from s3t.broker.interface import EventBatch, EventType, StreamItem, StreamState, Sub
 from s3t.broker.tastytrade.dxlink import DxLinkSession
+from s3t.broker.tastytrade.session import QuoteToken
 from s3t.broker.tastytrade.ws import ConnectionLost, open_websocket
 
 from .conftest import ASOF

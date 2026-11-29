@@ -60,14 +60,14 @@ from s3t.broker.interface import (
     AuthError,
     BrokerError,
     BrokerProtocolError,
+    BrokerState,
+    BrokerStatus,
     BrokerUnavailable,
     ForbiddenCall,
     JsonObject,
     MarketMetrics,
     NotFound,
-    QuoteToken,
     RateLimited,
-    RestStatus,
 )
 from s3t.broker.limits import Backoff, Clock, Sleep, TokenBucket, parse_retry_after
 from s3t.broker.tastytrade.endpoints import BY_NAME, Endpoint, match
@@ -80,6 +80,7 @@ from s3t.broker.tastytrade.instruments import (
     parse_security,
 )
 from s3t.broker.tastytrade.metrics import parse_metrics
+from s3t.broker.tastytrade.session import QuoteToken, RestStatus, detail
 from s3t.secrets import REDACTOR, BrokerSecrets, redact
 
 API_URL = "https://api.tastyworks.com"
@@ -156,6 +157,10 @@ class TastytradeRest:
         self._token_error: tuple[BrokerError, datetime] | None = None
         self._token_hold = clock()
         self._last_renewal: datetime | None = None
+        self._refused_at: datetime | None = None
+        self._state: BrokerState = "ready"
+        self._state_since: datetime | None = None
+        """When the neutral state began; None until the broker was asked for the first time."""
         self._sent: deque[float] = deque()
         self._rate_limited = 0
         self.renewals = 0
@@ -256,6 +261,34 @@ class TastytradeRest:
             rate_limited=self._rate_limited,
             last_error=None if self._token_error is None else str(self._token_error[0]),
             last_error_at=None if self._token_error is None else self._token_error[1],
+        )
+
+    def _enter(self, state: BrokerState) -> None:
+        """Note the neutral state, and since when it holds. `ready` begins with the first
+        answer of the broker."""
+        if state != self._state or self._state_since is None:
+            self._state, self._state_since = state, self._now()
+
+    def status(self) -> BrokerStatus:
+        """The neutral state of the connection (the interface), with the client's own state as
+        its detail. `refused` is final here: the broker refused the grant, or the grant has
+        more than read scope. `retrying` is a token call that failed for another reason."""
+        own = self.rest_status()
+        if own.refusal is not None:
+            error, error_at = own.refusal, self._refused_at
+        else:
+            error, error_at = own.last_error, own.last_error_at
+        return BrokerStatus(
+            state=self._state,
+            since=self._state_since,
+            last_error=error,
+            last_error_at=error_at,
+            rate=own.rate,
+            burst=own.burst,
+            requests_last_minute=own.requests_last_minute,
+            held_until=own.held_until,
+            rate_limited=own.rate_limited,
+            detail=detail(own),
         )
 
     async def aclose(self) -> None:
@@ -444,6 +477,7 @@ class TastytradeRest:
             self._token = _Token(value, self._clock() + float(lifetime))
             self._token_error = None
             self._last_renewal = self._now()
+            self._enter("ready")
             self.renewals += 1
             LOG.info("access token renewed, valid for %.0f s", lifetime)
             return value
@@ -452,6 +486,7 @@ class TastytradeRest:
         """A token call failed and is tried again by the next call that needs a token. After
         a 4xx that is not of the grant, not before the hold is over."""
         self._token_error = (error, self._now())
+        self._enter("retrying")
         if error.status is not None and 400 <= error.status < 500 and error.status != 429:
             self._token_hold = self._clock() + TOKEN_HOLD_S
             LOG.warning("%s; the token call is tried again in %.0f s", error, TOKEN_HOLD_S)
@@ -459,7 +494,9 @@ class TastytradeRest:
     def _refuse(self, reason: str) -> None:
         """No further call until the client is built again (a restart with a new grant)."""
         self._refusal = redact(reason)
+        self._refused_at = self._now()
         self._token = None
+        self._enter("refused")
         LOG.error("%s; no broker call is made until a restart with a new grant", self._refusal)
 
     def _note_scopes(self, token: str) -> None:
