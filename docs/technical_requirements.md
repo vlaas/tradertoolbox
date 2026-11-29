@@ -1293,9 +1293,9 @@ run's samples take them.
 **WP-1.3R, part 2 (2026-11-28 and 29): the ticket, the surface and the broker interface.** The
 brief of the part is decided (plan, section 4). The details below were proposed in the plan of
 the part. **Decided 2026-11-28 (owner): the plan as proposed.** Two things changed while
-building and are proposals until the owner confirms them: item 6 (a second text beside the
-note) and the lower bound of the setting in item 5 (0.01, where the plan said 0.1). Items 1 to
-11 are built; the tests of every column follow when they are built.
+building: item 6 (a second text beside the note) and the lower bound of the setting in item 5
+(0.01, where the plan said 0.1). **Decided 2026-11-29 (owner): both as built.** Items 1 to 12
+are built, on the fake broker only.
 
 1. **A changed demand does not wait for a turn** (decided in the brief). The manager's wait for
    a chunk's turn ends when the demand changes, when a session opens or closes, and when the
@@ -1330,7 +1330,9 @@ note) and the lower bound of the setting in item 5 (0.01, where the plan said 0.
    distance of the smile to its fitted quotes is above the bound). **The status stays what it
    was:** `ok` means free of arbitrage and decides the fallback. Whether a loose slice should
    take the fallback is for the study on real quotes (WP-1.4).
-5. **The bound: `[surface] max_rmse_volpts = 1.0`**, 0.01 to 10. An estimate. Seen on the
+5. **The bound: `[surface] max_rmse_volpts = 1.0`**, 0.01 to 10 (the lower end decided
+   2026-11-29, owner: the plan said 0.1, below which the synthetic market has no smile to
+   mark). An estimate. Seen on the
    synthetic market: 0.006 to 0.1 points for an own fit, 0.03 to 0.06 for the fallback smile; a
    smile that cannot meet its quotes (a frown) ends `ok` at 1.47 points. Not measured on real
    quotes. Until this part nothing of `[surface]` reached the fit; this setting does.
@@ -1338,7 +1340,7 @@ note) and the lower bound of the setting in item 5 (0.01, where the plan said 0.
    The chain's expiration has `smile_model`, `smile_rmse`, `smile_loose`, `smile_at_limit`,
    and the Arrow metadata the same. The limit alone is not said in words: on real quotes it is
    the usual end of a fit (687 of 779, `docs/measurements.md`). **Changed while building
-   (proposal):** the words are a text of their own, `smile_note`, beside the expiration's
+   (decided 2026-11-29, owner):** the words are a text of their own, `smile_note`, beside the expiration's
    `note`. The plan had put them into `note`; but `note` means "its contracts have no own IV",
    and the code and a test read its presence that way. `smile_note` says a loose smile with
    its distance and the bound, and a smile that is the fallback of an own fit that failed.
@@ -1409,6 +1411,28 @@ note) and the lower bound of the setting in item 5 (0.01, where the plan said 0.
     refusals), reads as records, and those uses ported, or two fakes kept: a package of its
     own, M to L (estimated). What holds meanwhile: the rule above, and `ReplayBroker`, which
     is a second implementation of the protocol without Tastytrade.
+12. **Every column of the chain and ticket messages and of the Arrow table is tested by
+    value** (API-05, API-06, QA-05).
+    - Two fixtures with a value of its own in every field, `chain_full` and `ticket_full`
+      (`backend/tools/generate.py`). The backend's test puts the service's records through the
+      builders of the topics and compares the result with them; the frontend's test decodes the
+      same bytes and compares every field with the JSON that Python wrote, and reads the put
+      side, the Greeks and the estimated leg by name. So a value is stated once and followed
+      from the service's record into the app's message.
+    - A field that is added to a message fails until it has a value: the generator, the
+      backend's test and the frontend's test each walk the message's descriptor and refuse a
+      field that is missing or left at a default. Allowed, with the reason beside it: the
+      rows' index of a chain with one expiration, and the two "unlimited" flags of a ticket
+      whose figures are numbers.
+    - **The Arrow table** is tested column by column for both sides, and its metadata entry by
+      entry. Four entries were missing and are added (decided with the plan):
+      `strikes`, `expiration_kind` (the expiration's kind; `kind` is the underlying's),
+      `ex_dividend_projected` and `earnings_estimated`. The metadata now has every field of
+      the message's head and expiration but the index, which belongs to a view, and a test
+      holds that. The older test read `strikes` with its own default and could not fail.
+    - "Both sides" is read as call and put, and for the messages also both languages. Nothing
+      in the app reads the Arrow table yet, so it has no frontend test: that comes with the
+      grid (WP-1.5).
 
 ## 4. Requirements
 

@@ -63,7 +63,7 @@ names its split point.
 | WP-1.1 | Forwards and surface | L | done 2026-11-28: part 1 (numerics, dividends, the fake) 2026-11-27; part 2 (pool, fit service, PRF-05 measured) 2026-11-28. On the synthetic market only: not verified live or on real quotes |
 | WP-1.2 | Chain service | M | done 2026-11-28: the service, the `chain` topic and the Arrow route; every proposal decided by the owner the same day. On the synthetic market and one recording only: not verified live |
 | WP-1.3 | Ticket model and evaluation | L | done 2026-11-28, both parts in one session; PRF-01 measured the same day on an idle machine (5.7 ms at most against 50 ms). Every proposal of the package decided by the owner the same day, item 14 changed: the strategy names are a module of their own (requirements, section 3, "The ticket package"). On the synthetic market only: not verified live |
-| WP-1.3R | Fixes from the review of 2026-11-28 | L | in progress: part 1 (the backend's robustness) done 2026-11-28, on the fake broker only, every detail of it decided by the owner the same day (requirements, section 3, "WP-1.3R, part 1"). Part 2: items 1 to 4 and 6 and four of the five tests of item 5 done 2026-11-29, on the fake broker only; the tests of every column (the rest of item 5) and the closing runs open; the fake broker as its own implementation is carried (section 8). Part 3 not started |
+| WP-1.3R | Fixes from the review of 2026-11-28 | L | in progress: part 1 (the backend's robustness) done 2026-11-28, on the fake broker only, every detail of it decided by the owner the same day (requirements, section 3, "WP-1.3R, part 1"). Part 2 (the ticket, the surface, the broker interface) done 2026-11-29, every item, on the fake broker only: not verified live or on real quotes (requirements, section 3, "WP-1.3R, part 2"); carried from it: the fake broker as its own implementation, the RMSE bound on real quotes (WP-1.4), and a frontend test of the Arrow table (WP-1.5); the two changes from the plan of the part were decided by the owner the same day (section 8). Part 3 not started |
 | WP-1.4 | Probabilities, stage a | L | not started; after WP-1.3R |
 | WP-1.5 | Option chain grid | L | not started |
 | WP-1.6 | Ticket and probability panels | M | not started |
@@ -527,7 +527,9 @@ with a commit offered at its end. Decided 2026-11-28, owner: no new package star
      complete; `live_since` after a loss is the time of the loss; the scope guard warns when it
      cannot read the token; a chain document has an age limit (propose it); a candle start
      without a zone is refused and a missing one takes the injected clock.
-- *Part 2, the ticket, the surface and the broker interface (one change of the wire):*
+- *Part 2, the ticket, the surface and the broker interface (one change of the wire; done
+  2026-11-29, every item but the fake broker as its own implementation, which is carried; what
+  each became is in the requirements, section 3, "WP-1.3R, part 2", and in section 8):*
   1. **A leg without a usable mid is valued by the model at the surface's IV at its strike**
      (decided). Proposed detail: on the forward and the time of its expiration; not above its
      ask where it has one; its Greeks from the pricing core at that IV; marked on the leg, and
@@ -1603,8 +1605,13 @@ Found but not planned into a package yet.
       be made (a bad smile ends `ok` and loose), so both tests force the failure where the
       solver's answer is judged. **The old test never ran its fallback:** it accepted `fail` or
       `ok`, and the slice was `ok`.
-    - Every column of the chain and ticket messages and of the Arrow table: *open, with the
-      broker interface (the rest of part 2).*
+    - Every column of the chain and ticket messages and of the Arrow table: **done
+      2026-11-29.** Two fixtures with a value in every field are what the backend's builders
+      make of the service's records, and what the frontend decodes; each side refuses a field
+      without a value (requirements, section 3, "WP-1.3R, part 2", item 12). The builders had
+      no fault in a column. **Found and fixed:** the Arrow metadata lacked four entries of the
+      message, and the Arrow test read one of them with its own default. **Carried to WP-1.5:**
+      a frontend test of the Arrow table; nothing in the app reads it yet.
   - **Found in WP-1.3R, part 2, and not done:**
     - **A dividend leaves the forward at the hour of the data on its ex-date,** not at the
       start of that day: the grid counts the years to an ex-date from the New York date and
@@ -1617,8 +1624,15 @@ Found but not planned into a package yet.
       below the width (12,190 against 18,100 dollars on the synthetic market). The ported
       model's rule; not compared with the platform (WP-1.9).
     - **The words of a smile are a text of their own** (`smile_note`), not in the expiration's
-      note as the plan of the part said: the note means "no own IV". A proposal until the
-      owner confirms it (requirements, section 3, "WP-1.3R, part 2", item 6).
+      note as the plan of the part said: the note means "no own IV". **Decided 2026-11-29
+      (owner): as built,** and so the lower bound of the RMSE setting, 0.01 (requirements,
+      section 3, "WP-1.3R, part 2", items 5 and 6).
+    - **One view's part of the chain took 54 ms in one of two timing runs,** above the 50 ms of
+      PRF-05; 8.6 ms at most in the other (`docs/measurements.md`). Not explained: the tool
+      does not say which part it was. WP-1.9 times the path again.
+    - **The day run of 2026-11-30 is the first live use of the neutral broker status.** Its tool
+      was tried on the synthetic market only.
+    - **The status screen's new panel was not looked at:** the browser suite asserts its texts.
   - **Found in WP-1.3R, part 1, and not done:**
     - **A changed demand waits behind the manager's wait for its turn.** The worker looks at
       the demand only after the pacer let the chunk in turn through (`subs/local.py`, `_work`).
