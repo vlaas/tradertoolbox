@@ -88,7 +88,7 @@ from s3t.pricing.black76 import FAIL_NAMES, FAIL_OK
 from s3t.pricing.chain import contract_values
 from s3t.pricing.moves import METHOD, expected_move, mids
 from s3t.pricing.rates import RateCurve
-from s3t.pricing.surface import Slice
+from s3t.pricing.surface import FAIL, SSVI, Slice
 from s3t.refdata.calendar import ExchangeCalendar
 from s3t.refdata.dividends import Dividends
 from s3t.refdata.metrics import Metrics
@@ -237,6 +237,19 @@ class ExpirationInfo:
     """The next earnings report falls before the settlement instant (REF-03)."""
     note: str | None
     """Why its contracts have no own IV, if that is so for all of them."""
+    smile_model: str | None = None
+    """svi (the expiration's own fit) or ssvi (the surface's shape); None without a smile."""
+    smile_rmse: float = math.nan
+    """The RMS distance of the smile to its fitted quotes, as an IV; NaN without a smile."""
+    smile_loose: bool = False
+    """That distance is above ``[surface] max_rmse_volpts``."""
+    smile_at_limit: bool = False
+    """The solver of the smile stopped at its limit of evaluations. The usual end on real
+    quotes; it is said in words only together with a loose smile."""
+    smile_note: str | None = None
+    """What a reader of a value taken from the smile has to know: it is loose, or it is the
+    fallback of an own fit that failed. Beside ``note``, which keeps its meaning (2026-11-28,
+    WP-1.3R)."""
 
 
 class Side(NamedTuple):
@@ -1136,6 +1149,7 @@ class ChainService:
                 note = "settled: the quotes have no IV"
             elif not math.isfinite(x.forward):
                 note = "no forward yet: it comes with the first surface fit"
+            smile = s if s is not None and s.model is not None and not x.over else None
             infos.append(
                 ExpirationInfo(
                     key=x.key,
@@ -1158,6 +1172,11 @@ class ChainService:
                         instant is not None and x.settles is not None and instant < x.settles
                     ),
                     note=note,
+                    smile_model=None if smile is None else smile.model,
+                    smile_rmse=math.nan if smile is None else smile.rmse,
+                    smile_loose=smile is not None and smile.loose,
+                    smile_at_limit=smile is not None and smile.at_limit,
+                    smile_note=None if smile is None else self._smile_note(smile),
                 )
             )
         before = book.infos
@@ -1165,6 +1184,22 @@ class ChainService:
         if len(before) != len(infos):
             return list(range(len(infos)))
         return [i for i, (a, b) in enumerate(zip(before, infos, strict=True)) if not _same(a, b)]
+
+    def _smile_note(self, smile: Slice) -> str | None:
+        """What is to be said of a smile in words (the review of 2026-11-28: a slice was `ok`
+        whatever its distance to the quotes, and a fallback was told nowhere)."""
+        said: list[str] = []
+        if smile.status == FAIL and smile.model == SSVI:
+            said.append("the smile is the surface's fallback: the fit of this expiration failed")
+        if smile.loose:
+            text = (
+                f"the smile misses its quotes by {smile.rmse * 100:.1f} volatility points "
+                f"(RMS; the bound is {self._surface.max_rmse_volpts:g})"
+            )
+            if smile.at_limit:
+                text += "; its solver stopped at its limit"
+            said.append(text)
+        return "; ".join(said) or None
 
     def _earnings(
         self, book: _Book, at: datetime
@@ -1314,6 +1349,9 @@ class ChainService:
             np.array([x.proportional for x in exps], dtype=bool),
             tick=tick,
             dpv_dr=np.array([x.dpv_dr for x in exps]),
+            # A PV that the forward implies and the schedule does not hold runs out in a
+            # line, as in the ticket's grid (s3t.pricing.escrowed; 2026-11-28, WP-1.3R).
+            unscheduled=np.array([not x.dividends for x in exps], dtype=bool),
         )
         units = position_units({k: values.greeks[k] for k in _GREEK_KEYS}, 1.0, 1.0)
         delta, gamma, theta, vega = (units[k] for k in _GREEK_KEYS)

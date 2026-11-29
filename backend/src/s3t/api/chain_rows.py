@@ -122,6 +122,11 @@ def expiration_message(index: int, e: ExpirationInfo) -> ChainExpiration:
         ex_dividend_projected=[d.projected for d in e.ex_dividends],
         earnings_before=e.earnings_before,
         note=e.note or "",
+        smile_model=e.smile_model or "",
+        smile_rmse=_optional(e.smile_rmse),
+        smile_loose=e.smile_loose,
+        smile_at_limit=e.smile_at_limit,
+        smile_note=e.smile_note or "",
     )
 
 
@@ -240,4 +245,9 @@ def _metadata(snapshot: ExpirationSnapshot) -> dict[str, str]:
         "ex_dividend": ",".join(d.ex_date.isoformat() for d in e.ex_dividends),
         "earnings_before": "true" if e.earnings_before else "false",
         "note": e.note or "",
+        "smile_model": e.smile_model or "",
+        "smile_rmse": number(e.smile_rmse),
+        "smile_loose": "true" if e.smile_loose else "false",
+        "smile_at_limit": "true" if e.smile_at_limit else "false",
+        "smile_note": e.smile_note or "",
     }

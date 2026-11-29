@@ -145,6 +145,39 @@ class TestGreeksWithDividends:
             for k in GREEKS:
                 assert g[k] == pytest.approx(fd[k], rel=1e-4, abs=1e-6 * S), (k, c)
 
+    @pytest.mark.parametrize(
+        ("S", "K", "tau", "r", "sig", "pv"),
+        [(100.0, 100.0, 60 / 365, 0.04, 0.25, 3.0), (450.0, 430.0, 0.6, 0.045, 0.16, 5.5)],
+    )
+    def test_theta_and_charm_where_the_implied_cash_runs_out_in_a_line(self, S, K, tau, r, sig, pv):
+        """The review of 2026-11-28: a PV that no schedule holds runs out in a line to the
+        settlement in the P/L grid (payoff.values), and theta held it fixed. With `pv_runoff`,
+        the PV a year that goes this way, theta and charm are the time derivatives of the
+        grid's rule: PV(t) = PV e^(r t) (tau - t) / tau."""
+
+        def at(elapsed):
+            return tau - elapsed, pv * np.exp(r * elapsed) * (tau - elapsed) / tau
+
+        def price(c, elapsed):
+            left, cash = at(elapsed)
+            return float(escrowed_price(S, K, left, r, cash, sig, c))
+
+        def delta(c, elapsed):
+            left, cash = at(elapsed)
+            return float(escrowed_greeks(S, K, left, r, cash, 0.0, sig, c)["delta"])
+
+        ht = 1e-6
+        for c in (True, False):
+            held = escrowed_greeks(S, K, tau, r, pv, 0.0, sig, c)
+            runs = escrowed_greeks(S, K, tau, r, pv, 0.0, sig, c, pv_runoff=pv / tau)
+            theta = (price(c, ht) - price(c, -ht)) / (2 * ht)
+            charm = (delta(c, ht) - delta(c, -ht)) / (2 * ht)
+            assert float(runs["theta"]) == pytest.approx(theta, rel=1e-4, abs=1e-6 * S), c
+            assert float(runs["charm"]) == pytest.approx(charm, rel=1e-4, abs=1e-6), c
+            assert float(held["theta"]) != pytest.approx(theta, rel=1e-2)  # the two rules differ
+            for name in ("delta", "gamma", "vega", "rho", "vanna", "volga"):
+                assert float(runs[name]) == float(held[name]), name
+
     def test_dividends_lower_calls_raise_puts(self):
         base = escrowed_price(100.0, 100.0, 0.75, 0.03, 0.0, 0.3, np.array([True, False]))
         div = escrowed_price(100.0, 100.0, 0.75, 0.03, self._pv(0.03), 0.3, np.array([True, False]))

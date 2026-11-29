@@ -12,7 +12,7 @@ import numpy as np
 import pytest
 from scipy.special import ndtr
 
-from s3t.pricing import parity, ssvi
+from s3t.pricing import parity, ssvi, svi
 from s3t.pricing.black76 import black_price
 from s3t.pricing.surface import (
     FAIL,
@@ -145,17 +145,71 @@ def test_thin_expirations_alone_have_no_smile():
     assert np.isnan(thin.w(0.0)[0])
 
 
-def test_a_smile_with_arbitrage_fails_and_falls_back():
-    def frown(k):
-        return (0.2 - 6.0 * k * k) ** 2 * TAUS["30d"]
+def _frown(k):
+    return (0.2 - 6.0 * k * k) ** 2 * TAUS["30d"]
 
-    odd = chain("30d", strikes_for("30d", 41, 2.0), w=frown)
-    out = fit_surface([chain("7d"), odd, chain("90d")])
+
+def test_a_slice_far_from_its_quotes_is_ok_and_marked_loose():
+    """The review of 2026-11-28: a slice is `ok` when it is free of arbitrage, whatever its
+    distance to the quotes. A frown cannot be met by a smile without arbitrage: the fit ends
+    1.5 volatility points away, and nothing said so. (This case was written to fail and fall
+    back; it never did.)"""
+    inputs = [chain("7d"), chain("30d", strikes_for("30d", 41, 2.0), w=_frown), chain("90d")]
+    out = fit_surface(inputs)
     bad = out.slice("30d")
-    assert bad is not None and bad.status in (FAIL, OK)
-    assert bad.butterfly is not None and bad.butterfly.ok  # whichever smile it got is clean
-    if bad.status == FAIL:
-        assert bad.model == SSVI and bad.x is None
+    assert bad is not None and bad.status == OK and bad.model == SVI
+    assert bad.butterfly is not None and bad.butterfly.ok
+    assert bad.rmse == pytest.approx(0.0147, abs=0.001)  # 1.47 points, above the bound of 1.0
+    assert bad.loose
+    assert [s.loose for s in out.slices] == [False, True, False]
+    # The bound is a setting.
+    wide = fit_surface(inputs, settings=Settings(max_rmse_volpts=2.0)).slice("30d")
+    assert wide is not None and wide.rmse == pytest.approx(bad.rmse) and not wide.loose
+
+
+def test_a_slice_says_when_its_solver_stopped_at_its_limit():
+    """The review of 2026-11-28: the solver's answer was taken without a word when it had
+    stopped at its limit of evaluations."""
+    inputs = [chain("7d"), chain("30d"), chain("90d")]
+    out = fit_surface(inputs)
+    assert [s.at_limit for s in out.slices] == [False, False, False]
+    short = fit_surface(inputs, settings=Settings(max_nfev=2))
+    own = [s for s in short.slices if s.model == SVI]
+    assert own and all(s.at_limit for s in own)
+
+
+def test_a_slice_whose_own_fit_fails_takes_the_ssvi_smile(monkeypatch):
+    """The fallback of a failed slice. A smile that fails by its quotes alone is hard to make:
+    the penalty keeps arbitrage out, so a bad one ends `ok` and loose (above). The failure is
+    forced here where the solver's answer is judged: no own fit for the middle expiration."""
+    real = svi.fit
+
+    def no_fit_for_30d(k, iv, wt, tau, seeds, kgrid, **more):
+        return None if tau == TAUS["30d"] else real(k, iv, wt, tau, seeds, kgrid, **more)
+
+    monkeypatch.setattr(svi, "fit", no_fit_for_30d)
+    out = fit_surface([chain("7d"), chain("30d"), chain("90d")])
+    bad = out.slice("30d")
+    assert bad is not None and bad.status == FAIL and bad.model == SSVI
+    assert bad.x is None and bad.svi_params is None and bad.fitted > 20
+    assert [s.status for s in out.slices] == [OK, FAIL, OK]
+    lo, hi = out.slices[0].theta, out.slices[2].theta
+    assert lo is not None and hi is not None and bad.theta is not None
+    assert lo <= bad.theta <= hi
+    # The three expirations are of one SSVI surface, so the fallback has a truth to meet.
+    assert bad.theta == pytest.approx(theta("30d"), rel=1e-3)
+    k = np.linspace(-0.15, 0.1, 30)
+    assert bad.w(k)[0] == pytest.approx(true_w("30d", k), rel=2e-2)
+    assert bad.atm_iv == pytest.approx(VOL["30d"], rel=1e-3)
+    assert bad.rmse < 5e-4 and not bad.loose
+    assert bad.butterfly is not None and bad.butterfly.ok and bad.calendar_ok
+    marginal = bad.marginal()
+    assert marginal is not None and marginal.model == SSVI
+    strike = SPOT * 1.02
+    k_at = np.log(strike / bad.forward)
+    assert float(marginal.iv(strike)) == pytest.approx(
+        float(np.sqrt(true_w("30d", k_at) / TAUS["30d"])), rel=1e-2
+    )
 
 
 def test_without_quotes_there_is_no_forward_and_no_fit():

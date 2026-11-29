@@ -147,6 +147,9 @@ state_file = "../data/state.sqlite"
 # wing_strikes = 30
 # How far the wings reach, in at-the-money standard deviations to the expiration.
 # wing_deviations = 3.0
+# A smile further than this many volatility points (RMS) from its fitted quotes is marked as
+# loose. An estimate: no study on real quotes has set it.
+# max_rmse_volpts = 1.0
 
 [chain]
 # Optional. The option chain's views.

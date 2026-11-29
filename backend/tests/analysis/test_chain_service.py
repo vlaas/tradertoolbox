@@ -716,3 +716,84 @@ def test_the_filter_is_on_the_solvers_logger_once() -> None:
     first = limit_repeats()
     assert limit_repeats() is first
     assert first in logging.getLogger("s3t.pricing.bsm").filters
+
+
+# --- how a smile ended ----------------------------------------------------------------------------
+#
+# The review of 2026-11-28: a fitted slice was `ok` whatever its distance to the quotes, and a
+# value read from it carried no mark.
+
+LOOSE = SMALL + "max_rmse_volpts = 0.05\n[chain]\ngrace_s = 20.0\nstale_after_s = 30.0\n"
+
+
+async def test_an_expiration_says_how_its_smile_ended(tmp_path: Path) -> None:
+    async with chains(tmp_path, LOOSE) as rig:
+        key = await rig.key("SPY", 20)
+        view = await rig.open("SPY", Window(key))
+        # Once the wings are there, the expiration has a smile of its own.
+        part = await rig.holds(view, lambda p: info(p, key).smile_model == "svi", 90)
+        fit = rig.service._books["SPY"].watch.latest  # type: ignore[union-attr]
+        assert fit is not None
+        seen = 0
+        for _, e in part.expirations:
+            s = fit.surface.slice(e.key)
+            if s is None or s.model is None or e.note is not None:
+                assert (e.smile_model, e.smile_loose, e.smile_note) == (None, False, None)
+                assert math.isnan(e.smile_rmse)
+                continue
+            seen += 1
+            assert (e.smile_model, e.smile_at_limit) == (s.model, s.at_limit)
+            assert e.smile_rmse == s.rmse and e.smile_loose == (s.rmse > 0.0005)
+            if e.smile_loose:
+                points = f"{s.rmse * 100:.1f}"
+                said = f"the smile misses its quotes by {points} volatility points "
+                said += "(RMS; the bound is 0.05)"
+                # The limit alone is not said in words; with a loose smile it is.
+                assert e.smile_note == said + ("; its solver stopped at its limit" * s.at_limit)
+            else:
+                assert e.smile_note is None
+        assert seen > 20
+        marked = [e for _, e in part.expirations if e.smile_loose]
+        assert marked and all(e.note is None for e in marked)  # `note` keeps its meaning
+        assert {e.smile_model for _, e in part.expirations} >= {"svi", "ssvi"}
+        assert not info(part, key).smile_loose  # 0.006 points: the smile of this expiration
+        view.close()
+
+
+async def test_the_fallback_of_a_failed_slice_reaches_the_chain(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The fallback of a failed slice, through the service. The failure is forced where the
+    solver's answer is judged, as in the pricing test: the own fit of one expiration gives
+    nothing. The fits run in place of the pool here, so the patch reaches them."""
+    from s3t.pricing import svi
+
+    async with chains(tmp_path) as rig:
+        key = await rig.key("SPY", 20)
+        view = await rig.open("SPY", Window(key))
+        # Once the wings are there, the expiration has a smile of its own.
+        before = info(await rig.holds(view, lambda p: info(p, key).smile_model == "svi", 90), key)
+        assert before.smile_note is None
+        x = next(x for x in rig.service._books["SPY"].exps if x.key == key)
+        real = svi.fit
+
+        def no_fit_for_this_one(k, iv, wt, tau, seeds, kgrid, **more):  # type: ignore[no-untyped-def]
+            if abs(tau - x.tau) < 1e-4:  # within the hour: the clock moves while the test runs
+                return None
+            return real(k, iv, wt, tau, seeds, kgrid, **more)
+
+        monkeypatch.setattr(svi, "fit", no_fit_for_this_one)
+        part = await rig.holds(view, lambda p: info(p, key).smile_model == "ssvi", 90)
+        after = info(part, key)
+        assert after.smile_note == (
+            "the smile is the surface's fallback: the fit of this expiration failed"
+        )
+        assert after.note is None and not after.smile_loose
+        # The fallback is the surface's shape with a level of this expiration's own quotes. The
+        # synthetic smiles are not of one SSVI family, so it sits beside the own fit: 0.37
+        # points at the money here (seen), inside the bound of a point.
+        assert after.atm_iv == pytest.approx(before.atm_iv, abs=0.006)
+        assert after.atm_iv != before.atm_iv and 0 < after.smile_rmse < 0.01
+        assert after.forward == pytest.approx(before.forward, rel=1e-3)
+        assert rig.surface.status("SPY").slices["fail"] == 1
+        view.close()

@@ -18,6 +18,8 @@ its own points at the global shape (`fit_theta`, parameterised by the ATM vol s 
 tau)); the caller clamps it between the neighbouring fitted slices' theta.
 """
 
+from typing import NamedTuple
+
 import numpy as np
 from scipy.optimize import least_squares
 
@@ -101,10 +103,22 @@ def _res_theta(s, k, iv, sw, tau, shape):
     return sw * (np.sqrt(np.maximum(w, W_MIN) / tau) - iv)
 
 
+class ThetaFit(NamedTuple):
+    theta: float
+    at_limit: bool  # the solver stopped at its limit of evaluations
+
+
 def fit_theta(
     k: np.ndarray, iv: np.ndarray, wt: np.ndarray, tau: float, shape: np.ndarray
 ) -> float:
     """theta of a slice at the global shape (rho, eta, gamma) from its own points."""
+    return fit_theta_ended(k, iv, wt, tau, shape).theta
+
+
+def fit_theta_ended(
+    k: np.ndarray, iv: np.ndarray, wt: np.ndarray, tau: float, shape: np.ndarray
+) -> ThetaFit:
+    """:func:`fit_theta`, with how its solver ended (2026-11-28, WP-1.3R)."""
     sw = np.sqrt(wt)
     s0 = float(np.clip(np.median(iv), S_LO, S_HI))
     res = least_squares(
@@ -115,4 +129,4 @@ def fit_theta(
         max_nfev=MAX_NFEV,
     )
     s = float(res.x[0])
-    return s * s * tau
+    return ThetaFit(s * s * tau, res.status == 0)

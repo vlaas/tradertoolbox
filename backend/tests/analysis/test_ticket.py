@@ -455,3 +455,157 @@ def test_the_context_snapshot_is_json_without_gaps_made_up() -> None:
     assert back["legs"][0]["iv"] == 0.2 and back["legs"][0]["delta"] == 0.3
     assert back["totals"]["mid"] is None and back["totals"]["breakevens"] == []
     assert {x["key"] for x in back["expirations"]} == {DEC, JAN}
+
+
+# ---------------------------------------------------------------------- a leg without a mid
+#
+# The review of 2026-11-28: a leg without a bid has no mid, and the whole ticket then had no
+# payoff and no margin. Decided the same day (owner): such a leg is valued by the model at the
+# surface's IV at its strike, and the ticket says that it is estimated.
+
+
+def no_mid(bid: float, ask: float, smile_iv: float, **more) -> Quote:
+    """A quote that gives no mid, as the chain has it: no own IV, no Greeks."""
+    nan = math.nan
+    return Quote(
+        "X",
+        100.0,
+        bid,
+        ask,
+        nan,
+        "none",
+        nan,
+        nan,
+        nan,
+        nan,
+        "none",
+        False,
+        smile_iv=smile_iv,
+        **more,
+    )
+
+
+def test_a_leg_without_a_bid_is_valued_by_the_model_and_the_ticket_says_so() -> None:
+    quotes = (quote(0.38, 0.42), quote(0.92, 0.98), quote(1.08, 1.12), no_mid(0.0, 0.52, 0.25))
+    found = evaluate(ticket(*CONDOR), context(*quotes), TASTY)
+    far = found.legs[3]
+    tau = TAU[DEC]
+    forward, df = 100.0 * math.exp(RATE * tau), math.exp(-RATE * tau)
+    want = float(black_price(forward, 115.0, tau, df, 0.25, True))
+    assert 0.0 < want < 0.52 and far.mid == pytest.approx(want, abs=1e-12)
+    assert far.estimated and (far.iv, far.iv_source, far.greeks_source) == (
+        0.25,
+        "surface",
+        "surface",
+    )
+    assert far.entry == far.mid and (far.bid, far.ask) == (0.0, 0.52)  # the quote stays the quote
+    assert far.note == "no bid: the model's value at the smile's IV"
+    # Its Greeks are the pricing core's at that IV, in the chain's units.
+    h = 0.01
+    up = float(black_price((100.0 + h) * math.exp(RATE * tau), 115.0, tau, df, 0.25, True))
+    down = float(black_price((100.0 - h) * math.exp(RATE * tau), 115.0, tau, df, 0.25, True))
+    assert far.delta == pytest.approx((up - down) / (2 * h), rel=1e-4) and 0 < far.delta < 0.05
+    more = float(black_price(forward, 115.0, tau, df, 0.2505, True))
+    less = float(black_price(forward, 115.0, tau, df, 0.2495, True))
+    assert far.vega == pytest.approx((more - less) * 10, rel=1e-4) and far.vega > 0  # a point
+    assert far.gamma > 0 and far.theta < 0
+    # The ticket has everything again, and says that it holds an estimate.
+    assert found.estimated and [m.estimated for m in found.legs] == [False, False, False, True]
+    t = found.totals
+    assert t.mid == pytest.approx(0.95 + 1.10 - 0.40 - want)
+    assert math.isfinite(t.pnl) and math.isfinite(t.delta) and math.isfinite(t.theta)
+    assert found.payoff is not None and found.payoff.exact
+    assert found.payoff.max_profit == pytest.approx(100 * t.mid)
+    assert found.payoff.max_loss == pytest.approx(100 * t.mid - 500)
+    assert found.margin.requirement == pytest.approx(500.0) and found.margin.note is None
+    assert any(n.startswith("estimated: 1 leg has no usable mid") for n in found.notes)
+    # The natural price is the quote's: the far call is bought at its ask.
+    assert t.natural == pytest.approx(0.92 + 1.08 - 0.42 - 0.52)
+    # The grid and the stored context say it too.
+    made = grid(ticket(*CONDOR), context(*quotes), GridRequest(80.0, 120.0, 5, 3))
+    assert made.estimated
+    stored = snapshot(found, context(*quotes))
+    assert stored["estimated"] is True
+    assert [leg["estimated"] for leg in stored["legs"]] == [False, False, False, True]
+    json.dumps(stored, allow_nan=False)
+
+
+def test_the_models_value_stays_inside_the_quote() -> None:
+    """Not above the ask where there is one, and not below a bid that has no usable ask."""
+    body = (opt(-1, 110.0, "call"), opt(1, 115.0, "call"))
+    capped = evaluate(
+        ticket(*body), context(quote(1.08, 1.12), no_mid(0.0, 0.52, 0.60)), TASTY
+    ).legs[1]
+    assert capped.mid == 0.52 and capped.estimated
+    assert capped.note == "no bid: the model's value at the smile's IV; capped at the ask"
+    assert capped.iv == 0.60  # the IV stays the smile's: the cap is on the value
+    floored = evaluate(
+        ticket(*body), context(quote(1.08, 1.12), no_mid(0.30, math.nan, 0.25)), TASTY
+    ).legs[1]
+    assert floored.mid == 0.30 and floored.estimated
+    assert floored.note == "no ask: the model's value at the smile's IV; not below the bid"
+    nothing = evaluate(
+        ticket(*body), context(quote(1.08, 1.12), no_mid(math.nan, math.nan, 0.25)), TASTY
+    ).legs[1]
+    assert nothing.estimated and 0 < nothing.mid < 0.1
+    assert nothing.note == "no quote: the model's value at the smile's IV"
+
+
+def test_what_the_smile_says_of_itself_is_on_the_leg() -> None:
+    body = (opt(-1, 110.0, "call"), opt(1, 115.0, "call"))
+    weak = no_mid(0.0, 0.52, 0.25, smile_loose=True, smile_note="beyond the fitted strikes")
+    found = evaluate(ticket(*body), context(quote(1.08, 1.12), weak), TASTY)
+    far = found.legs[1]
+    assert far.estimated and far.iv_source == "surface_loose"
+    assert far.note == ("no bid: the model's value at the smile's IV; beyond the fitted strikes")
+
+
+def test_without_a_smile_or_a_forward_the_leg_stays_without_a_value() -> None:
+    body = (opt(-1, 110.0, "call"), opt(1, 115.0, "call"))
+    cases: list[tuple[Quote, Expiry]] = [
+        (no_mid(0.0, 0.52, math.nan), expiry(DEC)),  # no smile
+        (no_mid(0.0, 0.52, 0.25), expiry(DEC, forward=math.nan)),  # no forward
+        (no_mid(0.0, 0.52, 0.25), expiry(DEC, settled=True)),  # over
+    ]
+    for far, december in cases:
+        found = evaluate(ticket(*body), context(quote(1.08, 1.12), far, dec=december), TASTY)
+        assert not found.estimated and not found.legs[1].estimated
+        assert math.isnan(found.legs[1].mid) and math.isnan(found.totals.mid)
+    # A held leg is valued the same way: its P/L now counts from its purchase price.
+    held = (opt(1, 115.0, "call", held=True, cost=0.40),)
+    found = evaluate(ticket(*held), context(no_mid(0.0, 0.52, 0.25)), TASTY)
+    assert found.estimated and found.legs[0].entry == 0.40
+    assert found.totals.pnl == pytest.approx(100 * (found.legs[0].mid - 0.40))
+
+
+# ---------------------------------------------------------------------- the totals' Greeks
+#
+# The review of 2026-11-28: gamma, theta and vega of a ticket were asserted with no value that
+# could fail (every leg had the same Greeks, and a condor's cancel).
+
+
+def greeks(bid: float, ask: float, delta: float, gamma: float, theta: float, vega: float) -> Quote:
+    return Quote("X", 100.0, bid, ask, 0.2, "own", delta, gamma, theta, vega, "own", False)
+
+
+def test_the_greeks_of_a_ticket_are_summed_over_its_legs_by_hand() -> None:
+    """Two puts bought, a call sold, 100 shares held: per share the puts have delta -0.30,
+    gamma 0.012, theta -0.040, vega 0.110; the call 0.45, 0.020, -0.065, 0.150.
+
+    delta 2 x 100 x -0.30 - 100 x 0.45 + 100 = -5       gamma 2.4 - 2.0 = 0.4
+    theta 2 x 100 x -0.040 + 100 x 0.065 = -1.5         vega 22 - 15 = 7"""
+    body = (opt(2, 95.0, "put"), opt(-1, 105.0, "call"), shares(100, held=True, cost=99.0))
+    quotes = (
+        greeks(1.00, 1.10, -0.30, 0.012, -0.040, 0.110),
+        greeks(2.00, 2.10, 0.45, 0.020, -0.065, 0.150),
+        stock_quote(99.9, 100.1),
+    )
+    t = evaluate(ticket(*body), context(*quotes), TASTY).totals
+    assert t.delta == pytest.approx(-5.0)
+    assert t.gamma == pytest.approx(0.4)
+    assert t.theta == pytest.approx(-1.5)
+    assert t.vega == pytest.approx(7.0)
+    # Twice the ticket has twice the Greeks: the quantity is in them.
+    double = (opt(4, 95.0, "put"), opt(-2, 105.0, "call"), shares(200, held=True, cost=99.0))
+    t2 = evaluate(ticket(*double), context(*quotes), TASTY).totals
+    assert (t2.delta, t2.gamma, t2.theta, t2.vega) == pytest.approx((-10.0, 0.8, -3.0, 14.0))

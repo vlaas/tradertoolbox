@@ -65,6 +65,7 @@ async def test_spy_the_set_is_chosen_in_steps_and_the_surface_is_the_markets(
         assert fit.values == 1458 and fit.not_live == 0
         assert rig.use().granted == 1460  # type: ignore[union-attr]
         assert status.slices == {OK: 17, SPARSE: 11} and status.problem is None
+        assert (status.loose, status.at_limit) == (0, 0)  # nothing is a point from its quotes
         assert status.loop_ms_max > 0 and status.last_fit_at == fit.at
 
         assert fit.underlying == "SPY" and fit.number == status.fits
@@ -536,3 +537,24 @@ async def test_closing_the_service_ends_its_watches(tmp_path: Path) -> None:
         with pytest.raises(RuntimeError, match="closed"):
             rig.service.watch("SPY")
         watch.release()  # after the end it does nothing
+
+
+async def test_the_bound_on_a_smiles_distance_is_a_setting_that_reaches_the_fit(
+    tmp_path: Path,
+) -> None:
+    """The review of 2026-11-28: nothing read a slice's RMSE, and nothing of [surface] reached
+    the fit. With a bound of 0.05 points the synthetic market has smiles to mark: its nearest
+    expiration is 0.1 points from its quotes, which are rounded to the tick."""
+    async with surfaces(tmp_path, SMALL + "max_rmse_volpts = 0.05\n") as rig:
+        watch = rig.service.watch("SPY")
+        fit = await rig.filled(watch)
+        settings = rig.pool.calls[-1][2]
+        assert settings is not None and settings.max_rmse_volpts == 0.05
+        loose = [s for s in fit.surface.slices if s.loose]
+        tight = [s for s in fit.surface.slices if not s.loose and s.model is not None]
+        assert len(loose) >= 1 and len(tight) >= 10
+        assert all(s.rmse > 0.0005 for s in loose) and all(s.rmse <= 0.0005 for s in tight)
+        assert all(s.status in (OK, SPARSE) for s in loose)  # the status says nothing of it
+        status = rig.status("SPY")
+        assert status.loose == len(loose) and status.at_limit == 0
+        watch.release()

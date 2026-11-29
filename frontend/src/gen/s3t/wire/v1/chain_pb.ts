@@ -25,7 +25,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file s3t/wire/v1/chain.proto.
  */
 export const file_s3t_wire_v1_chain: GenFile = /*@__PURE__*/
-  fileDesc("ChdzM3Qvd2lyZS92MS9jaGFpbi5wcm90bxILczN0LndpcmUudjEi7AEKCUNoYWluSGVhZBISCgp1bmRlcmx5aW5nGAEgASgJEgwKBGtpbmQYAiABKAkSEQoEc3BvdBgDIAEoAUgAiAEBEhMKC3Nwb3Rfc291cmNlGAQgASgJEhQKDGRhdGFfdGltZV91cxgFIAEoARIVCg1zdGFsZV9hZnRlcl9zGAYgASgBEhAKCGVhcm5pbmdzGAcgASgJEhUKDWVhcm5pbmdzX3RpbWUYCCABKAkSHwoSZWFybmluZ3NfZXN0aW1hdGVkGAkgASgISAGIAQFCBwoFX3Nwb3RCFQoTX2Vhcm5pbmdzX2VzdGltYXRlZCL3AwoPQ2hhaW5FeHBpcmF0aW9uEg0KBWluZGV4GAEgASgNEgsKA2tleRgCIAEoCRIMCgRyb290GAMgASgJEgwKBGRhdGUYBCABKAkSEgoKc2V0dGxlbWVudBgFIAEoCRIaCg1zZXR0bGVzX2F0X3VzGAYgASgBSACIAQESDAoEa2luZBgHIAEoCRISCgptdWx0aXBsaWVyGAggASgBEhAKCHN0YW5kYXJkGAkgASgIEg8KB3N0cmlrZXMYCiABKA0SFAoHZm9yd2FyZBgLIAEoAUgBiAEBEhYKDmZvcndhcmRfc291cmNlGAwgASgJEhMKBmF0bV9pdhgNIAEoAUgCiAEBEhoKDWV4cGVjdGVkX21vdmUYDiABKAFIA4gBARIcChRleHBlY3RlZF9tb3ZlX21ldGhvZBgPIAEoCRIWCglicm9rZXJfaXYYECABKAFIBIgBARITCgtleF9kaXZpZGVuZBgRIAMoCRIdChVleF9kaXZpZGVuZF9wcm9qZWN0ZWQYEiADKAgSFwoPZWFybmluZ3NfYmVmb3JlGBMgASgIEgwKBG5vdGUYFCABKAlCEAoOX3NldHRsZXNfYXRfdXNCCgoIX2ZvcndhcmRCCQoHX2F0bV9pdkIQCg5fZXhwZWN0ZWRfbW92ZUIMCgpfYnJva2VyX2l2IoYBCglDaGFpblJvd3MSEgoKZXhwaXJhdGlvbhgBIAMoDRIOCgZzdHJpa2UYAiADKAESCgoCaXYYAyADKAESJAoEY2FsbBgEIAEoCzIWLnMzdC53aXJlLnYxLkNoYWluU2lkZRIjCgNwdXQYBSABKAsyFi5zM3Qud2lyZS52MS5DaGFpblNpZGUikwIKCUNoYWluU2lkZRIOCgZzeW1ib2wYASADKAkSCwoDYmlkGAIgAygBEgsKA2FzaxgDIAMoARIQCghiaWRfc2l6ZRgEIAMoARIQCghhc2tfc2l6ZRgFIAMoARIQCghxdW90ZV91cxgGIAMoARINCgVzdGFsZRgHIAMoCBIKCgJpdhgIIAMoARINCgVkZWx0YRgJIAMoARINCgVnYW1tYRgKIAMoARINCgV0aGV0YRgLIAMoARIMCgR2ZWdhGAwgAygBEikKBnNvdXJjZRgNIAMoDjIZLnMzdC53aXJlLnYxLkdyZWVrc1NvdXJjZRIOCgZ2b2x1bWUYDiADKAESFQoNb3Blbl9pbnRlcmVzdBgPIAMoASp2CgxHcmVla3NTb3VyY2USHQoZR1JFRUtTX1NPVVJDRV9VTlNQRUNJRklFRBAAEhUKEUdSRUVLU19TT1VSQ0VfT1dOEAESGAoUR1JFRUtTX1NPVVJDRV9CUk9LRVIQAhIWChJHUkVFS1NfU09VUkNFX05PTkUQA2IGcHJvdG8z");
+  fileDesc("ChdzM3Qvd2lyZS92MS9jaGFpbi5wcm90bxILczN0LndpcmUudjEi7AEKCUNoYWluSGVhZBISCgp1bmRlcmx5aW5nGAEgASgJEgwKBGtpbmQYAiABKAkSEQoEc3BvdBgDIAEoAUgAiAEBEhMKC3Nwb3Rfc291cmNlGAQgASgJEhQKDGRhdGFfdGltZV91cxgFIAEoARIVCg1zdGFsZV9hZnRlcl9zGAYgASgBEhAKCGVhcm5pbmdzGAcgASgJEhUKDWVhcm5pbmdzX3RpbWUYCCABKAkSHwoSZWFybmluZ3NfZXN0aW1hdGVkGAkgASgISAGIAQFCBwoFX3Nwb3RCFQoTX2Vhcm5pbmdzX2VzdGltYXRlZCL1BAoPQ2hhaW5FeHBpcmF0aW9uEg0KBWluZGV4GAEgASgNEgsKA2tleRgCIAEoCRIMCgRyb290GAMgASgJEgwKBGRhdGUYBCABKAkSEgoKc2V0dGxlbWVudBgFIAEoCRIaCg1zZXR0bGVzX2F0X3VzGAYgASgBSACIAQESDAoEa2luZBgHIAEoCRISCgptdWx0aXBsaWVyGAggASgBEhAKCHN0YW5kYXJkGAkgASgIEg8KB3N0cmlrZXMYCiABKA0SFAoHZm9yd2FyZBgLIAEoAUgBiAEBEhYKDmZvcndhcmRfc291cmNlGAwgASgJEhMKBmF0bV9pdhgNIAEoAUgCiAEBEhoKDWV4cGVjdGVkX21vdmUYDiABKAFIA4gBARIcChRleHBlY3RlZF9tb3ZlX21ldGhvZBgPIAEoCRIWCglicm9rZXJfaXYYECABKAFIBIgBARITCgtleF9kaXZpZGVuZBgRIAMoCRIdChVleF9kaXZpZGVuZF9wcm9qZWN0ZWQYEiADKAgSFwoPZWFybmluZ3NfYmVmb3JlGBMgASgIEgwKBG5vdGUYFCABKAkSEwoLc21pbGVfbW9kZWwYFSABKAkSFwoKc21pbGVfcm1zZRgWIAEoAUgFiAEBEhMKC3NtaWxlX2xvb3NlGBcgASgIEhYKDnNtaWxlX2F0X2xpbWl0GBggASgIEhIKCnNtaWxlX25vdGUYGSABKAlCEAoOX3NldHRsZXNfYXRfdXNCCgoIX2ZvcndhcmRCCQoHX2F0bV9pdkIQCg5fZXhwZWN0ZWRfbW92ZUIMCgpfYnJva2VyX2l2Qg0KC19zbWlsZV9ybXNlIoYBCglDaGFpblJvd3MSEgoKZXhwaXJhdGlvbhgBIAMoDRIOCgZzdHJpa2UYAiADKAESCgoCaXYYAyADKAESJAoEY2FsbBgEIAEoCzIWLnMzdC53aXJlLnYxLkNoYWluU2lkZRIjCgNwdXQYBSABKAsyFi5zM3Qud2lyZS52MS5DaGFpblNpZGUikwIKCUNoYWluU2lkZRIOCgZzeW1ib2wYASADKAkSCwoDYmlkGAIgAygBEgsKA2FzaxgDIAMoARIQCghiaWRfc2l6ZRgEIAMoARIQCghhc2tfc2l6ZRgFIAMoARIQCghxdW90ZV91cxgGIAMoARINCgVzdGFsZRgHIAMoCBIKCgJpdhgIIAMoARINCgVkZWx0YRgJIAMoARINCgVnYW1tYRgKIAMoARINCgV0aGV0YRgLIAMoARIMCgR2ZWdhGAwgAygBEikKBnNvdXJjZRgNIAMoDjIZLnMzdC53aXJlLnYxLkdyZWVrc1NvdXJjZRIOCgZ2b2x1bWUYDiADKAESFQoNb3Blbl9pbnRlcmVzdBgPIAMoASqRAQoMR3JlZWtzU291cmNlEh0KGUdSRUVLU19TT1VSQ0VfVU5TUEVDSUZJRUQQABIVChFHUkVFS1NfU09VUkNFX09XThABEhgKFEdSRUVLU19TT1VSQ0VfQlJPS0VSEAISFgoSR1JFRUtTX1NPVVJDRV9OT05FEAMSGQoVR1JFRUtTX1NPVVJDRV9TVVJGQUNFEARiBnByb3RvMw");
 
 /**
  * @generated from message s3t.wire.v1.ChainHead
@@ -225,6 +225,44 @@ export type ChainExpiration = Message<"s3t.wire.v1.ChainExpiration"> & {
    * @generated from field: string note = 20;
    */
   note: string;
+
+  /**
+   * The smile of the surface at this expiration, and how its fit ended (2026-11-28). The model is
+   * svi (the expiration's own fit), ssvi (the surface's shape), or empty without a smile.
+   *
+   * @generated from field: string smile_model = 21;
+   */
+  smileModel: string;
+
+  /**
+   * The RMS distance of the smile to its fitted quotes, as an IV like atm_iv; unset without a
+   * smile.
+   *
+   * @generated from field: optional double smile_rmse = 22;
+   */
+  smileRmse?: number | undefined;
+
+  /**
+   * That distance is above the bound of the configuration: a value read from the smile is marked.
+   *
+   * @generated from field: bool smile_loose = 23;
+   */
+  smileLoose: boolean;
+
+  /**
+   * The solver of the smile stopped at its limit of evaluations. The usual end on real quotes.
+   *
+   * @generated from field: bool smile_at_limit = 24;
+   */
+  smileAtLimit: boolean;
+
+  /**
+   * What is to be said of the smile in words: it is loose, or the fallback of a fit that failed.
+   * Empty otherwise. It does not change what `note` means.
+   *
+   * @generated from field: string smile_note = 25;
+   */
+  smileNote: string;
 };
 
 /**
@@ -396,6 +434,14 @@ export enum GreeksSource {
    * @generated from enum value: GREEKS_SOURCE_NONE = 3;
    */
   NONE = 3,
+
+  /**
+   * Computed by the backend at the IV of the surface's smile: of a ticket's leg that has no
+   * usable mid and is valued by the model (2026-11-28). The chain itself does not use it.
+   *
+   * @generated from enum value: GREEKS_SOURCE_SURFACE = 4;
+   */
+  SURFACE = 4,
 }
 
 /**

@@ -491,6 +491,11 @@
             "title": "At",
             "type": "string"
           },
+          "estimated": {
+            "default": false,
+            "title": "Estimated",
+            "type": "boolean"
+          },
           "horizon": {
             "anyOf": [
               {
@@ -1847,6 +1852,10 @@
       "WatchedStatus": {
         "description": "One watched underlying, for the health route (SEC-08).",
         "properties": {
+          "at_limit": {
+            "title": "At Limit",
+            "type": "integer"
+          },
           "expirations": {
             "title": "Expirations",
             "type": "integer"
@@ -1893,6 +1902,10 @@
           "loop_ms_max": {
             "title": "Loop Ms Max",
             "type": "number"
+          },
+          "loose": {
+            "title": "Loose",
+            "type": "integer"
           },
           "not_live": {
             "anyOf": [
@@ -1967,6 +1980,8 @@
           "values",
           "not_live",
           "slices",
+          "loose",
+          "at_limit",
           "loop_ms_max"
         ],
         "title": "WatchedStatus",

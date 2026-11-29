@@ -85,7 +85,7 @@ from s3t.market.settlement import settles_at
 from s3t.market.state import Changes, MarketState
 from s3t.pricing import Dividend, model_forward, parity, pv_dividends, tau_cal
 from s3t.pricing.rates import RateCurve
-from s3t.pricing.surface import SliceInput, Surface, Warm
+from s3t.pricing.surface import Settings, SliceInput, Surface, Warm
 from s3t.refdata.calendar import ExchangeCalendar
 from s3t.refdata.dividends import Dividends
 from s3t.subs.feed import Demand, Feed, Priority
@@ -187,6 +187,11 @@ class WatchedStatus:
     not_live: int | None
     slices: Mapping[str, int]
     """The slices of the latest fit by status: ok, sparse, fail, none."""
+    loose: int
+    """Of them, smiles further from their quotes than ``[surface] max_rmse_volpts``."""
+    at_limit: int
+    """Of them, smiles whose solver stopped at its limit of evaluations. On real quotes that
+    is the usual end of a fit, and no fault by itself."""
     loop_ms_max: float
     """The longest step of this underlying on the event loop so far, in milliseconds
     (PRF-05)."""
@@ -441,6 +446,9 @@ class SurfaceService:
         self._config, self._pool, self._feed, self._market = config, pool, feed, market
         self._instruments, self._dividends, self._calendar = instruments, dividends, calendar
         self._curve, self._sleep = curve, sleep
+        # What of the configuration the fit itself reads: the bound on a smile's distance to
+        # its quotes. Until 2026-11-28 nothing of [surface] reached the fit.
+        self._settings = Settings(max_rmse_volpts=config.max_rmse_volpts)
         self._now = market.now
         self._watched: dict[str, _Underlying] = {}
         self._demand: Demand | None = None
@@ -513,6 +521,11 @@ class SurfaceService:
                 self._changes.close()  # its task ends with it
                 self._changes = None
 
+    @property
+    def max_rmse_volpts(self) -> float:
+        """The bound above which a smile is marked as loose, for who says so in words."""
+        return self._settings.max_rmse_volpts
+
     def _status_of(self, u: _Underlying) -> WatchedStatus:
         fit, rows = u.latest, u.rows
         slices: dict[str, int] = {}
@@ -535,6 +548,8 @@ class SurfaceService:
             values=None if fit is None else fit.values,
             not_live=None if fit is None else fit.not_live,
             slices=slices,
+            loose=0 if fit is None else sum(s.loose for s in fit.surface.slices),
+            at_limit=0 if fit is None else sum(s.at_limit for s in fit.surface.slices),
             loop_ms_max=round(u.loop_s * 1000, 2),
         )
 
@@ -723,7 +738,7 @@ class SurfaceService:
             return
         handed = time.perf_counter()
         try:
-            fitted = await self._pool.run(surface_task.fit, inputs, u.warm, None)
+            fitted = await self._pool.run(surface_task.fit, inputs, u.warm, self._settings)
         except Exception as e:
             u.ended, u.failed_run = number, number
             self._failed(u, f"the fit failed ({type(e).__name__})", unexpected=True)

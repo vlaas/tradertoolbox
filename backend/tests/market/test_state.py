@@ -334,6 +334,31 @@ async def test_a_value_is_kept_while_the_connection_holds_its_pair(
         await rig.aclose()
 
 
+async def test_a_changed_demand_is_served_while_a_change_waits_for_its_turn(
+    market: SyntheticMarket, vclock: VirtualClock
+) -> None:
+    """The review of 2026-11-28 (found in part 1): until the pacer let the waiting chunk
+    through, the grant was the old one, and the market state served by it."""
+    pacer = HeldPacer(clock=vclock.monotonic, sleep=vclock.sleep)
+    rig = MarketRig(market, vclock, pacer=pacer)
+    try:
+        await rig.up()
+        await rig.want(SPY, AAPL)
+        pacer.hold = True  # no change gets its turn from here on
+        rig.demand.set([SPY])
+        await rig.clock.advance(PERIOD + 0.06)
+        assert rig.state.latest(QUOTE, "AAPL") is None and AAPL not in rig.feed.granted()
+
+        rig.demand.set([SPY, AAPL])  # while the removal still waits
+        await rig.clock.advance(0.06)  # the gathering time
+        assert AAPL in rig.feed.granted()
+        assert rig.state.latest(QUOTE, "AAPL") is not None
+        assert math.isfinite(bid(rig, "AAPL"))
+        assert rig.feed.status().pending == 0  # the pair was never removed: nothing to send
+    finally:
+        await rig.aclose()
+
+
 async def test_a_pair_that_left_the_grant_is_not_served_before_the_flush(rig: MarketRig) -> None:
     """A view that subscribes then would get the old value, and an empty row a moment later."""
     await rig.up()

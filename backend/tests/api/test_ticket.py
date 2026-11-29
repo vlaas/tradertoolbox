@@ -11,7 +11,7 @@ import pytest
 
 from s3t.wire.v1 import channel_pb2 as pb
 from s3t.wire.v1 import ticket_pb2 as wire
-from s3t.wire.v1.chain_pb2 import GREEKS_SOURCE_OWN
+from s3t.wire.v1.chain_pb2 import GREEKS_SOURCE_OWN, GREEKS_SOURCE_SURFACE
 
 from .conftest import ASOF, ApiRig, Socket
 
@@ -111,6 +111,14 @@ async def test_a_ticket_over_rest(rig: ApiRig) -> None:
     gone = await rig.http.get(path)
     assert (gone.status_code, gone.json()["code"]) == (404, "ticket")
     assert (await rig.http.delete(path)).status_code == 404
+
+
+async def test_a_stock_leg_on_an_index_is_refused(rig: ApiRig) -> None:
+    await rig.log_in()
+    body = {"underlying": "SPX", "body": {"legs": [{"quantity": 100}]}}
+    answer = await rig.http.post("/api/tickets", json=body)
+    assert (answer.status_code, answer.json()["code"]) == (422, "invalid"), answer.text
+    assert "an index has no shares" in answer.json()["message"]
 
 
 @pytest.mark.parametrize(
@@ -223,6 +231,42 @@ async def test_a_ticket_that_is_not_there_is_refused(rig: ApiRig) -> None:
         refused = socket.of(number)[-1].refused
         assert refused.kind == pb.REFUSAL_KIND_INVALID
         assert "ticket" in refused.reason
+
+
+async def test_a_leg_without_a_bid_is_estimated_on_the_wire(rig: ApiRig) -> None:
+    """The review of 2026-11-28, decided by the owner: a leg without a usable mid takes the
+    model's value at the smile's IV, and the leg and the ticket say so."""
+    await rig.log_in()
+    chain = await call(rig, rig.backend.instruments.chain("SPY"))
+    e = next(e for e in chain.expirations if (e.expiration_date - NY_DAY).days >= 20)
+    key, (p1, p2, c1) = await near(rig, "SPY", 20, -6, -4, 4)
+    legs = [leg(1, key, p1, "put"), leg(-1, key, p2, "put")]
+    legs += [leg(-1, key, c1, "call"), leg(1, key, e.strikes[-1], "call")]  # the highest strike
+    ticket = await create(rig, "SPY", legs)
+    socket = await rig.socket()
+    number = socket.subscribe(ticket={"id": ticket["id"]})
+    found = await last(rig, socket, number, valued)
+    far = found.leg[3]
+    assert far.estimated and found.estimated
+    assert [m.estimated for m in found.leg[:3]] == [False, False, False]
+    assert not far.bid > 0 and far.HasField("ask") and 0 < far.mid <= far.ask
+    assert far.iv_source == wire.IV_SOURCE_SURFACE and far.iv > 0
+    assert far.greeks_source == GREEKS_SOURCE_SURFACE
+    assert far.HasField("delta") and far.HasField("theta") and far.entry == far.mid
+    assert far.note.startswith("no bid: the model's value at the smile's IV")
+    assert found.leg[0].greeks_source == GREEKS_SOURCE_OWN and not found.leg[0].note
+    assert found.totals.HasField("mid") and found.HasField("payoff")
+    assert found.margin.HasField("requirement")
+    assert any(n.startswith("estimated: 1 leg has no usable mid") for n in found.note)
+    path = f"/api/tickets/{ticket['id']}/grid"
+    query = {"low": 500.0, "high": 700.0, "prices": 5, "dates": 3}
+    answer = await call(rig, rig.http.post(path, json=query))
+    assert answer.status_code == 200 and answer.json()["estimated"] is True
+    saved = await call(rig, rig.http.post(f"/api/tickets/{ticket['id']}/save"))
+    copy = await rig.http.get(f"/api/saved-tickets/{saved.json()['id']}")
+    assert copy.json()["snapshot"]["estimated"] is True
+    assert copy.json()["snapshot"]["legs"][3]["estimated"] is True
+    await socket.close()
 
 
 # ---------------------------------------------------------------------- the grid

@@ -46,6 +46,9 @@ enum IvSource {
   IV_SOURCE_SURFACE = 3;
   // There is none: the leg cannot be valued before its expiry.
   IV_SOURCE_NONE = 4;
+  // The fitted smile, as IV_SOURCE_SURFACE, of an expiration whose smile is marked as loose: it
+  // misses its quotes by more than the bound (2026-11-28).
+  IV_SOURCE_SURFACE_LOOSE = 5;
 }
 
 message TicketLeg {
@@ -82,8 +85,13 @@ message TicketLeg {
   optional double entry = 23;
   // Per share: the mid less the intrinsic value.
   optional double extrinsic = 24;
-  // Why the leg has no values, for people; empty when it has.
+  // For people: why the leg has no values, or what is to be known of the values it has (an
+  // estimate, a value read from a loose smile); empty otherwise.
   string note = 25;
+  // The leg has no usable mid: `mid` is the pricing model's value at the smile's IV at the
+  // strike, inside the quote where there is one. `iv` is then the smile's, and the Greeks are the
+  // pricing core's at that IV (2026-11-28).
+  bool estimated = 26;
 }
 
 message TicketTotals {
@@ -165,6 +173,9 @@ message Ticket {
   bool european_formula = 18;
   // For people: what is missing, and what the chain says of the underlying.
   repeated string note = 19;
+  // A leg is estimated: the prices, the P/L, the Greeks, the payoff figures and the margin of the
+  // ticket contain the model's value of it.
+  bool estimated = 20;
 }
 
 // What the windows follow (API-07). An empty text is none.

@@ -27,6 +27,9 @@ marked. A stock leg takes the price of the underlying.
 the chain says that something of its legs changed. It runs on the event loop; its time is in
 the status (PRF-05). Without a window the service does nothing.
 
+**A stock leg on an index is refused** when the ticket is made or changed: an index has no
+shares. A ticket stored before that rule is valued as it was, and says so.
+
 **The selection** is the symbol and the working ticket that the windows follow. It is kept in
 the settings, per source.
 """
@@ -58,6 +61,7 @@ from s3t.analysis.ticket import (
     NONE,
     OWN,
     SURFACE,
+    SURFACE_LOOSE,
     Body,
     Context,
     Evaluation,
@@ -79,7 +83,7 @@ from s3t.analysis.ticket import (
     to_json,
 )
 from s3t.broker.instruments import Security
-from s3t.broker.interface import BrokerError, EventType
+from s3t.broker.interface import BrokerError, EventType, ForbiddenCall, NotFound
 from s3t.broker.limits import Sleep
 from s3t.config import TicketConfig
 from s3t.market.registry import Instruments
@@ -307,7 +311,7 @@ class TicketService:
         """A new working ticket. Raises :class:`TicketInvalid`."""
         if not underlying or len(underlying) > LONGEST_SYMBOL or underlying != underlying.strip():
             raise TicketInvalid("not a symbol")
-        checked = check(body or Body(), self._config.most_legs)
+        checked = await self._checked(underlying, body or Body())
         ticket_id, at, doc = secrets.token_hex(6), self._now(), to_json(checked)
         row = await self._store.write(
             lambda conn: add_ticket(conn, ticket_id, self._source, underlying, doc, at)
@@ -325,8 +329,8 @@ class TicketService:
     async def replace(self, ticket_id: str, revision: int, body: Body) -> Ticket:
         """Put a new body in place of the one of this revision. Raises :class:`TicketInvalid`,
         :class:`TicketUnknown` and :class:`TicketConflict`."""
-        checked = check(body, self._config.most_legs)
-        await self.get(ticket_id)
+        check(body, self._config.most_legs)  # what is no ticket at all is said first
+        checked = await self._checked((await self.get(ticket_id)).underlying, body)
         doc, at = to_json(checked), self._now()
         row = await self._store.write(
             lambda conn: replace_ticket(conn, ticket_id, revision, doc, at)
@@ -412,6 +416,30 @@ class TicketService:
         """Raises :class:`TicketUnknown`."""
         await self.saved_copy(saved_id)
         await self._store.write(lambda conn: delete_saved(conn, saved_id))
+
+    async def _checked(self, underlying: str, body: Body) -> Body:
+        """The body as it is stored. Raises :class:`TicketInvalid`, and :class:`NotValued` when
+        the broker cannot say now what the underlying is.
+
+        An index has no shares, so a stock leg on one is refused (2026-11-28, WP-1.3R; it was
+        valued as shares at the index level). The broker is asked only for a body with a stock
+        leg. A symbol that the broker does not know is left to the evaluation, as before."""
+        checked = check(body, self._config.most_legs)
+        if any(leg.stock for leg in checked.legs):
+            try:
+                security = await self._instruments.security(underlying)
+            except (NotFound, ForbiddenCall):
+                return checked
+            except BrokerError:
+                raise NotValued(
+                    f"a stock leg of {underlying} cannot be checked now: the broker did not say "
+                    "what the underlying is"
+                ) from None
+            if security.kind == "index":
+                raise TicketInvalid(
+                    f"an index has no shares: a stock leg of {underlying} is refused"
+                )
+        return checked
 
     def _same_source(self, source: str) -> None:
         if source != self._source:
@@ -745,10 +773,13 @@ class TicketService:
             else self._option_quote(leg, rows, infos, smiles)
             for leg in ticket.body.legs
         )
+        kind = None if head is None else head.kind
+        if kind == "index" and any(leg.stock for leg in ticket.body.legs):
+            notes.append("a stock leg on an index: an index has no shares")
         return Context(
             at=at,
             today=today,
-            kind=None if head is None else head.kind,
+            kind=kind,
             spot=spot,
             spot_source=NONE if head is None else head.spot_source,
             quotes=quotes,
@@ -795,15 +826,15 @@ class TicketService:
         side = None if row is None else (row.call if leg.right == "call" else row.put)
         if side is None:
             return replace(_EMPTY, multiplier=info.multiplier, note="this contract is not listed")
+        smile = smiles.get(leg.expiration)
+        smile_iv, loose, said = _smile_at(smile, leg.strike, info)
         iv, iv_source = side.iv, side.source
+        note = info.note
         if not math.isfinite(iv):
             iv_source = NONE
-            smile = smiles.get(leg.expiration)
-            marginal = None if smile is None else smile.marginal()
-            if marginal is not None:
-                found = float(marginal.iv(leg.strike))
-                if math.isfinite(found) and found > 0:
-                    iv, iv_source = found, SURFACE
+            if math.isfinite(smile_iv):
+                iv, iv_source = smile_iv, SURFACE_LOOSE if loose else SURFACE
+                note = note or said
         return Quote(
             symbol=side.symbol,
             multiplier=info.multiplier,
@@ -817,8 +848,30 @@ class TicketService:
             vega=side.vega,
             greeks_source=side.source,
             stale=side.stale,
-            note=info.note,
+            note=note,
+            smile_iv=smile_iv,
+            smile_loose=loose,
+            smile_note=said,
         )
+
+
+def _smile_at(smile: Any, strike: float, info: ExpirationInfo) -> tuple[float, bool, str | None]:
+    """The IV of the surface's smile at a strike, whether the smile is marked as loose, and what
+    is to be said of a value read there: what the chain says of the smile, and that the strike
+    lies beyond those the smile was fitted on. NaN without a smile."""
+    if smile is None:
+        return math.nan, False, None
+    marginal = smile.marginal()
+    if marginal is None:
+        return math.nan, False, None
+    found = float(marginal.iv(strike))
+    if not (math.isfinite(found) and found > 0):
+        return math.nan, False, None
+    said = [info.smile_note] if info.smile_note else []
+    k = math.log(strike / smile.forward) if smile.forward > 0 else math.nan
+    if k < smile.k_min or k > smile.k_max:
+        said.append("beyond the fitted strikes")
+    return found, bool(smile.loose), "; ".join(said) or None
 
 
 _EMPTY = Quote(

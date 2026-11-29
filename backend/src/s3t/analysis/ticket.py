@@ -24,6 +24,16 @@ entry price: one adjustment in dollars to the P/L of the whole ticket.
 **The name** is generated from the strategy, the symbol and the expirations until the record has
 one of its own (WB-09). The strategy is named by the rules of ``s3t.analysis.strategy``.
 
+**A leg without a usable mid** (2026-11-28, WP-1.3R; decided by the owner). An option whose
+quote gives no mid (no bid above zero, no ask at or above the bid, or no quote yet) is valued by
+the pricing model at the IV of the surface's smile at its strike: Black-76 on the forward, the
+time and the discount factor of its expiration, not above its ask and not below its bid where it
+has one. Its IV is then the smile's and its Greeks are the pricing core's at that IV. The leg is
+marked ``estimated`` and so is the ticket, whose prices, P/L, Greeks, payoff figures and margin
+contain it. The natural price stays the quote's. Without a smile or a forward the leg stays
+without a value, and the ticket says what is missing. Until then such a leg left the whole
+ticket without a payoff and a margin: the far wing of a real condor often has no bid.
+
 **Buying power** (PRC-11) is the Reg-T requirement of all legs by ``s3t.pricing.margin``, and
 the effect of the new legs: the requirement of all, less that of the held legs alone, less the
 cash the new legs bring, less the value of new stock. Both are estimates and are named so.
@@ -33,13 +43,16 @@ import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
-from typing import Any, Literal
+from typing import Any, Literal, NamedTuple
 
 import numpy as np
 
 from s3t.analysis.strategy import Option, Position
 from s3t.analysis.strategy import name as strategy_name
+from s3t.analysis.units import position_units
 from s3t.instants import to_micros
+from s3t.pricing.black76 import black_price
+from s3t.pricing.chain import contract_greeks
 from s3t.pricing.margin import MarginConfig, Series, group_requirement
 from s3t.pricing.payoff import Carry, Legs, payoff, pnl_grid
 
@@ -57,6 +70,8 @@ YEAR = timedelta(days=365)
 MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 
 OWN, BROKER, SURFACE, NONE = "own", "broker", "surface", "none"
+SURFACE_LOOSE = "surface_loose"
+"""The source of an IV read from a smile that is marked as loose (``Slice.loose``)."""
 
 type Right = Literal["call", "put"]
 type Basis = Literal["cost", "now"]
@@ -252,7 +267,7 @@ class Quote:
     ask: float
     iv: float
     iv_source: str
-    """own, broker, surface or none."""
+    """own, broker, surface, surface_loose or none."""
     delta: float
     gamma: float
     theta: float
@@ -261,6 +276,13 @@ class Quote:
     """own, broker or none."""
     stale: bool
     note: str | None = None
+    smile_iv: float = math.nan
+    """The IV of the surface's smile at the strike; NaN without a smile, and for stock."""
+    smile_loose: bool = False
+    """The smile is marked: it misses its quotes by more than the bound."""
+    smile_note: str | None = None
+    """What is to be said of a value read from the smile: it is loose, the fallback, or read
+    beyond the strikes it was fitted on."""
 
 
 @dataclass(frozen=True)
@@ -332,6 +354,9 @@ class LegMark:
     extrinsic: float
     """Per share: the mid less the intrinsic value at the price of the underlying."""
     note: str | None
+    estimated: bool = False
+    """The mid is the pricing model's value at the smile's IV, not the quote's: the leg has no
+    usable mid. Its IV and Greeks are then the smile's and the model's too."""
 
 
 @dataclass(frozen=True)
@@ -397,6 +422,9 @@ class Evaluation:
     """A stock or ETF option is in the ticket: it is valued as if it could not be exercised
     early (PRC-10)."""
     notes: tuple[str, ...]
+    estimated: bool = False
+    """A leg is valued by the model: the prices, the P/L, the Greeks, the payoff figures and
+    the margin of the ticket contain an estimate."""
 
 
 @dataclass(frozen=True)
@@ -421,6 +449,8 @@ class Grid:
     """From now to the horizon, evenly."""
     values: list[list[float]]
     """Dollars of P/L to the cent: a row per instant, a value per price."""
+    estimated: bool = False
+    """A leg of the grid is valued by the model at the smile's IV, its entry included."""
 
 
 # ---------------------------------------------------------------------- the evaluation
@@ -452,6 +482,63 @@ def _mid(bid: float, ask: float) -> float:
     return (bid + ask) / 2.0 if bid > 0 and ask >= bid else _NAN
 
 
+class _Model(NamedTuple):
+    """The model's value of a leg that has no usable mid."""
+
+    mid: float
+    iv: float
+    iv_source: str
+    greeks: tuple[float, float, float, float]
+    note: str
+
+
+def _model_value(leg: Leg, quote: Quote, expiry: Expiry | None, spot: float) -> _Model | None:
+    """The value of an option leg without a usable mid, by the model at the smile's IV; None
+    when the smile or the pricing facts of its expiration are missing."""
+    iv = quote.smile_iv
+    if expiry is None or expiry.settled or leg.strike is None or not (iv == iv and iv > 0):
+        return None
+    forward, tau, df = expiry.forward, expiry.tau, expiry.df
+    if not (math.isfinite(forward) and forward > 0 and math.isfinite(tau) and math.isfinite(df)):
+        return None
+    call = leg.right == "call"
+    value = float(black_price(forward, leg.strike, tau, df, iv, call))
+    if not math.isfinite(value):
+        return None
+    bid, ask = quote.bid, quote.ask
+    if bid > 0:
+        why = "no ask"
+    elif bid == bid or ask == ask:
+        why = "no bid"
+    else:
+        why = "no quote"
+    said = [f"{why}: the model's value at the smile's IV"]
+    if ask > 0 and value > ask:
+        value = ask
+        said.append("capped at the ask")
+    if bid > 0 and value < bid:
+        value = bid
+        said.append("not below the bid")
+    if quote.smile_note:
+        said.append(quote.smile_note)
+    one = np.ones(1)
+    raw = contract_greeks(
+        one * iv,
+        one * forward,
+        one * leg.strike,
+        one * tau,
+        one * df,
+        one * spot,
+        np.array([call]),
+        np.array([expiry.proportional]),
+        unscheduled=np.array([not expiry.dividends]),
+    )
+    units = position_units({k: raw[k] for k in ("delta", "gamma", "theta", "vega")}, 1.0, 1.0)
+    greeks = tuple(float(units[k][0]) for k in ("delta", "gamma", "theta", "vega"))
+    source = SURFACE_LOOSE if quote.smile_loose else SURFACE
+    return _Model(value, iv, source, greeks, "; ".join(said))  # type: ignore[arg-type]
+
+
 def _marks(ticket: Ticket, context: Context) -> tuple[LegMark, ...]:
     body, marks = ticket.body, []
     for leg, quote in zip(body.legs, context.quotes, strict=True):
@@ -460,6 +547,21 @@ def _marks(ticket: Ticket, context: Context) -> tuple[LegMark, ...]:
         if quote is None:
             quote = _no_quote(leg)
         mid = context.spot if leg.stock else _mid(quote.bid, quote.ask)
+        iv, iv_source, note = quote.iv, quote.iv_source, quote.note
+        greeks = (quote.delta, quote.gamma, quote.theta, quote.vega)
+        greeks_source = quote.greeks_source
+        model = None
+        if not leg.stock and mid != mid:
+            model = _model_value(leg, quote, expiry, context.spot)
+        if model is not None:
+            mid, iv, iv_source, greeks, note = (
+                model.mid,
+                model.iv,
+                model.iv_source,
+                model.greeks,
+                model.note,
+            )
+            greeks_source = SURFACE
         if leg.stock:
             extrinsic = 0.0
         else:
@@ -479,17 +581,18 @@ def _marks(ticket: Ticket, context: Context) -> tuple[LegMark, ...]:
                 bid=quote.bid,
                 ask=quote.ask,
                 mid=mid,
-                iv=quote.iv,
-                iv_source=quote.iv_source,
-                delta=quote.delta,
-                gamma=quote.gamma,
-                theta=quote.theta,
-                vega=quote.vega,
-                greeks_source=quote.greeks_source,
+                iv=iv,
+                iv_source=iv_source,
+                delta=greeks[0],
+                gamma=greeks[1],
+                theta=greeks[2],
+                vega=greeks[3],
+                greeks_source=greeks_source,
                 stale=quote.stale,
                 entry=entry,
                 extrinsic=extrinsic,
-                note=quote.note,
+                note=note,
+                estimated=model is not None,
             )
         )
     return tuple(marks)
@@ -738,6 +841,13 @@ def evaluate(ticket: Ticket, context: Context, margin: MarginConfig) -> Evaluati
     notes = list(context.notes)
     if payoff_note is not None:
         notes.append(f"payoff: {payoff_note}")
+    estimated = sum(m.estimated for m in marks)
+    if estimated:
+        legs = "1 leg has" if estimated == 1 else f"{estimated} legs have"
+        notes.append(
+            f"estimated: {legs} no usable mid and the model's value at the smile's IV; the "
+            "prices, the P/L, the Greeks, the payoff and the margin contain it"
+        )
     return Evaluation(
         ticket=ticket,
         strategy=strategy(body.legs),
@@ -751,6 +861,7 @@ def evaluate(ticket: Ticket, context: Context, margin: MarginConfig) -> Evaluati
         margin=_margin(marks, totals, context, margin),
         european_formula=_early_exercise(body, context),
         notes=tuple(notes),
+        estimated=bool(estimated),
     )
 
 
@@ -791,6 +902,7 @@ def grid(ticket: Ticket, context: Context, request: GridRequest) -> Grid:
         prices=prices.tolist(),
         instants=[context.at + float(t) * YEAR for t in times],
         values=np.round(values, 2).tolist(),
+        estimated=any(marks[i].estimated for i in kept),
     )
 
 
@@ -808,6 +920,7 @@ def snapshot(evaluation: Evaluation, context: Context) -> dict[str, Any]:
         "at_us": to_micros(evaluation.at),
         "spot": number(evaluation.spot),
         "spot_source": evaluation.spot_source,
+        "estimated": evaluation.estimated,
         "legs": [
             {
                 "symbol": m.symbol,
@@ -822,6 +935,7 @@ def snapshot(evaluation: Evaluation, context: Context) -> dict[str, Any]:
                 "vega": number(m.vega),
                 "greeks_source": m.greeks_source,
                 "stale": m.stale,
+                "estimated": m.estimated,
             }
             for m in evaluation.legs
         ],

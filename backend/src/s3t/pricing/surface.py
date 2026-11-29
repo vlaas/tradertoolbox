@@ -70,6 +70,8 @@ class Settings:
     noise_volpts: float = 0.1  # sigma_noise of the fit weights, vol points
     min_abs_delta: float = 0.02  # quotes below it are not fitted
     band: float = parity.FWD_BAND  # the pair band of the parity forward
+    max_rmse_volpts: float = 1.0  # a smile further than this from its quotes is marked loose
+    max_nfev: int = svi.MAX_NFEV  # the limit of evaluations of a slice's own fit
 
 
 @dataclass(frozen=True, eq=False)
@@ -132,6 +134,12 @@ class Slice:
     k_max: float  # outside it is an extrapolation
     butterfly: svi.Butterfly | None
     calendar_ok: bool | None  # against the slice before it; None for the first, or no smile
+    # How the fit ended (2026-11-28, WP-1.3R). The status says whether the smile is free of
+    # arbitrage and decides the fallback; these two say what it does not. Both false without a
+    # smile.
+    at_limit: bool = False  # the solver that gave this smile stopped at its limit of
+    # evaluations: of an own SVI the slice's fit, of an SSVI smile the fit of its theta
+    loose: bool = False  # rmse is above Settings.max_rmse_volpts: the smile misses its quotes
 
     @property
     def svi_params(self) -> tuple[float, ...] | None:
@@ -269,6 +277,7 @@ class _Work:
         self.theta: float | None = None
         self.shape: np.ndarray | None = None
         self.rmse = np.nan
+        self.at_limit = False
 
     @property
     def model(self) -> str | None:
@@ -347,8 +356,9 @@ def _fit_svi(f: _Work, warm: Warm, st: Settings) -> None:
         st.min_wing,
         st.outlier_mad,
         st.outlier_volpts,
+        st.max_nfev,
     )
-    f.status, f.x, f.rmse = res.status, res.x, res.rmse
+    f.status, f.x, f.rmse, f.at_limit = res.status, res.x, res.rmse, res.at_limit
     f.used[m], f.outlier[m], f.e[m] = res.used, res.outlier, res.e
 
 
@@ -378,7 +388,7 @@ def _fit_ssvi(works: list[_Work], warm: Warm) -> np.ndarray | None:
         m = f.fit_ok
         if f.status == OK or not m.any():
             continue
-        th = ssvi.fit_theta(f.k[m], f.iv[m], f.wt[m], f.tau, shape)
+        th, f.at_limit = ssvi.fit_theta_ended(f.k[m], f.iv[m], f.wt[m], f.tau, shape)
         lo, hi = theta_ok[taus_ok < f.tau], theta_ok[taus_ok > f.tau]
         f.theta = float(np.clip(th, lo[-1] if lo.size else 0.0, hi[0] if hi.size else np.inf))
     # Consecutive slices without an own fit between the same neighbours can still cross: one
@@ -399,8 +409,9 @@ def _tuple(a: np.ndarray | None) -> tuple[float, ...] | None:
     return None if a is None else tuple(float(v) for v in a)
 
 
-def _slice(f: _Work) -> Slice:
+def _slice(f: _Work, st: Settings) -> Slice:
     inp, model = f.inp, f.model
+    rmse = float(f.rmse) if model is not None else np.nan
     out = Slice(
         key=inp.key,
         tau=inp.tau,
@@ -416,7 +427,7 @@ def _slice(f: _Work) -> Slice:
         theta=f.theta,
         shape=_tuple(f.shape),
         atm_iv=np.nan,
-        rmse=float(f.rmse) if model is not None else np.nan,
+        rmse=rmse,
         quotes=int(f.k.size),
         fitted=int(f.used.sum()) if model is not None else 0,
         outliers=int(f.outlier.sum()),
@@ -424,6 +435,8 @@ def _slice(f: _Work) -> Slice:
         k_max=float(f.k[f.used].max()) if model is not None and f.used.any() else np.nan,
         butterfly=None,
         calendar_ok=None,
+        at_limit=model is not None and f.at_limit,
+        loose=bool(rmse > st.max_rmse_volpts / 100),  # false for NaN: no smile, no mark
     )
     if model is None:
         atm = float(f.iv[np.argmin(np.abs(f.k))]) if f.k.size else np.nan
@@ -463,4 +476,4 @@ def fit_surface(
     for f in works:
         _fit_svi(f, warm, st)
     shape = _fit_ssvi(works, warm)
-    return Surface(tuple(_calendar([_slice(f) for f in works])), _tuple(shape))
+    return Surface(tuple(_calendar([_slice(f, st) for f in works])), _tuple(shape))

@@ -513,6 +513,11 @@ export interface components {
              * Format: date-time
              */
             at: string;
+            /**
+             * Estimated
+             * @default false
+             */
+            estimated: boolean;
             /** Horizon */
             horizon: string | null;
             /** Instants */
@@ -989,6 +994,8 @@ export interface components {
          * @description One watched underlying, for the health route (SEC-08).
          */
         WatchedStatus: {
+            /** At Limit */
+            at_limit: number;
             /** Expirations */
             expirations: number;
             /** Failures */
@@ -1005,6 +1012,8 @@ export interface components {
             left_out: number;
             /** Loop Ms Max */
             loop_ms_max: number;
+            /** Loose */
+            loose: number;
             /** Not Live */
             not_live: number | null;
             /** Pairs */

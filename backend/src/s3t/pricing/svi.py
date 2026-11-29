@@ -45,6 +45,7 @@ HI = np.array([25.0, 1e4, 0.999, 2.0, 5.0])
 class Fit(NamedTuple):
     x: np.ndarray  # annualized parameters (a', b', rho, m, sigma)
     cost: float  # least_squares cost (half the squared residual norm) over the used points
+    at_limit: bool = False  # the solver stopped at its limit of evaluations, not at a tolerance
 
 
 class SliceFit(NamedTuple):
@@ -54,6 +55,7 @@ class SliceFit(NamedTuple):
     outlier: np.ndarray  # points dropped by the consistency filter
     e: np.ndarray  # iv - sigma_svi(k) (NaN without a fit)
     rmse: float  # unweighted RMS of e over the used points (IV units)
+    at_limit: bool = False  # the fit that gave x stopped at its limit of evaluations
 
 
 def w_derivs(x, k):
@@ -154,9 +156,16 @@ def _jac(x, k, iv, sw, tau, kg, scale):
     return np.vstack([_jac_data(x, k, sw), ((p[1:] - p[0]) / h[:, None]).T])
 
 
-def fit(k, iv, wt, tau: float, seeds: list[np.ndarray], kgrid: np.ndarray) -> Fit | None:
-    """Weighted IV-space fit from the seeds in turn, the first that converges to a finite,
-    arbitrage-free (g >= G_TOL, v > 0 on kgrid) smile wins; None when none does."""
+def fit(
+    k, iv, wt, tau: float, seeds: list[np.ndarray], kgrid: np.ndarray, max_nfev: int = MAX_NFEV
+) -> Fit | None:
+    """Weighted IV-space fit from the seeds in turn, the first that ends at a finite,
+    arbitrage-free (g >= G_TOL, v > 0 on kgrid) smile wins; None when none does.
+
+    An answer of a solver that stopped at `max_nfev` evaluations is taken like one that met a
+    tolerance, and says so (`Fit.at_limit`; 2026-11-28, WP-1.3R: until then nothing read how
+    the solver had ended). On real quotes that is the usual end: 687 of 779 fits of a 0DTE
+    slice (docs/measurements.md)."""
     sw = np.sqrt(wt)
     scale = PENALTY * float(np.median(sw))
     for x0 in seeds:
@@ -168,7 +177,7 @@ def fit(k, iv, wt, tau: float, seeds: list[np.ndarray], kgrid: np.ndarray) -> Fi
                 bounds=(LO, HI),
                 args=(k, iv, sw, tau, kgrid, scale),
                 x_scale="jac",
-                max_nfev=MAX_NFEV,
+                max_nfev=max_nfev,
             )
         except (ValueError, np.linalg.LinAlgError):
             continue
@@ -177,7 +186,7 @@ def fit(k, iv, wt, tau: float, seeds: list[np.ndarray], kgrid: np.ndarray) -> Fi
         vg, vpg, vppg = w_derivs(res.x, kgrid)
         if vg.min() <= 0 or g(kgrid, tau * vg, tau * vpg, tau * vppg).min() < G_TOL:
             continue
-        return Fit(res.x, float(res.cost))
+        return Fit(res.x, float(res.cost), res.status == 0)  # 0: the limit of evaluations
     return None
 
 
@@ -199,6 +208,7 @@ def fit_slice(
     min_wing: int,
     outlier_mad: float,
     outlier_volpts: float,
+    max_nfev: int = MAX_NFEV,
 ) -> SliceFit:
     """Fit an eligible slice (caller checks `eligible`): from the warm start, else the moment
     seed; the consistency filter drops outliers and refits once when the rest is still
@@ -210,7 +220,7 @@ def fit_slice(
     n = k.size
     used, outlier = np.ones(n, dtype=bool), np.zeros(n, dtype=bool)
     nan = np.full(n, np.nan)
-    f = fit(k, iv, wt, tau, seeds, kg)
+    f = fit(k, iv, wt, tau, seeds, kg, max_nfev=max_nfev)
     if f is None:
         return SliceFit("fail", None, used, outlier, nan, np.nan)
     e = iv - np.sqrt(np.maximum(w_derivs(f.x, k)[0], W_MIN))
@@ -219,12 +229,12 @@ def fit_slice(
     if outlier.any():
         keep = ~outlier
         if eligible(k[keep], abs_delta[keep], min_strikes, min_wing):
-            f2 = fit(k[keep], iv[keep], wt[keep], tau, [f.x], kg)
+            f2 = fit(k[keep], iv[keep], wt[keep], tau, [f.x], kg, max_nfev=max_nfev)
             if f2 is not None:
                 f, used = f2, keep
                 e = iv - np.sqrt(np.maximum(w_derivs(f.x, k)[0], W_MIN))
     rmse = float(np.sqrt(np.mean(e[used] ** 2)))
-    return SliceFit("ok", f.x, used, outlier & ~used, e, rmse)
+    return SliceFit("ok", f.x, used, outlier & ~used, e, rmse, f.at_limit)
 
 
 class Butterfly(NamedTuple):

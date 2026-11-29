@@ -119,6 +119,9 @@ class GridRecord(BaseModel):
     instants: list[datetime]
     values: list[list[float]]
     """Dollars of P/L to the cent: a row per instant, a value per price."""
+    estimated: bool = False
+    """A leg has no usable mid and is valued by the model at the smile's IV: the values
+    contain an estimate."""
 
 
 class SelectionRecord(_Request):
@@ -315,6 +318,7 @@ async def grid(ticket_id: str, body: GridQuery, backend: BackendDep) -> GridReco
         prices=found.prices,
         instants=found.instants,
         values=found.values,
+        estimated=found.estimated,
     )
 
 

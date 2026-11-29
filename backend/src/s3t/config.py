@@ -324,6 +324,10 @@ class SurfaceConfig(_Section):
     """At most this many out-of-the-money strikes each side of an expiration within `max_dte`."""
     wing_deviations: float = Field(default=3.0, ge=1, le=8)
     """How far the wings reach, in at-the-money standard deviations to the expiration."""
+    max_rmse_volpts: float = Field(default=1.0, ge=0.01, le=10)
+    """A smile whose RMS distance to its fitted quotes is above this many volatility points is
+    marked as loose (2026-11-28, WP-1.3R). An estimate: synthetic fits are below 0.1, and no
+    study on real quotes has set it (WP-1.4)."""
 
 
 class ChainConfig(_Section):

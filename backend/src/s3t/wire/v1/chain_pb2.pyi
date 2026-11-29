@@ -13,10 +13,12 @@ class GreeksSource(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     GREEKS_SOURCE_OWN: _ClassVar[GreeksSource]
     GREEKS_SOURCE_BROKER: _ClassVar[GreeksSource]
     GREEKS_SOURCE_NONE: _ClassVar[GreeksSource]
+    GREEKS_SOURCE_SURFACE: _ClassVar[GreeksSource]
 GREEKS_SOURCE_UNSPECIFIED: GreeksSource
 GREEKS_SOURCE_OWN: GreeksSource
 GREEKS_SOURCE_BROKER: GreeksSource
 GREEKS_SOURCE_NONE: GreeksSource
+GREEKS_SOURCE_SURFACE: GreeksSource
 
 class ChainHead(_message.Message):
     __slots__ = ("underlying", "kind", "spot", "spot_source", "data_time_us", "stale_after_s", "earnings", "earnings_time", "earnings_estimated")
@@ -41,7 +43,7 @@ class ChainHead(_message.Message):
     def __init__(self, underlying: _Optional[str] = ..., kind: _Optional[str] = ..., spot: _Optional[float] = ..., spot_source: _Optional[str] = ..., data_time_us: _Optional[float] = ..., stale_after_s: _Optional[float] = ..., earnings: _Optional[str] = ..., earnings_time: _Optional[str] = ..., earnings_estimated: _Optional[bool] = ...) -> None: ...
 
 class ChainExpiration(_message.Message):
-    __slots__ = ("index", "key", "root", "date", "settlement", "settles_at_us", "kind", "multiplier", "standard", "strikes", "forward", "forward_source", "atm_iv", "expected_move", "expected_move_method", "broker_iv", "ex_dividend", "ex_dividend_projected", "earnings_before", "note")
+    __slots__ = ("index", "key", "root", "date", "settlement", "settles_at_us", "kind", "multiplier", "standard", "strikes", "forward", "forward_source", "atm_iv", "expected_move", "expected_move_method", "broker_iv", "ex_dividend", "ex_dividend_projected", "earnings_before", "note", "smile_model", "smile_rmse", "smile_loose", "smile_at_limit", "smile_note")
     INDEX_FIELD_NUMBER: _ClassVar[int]
     KEY_FIELD_NUMBER: _ClassVar[int]
     ROOT_FIELD_NUMBER: _ClassVar[int]
@@ -62,6 +64,11 @@ class ChainExpiration(_message.Message):
     EX_DIVIDEND_PROJECTED_FIELD_NUMBER: _ClassVar[int]
     EARNINGS_BEFORE_FIELD_NUMBER: _ClassVar[int]
     NOTE_FIELD_NUMBER: _ClassVar[int]
+    SMILE_MODEL_FIELD_NUMBER: _ClassVar[int]
+    SMILE_RMSE_FIELD_NUMBER: _ClassVar[int]
+    SMILE_LOOSE_FIELD_NUMBER: _ClassVar[int]
+    SMILE_AT_LIMIT_FIELD_NUMBER: _ClassVar[int]
+    SMILE_NOTE_FIELD_NUMBER: _ClassVar[int]
     index: int
     key: str
     root: str
@@ -82,7 +89,12 @@ class ChainExpiration(_message.Message):
     ex_dividend_projected: _containers.RepeatedScalarFieldContainer[bool]
     earnings_before: bool
     note: str
-    def __init__(self, index: _Optional[int] = ..., key: _Optional[str] = ..., root: _Optional[str] = ..., date: _Optional[str] = ..., settlement: _Optional[str] = ..., settles_at_us: _Optional[float] = ..., kind: _Optional[str] = ..., multiplier: _Optional[float] = ..., standard: _Optional[bool] = ..., strikes: _Optional[int] = ..., forward: _Optional[float] = ..., forward_source: _Optional[str] = ..., atm_iv: _Optional[float] = ..., expected_move: _Optional[float] = ..., expected_move_method: _Optional[str] = ..., broker_iv: _Optional[float] = ..., ex_dividend: _Optional[_Iterable[str]] = ..., ex_dividend_projected: _Optional[_Iterable[bool]] = ..., earnings_before: _Optional[bool] = ..., note: _Optional[str] = ...) -> None: ...
+    smile_model: str
+    smile_rmse: float
+    smile_loose: bool
+    smile_at_limit: bool
+    smile_note: str
+    def __init__(self, index: _Optional[int] = ..., key: _Optional[str] = ..., root: _Optional[str] = ..., date: _Optional[str] = ..., settlement: _Optional[str] = ..., settles_at_us: _Optional[float] = ..., kind: _Optional[str] = ..., multiplier: _Optional[float] = ..., standard: _Optional[bool] = ..., strikes: _Optional[int] = ..., forward: _Optional[float] = ..., forward_source: _Optional[str] = ..., atm_iv: _Optional[float] = ..., expected_move: _Optional[float] = ..., expected_move_method: _Optional[str] = ..., broker_iv: _Optional[float] = ..., ex_dividend: _Optional[_Iterable[str]] = ..., ex_dividend_projected: _Optional[_Iterable[bool]] = ..., earnings_before: _Optional[bool] = ..., note: _Optional[str] = ..., smile_model: _Optional[str] = ..., smile_rmse: _Optional[float] = ..., smile_loose: _Optional[bool] = ..., smile_at_limit: _Optional[bool] = ..., smile_note: _Optional[str] = ...) -> None: ...
 
 class ChainRows(_message.Message):
     __slots__ = ("expiration", "strike", "iv", "call", "put")

@@ -10,12 +10,13 @@ import math
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from scipy.stats import norm
 
 from s3t.analysis.chain import ExpirationInfo, Row, Side, Window
 from s3t.analysis.ticket import (
@@ -33,6 +34,10 @@ from s3t.analysis.tickets import (
     TicketUnknown,
     TicketView,
 )
+from s3t.broker.fake.market import UNDERLYINGS
+from s3t.broker.fake.ticks import RATE
+from s3t.broker.interface import BrokerUnavailable, EventType, Greeks
+from s3t.refdata.dividends import DividendSource
 from s3t.store.settings import get_setting
 
 from .conftest import NY, SMALL, SurfaceRig, surfaces
@@ -383,21 +388,46 @@ def test_a_leg_without_an_own_iv_takes_the_smile_of_the_surface() -> None:
     """Deep in the money the inversion fails; the surface's smile at the strike serves, marked."""
     nan = math.nan
     side = Side("C", 30.0, 30.4, 1, 1, None, False, nan, nan, nan, nan, nan, "none", 0.0, 0.0)
-    info = SimpleNamespace(multiplier=100.0, note=None)
+    info = SimpleNamespace(multiplier=100.0, note=None, smile_note=None)
     key = "SPY:2026-12-18"
     leg = Leg(1, key, 70.0, "call")
     rows = {(key, 70.0): Row(0, 70.0, nan, side, None)}
-    smile = SimpleNamespace(marginal=lambda: SimpleNamespace(iv=lambda strike: 0.31))
+
+    def smile(**more: Any) -> SimpleNamespace:
+        facts = {"forward": 100.0, "k_min": -0.5, "k_max": 0.3, "loose": False}
+        marginal = SimpleNamespace(iv=lambda strike: 0.31)
+        return SimpleNamespace(marginal=lambda: marginal, **{**facts, **more})
+
     infos: dict[str, ExpirationInfo] = {key: info}  # type: ignore[dict-item]
-    found = TicketService._option_quote(leg, rows, infos, {key: smile})
+    found = TicketService._option_quote(leg, rows, infos, {key: smile()})
     assert found is not None and (found.iv, found.iv_source) == (0.31, "surface")
-    assert found.greeks_source == "none"
+    assert found.greeks_source == "none" and found.note is None
+    assert (found.smile_iv, found.smile_loose, found.smile_note) == (0.31, False, None)
     none = TicketService._option_quote(leg, rows, infos, {})
     assert none is not None and math.isnan(none.iv) and none.iv_source == "none"
+    assert math.isnan(none.smile_iv)
     flat = TicketService._option_quote(
         leg, rows, infos, {key: SimpleNamespace(marginal=lambda: None)}
     )
     assert flat is not None and flat.iv_source == "none"
+    # The review of 2026-11-28: a value read from a smile said nothing of the smile. A loose
+    # one is in the source, and a strike beyond the fitted ones (ln(70/100) = -0.36) is said.
+    loose = TicketService._option_quote(leg, rows, infos, {key: smile(loose=True)})
+    assert loose is not None and loose.iv_source == "surface_loose" and loose.smile_loose
+    beyond = TicketService._option_quote(leg, rows, infos, {key: smile(k_min=-0.2)})
+    assert beyond is not None and beyond.iv_source == "surface"
+    assert beyond.note == beyond.smile_note == "beyond the fitted strikes"
+    info.smile_note = "the smile misses its quotes by 1.5 volatility points"
+    both = TicketService._option_quote(leg, rows, infos, {key: smile(loose=True, k_min=-0.2)})
+    assert both is not None and both.smile_note == (
+        "the smile misses its quotes by 1.5 volatility points; beyond the fitted strikes"
+    )
+    # A leg that has its own IV keeps it; the smile's is beside it for a leg without a mid.
+    own = Side("C", 1.0, 1.2, 1, 1, None, False, 0.2, 0.3, 0.01, -0.05, 0.4, "own", 0.0, 0.0)
+    rows[(key, 70.0)] = Row(0, 70.0, 0.2, own, None)
+    kept = TicketService._option_quote(leg, rows, infos, {key: smile(loose=True)})
+    assert kept is not None and (kept.iv, kept.iv_source, kept.note) == (0.2, "own", None)
+    assert kept.smile_iv == 0.31 and kept.smile_loose
 
 
 async def test_a_deleted_ticket_ends_its_views(tmp_path: Path) -> None:
@@ -582,3 +612,295 @@ async def test_the_selection_is_shared_and_kept(tmp_path: Path) -> None:
         )
         assert await fresh.selection() == Selection("SPY", made.id)
         await fresh.aclose()
+
+
+# ---------------------------------------------------------------------- dividends in a ticket
+#
+# The review of 2026-11-28: dividends in a ticket's grid and a calendar on a stock were tested
+# with no number that could fail, and theta disagreed with the grid for a dividend that the
+# forward implies and the schedule does not hold. AAPL of the synthetic market goes ex on
+# 1 December, between its expirations of 27 November and 4 December. The numbers below are
+# Black-76 written out here, on the market's own dividend and rate.
+
+YEAR = timedelta(days=365)
+
+
+def black(forward: float, strike: float, tau: float, sigma: float, call: bool = True) -> float:
+    """Black-76 at the market's rate, apart from the pricing core."""
+    root = sigma * math.sqrt(tau)
+    d1 = (math.log(forward / strike) + root * root / 2) / root
+    d2 = d1 - root
+    df = math.exp(-RATE * tau)
+    if call:
+        return float(df * (forward * norm.cdf(d1) - strike * norm.cdf(d2)))
+    return float(df * (strike * norm.cdf(-d2) - forward * norm.cdf(-d1)))
+
+
+def next_dividend(rig: TicketRig, until: date) -> tuple[float, float]:
+    """Years from the day of the data to AAPL's next ex-date, and its cash, by the market."""
+    today = rig.today()
+    (dividend,) = rig.surface.api.fake.market.dividends(UNDERLYINGS["AAPL"], today, until)
+    return (dividend.ex_date - today).days / 365, dividend.amount
+
+
+def later_call(x: float, strike: float, sigma: float, left: float, to_ex: float, cash: float):
+    """A call with ``left`` years to run at the price x, the dividend ``to_ex`` years ahead."""
+    pv = cash * math.exp(-RATE * to_ex) if to_ex > 0 else 0.0
+    return black((x - pv) * math.exp(RATE * left), strike, left, sigma)
+
+
+async def test_a_grid_across_an_ex_date(tmp_path: Path) -> None:
+    async with tickets(tmp_path) as rig:
+        key, (strike,) = await rig.near("AAPL", 14, 0)  # 4 December
+        made = await rig.service.create("AAPL", Body((Leg(1, key, strike, "call"),)))
+        view = await rig.shown(made.id)
+        found = await rig.valued(view)
+        (leg,) = found.legs
+        assert leg.settles_at is not None and leg.expiration_date is not None
+        to_ex, cash = next_dividend(rig, leg.expiration_date)
+        tau = (leg.settles_at - found.at) / YEAR
+        assert 0 < to_ex < tau and cash == pytest.approx(0.26)
+        spot = found.spot
+        grid = await rig.service.grid(made.id, GridRequest(spot - 10, spot + 10, 3, 29))
+        before = after = 0
+        for instant, row in zip(grid.instants[:-1], grid.values[:-1], strict=True):
+            t = (instant - found.at) / YEAR
+            if abs(to_ex - t) < 1 / 365:
+                continue  # the hour of the day at which the dividend leaves is not tested here
+            before, after = before + (t < to_ex), after + (t > to_ex)
+            for x, value in zip(grid.prices, row, strict=True):
+                want = later_call(x, strike, leg.iv, tau - t, to_ex - t, cash)
+                assert value == pytest.approx(100 * (want - leg.mid), abs=2.0), (t, x)
+        assert before >= 5 and after >= 3
+        # The dividend is in the numbers: without it the value on the day before the ex-date
+        # would be that of a forward 0.26 higher, about 13 dollars at the money.
+        day_before = max(t for t in ((i - found.at) / YEAR for i in grid.instants) if t < to_ex)
+        with_it = later_call(spot, strike, leg.iv, tau - day_before, to_ex - day_before, cash)
+        without = later_call(spot, strike, leg.iv, tau - day_before, 0.0, cash)
+        assert 100 * (without - with_it) > 8.0
+        view.close()
+
+
+async def test_a_calendar_on_a_stock(tmp_path: Path) -> None:
+    """A call of 27 November sold and one of 4 December bought, the ex-date between them: at
+    the first expiry the later call is priced on the price less the dividend."""
+    async with tickets(tmp_path) as rig:
+        near, (strike,) = await rig.near("AAPL", 5, 0)
+        far, _ = await rig.near("AAPL", 14, 0)
+        assert near < far
+        body = Body((Leg(-1, near, strike, "call"), Leg(1, far, strike, "call")))
+        made = await rig.service.create("AAPL", body)
+        view = await rig.shown(made.id)
+        found = await rig.valued(view)
+        sold, bought = found.legs
+        assert found.strategy == "Calendar spread" and found.payoff is not None
+        assert not found.payoff.exact and found.payoff.horizon == near
+        assert sold.settles_at is not None and bought.settles_at is not None
+        assert bought.expiration_date is not None
+        to_ex, cash = next_dividend(rig, bought.expiration_date)
+        first = (sold.settles_at - found.at) / YEAR
+        left = (bought.settles_at - sold.settles_at) / YEAR
+        assert first < to_ex < first + left
+
+        def want(x: float) -> float:
+            later = later_call(x, strike, bought.iv, left, to_ex - first, cash)
+            return 100 * (later - bought.mid) - 100 * (max(x - strike, 0.0) - sold.mid)
+
+        low, high = strike - 30, strike + 30
+        grid = await rig.service.grid(made.id, GridRequest(low, high, 121, 2))
+        for x, value in zip(grid.prices, grid.values[-1], strict=True):
+            assert value == pytest.approx(want(x), abs=2.0), x
+        dense = [want(low + i * 0.01) for i in range(6001)]
+        assert found.payoff.max_profit == pytest.approx(max(dense), abs=2.0)
+        assert found.payoff.max_profit == pytest.approx(want(strike), abs=2.0)  # at the strike
+        assert found.payoff.max_profit > 100.0  # no number that any calendar would have
+        crossings = [low + i * 0.01 for i in range(1, 6001) if (dense[i] > 0) != (dense[i - 1] > 0)]
+        assert len(found.payoff.breakevens) == len(crossings) == 2
+        assert found.payoff.breakevens == pytest.approx(tuple(crossings), abs=0.1)
+        view.close()
+
+
+async def test_theta_is_the_grids_slope_for_a_dividend_that_no_schedule_holds(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The broker states no dividend of AAPL here, and the market prices one: the forward
+    implies it. Theta held it fixed while the grid let it run out in a line."""
+    async with tickets(tmp_path) as rig:
+
+        async def none_stated(symbol: str) -> DividendSource:
+            return DividendSource(symbol, None, 4, False)
+
+        monkeypatch.setattr(rig.surface.api.backend.dividends, "of", none_stated)
+        key, (strike,) = await rig.near("AAPL", 14, 0)
+        made = await rig.service.create("AAPL", Body((Leg(1, key, strike, "call"),)))
+        view = await rig.shown(made.id)
+
+        def implied_now() -> float:
+            context = view._shown.context
+            if context is None or key not in context.expiries:
+                return math.nan
+            return context.spot - context.expiries[key].forward * context.expiries[key].df
+
+        await rig.valued(view)
+        # Until the first fit the forward is the model's, which knows no dividend here.
+        found = await rig.until(
+            view, lambda e: implied_now() > 0.1 and e.legs[0].iv_source == "own"
+        )
+        (leg,) = found.legs
+        context = view._shown.context
+        assert context is not None
+        expiry = context.expiries[key]
+        assert expiry.dividends == ()
+        implied = implied_now()
+        assert implied == pytest.approx(0.26, abs=0.03)  # the market's dividend, by parity
+        grid = await rig.service.grid(made.id, GridRequest(found.spot, found.spot + 1, 2, 100))
+        days = (grid.instants[1] - grid.instants[0]) / timedelta(days=1)
+        slope = (grid.values[1][0] - grid.values[0][0]) / 100 / days  # dollars a day, a share
+        assert leg.theta == pytest.approx(slope, rel=0.03)
+        # The rule before: the implied value held fixed. It is about 8 % away.
+        held = leg.theta - leg.delta * implied / expiry.tau / 365
+        assert abs(held - slope) > 0.05 * abs(slope)
+        view.close()
+
+
+# ---------------------------------------------------------------------- a stock leg on an index
+
+
+async def test_a_stock_leg_on_an_index_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The review of 2026-11-28: it was accepted, and valued as shares at the index level."""
+    async with tickets(tmp_path) as rig:
+        service = rig.service
+        shares = Body((Leg(100),))
+        with pytest.raises(TicketInvalid, match="an index has no shares"):
+            await rig.call(service.create("SPX", shares))
+        key, (strike,) = await rig.near("SPX", 20, 0, root="SPXW")
+        options = Body((Leg(1, key, strike, "call"),))
+        made = await rig.call(service.create("SPX", options))
+        with pytest.raises(TicketInvalid, match="an index has no shares"):
+            await rig.call(service.replace(made.id, 1, Body((*options.legs, Leg(-100)))))
+        assert (await service.get(made.id)).revision == 1
+        # A stock and an ETF have shares.
+        assert (await rig.call(service.create("AAPL", shares))).body == shares
+        assert (await rig.call(service.create("SPY", shares))).body == shares
+
+        # While the broker cannot say what the underlying is, the leg is not taken on trust.
+        async def down(symbol: str) -> None:
+            raise BrokerUnavailable("the broker could not be reached")
+
+        monkeypatch.setattr(rig.surface.api.backend.instruments, "security", down)
+        with pytest.raises(NotValued, match="cannot be checked now"):
+            await rig.call(service.create("SPX", shares))
+        assert (
+            await rig.call(service.create("SPX", options))
+        ).body == options  # no shares: no question
+
+
+# ---------------------------------------------------------------------- a leg without a mid
+#
+# The review of 2026-11-28: a leg without a bid left the whole ticket without a payoff and a
+# margin. On the synthetic market, as on a real one, the far wing has no bid: a price below one
+# tick is quoted with a bid of zero.
+
+
+async def test_a_condor_whose_far_wing_has_no_bid_is_valued_and_says_so(tmp_path: Path) -> None:
+    async with tickets(tmp_path) as rig:
+        e = await rig.expiration("SPY", 20)
+        key, (p1, p2, c1) = await rig.near("SPY", 20, -6, -4, 4)
+        wing = e.strikes[-1]  # the highest strike listed
+        body = Body(
+            (
+                Leg(1, key, p1, "put"),
+                Leg(-1, key, p2, "put"),
+                Leg(-1, key, c1, "call"),
+                Leg(1, key, wing, "call"),
+            )
+        )
+        made = await rig.service.create("SPY", body)
+        view = await rig.shown(made.id)
+        found = await rig.until(
+            view, lambda e: e.payoff is not None and all(m.iv == m.iv for m in e.legs)
+        )
+        far = found.legs[3]
+        assert not far.bid > 0 and far.ask > 0  # the market's own: nothing was set for the test
+        assert far.estimated and [m.estimated for m in found.legs[:3]] == [False, False, False]
+        assert far.iv_source == "surface" and far.greeks_source == "surface"
+        assert far.note is not None and far.note.startswith(
+            "no bid: the model's value at the smile's IV"
+        )
+        # Black-76 written out here, on the market's forward, at the IV the leg says it took.
+        assert far.settles_at is not None
+        forward = rig.surface.market_forward("SPY", "SPY", key, found.at)
+        tau = (far.settles_at - found.at) / YEAR
+        want = black(forward, wing, tau, far.iv)
+        assert far.mid == pytest.approx(min(want, far.ask), abs=0.002) and 0 < far.mid <= far.ask
+        assert 0 < far.delta < 0.05 and far.gamma > 0 and far.theta < 0 and far.vega > 0
+        assert far.entry == far.mid
+        # The ticket has its figures again, and says that they hold an estimate.
+        t = found.totals
+        mids = [m.mid for m in found.legs]
+        assert t.mid == pytest.approx(mids[1] + mids[2] - mids[0] - mids[3])
+        assert found.estimated and any(n.startswith("estimated: 1 leg") for n in found.notes)
+        p = found.payoff
+        assert p is not None and p.exact and len(p.breakevens) >= 1
+        assert p.max_profit == pytest.approx(100 * t.mid)
+        width = max(p2 - p1, wing - c1)
+        assert p.max_loss == pytest.approx(100 * t.mid - 100 * width)
+        # The margin is there again. With a wing this far it is the short call's own
+        # requirement, below the width of the spread.
+        assert 0 < found.margin.requirement <= 100 * width and found.margin.note is None
+        grid = await rig.service.grid(made.id, GridRequest(found.spot - 50, found.spot + 80, 14, 3))
+        assert grid.estimated and max(grid.values[-1]) == pytest.approx(p.max_profit, abs=0.01)
+        saved = await rig.call(rig.service.save(made.id))
+        assert saved.snapshot["estimated"] is True
+        assert [leg["estimated"] for leg in saved.snapshot["legs"]] == [False, False, False, True]
+        view.close()
+
+
+async def test_the_greeks_of_a_ticket_against_the_markets_own(tmp_path: Path) -> None:
+    """The review of 2026-11-28: the ticket's gamma, theta and vega were asserted with no value
+    that could fail. The synthetic market states the Greeks of each contract; the ticket's are
+    their sum over the legs, 100 a contract. The market's theta holds the forward fixed and
+    the application's the spot, so the carry r S delta / 365 lies between them."""
+    async with tickets(tmp_path) as rig:
+        # A put sold and two calls sold: nothing cancels, so the sums are far from zero.
+        key, (low, high) = await rig.near("SPY", 20, -4, 4)
+        body = Body((Leg(-1, key, low, "put"), Leg(-2, key, high, "call")))
+        made = await rig.service.create("SPY", body)
+        view = await rig.shown(made.id)
+        found = await rig.valued(view)
+        backend = rig.surface.api.backend
+        cells = backend.chain._books["SPY"].cells
+        # What the chain's own test allows a contract (test_chain_service.py), per share.
+        allowed = {
+            "delta": lambda v: 0.005,
+            "gamma": lambda v: 0.02 * abs(v),
+            "theta": lambda v: 0.03 * abs(v) + 0.002,
+            "vega": lambda v: 0.01 * abs(v),
+        }
+        want = dict.fromkeys(allowed, 0.0)
+        slack = dict.fromkeys(allowed, 0.0)
+        for mark in found.legs:
+            stream = next(s for s, c in cells.items() if c.symbol == mark.symbol)
+            latest = backend.market.latest(EventType.GREEKS, stream)
+            assert latest is not None and isinstance(latest.record, Greeks)
+            fake = latest.record
+            carry = RATE * found.spot * fake.delta / 365
+            own = {
+                "delta": fake.delta,
+                "gamma": fake.gamma,
+                "theta": fake.theta - carry,
+                "vega": fake.vega,
+            }
+            for name, value in own.items():
+                want[name] += 100 * mark.leg.quantity * value
+                slack[name] += 100 * abs(mark.leg.quantity) * allowed[name](value)
+        t = found.totals
+        for name in want:
+            assert getattr(t, name) == pytest.approx(want[name], abs=slack[name]), name
+        # Numbers that could fail: each sum is many times what it is allowed to be off by.
+        for name in ("gamma", "theta", "vega"):
+            assert abs(want[name]) > 10 * slack[name], name
+        assert t.gamma < -1.0 and t.vega < -50.0 and t.theta > 10.0
+        view.close()

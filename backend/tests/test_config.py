@@ -335,11 +335,12 @@ def test_the_sections_of_the_surface_package(tmp_path: Path) -> None:
     assert (plain.dividends.default_frequency, plain.dividends.frequency) == (4, {})
     assert plain.numerics.workers == 2
     assert (plain.surface.refresh_s, plain.surface.max_dte) == (30.0, 90)
+    assert plain.surface.max_rmse_volpts == 1.0
     more = (
         "[dividends]\ndefault_frequency = 2\nfrequency = { O = 12, SCHD = 4 }\n"
         "[numerics]\nworkers = 4\n"
         "[surface]\nrefresh_s = 60.0\nmax_dte = 45\ncore_strikes = 8\nwing_strikes = 40\n"
-        "wing_deviations = 2.5\n"
+        "wing_deviations = 2.5\nmax_rmse_volpts = 0.5\n"
     )
     config = load_config(write(tmp_path, VALID.format(address="127.0.0.1") + more))
     assert config.dividends.frequency == {"O": 12, "SCHD": 4}
@@ -350,6 +351,7 @@ def test_the_sections_of_the_surface_package(tmp_path: Path) -> None:
         "core_strikes": 8,
         "wing_strikes": 40,
         "wing_deviations": 2.5,
+        "max_rmse_volpts": 0.5,
     }
 
 
@@ -409,6 +411,7 @@ def test_the_section_of_the_tickets(tmp_path: Path) -> None:
         ("[surface]\nmax_dte = 0", "surface"),
         ("[surface]\ncore_strikes = 2", "surface"),
         ("[surface]\nwing_deviations = 12.0", "surface"),
+        ("[surface]\nmax_rmse_volpts = 0.0", "surface"),
     ],
 )
 def test_the_sections_of_the_surface_package_refuse(

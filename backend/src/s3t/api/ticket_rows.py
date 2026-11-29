@@ -7,7 +7,7 @@ since 1970 in UTC as a double. What is unlimited is a flag and no number (PRC-08
 import math
 from datetime import datetime
 
-from s3t.analysis.ticket import BROKER, OWN, SURFACE, Evaluation, LegMark
+from s3t.analysis.ticket import BROKER, OWN, SURFACE, SURFACE_LOOSE, Evaluation, LegMark
 from s3t.analysis.tickets import Selection
 from s3t.api.rows import micros
 from s3t.wire.v1 import ticket_pb2 as wire
@@ -15,6 +15,7 @@ from s3t.wire.v1.chain_pb2 import (
     GREEKS_SOURCE_BROKER,
     GREEKS_SOURCE_NONE,
     GREEKS_SOURCE_OWN,
+    GREEKS_SOURCE_SURFACE,
     GreeksSource,
 )
 
@@ -22,8 +23,13 @@ _IV: dict[str, wire.IvSource] = {
     OWN: wire.IV_SOURCE_OWN,
     BROKER: wire.IV_SOURCE_BROKER,
     SURFACE: wire.IV_SOURCE_SURFACE,
+    SURFACE_LOOSE: wire.IV_SOURCE_SURFACE_LOOSE,
 }
-_GREEKS: dict[str, GreeksSource] = {OWN: GREEKS_SOURCE_OWN, BROKER: GREEKS_SOURCE_BROKER}
+_GREEKS: dict[str, GreeksSource] = {
+    OWN: GREEKS_SOURCE_OWN,
+    BROKER: GREEKS_SOURCE_BROKER,
+    SURFACE: GREEKS_SOURCE_SURFACE,
+}
 _RIGHTS: dict[str | None, wire.TicketRight] = {
     "call": wire.TICKET_RIGHT_CALL,
     "put": wire.TICKET_RIGHT_PUT,
@@ -66,6 +72,7 @@ def leg_message(mark: LegMark) -> wire.TicketLeg:
         entry=_optional(mark.entry),
         extrinsic=_optional(mark.extrinsic),
         note=mark.note or "",
+        estimated=mark.estimated,
     )
 
 
@@ -122,6 +129,7 @@ def ticket_message(found: Evaluation) -> wire.Ticket:
         ),
         european_formula=found.european_formula,
         note=found.notes,
+        estimated=found.estimated,
     )
 
 

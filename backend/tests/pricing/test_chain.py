@@ -7,6 +7,7 @@ from s3t.pricing.black76 import FAIL_INVALID, FAIL_OK, FAIL_UNIDENTIFIABLE, GREE
 from s3t.pricing.carry import implied_pv, proportional_greeks
 from s3t.pricing.chain import contract_values
 from s3t.pricing.escrowed import escrowed_greeks, escrowed_price
+from s3t.pricing.payoff import Carry, Legs, values
 
 # Two underlyings in one call: an index (rows 0-3) and an ETF that pays cash (rows 4-7).
 S = np.array([6000.0] * 4 + [600.0] * 4)
@@ -113,3 +114,91 @@ def test_the_rate_derivative_of_a_schedule_reaches_rho() -> None:
     with_dr = contract_values(prices(), F, K, TAU, DF, S, CALL, INDEX, dpv_dr=dr)
     assert with_dr.greeks["rho"][:4] == pytest.approx(got.greeks["rho"][:4])
     assert not np.allclose(with_dr.greeks["rho"][4:], got.greeks["rho"][4:])
+
+
+# ---------------------------------------------------------------------- theta and the P/L grid
+#
+# The review of 2026-11-28: for a stock whose forward implies a dividend that the schedule does
+# not hold, the chain's theta held that value fixed and the grid let it run out in a line.
+
+
+def _grid_slope(carry: Carry, strike: float, sigma: float, call: bool) -> float:
+    """The grid's change of one contract's value with time, a year, at today's price."""
+    legs = Legs(
+        quantity=np.array([1.0]),
+        multiplier=np.array([1.0]),
+        stock=np.array([False]),
+        strike=np.array([strike]),
+        is_call=np.array([call]),
+        sigma=np.array([sigma]),
+        entry=np.array([0.0]),
+    )
+    h = 1e-6
+    v = values(legs, carry, np.array([0.0, h]), np.array([carry.spot]))
+    return float(v[0, 1, 0] - v[0, 0, 0]) / h
+
+
+@pytest.mark.parametrize("call", [True, False])
+def test_theta_is_the_grids_slope_where_the_schedule_holds_no_dividend(call: bool) -> None:
+    spot, tau, rate, pv, strike, sigma = 100.0, 60 / 365, 0.04, 3.0, 100.0, 0.25
+    df = float(np.exp(-rate * tau))
+    forward = (spot - pv) / df  # the forward implies a PV of 3.0
+    one = lambda x: np.array([x])  # noqa: E731
+    price = black_price(one(forward), one(strike), one(tau), one(df), one(sigma), one(call))
+    carry = Carry(
+        spot, one(tau), one(df), one(forward), one(False), np.full((1, 0), np.inf), np.zeros((1, 0))
+    )
+    got = contract_values(
+        price,
+        one(forward),
+        one(strike),
+        one(tau),
+        one(df),
+        one(spot),
+        one(call),
+        one(False),
+        unscheduled=one(True),
+    )
+    assert got.greeks["theta"][0] == pytest.approx(
+        _grid_slope(carry, strike, sigma, call), rel=1e-4
+    )
+    # The two rules are far apart here: about 0.021 dollars a day on a theta of 0.036.
+    held = contract_values(
+        price, one(forward), one(strike), one(tau), one(df), one(spot), one(call), one(False)
+    )
+    assert abs(held.greeks["theta"][0] - got.greeks["theta"][0]) / 365 > 0.01
+
+
+@pytest.mark.parametrize("call", [True, False])
+def test_theta_is_the_grids_slope_with_the_dividend_on_the_schedule(call: bool) -> None:
+    spot, tau, rate, strike, sigma = 100.0, 60 / 365, 0.04, 100.0, 0.25
+    ex, cash = 30 / 365, 3.0
+    df = float(np.exp(-rate * tau))
+    forward = (spot - cash * np.exp(-rate * ex)) / df
+    one = lambda x: np.array([x])  # noqa: E731
+    price = black_price(one(forward), one(strike), one(tau), one(df), one(sigma), one(call))
+    carry = Carry(
+        spot, one(tau), one(df), one(forward), one(False), np.array([[ex]]), np.array([[cash]])
+    )
+    got = contract_values(
+        price,
+        one(forward),
+        one(strike),
+        one(tau),
+        one(df),
+        one(spot),
+        one(call),
+        one(False),
+        unscheduled=one(False),
+    )
+    assert got.greeks["theta"][0] == pytest.approx(
+        _grid_slope(carry, strike, sigma, call), rel=1e-4
+    )
+
+
+def test_an_index_takes_no_part_in_the_rule() -> None:
+    plain = contract_values(prices(), F, K, TAU, DF, S, CALL, INDEX)
+    marked = contract_values(prices(), F, K, TAU, DF, S, CALL, INDEX, unscheduled=np.ones(8, bool))
+    for name in GREEKS:
+        assert marked.greeks[name][:4] == pytest.approx(plain.greeks[name][:4], rel=0, abs=0), name
+    assert not np.allclose(marked.greeks["theta"][4:], plain.greeks["theta"][4:])

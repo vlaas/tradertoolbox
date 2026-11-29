@@ -339,6 +339,32 @@ def test_a_calendar_is_valued_by_the_model_at_the_first_expiry() -> None:
     assert p.at_zero == pytest.approx(100 * -3.10 + 100 * 2.00, abs=CENT)
 
 
+def test_a_calendar_on_a_stock_with_a_dividend_between_its_expirations() -> None:
+    """The review of 2026-11-28: no calendar on a stock was tested with numbers. A stock at
+    100 pays 0.80 in 44 days; a call at 100 sold for 2.00 (30 days, IV 18 %) and one bought for
+    2.60 (58 days, IV 20 %). The numbers are Black-76 by a formula outside the application
+    (scipy's normal distribution), on the forward (x - 0.80 e^(-r 14/365)) e^(r 28/365) at the
+    first expiry, and on x e^(r 8/365) on day 50, when the dividend is paid."""
+    ex, cash = 44 / 365, 0.80
+    far_forward = (100.0 - cash * math.exp(-RATE * ex)) * math.exp(RATE * FAR)
+    legs = [call(-1, 100, 2.00, exp=0, sigma=0.18), call(1, 100, 2.60, exp=1, sigma=0.20)]
+    made, carry = build(
+        legs,
+        taus=(NEAR, FAR),
+        forwards=(100.0 * math.exp(RATE * NEAR), far_forward),
+        dividends=((ex, cash),),
+    )
+    frozen = {90.0: -55.655064, 100.0: 135.998043, 104.0: -18.166013, 115.0: -107.869322}
+    for x, want in frozen.items():
+        assert pnl_grid(made, carry, [NEAR], [x])[0, 0] == pytest.approx(want, abs=1e-5), x
+    assert pnl_grid(made, carry, [50 / 365], [100.0])[0, 0] == pytest.approx(62.501448, abs=1e-5)
+    p = payoff(made, carry)
+    assert not p.exact and p.horizon == pytest.approx(NEAR)
+    assert p.max_profit == pytest.approx(135.998043, abs=0.01)  # at the strike of the sold call
+    assert len(p.breakevens) == 2 and p.breakevens[0] < 100.0 < p.breakevens[1]
+    assert not p.profit_unlimited and not p.loss_unlimited
+
+
 def test_a_diagonal_with_a_later_long_call_is_unlimited() -> None:
     legs = [put(-1, 95, 1.50, exp=0), call(1, 105, 2.40, exp=1)]
     p = payoff(*build(legs, taus=(NEAR, FAR), index=True))

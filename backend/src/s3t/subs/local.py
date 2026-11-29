@@ -27,6 +27,10 @@ on 2026-11-23 (requirements, section 3):
 - **It gathers quick changes.** The grant is computed ``gather`` seconds after the first
   change, so a view that scrolls costs one computation. A pair wanted and dropped before
   its turn is never sent.
+- **A changed demand does not wait for a turn** (2026-11-28, WP-1.3R). The wait for a chunk's
+  turn ends when the demand changes, a session opens or closes, or the server sends a notice.
+  The grant is then computed after the gathering time, whatever the pacer holds back: a
+  reduction is told and the market state serves by the new grant at once.
 - **It says where it is** (BRK-06): :class:`FillState` ``resubscribing`` when a session
   opens and something is granted, ``resubscribed`` when all of it was sent.
 - **It reports its use** (SUB-07): :meth:`LocalFeed.status`.
@@ -475,7 +479,8 @@ class LocalFeed:
                 continue
             version = self._version
             kind, event, subs = chunk = self._plan[0]
-            await self._pacer.acquire(len(subs))
+            if not await self._turn(len(subs)):
+                continue  # something changed during the wait: decide again
             if version != self._version or self._dirty:
                 continue  # the demand or the connection changed during the wait
             try:
@@ -499,6 +504,28 @@ class LocalFeed:
             self._recent.append((now, chunk))
             while self._recent and now - self._recent[0][0] > RESEND_WINDOW_S:
                 self._recent.popleft()
+
+    async def _turn(self, count: int) -> bool:
+        """Wait for the pacer to let ``count`` changes through. The wait ends when something
+        changes: the demand, the session, or a notice of the server (2026-11-28, WP-1.3R). It
+        used to run to its end, up to a minute at the cap of changes, and until then the grant
+        was the old one: a reduction was not told, and the market state served by it.
+
+        False: the wait was ended and nothing was counted. The pacer counts the changes only
+        when it returns, so a wait that is cancelled costs none."""
+        turn = asyncio.ensure_future(self._pacer.acquire(count))
+        woken = asyncio.ensure_future(self._wake.wait())
+        try:
+            await asyncio.wait({turn, woken}, return_when=asyncio.FIRST_COMPLETED)
+            if turn.done():
+                turn.result()  # an error of the pacer is the worker's
+                return True
+            return False
+        finally:
+            for task in (turn, woken):
+                if not task.done():
+                    task.cancel()
+            await asyncio.gather(turn, woken, return_exceptions=True)
 
     def _not_held(self, subs: Collection[Sub]) -> None:
         for sub in subs:

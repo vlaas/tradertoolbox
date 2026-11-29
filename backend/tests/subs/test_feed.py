@@ -129,6 +129,66 @@ async def test_a_rate_error_slows_down_and_sends_again(
     assert rig.feed.status().stream.subscribed == 300
 
 
+# The review of 2026-11-28 (found in part 1): the worker looked at the demand only after the
+# pacer had let the next chunk through. At the cap of changes that is up to a minute, after a
+# rate error 5 s and more, and until then the grant was the old one.
+
+
+async def test_a_changed_demand_is_granted_while_a_chunk_waits_at_the_cap(
+    market: SyntheticMarket, vclock: VirtualClock
+) -> None:
+    config = SubscriptionsConfig(
+        limit=450, reserve=50, changes_per_minute=2300, change_reserve=2000
+    )
+    rig = FeedRig(market, vclock, config)
+    await rig.up()
+    subs = option_quotes(market, 420)
+    rig.feed.consumer("chain", Priority.VIEWS).set(subs[:400])
+    await vclock.advance(10)
+    status = rig.feed.status()
+    # The cap of 300 changes a minute is reached: the fourth chunk waits about 50 s.
+    assert (status.changes_last_minute, status.pending) == (300, 100)
+    assert rig.reductions() == []
+
+    rig.feed.consumer("positions", Priority.POSITIONS).set(subs[400:420])
+    await vclock.advance(0.06)  # the gathering time, not the wait for the turn
+    (told,) = rig.reductions()
+    assert (told.consumer, told.wanted, told.granted) == ("chain", 400, 380)
+    assert set(subs[400:420]) <= set(rig.feed.granted())
+    assert len(rig.feed.granted()) == 400 and rig.feed.status().granted == 400
+    assert len(rig.dxlink.subscriptions()) == 300  # the cap still holds what is sent
+
+    await vclock.advance(180)
+    await rig.settled()
+    assert rig.dxlink.subscriptions() == wire(subs[:380] + subs[400:420])
+    await rig.aclose()
+
+
+async def test_a_changed_demand_is_granted_in_the_pause_after_a_rate_error(
+    market: SyntheticMarket, vclock: VirtualClock
+) -> None:
+    rig = FeedRig(market, vclock, SubscriptionsConfig(limit=310, reserve=10))
+    rig.dxlink.change_limit = (150, 60.0)
+    await rig.up()
+    subs = option_quotes(market, 320)
+    rig.feed.consumer("chain", Priority.VIEWS).set(subs[:300])
+    rig.tick_every_second()
+    await vclock.advance(1.5)
+    assert rig.notices()[0].kind == "rate"  # every change waits 5 s now
+    assert rig.reductions() == []
+
+    rig.feed.consumer("positions", Priority.POSITIONS).set(subs[300:320])
+    await vclock.advance(0.06)
+    (told,) = rig.reductions()
+    assert (told.consumer, told.wanted, told.granted) == ("chain", 300, 280)
+    assert set(subs[300:320]) <= set(rig.feed.granted())
+
+    await vclock.advance(300)
+    await rig.settled()
+    assert rig.dxlink.subscriptions() == wire(subs[:280] + subs[300:320])
+    await rig.aclose()
+
+
 async def test_a_removal_in_doubt_after_a_rate_error_is_not_taken_as_held(
     rig: FeedRig, market: SyntheticMarket
 ) -> None:

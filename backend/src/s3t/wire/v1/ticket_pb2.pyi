@@ -27,6 +27,7 @@ class IvSource(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     IV_SOURCE_BROKER: _ClassVar[IvSource]
     IV_SOURCE_SURFACE: _ClassVar[IvSource]
     IV_SOURCE_NONE: _ClassVar[IvSource]
+    IV_SOURCE_SURFACE_LOOSE: _ClassVar[IvSource]
 TICKET_RIGHT_UNSPECIFIED: TicketRight
 TICKET_RIGHT_CALL: TicketRight
 TICKET_RIGHT_PUT: TicketRight
@@ -38,9 +39,10 @@ IV_SOURCE_OWN: IvSource
 IV_SOURCE_BROKER: IvSource
 IV_SOURCE_SURFACE: IvSource
 IV_SOURCE_NONE: IvSource
+IV_SOURCE_SURFACE_LOOSE: IvSource
 
 class TicketLeg(_message.Message):
-    __slots__ = ("quantity", "stock", "expiration", "strike", "right", "held", "cost", "symbol", "multiplier", "date", "settles_at_us", "bid", "ask", "mid", "iv", "iv_source", "delta", "gamma", "theta", "vega", "greeks_source", "stale", "entry", "extrinsic", "note")
+    __slots__ = ("quantity", "stock", "expiration", "strike", "right", "held", "cost", "symbol", "multiplier", "date", "settles_at_us", "bid", "ask", "mid", "iv", "iv_source", "delta", "gamma", "theta", "vega", "greeks_source", "stale", "entry", "extrinsic", "note", "estimated")
     QUANTITY_FIELD_NUMBER: _ClassVar[int]
     STOCK_FIELD_NUMBER: _ClassVar[int]
     EXPIRATION_FIELD_NUMBER: _ClassVar[int]
@@ -66,6 +68,7 @@ class TicketLeg(_message.Message):
     ENTRY_FIELD_NUMBER: _ClassVar[int]
     EXTRINSIC_FIELD_NUMBER: _ClassVar[int]
     NOTE_FIELD_NUMBER: _ClassVar[int]
+    ESTIMATED_FIELD_NUMBER: _ClassVar[int]
     quantity: int
     stock: bool
     expiration: str
@@ -91,7 +94,8 @@ class TicketLeg(_message.Message):
     entry: float
     extrinsic: float
     note: str
-    def __init__(self, quantity: _Optional[int] = ..., stock: _Optional[bool] = ..., expiration: _Optional[str] = ..., strike: _Optional[float] = ..., right: _Optional[_Union[TicketRight, str]] = ..., held: _Optional[bool] = ..., cost: _Optional[float] = ..., symbol: _Optional[str] = ..., multiplier: _Optional[float] = ..., date: _Optional[str] = ..., settles_at_us: _Optional[float] = ..., bid: _Optional[float] = ..., ask: _Optional[float] = ..., mid: _Optional[float] = ..., iv: _Optional[float] = ..., iv_source: _Optional[_Union[IvSource, str]] = ..., delta: _Optional[float] = ..., gamma: _Optional[float] = ..., theta: _Optional[float] = ..., vega: _Optional[float] = ..., greeks_source: _Optional[_Union[_chain_pb2.GreeksSource, str]] = ..., stale: _Optional[bool] = ..., entry: _Optional[float] = ..., extrinsic: _Optional[float] = ..., note: _Optional[str] = ...) -> None: ...
+    estimated: bool
+    def __init__(self, quantity: _Optional[int] = ..., stock: _Optional[bool] = ..., expiration: _Optional[str] = ..., strike: _Optional[float] = ..., right: _Optional[_Union[TicketRight, str]] = ..., held: _Optional[bool] = ..., cost: _Optional[float] = ..., symbol: _Optional[str] = ..., multiplier: _Optional[float] = ..., date: _Optional[str] = ..., settles_at_us: _Optional[float] = ..., bid: _Optional[float] = ..., ask: _Optional[float] = ..., mid: _Optional[float] = ..., iv: _Optional[float] = ..., iv_source: _Optional[_Union[IvSource, str]] = ..., delta: _Optional[float] = ..., gamma: _Optional[float] = ..., theta: _Optional[float] = ..., vega: _Optional[float] = ..., greeks_source: _Optional[_Union[_chain_pb2.GreeksSource, str]] = ..., stale: _Optional[bool] = ..., entry: _Optional[float] = ..., extrinsic: _Optional[float] = ..., note: _Optional[str] = ..., estimated: _Optional[bool] = ...) -> None: ...
 
 class TicketTotals(_message.Message):
     __slots__ = ("units", "per", "mid", "natural", "limit", "limit_entered", "pnl", "extrinsic", "delta", "gamma", "theta", "vega")
@@ -156,7 +160,7 @@ class TicketMargin(_message.Message):
     def __init__(self, requirement: _Optional[float] = ..., effect: _Optional[float] = ..., method: _Optional[str] = ..., note: _Optional[str] = ...) -> None: ...
 
 class Ticket(_message.Message):
-    __slots__ = ("id", "underlying", "revision", "name", "generated_name", "strategy", "limit", "basis", "created_us", "updated_us", "data_time_us", "spot", "spot_source", "leg", "totals", "payoff", "margin", "european_formula", "note")
+    __slots__ = ("id", "underlying", "revision", "name", "generated_name", "strategy", "limit", "basis", "created_us", "updated_us", "data_time_us", "spot", "spot_source", "leg", "totals", "payoff", "margin", "european_formula", "note", "estimated")
     ID_FIELD_NUMBER: _ClassVar[int]
     UNDERLYING_FIELD_NUMBER: _ClassVar[int]
     REVISION_FIELD_NUMBER: _ClassVar[int]
@@ -176,6 +180,7 @@ class Ticket(_message.Message):
     MARGIN_FIELD_NUMBER: _ClassVar[int]
     EUROPEAN_FORMULA_FIELD_NUMBER: _ClassVar[int]
     NOTE_FIELD_NUMBER: _ClassVar[int]
+    ESTIMATED_FIELD_NUMBER: _ClassVar[int]
     id: str
     underlying: str
     revision: int
@@ -195,7 +200,8 @@ class Ticket(_message.Message):
     margin: TicketMargin
     european_formula: bool
     note: _containers.RepeatedScalarFieldContainer[str]
-    def __init__(self, id: _Optional[str] = ..., underlying: _Optional[str] = ..., revision: _Optional[int] = ..., name: _Optional[str] = ..., generated_name: _Optional[str] = ..., strategy: _Optional[str] = ..., limit: _Optional[float] = ..., basis: _Optional[_Union[TicketBasis, str]] = ..., created_us: _Optional[float] = ..., updated_us: _Optional[float] = ..., data_time_us: _Optional[float] = ..., spot: _Optional[float] = ..., spot_source: _Optional[str] = ..., leg: _Optional[_Iterable[_Union[TicketLeg, _Mapping]]] = ..., totals: _Optional[_Union[TicketTotals, _Mapping]] = ..., payoff: _Optional[_Union[TicketPayoff, _Mapping]] = ..., margin: _Optional[_Union[TicketMargin, _Mapping]] = ..., european_formula: _Optional[bool] = ..., note: _Optional[_Iterable[str]] = ...) -> None: ...
+    estimated: bool
+    def __init__(self, id: _Optional[str] = ..., underlying: _Optional[str] = ..., revision: _Optional[int] = ..., name: _Optional[str] = ..., generated_name: _Optional[str] = ..., strategy: _Optional[str] = ..., limit: _Optional[float] = ..., basis: _Optional[_Union[TicketBasis, str]] = ..., created_us: _Optional[float] = ..., updated_us: _Optional[float] = ..., data_time_us: _Optional[float] = ..., spot: _Optional[float] = ..., spot_source: _Optional[str] = ..., leg: _Optional[_Iterable[_Union[TicketLeg, _Mapping]]] = ..., totals: _Optional[_Union[TicketTotals, _Mapping]] = ..., payoff: _Optional[_Union[TicketPayoff, _Mapping]] = ..., margin: _Optional[_Union[TicketMargin, _Mapping]] = ..., european_formula: _Optional[bool] = ..., note: _Optional[_Iterable[str]] = ..., estimated: _Optional[bool] = ...) -> None: ...
 
 class Selection(_message.Message):
     __slots__ = ("symbol", "ticket")

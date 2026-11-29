@@ -70,6 +70,19 @@ message ChainExpiration {
   bool earnings_before = 19;
   // Why its contracts have no own IV, if that holds for all of them; empty otherwise.
   string note = 20;
+  // The smile of the surface at this expiration, and how its fit ended (2026-11-28). The model is
+  // svi (the expiration's own fit), ssvi (the surface's shape), or empty without a smile.
+  string smile_model = 21;
+  // The RMS distance of the smile to its fitted quotes, as an IV like atm_iv; unset without a
+  // smile.
+  optional double smile_rmse = 22;
+  // That distance is above the bound of the configuration: a value read from the smile is marked.
+  bool smile_loose = 23;
+  // The solver of the smile stopped at its limit of evaluations. The usual end on real quotes.
+  bool smile_at_limit = 24;
+  // What is to be said of the smile in words: it is loose, or the fallback of a fit that failed.
+  // Empty otherwise. It does not change what `note` means.
+  string smile_note = 25;
 }
 
 enum GreeksSource {
@@ -80,6 +93,9 @@ enum GreeksSource {
   GREEKS_SOURCE_BROKER = 2;
   // Neither: no quote, no IV, or the expiration has settled.
   GREEKS_SOURCE_NONE = 3;
+  // Computed by the backend at the IV of the surface's smile: of a ticket's leg that has no
+  // usable mid and is valued by the model (2026-11-28). The chain itself does not use it.
+  GREEKS_SOURCE_SURFACE = 4;
 }
 
 // One row per strike of a window. The columns of both sides have the length of the row columns.
