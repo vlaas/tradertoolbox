@@ -1,0 +1,72 @@
+# The structures of the first comparison with OptionStrat (WB-11; WP-1.3R, part 3).
+#
+# The entry prices are made up and typed by hand: they are no quotes and no market data. The same
+# prices are typed into OptionStrat. With one expiration the figures at expiry (maximum profit,
+# maximum loss, breakevens) depend on the legs and their entry prices only, not on any quote.
+#
+#     cd backend && uv run python tools/expiry_figures.py
+#
+# A leg is `contracts` (signed: positive bought) with `right`, `strike` and `price`, or `shares`
+# (signed) with `price`. A price is per share. The strikes are multiples of 5 around 740, which
+# SPY lists for this expiration.
+
+underlying = "SPY"
+expiration = "2026-12-18"
+
+[[structure]]
+name = "Long call"
+legs = [
+  { contracts = 1, right = "call", strike = 740, price = 12.50 },
+]
+
+[[structure]]
+name = "Put credit spread, 2 lots"
+legs = [
+  { contracts = -2, right = "put", strike = 720, price = 4.10 },
+  { contracts = 2, right = "put", strike = 710, price = 2.35 },
+]
+
+[[structure]]
+name = "Call debit spread"
+legs = [
+  { contracts = 1, right = "call", strike = 740, price = 12.50 },
+  { contracts = -1, right = "call", strike = 760, price = 4.20 },
+]
+
+[[structure]]
+name = "Long straddle"
+legs = [
+  { contracts = 1, right = "call", strike = 740, price = 12.50 },
+  { contracts = 1, right = "put", strike = 740, price = 11.30 },
+]
+
+[[structure]]
+name = "Short strangle"
+legs = [
+  { contracts = -1, right = "put", strike = 710, price = 2.35 },
+  { contracts = -1, right = "call", strike = 770, price = 2.05 },
+]
+
+[[structure]]
+name = "Iron condor"
+legs = [
+  { contracts = 1, right = "put", strike = 700, price = 1.45 },
+  { contracts = -1, right = "put", strike = 710, price = 2.35 },
+  { contracts = -1, right = "call", strike = 770, price = 2.05 },
+  { contracts = 1, right = "call", strike = 780, price = 1.10 },
+]
+
+[[structure]]
+name = "Long call butterfly"
+legs = [
+  { contracts = 1, right = "call", strike = 730, price = 19.00 },
+  { contracts = -2, right = "call", strike = 740, price = 12.50 },
+  { contracts = 1, right = "call", strike = 750, price = 7.60 },
+]
+
+[[structure]]
+name = "Covered call"
+legs = [
+  { shares = 100, price = 741.37 },
+  { contracts = -1, right = "call", strike = 760, price = 4.20 },
+]
