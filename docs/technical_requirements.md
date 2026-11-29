@@ -1439,9 +1439,11 @@ are built, on the fake broker only.
 
 **WP-1.3R, part 3 (2026-11-29): the app's foundation, and OptionStrat.** The brief of the part is
 decided (plan, section 4). The details below were proposed in the plan of the part.
-**Decided 2026-11-29 (owner): the plan as proposed.** Items 1 to 10 are built, on the fake broker
-only. What changed while building is said in the item and is a proposal until confirmed: the
-5 s in item 1, the second race in item 6, and the words of item 2 on the status screen.
+**Decided 2026-11-29 (owner): the plan as proposed.** Items 1 to 11 are built, on the fake broker
+only. Three details changed while building and were proposals: the 5 s in item 1, the words of
+item 2 on the status screen, and the instant of a column title's zone name in item 9.
+**Decided 2026-11-29 (owner): all three as built.** What was weighed against each is said in its
+item.
 
 1. **A use of the login session is a touch of a page by the person** (SEC-01). *This changes the
    decision of 2026-11-26,* by which a use was whatever the browser did: a request, the opening
@@ -1457,10 +1459,11 @@ only. What changed while building is said in the item and is a proposal until co
      and only while logged in. The route answers with the session's new end. No other request
      and nothing on the WebSocket moves the end: the guard finds the session of a request
      without renewing it, and the WebSocket's look every 60 s only looks.
-   - A report that failed is made again at a touch 5 s later or more (built so; the plan said
-     "at the next touch", which would be a request per key while the backend is away). Nothing
-     is reported when the connection returns: that would move the end at the return, not at the
-     touch.
+   - A report that failed is made again at a touch 5 s later or more (decided 2026-11-29,
+     owner, as built). The plan said "at the next touch", which would be a request per key
+     while the backend is away. Not taken either: a full minute, by which the end could lag
+     the last touch by two minutes. Nothing is reported when the connection returns: that
+     would move the end at the return, not at the touch.
    - Consequences: the end is 48 hours after the last touch, less a minute at most. Opening a
      page is no use until it is touched. The windows of a browser share the session, so a
      window in the background lives with the one in use. A client that is no page (curl, the
@@ -1489,7 +1492,11 @@ only. What changed while building is said in the item and is a proposal until co
      reader per topic that turns messages into the value and throws for what it cannot read)
      and its wrapper in runes, `stores/topic.svelte.ts`. The stores of `quotes` and `status` are
      built on it. A store catches nothing.
-   - The status screen says "Failed, asked again" for a list that failed (built so; a proposal).
+   - The status screen says "Failed, asked again: <reason>" for a list that failed, and
+     "Unavailable" or "Refused" for the kinds that are not asked again (decided 2026-11-29,
+     owner, as built). Not taken: the time of the next attempt in the words, for which the
+     connection would have to tell the stores when it asks next; and "Refused" for every kind,
+     which does not say that the app tries again by itself.
 3. **The live rule asks the subscription** (UI-05). A value is live only while the subscription
    that brought it is current. The rows of a subscription that the backend ended, or that waits
    for its snapshot after a change, stay on the screen and are stale. The basis of the rule is
@@ -1546,8 +1553,11 @@ only. What changed while building is said in the item and is a proposal until co
    written together, from the same instant. Until then the label was the zone's name today: a
    summer time of a zone by name was labelled with the winter name (seen: "15:00 GMT+2" for
    15:00 GMT+3). ET, CT and UTC never showed it, their labels are fixed. The title of a column
-   of times names the zone as it is called at the time of the data. The choices in the top bar
-   name it as it is called today.
+   of times names the zone as it is called at the time of the data (decided 2026-11-29, owner,
+   as built). Accepted with it: on the day of a clock change the rows from before the change
+   stand under the new name. Not taken: the name in every cell, which is exact for every row
+   and makes the columns wider; and the name of today, which is wrong for a replay of another
+   season. The choices in the top bar name the zone as it is called today.
 10. **The browser suite.**
     - Its two tests that restart the backend first wait for a quote that the test set.
     - New tests, each seen failing on the code before its fix: the health route is asked once in
