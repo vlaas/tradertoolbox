@@ -63,7 +63,7 @@ names its split point.
 | WP-1.1 | Forwards and surface | L | done 2026-11-28: part 1 (numerics, dividends, the fake) 2026-11-27; part 2 (pool, fit service, PRF-05 measured) 2026-11-28. On the synthetic market only: not verified live or on real quotes |
 | WP-1.2 | Chain service | M | done 2026-11-28: the service, the `chain` topic and the Arrow route; every proposal decided by the owner the same day. On the synthetic market and one recording only: not verified live |
 | WP-1.3 | Ticket model and evaluation | L | done 2026-11-28, both parts in one session; PRF-01 measured the same day on an idle machine (5.7 ms at most against 50 ms). Every proposal of the package decided by the owner the same day, item 14 changed: the strategy names are a module of their own (requirements, section 3, "The ticket package"). On the synthetic market only: not verified live |
-| WP-1.3R | Fixes from the review of 2026-11-28 | L | in progress: part 1 (the backend's robustness) done 2026-11-28, on the fake broker only, every detail of it decided by the owner the same day (requirements, section 3, "WP-1.3R, part 1"). Part 2: items 1, 2, 3 and 6 and four of the five tests of item 5 done 2026-11-29, on the fake broker only; item 4 (the broker interface) and the tests of every column open. Part 3 not started |
+| WP-1.3R | Fixes from the review of 2026-11-28 | L | in progress: part 1 (the backend's robustness) done 2026-11-28, on the fake broker only, every detail of it decided by the owner the same day (requirements, section 3, "WP-1.3R, part 1"). Part 2: items 1 to 4 and 6 and four of the five tests of item 5 done 2026-11-29, on the fake broker only; the tests of every column (the rest of item 5) and the closing runs open; the fake broker as its own implementation is carried (section 8). Part 3 not started |
 | WP-1.4 | Probabilities, stage a | L | not started; after WP-1.3R |
 | WP-1.5 | Option chain grid | L | not started |
 | WP-1.6 | Ticket and probability panels | M | not started |
@@ -1527,6 +1527,14 @@ Found but not planned into a package yet.
     protocol and of the wire: `quote_token()`, and `RestStatus` with the life of an OAuth token,
     which is a message of the status topic. The fake broker is a subclass of `Tastytrade`.
     *Carried: WP-1.3R, part 2, item 4.*
+    **Done 2026-11-29 (part 2), but for the fake.** `quote_token()` left the protocol;
+    `status()` gives a neutral state with the broker's own detail as named text; `status.proto`,
+    the health record, the status bar and the status screen follow; the recording module
+    imports no parser of a broker (requirements, section 3, "WP-1.3R, part 2", item 10). Three
+    tests of the repository hold it. **Carried, not done: the fake broker as its own
+    implementation.** It is not cheap: about 195 uses of its DXLink and REST knobs in tests and
+    tools; a package of its own, M to L (estimated; item 11 there). `ReplayBroker` is a second
+    implementation of the protocol already.
   - **Smaller, each read and not run unless said:**
     - The session's count of subscriptions counts sends and not pairs: 10,500 against 10,000
       held after three rate errors (reproduced on the fake). At a full budget it reaches the cap
@@ -1631,6 +1639,9 @@ Found but not planned into a package yet.
     - **The new figures are in the health record only:** `stream.loop_errors`,
       `rest.last_error`, `subscriptions.refused_messages`, `market.aside`. The status line of
       the app can show them with part 2's change of the wire.
+      **Done 2026-11-29 (part 2):** the last error, the loop's errors and the refused messages
+      are on the wire, on the status screen and in the status bar. `market.aside` stays in the
+      health record: it is no fault.
     - **`Instruments.current` knows the chain of a stock, an ETF or an index.** No service keeps
       a futures chain yet; the one that does needs it there too.
     - **The 2 s that a refused message takes back** hold also a message that the server did

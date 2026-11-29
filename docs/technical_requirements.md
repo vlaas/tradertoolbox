@@ -1294,8 +1294,8 @@ run's samples take them.
 brief of the part is decided (plan, section 4). The details below were proposed in the plan of
 the part. **Decided 2026-11-28 (owner): the plan as proposed.** Two things changed while
 building and are proposals until the owner confirms them: item 6 (a second text beside the
-note) and the margin's figure in item 9. Items 1 to 9 are built; the broker interface and the
-tests of every column follow below them when they are built.
+note) and the lower bound of the setting in item 5 (0.01, where the plan said 0.1). Items 1 to
+11 are built; the tests of every column follow when they are built.
 
 1. **A changed demand does not wait for a turn** (decided in the brief). The manager's wait for
    a chunk's turn ends when the demand changes, when a session opens or closes, and when the
@@ -1367,6 +1367,48 @@ tests of every column follow below them when they are built.
    Reg-T estimate of the condor is the short call's own requirement (12,190 dollars), not the
    width of the spread (18,100). That is the ported model's rule for a spread whose long leg
    gives less relief than the naked formula. It is not compared with the platform (WP-1.9).
+10. **The broker interface is neutral** (GEN-09 as amended; decided 2026-11-28, owner).
+    - `quote_token()` is no call of the `Broker` protocol any more. It is how Tastytrade opens
+      its stream, and stays a method of its client. The replay and the recording have none.
+    - `rest_status()` is `status()`, and gives `BrokerStatus`: a **state** (`ready`: requests
+      are answered, or none was needed yet; `retrying`: the broker could not be asked and the
+      next request tries again; `refused`: the broker refuses the access until a restart),
+      **since when**, **the last error** with its time, and **the use of the request limit**
+      (the configured rate and burst, the requests of the last minute, a wait the broker asked
+      for, the times it said the limit was passed). A wait is the use of the limit, no state.
+    - **The broker's own detail** is a list of named facts: a name, a text, and optionally an
+      instant, so that the app shows a time in the zone the user chose. The app shows them as
+      they come and knows no name. Tastytrade's are: Access token (its state as a word), Token
+      expires, Token renews from, Last renewal, Renewals.
+    - `QuoteToken`, `RestStatus` and `AuthState` live in `s3t.broker.tastytrade.session`. The
+      client keeps `rest_status()` as its own method, for its tests and the live check.
+    - **The wire** (`status.proto`): `RestState` and `AuthState` are gone; `BrokerState` with
+      `BrokerPhase` and `BrokerDetail` is field 8 of `Status`, and field 6 is reserved.
+      **Also on the wire now**, from part 1's list: `StreamState.loop_errors` and
+      `Subscriptions.refused_messages`, both shown on the status screen; either turns its part
+      of the status bar to a warning. `market.aside` stays in the health record: it is no
+      fault.
+    - **The app:** the bar's part is "Broker 5/min ≤2/s", with "retrying", "refused" or "held
+      10:14" when it is so; its sentence has the last error and the broker's detail. The
+      status screen's panel "Broker" has the neutral facts and then the detail rows.
+    - **The health record:** `rest` is `broker`. The day run's tool samples the new part, and
+      its summary still reads a file of an older run.
+    - **The recording module** imports no parser of a broker. A recording of format 2 holds
+      the metrics as its broker's documents; the composition hands the replay the decoder
+      (`RECORDING_DECODERS` of the Tastytrade module), and without one such a read is refused
+      with the reason. The other reads of such a recording need none.
+    - **A rule of the repository** (a test): no module outside `s3t.broker.tastytrade`,
+      `s3t.broker.fake` and the composition (`s3t.system.backend`) imports the module of a
+      broker; the protocol has no call named for a token; no name in `status.proto` is of a
+      token or a grant.
+11. **The fake broker stays the live client on fake transports** (decided 2026-11-28, with the
+    plan). An own implementation of the protocol is not cheap: the fake is the Tastytrade
+    client by design, so that the code that runs in a test is the live one, and tests and
+    tools use its DXLink and REST knobs in about 195 places over 7 directories (counted). An
+    own one needs a neutral stream with the same faults (drops, stalls, rate errors, caps,
+    refusals), reads as records, and those uses ported, or two fakes kept: a package of its
+    own, M to L (estimated). What holds meanwhile: the rule above, and `ReplayBroker`, which
+    is a second implementation of the protocol without Tastytrade.
 
 ## 4. Requirements
 
@@ -1398,7 +1440,7 @@ tests of every column follow below them when they are built.
 | BRK-06 | The connection state (connected, resubscribing, stalled, gap) is published to the app and shown. | R0 | T |
 | BRK-07 | The backend works with a grant of scope `read` only. | R0 | M |
 | BRK-08 | The client reads: instruments and option chains, market metrics, quote tokens, candles, and for the account: positions, balances and transactions. | R0 (market), R5 (account) | T |
-| BRK-09 | The REST state is published to the app and shown in the status bar: the access token's state, with the time from which the next call renews it and a renewal under way or refused; the configured request rate beside the requests of the last minute; a hold after a 429. Decided 2026-11-22 (owner, WP-0.3 review). | R0 | T |
+| BRK-09 | The state of the broker's connection for requests is published to the app and shown in the status bar: a state that every broker has (ready, retrying, refused) with the time since when and the last error; the configured request rate beside the requests of the last minute; a wait that the broker asked for. What is the broker's own of its session is shown as named text beside it: with Tastytrade the access token's state, the time from which the next request renews it, and its renewals. Decided 2026-11-22 (owner, WP-0.3 review); made neutral 2026-11-28 (GEN-09, section 3, "WP-1.3R, part 2"). | R0 | T |
 
 ### 4.3 Feed and subscriptions
 
