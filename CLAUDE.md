@@ -20,6 +20,7 @@ holds.
 | `docs/research/C_charting.md` | Charting choice; prototype results (10) and the time model (11) |
 | `docs/research/E_code_audit.md` | What can be reused from the owner's other repositories |
 | `docs/research/reports/` | Two outside research reports (feature landscape, probability methods). Their claims are not all verified |
+| `docs/acceptance/` | The acceptance records of the releases: inputs, results, differences found. `R1.md` is opened by the first comparison with OptionStrat |
 | `docs/mockups/` | Source of the screen mock-ups, with its own readme |
 
 ## Rules that always hold
@@ -65,7 +66,8 @@ make gen        # regenerate Protocol Buffers code, OpenAPI schema and types, th
 make check      # ruff, Prettier, pyright, pytest, svelte-check, tsc, vitest, stale check, licences
 make properties # the property tests with new examples; make check draws the same ones every run
 make e2e        # build the frontend; Playwright in 3 browsers, each against its own backend on the
-                # fake broker (backend/tools/e2e_backend.py, with a test control on the next port)
+                # fake broker (backend/tools/e2e_backend.py, with a test control on the next port:
+                # restart, drop the stream, fix a quote, age the login's clock)
 make licences   # the licence check alone (policy in backend/tools/licences.py)
 make audit      # known vulnerabilities in both lock files; needs the network
 
@@ -105,6 +107,14 @@ cd backend && uv run python tools/timings.py chain
 cd backend && uv run python tools/timings.py chain NAME --config ../config/s3t.toml --speeds 1,10
 # a ticket's P/L grid (PRF-01) and its evaluation, on the fake broker
 cd backend && uv run python tools/timings.py grid
+
+# the application's payoff figures at expiry for structures with typed entry prices (the comparison
+# with OptionStrat, docs/acceptance/R1.md): no broker, no market; --markdown gives a table
+cd backend && uv run python tools/expiry_figures.py
+
+# the same figures read from OptionStrat's builder and compared: a stated check of an outside site,
+# no login, read-only, one page per structure (8), by hand only
+cd backend && uv run python tools/expiry_figures.py --json | (cd ../frontend && node tools/optionstrat.ts)
 
 # record a session into <data_dir>/recordings/NAME (git-ignored); --fake needs no broker
 cd backend && uv run python tools/capture.py NAME --fake --minutes 1 --config ../config/s3t.toml

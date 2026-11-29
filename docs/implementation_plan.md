@@ -63,7 +63,7 @@ names its split point.
 | WP-1.1 | Forwards and surface | L | done 2026-11-28: part 1 (numerics, dividends, the fake) 2026-11-27; part 2 (pool, fit service, PRF-05 measured) 2026-11-28. On the synthetic market only: not verified live or on real quotes |
 | WP-1.2 | Chain service | M | done 2026-11-28: the service, the `chain` topic and the Arrow route; every proposal decided by the owner the same day. On the synthetic market and one recording only: not verified live |
 | WP-1.3 | Ticket model and evaluation | L | done 2026-11-28, both parts in one session; PRF-01 measured the same day on an idle machine (5.7 ms at most against 50 ms). Every proposal of the package decided by the owner the same day, item 14 changed: the strategy names are a module of their own (requirements, section 3, "The ticket package"). On the synthetic market only: not verified live |
-| WP-1.3R | Fixes from the review of 2026-11-28 | L | in progress: part 1 (the backend's robustness) done 2026-11-28, on the fake broker only, every detail of it decided by the owner the same day (requirements, section 3, "WP-1.3R, part 1"). Part 2 (the ticket, the surface, the broker interface) done 2026-11-29, every item, on the fake broker only: not verified live or on real quotes (requirements, section 3, "WP-1.3R, part 2"); carried from it: the fake broker as its own implementation, the RMSE bound on real quotes (WP-1.4), and a frontend test of the Arrow table (WP-1.5); the two changes from the plan of the part were decided by the owner the same day (section 8). Part 3 not started |
+| WP-1.3R | Fixes from the review of 2026-11-28 | L | done 2026-11-29, all three parts: part 1 (the backend's robustness) done 2026-11-28, on the fake broker only, every detail of it decided by the owner the same day (requirements, section 3, "WP-1.3R, part 1"). Part 2 (the ticket, the surface, the broker interface) done 2026-11-29, every item, on the fake broker only: not verified live or on real quotes (requirements, section 3, "WP-1.3R, part 2"); carried from it: the fake broker as its own implementation, the RMSE bound on real quotes (WP-1.4), and a frontend test of the Arrow table (WP-1.5); the two changes from the plan of the part were decided by the owner the same day (section 8). Part 3 (the app's foundation): items 1 to 8 done 2026-11-29, every one, on the fake broker and in three browsers, the plan of the part decided by the owner the same day (requirements, section 3, "WP-1.3R, part 3"); the browser suite passed ten times of ten; three details changed while building and are proposals (section 8). Item 9, the first comparison with OptionStrat, done the same day: the maximum profit, the maximum loss and the breakevens at expiry of eight structures agree (`docs/acceptance/R1.md`). Not verified live or on real quotes; no page of the app was looked at |
 | WP-1.4 | Probabilities, stage a | L | not started; after WP-1.3R |
 | WP-1.5 | Option chain grid | L | not started |
 | WP-1.6 | Ticket and probability panels | M | not started |
@@ -558,7 +558,9 @@ with a commit offered at its end. Decided 2026-11-28, owner: no new package star
      changes; the new grant, its reduction notice and what the market state serves follow
      within the gathering time, not after the wait. It is not of the ticket or the wire; it is
      here because part 1 is closed.
-- *Part 3, the app's foundation, and OptionStrat:*
+- *Part 3, the app's foundation, and OptionStrat (done 2026-11-29, every item; what each became
+  is in the requirements, section 3, "WP-1.3R, part 3", and in section 8; the comparison is in
+  `docs/acceptance/R1.md`):*
   1. The connection module knows the state of each subscription (waiting, current, refused),
      one base serves the topic stores, and the live rule asks it. A topic that failed is asked
      again by a rule. A message whose columns differ ends in a new subscription, not in a log
@@ -1500,19 +1502,51 @@ Found but not planned into a package yet.
       snapshot after a change, stay on the screen as live. Every later store would copy it.
       Proposed: the state of each subscription in the connection module, and one base for the
       topic stores. *Carried: WP-1.3R, part 3, item 1.*
+      **Done 2026-11-29 (part 3).** Reproduced in a browser: the test ends the quotes
+      subscription between the page and the backend, and the row stayed `live`. Every
+      subscription has a state in the connection module (waiting, current, refused); a value is
+      live only while its subscription is current; one base serves the stores of `quotes` and
+      `status`. A subscription that failed is asked again after 2 s, doubling to 60 s. A message
+      that cannot be read (columns of different lengths, a first message that is no snapshot)
+      ends its number and leads to a new subscription; it ended in a line of the console
+      (requirements, section 3, "WP-1.3R, part 3", items 2 and 3).
     - `connection.state` is one object, replaced at every heartbeat, so every effect that reads
       the phase runs every 5 s. Today: the status screen asks `/api/health` every 5 s and not
       every 30 s. Every request with the cookie is a use of the session, so **an open status
       screen is never logged out after 48 hours**, against the item "Done at WP-0.8" above.
       Both read in the code by the planning session. *Carried: part 3, items 2 and 3.*
+      **Done 2026-11-29 (part 3).** Reproduced in a browser: 3 requests to `/api/health` in 11 s,
+      1 after the fix. The time of the data is a signal of its own, and the state of the
+      connection is replaced only when it changed. **The 48 hours: the decision of 2026-11-26 is
+      changed** (owner, with the plan of the part). A use of a session is a touch of a page by
+      the person, which the page reports (`POST /api/session/use`); no request and nothing on the
+      WebSocket is a use. **More ways in than the finding named:** the opening of the WebSocket
+      and every subscription were uses too, so a page that reconnected by itself stayed logged
+      in (reproduced on the backend and in a browser: logged in after 49 hours). Requirements,
+      section 3, "WP-1.3R, part 3", items 1 and 4.
     - The REST layer of the app has no common rule: a 401 does not lead to the login screen, no
       call has a time limit, and "You have logged out" is said when the call failed.
       *Carried: part 3, item 4.*
+      **Done 2026-11-29 (part 3).** One rule in `lib/api.ts`: 10 s for every call, a 401 leads to
+      the login screen, and a logout that failed leaves the page as it is and says so
+      (reproduced in a browser: the login screen with "You have logged out." after a request
+      that was cut). Item 5 there.
     - The address holds the screen only, no parameter; every window first builds the status
       screen with its subscription; a setting changed in one window reaches the others on reload.
       *Carried: part 3, item 5.*
+      **Done 2026-11-29 (part 3).** `#/status?symbols=SPY,SPX`: the address carries the
+      parameters of its screen, and the login keeps them (reproduced: the parameter was
+      ignored). The time zone chosen in one window shows in the others at once (reproduced: the
+      other window kept ET). The address is read before anything is built. **That a window
+      built the status screen first could not be seen and still cannot:** there is one screen.
+      The rule is tested as a function; the second screen is its first real check. Item 8 there.
     - A page of an older build is noticed only when the name of the wire changes.
       *Carried: part 3, item 6.*
+      **Done 2026-11-29 (part 3), not as the brief said.** The health record's version is the
+      Python package's (0.0.1) and does not change with a build of the app. A build is named by
+      the names of its files; the page compares its own with those of the document that the
+      backend serves, each time its connection opens, and reloads once (reproduced: no reload).
+      Item 7 there.
     - **The browser suite's failures** (above, "From WP-1.1, part 2"). The recorded guess does
       not hold: the server closes its socket before it ends the connections, and the app never
       drops rows by itself. Most likely (the reviewer, about two in three, not run): the page of
@@ -1525,6 +1559,12 @@ Found but not planned into a package yet.
       one. What a test could see was an empty row for a moment. Part 1 took the cause of that
       moment away: a value of a pair that is not granted is not served. `make e2e` ran once
       after it, 51 of 51 passed; one run says little about a fault that came at times.
+      **Done 2026-11-29 (part 3).** The two tests that restart the backend first wait for a
+      quote that the test set. **Ten full runs, ten passed:** 75 of 75 tests each (25 tests in
+      three browsers), no retry (`docs/measurements.md`). **Not reproduced:** the failure was
+      not seen again by anybody since part 1 took its likely cause away, so no test could fail
+      first here. Ten green runs say that the suite is stable now; they do not say that the
+      wait cured anything.
   - **Cheap now, dearer with every screen:** Tastytrade's session is part of the `Broker`
     protocol and of the wire: `quote_token()`, and `RestStatus` with the life of an OAuth token,
     which is a message of the status topic. The fake broker is a subclass of `Tastytrade`.
@@ -1589,6 +1629,14 @@ Found but not planned into a package yet.
     OptionStrat on a few structures now, not at WP-1.9.
     *Carried: the missing tests to WP-1.3R, part 2, item 5; the comparison with OptionStrat to
     part 3, item 9. The second reference market is not decided.*
+    **The comparison with OptionStrat: done 2026-11-29 (part 3).** Eight structures of SPY with
+    one expiration and typed entry prices: the maximum profit, the maximum loss and every
+    breakeven agree (`docs/acceptance/R1.md`). OptionStrat was read from its builder without a
+    login. It is the first number of the payoff that was checked against a tool the
+    application's code had no part in. The reading is a tool of the repository
+    (`frontend/tools/optionstrat.ts`; decided 2026-11-29, owner), for WP-1.9 to use again; it
+    rests on how OptionStrat's page is written today. **Carried to WP-1.9:** the lines before
+    expiry, the Greeks, a calendar, an index, the margin estimate.
     **Done 2026-11-29 (part 2), four of the five; none found a fault in the code:**
     - The ticket's gamma, theta and vega: totals worked out by hand from unequal Greeks
       (`test_ticket.py`), and on the synthetic market against the market's own Greeks of a put
@@ -1612,6 +1660,40 @@ Found but not planned into a package yet.
       no fault in a column. **Found and fixed:** the Arrow metadata lacked four entries of the
       message, and the Arrow test read one of them with its own default. **Carried to WP-1.5:**
       a frontend test of the Arrow table; nothing in the app reads it yet.
+  - **From part 3's item 7, which section 8 did not list (done 2026-11-29):** a WebSocket that
+    did not open and a question for the session that was not answered had no time limit: 10 s
+    each now. A `Bye` started the wait before a retry anew, so a backend that took the
+    connection and ended it at once was asked twice a second; reproduced, three waits of 0.5 s,
+    now 0.5, 1 and 2 s. The label of a time's zone was the zone's name today; reproduced:
+    "15:00 GMT+2" for a summer instant of Tallinn that is 15:00 GMT+3. The time and the label
+    are written together now (requirements, section 3, "WP-1.3R, part 3", items 6 and 9).
+  - **Found in WP-1.3R, part 3:**
+    - **Fixed with it: an old answer ended a new connection.** The answer to the question for
+      the session, when it came after the connection was stopped and started again, sent the
+      page to the login screen. Found by a test of the new time limit.
+    - **Changed while building, proposals until confirmed:** a report of a touch that failed is
+      made again at a touch 5 s later or more, where the plan said "at the next touch"; the
+      status screen says "Failed, asked again" for a list that failed; the title of a column of
+      times names its zone as it is called at the time of the data.
+    - **The stores in runes have no unit test.** Their rules are in plain modules that have
+      (`lib/topic.ts`, `lib/connection.ts`, `lib/live.ts`, `lib/api.ts`, `lib/activity.ts`,
+      `lib/build.ts`, `lib/route.ts`); the wiring is seen by the browser suite only.
+    - **"At most 64 subscriptions" is a refusal of the kind `INVALID`,** which is not asked
+      again by itself. A change of topic can meet it for a moment. Not seen; a connection has 2
+      subscriptions today.
+    - **A build put in place without a restart of the backend** is noticed when the connection
+      next opens, not before.
+    - **A client that is no page** (curl, the later MCP server) keeps a session for 48 hours
+      from its login and cannot extend it but by `POST /api/session/use` with an `Origin` of
+      this backend. The MCP server's access is its own package's question.
+    - **A touch is reported at most once a minute,** so a session ends 48 hours after the last
+      touch less a minute at most.
+    - **The aged clock of the browser suite's backend stays** for the rest of that engine's
+      run. Every test logs in anew, and no test reads the wall clock of the backend.
+    - **Not looked at:** the words of a failed logout beside the button, and the status screen
+      with a list that failed. The browser suite asserts the texts.
+    - **Not verified on a device:** `touchstart` as a touch. The unit test dispatches the event;
+      the browser tests use a key and a click.
   - **Found in WP-1.3R, part 2, and not done:**
     - **A dividend leaves the forward at the hour of the data on its ex-date,** not at the
       start of that day: the grid counts the years to an ex-date from the New York date and

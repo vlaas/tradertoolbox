@@ -518,6 +518,9 @@ The API package (WP-0.7). The signatures are in `s3t.system` and `s3t.api`, the 
   no use, so a page that nobody touches is logged out too. The end is moved at most once a minute,
   because each move is a write to the state file. It also ends at a logout, and with a new password.
   A session is 256 random bits in a cookie; the state file has their SHA-256.
+  **Changed 2026-11-29 (owner, WP-1.3R part 3): a use is a touch of a page by the person,** which
+  the page reports; a request, the opening of the WebSocket and a message there are no use any
+  more, because a page makes them by itself ("WP-1.3R, part 3", item 1, below).
 - **Copies of the state file.** The running backend makes one a day (`[store] daily_copy`), and
   every copy is kept: nothing is deleted, as decided on 2026-11-25. Changed from the proposal of
   keeping 14. All copies lie in a folder per year below `paths.backup_dir`, the daily ones, those of
@@ -1434,6 +1437,159 @@ are built, on the fake broker only.
       in the app reads the Arrow table yet, so it has no frontend test: that comes with the
       grid (WP-1.5).
 
+**WP-1.3R, part 3 (2026-11-29): the app's foundation, and OptionStrat.** The brief of the part is
+decided (plan, section 4). The details below were proposed in the plan of the part.
+**Decided 2026-11-29 (owner): the plan as proposed.** Items 1 to 10 are built, on the fake broker
+only. What changed while building is said in the item and is a proposal until confirmed: the
+5 s in item 1, the second race in item 6, and the words of item 2 on the status screen.
+
+1. **A use of the login session is a touch of a page by the person** (SEC-01). *This changes the
+   decision of 2026-11-26,* by which a use was whatever the browser did: a request, the opening
+   of the WebSocket, a message there.
+   - The reason: a page does those by itself. The status screen asks the health route every
+     30 s. A page opens its connection again after a loss and subscribes again: after a restart
+     of the backend, or when a laptop wakes. So an open page was never logged out (the review
+     named the health route; the WebSocket was found in this part). The backend cannot tell a
+     request of the person from one of the page. The page can.
+   - A touch is a key, a click or a tap, the wheel (`keydown`, `pointerdown`, `wheel`,
+     `touchstart`). Moving the pointer is none.
+   - The page reports a touch with `POST /api/session/use`, at most once a minute per window,
+     and only while logged in. The route answers with the session's new end. No other request
+     and nothing on the WebSocket moves the end: the guard finds the session of a request
+     without renewing it, and the WebSocket's look every 60 s only looks.
+   - A report that failed is made again at a touch 5 s later or more (built so; the plan said
+     "at the next touch", which would be a request per key while the backend is away). Nothing
+     is reported when the connection returns: that would move the end at the return, not at the
+     touch.
+   - Consequences: the end is 48 hours after the last touch, less a minute at most. Opening a
+     page is no use until it is touched. The windows of a browser share the session, so a
+     window in the background lives with the one in use. A client that is no page (curl, the
+     later MCP server) has 48 hours from its login unless it calls the route, with an `Origin`
+     of this backend.
+   - No renewal was added, so nothing is weaker than before.
+   - Not taken: a mark on the requests that a page makes anyway. Most screens make none.
+2. **Every subscription of the app has a state** (UI-03, UI-05): `waiting` for its snapshot,
+   `current`, or `refused` with what the backend said. It is kept by the connection module, which
+   owns the numbers. After a loss and after a change of its topic a subscription waits again.
+   - `current` needs a snapshot under the subscription's current number that its store could
+     read.
+   - **A message that cannot be read ends that number and leads to a new subscription.** That is
+     a message whose columns differ in length, one of another topic, and a first message that
+     is no snapshot. The connection ends the number at the backend and treats it as a refusal of
+     the kind `FAILED`, made on this side. Until then such a message ended in a line of the
+     console, and the old rows stayed.
+   - **The rule for asking again:** a subscription refused as `FAILED` is asked again under a new
+     number after 2 s, doubling to 60 s, and from 2 s again once it was current for a minute.
+     `UNAVAILABLE`, `INVALID` and `UNKNOWN_TOPIC` are not asked again by themselves: the same
+     question gets the same answer. `UNAVAILABLE` ends only with a restart of the backend (a
+     tier is absent when the broker refuses the access until a restart), and a restart is a
+     reconnect. Every subscription is asked again after a reconnect and when its topic changes,
+     as before.
+   - **One base serves the topic stores:** `lib/topic.ts` (the value, the state, the refusal; a
+     reader per topic that turns messages into the value and throws for what it cannot read)
+     and its wrapper in runes, `stores/topic.svelte.ts`. The stores of `quotes` and `status` are
+     built on it. A store catches nothing.
+   - The status screen says "Failed, asked again" for a list that failed (built so; a proposal).
+3. **The live rule asks the subscription** (UI-05). A value is live only while the subscription
+   that brought it is current. The rows of a subscription that the backend ended, or that waits
+   for its snapshot after a change, stay on the screen and are stale. The basis of the rule is
+   the `status` subscription's the same way. `rowState` takes the subscription's state as an
+   argument that cannot be left out, so that every later store must say it.
+4. **Phase and time of data are separate signals.** The state of the connection is replaced
+   only when something of it changed. The time of the data, which comes with every heartbeat, is
+   a signal of its own. Until then every effect that read the phase ran every 5 s: the status
+   screen asked the health and features routes 3 times in 11 s (seen), and now once. It asks
+   when the connection opens and every 30 s.
+5. **One rule for the REST calls of the app** (`lib/api.ts`).
+   - A call has a time limit of 10 s, for the answer and its body. A browser sets none.
+   - An answer of 401 leads to the login screen, with "Logged out: the backend has no session
+     for this browser". Three calls are left out, because a 401 is their plain answer: the
+     login, the logout and the question for the session.
+   - **A logout that failed says so.** The page calls the backend first and leaves the screen
+     only when the backend took the logout or had no session. Else it stays as it is, the
+     connection kept, and says beside the button "The logout failed: <why>. The session is still
+     open." Until then it said "You have logged out" while the session and its cookie were
+     still there.
+   - An answer that is no JSON is a call that failed (`unreadable`), not one that was not
+     answered.
+6. **Limits of the connection.** A WebSocket that has not opened after 10 s is given up, and a
+   question for the session that is not answered in 10 s counts as no answer; both are followed
+   by the usual wait and a new attempt. **A `Bye` does not start the wait anew:** a backend that
+   takes the connection and ends it at once was asked twice a second for good, and is asked at
+   the slowing pace now. **Found while building, and fixed:** an answer to the question for the
+   session that came after the connection was stopped and started again ended the new
+   connection.
+7. **A page of another build than the backend serves reloads.** A build is named by the names
+   of its files, in which Vite puts a hash of their content; the document that the backend
+   serves lists them. Each time its connection opens, the page asks for that document and
+   compares the names with those of its own. *Not by the health record,* as the brief said: its
+   version is the Python package's and does not change with a build of the app.
+   - A reload at most once a minute, and never twice for the same names.
+   - A page of the dev server has no built files and never reloads for this. A document without
+     built files (a proxy's page of an error) says nothing.
+   - No field was added to the health record and nothing to the build.
+   - Accepted: a build that is put in place without a restart of the backend is noticed when
+     the connection next opens.
+8. **The address carries the parameters of its screen** (UI-01): `#/status?symbols=SPY,SPX`.
+   A parameter is a name and a text; a comma stays a comma. The login keeps the address,
+   parameters and all.
+   - The first parameter is the status screen's list of symbols. The address wins over the list
+     kept in the browser. A list that is chosen is written into the address without a step in
+     the history. An address that changes while the page is open is followed.
+   - **A window builds only its own screen.** The address is read before anything is built.
+     Until then the shell built the first screen of the list, with its subscription, and then
+     the screen of the address. With one screen that cannot be seen: the rule is tested as a
+     function, and the second screen (WP-1.5, WP-1.8) is its first real check.
+   - **A setting changed in one window reaches the others at once** (the browser's `storage`
+     event): the choice of the time zone, the only setting so far.
+9. **The zone label belongs to the instant shown** (UI-12). A time and the name of its zone are
+   written together, from the same instant. Until then the label was the zone's name today: a
+   summer time of a zone by name was labelled with the winter name (seen: "15:00 GMT+2" for
+   15:00 GMT+3). ET, CT and UTC never showed it, their labels are fixed. The title of a column
+   of times names the zone as it is called at the time of the data. The choices in the top bar
+   name it as it is called today.
+10. **The browser suite.**
+    - Its two tests that restart the backend first wait for a quote that the test set.
+    - New tests, each seen failing on the code before its fix: the health route is asked once in
+      11 s; a subscription that the test ends between the page and the backend
+      (`page.routeWebSocket`, in the JSON form) leaves stale rows and is asked again; a logout
+      whose request is cut; the 48 hours with and without a touch; a document that names other
+      built files; the address with parameters; the time zone across two windows.
+    - **The test control can age the backend** (`POST /age?hours=H`, `tools/e2e_backend.py`): the
+      wall clock that the login reads is that much later. The fake broker keeps the true clock,
+      so the market does not jump. It stays for the rest of that engine's run; every test logs
+      in anew.
+11. **The first comparison with OptionStrat** (WB-11, QA-06; decided 2026-11-28).
+    - WB-11 names no structures. Eight were chosen, all of SPY and of the expiration
+      2026-12-18, with strikes around 740: a long call, a put credit spread of 2 lots, a call
+      debit spread, a long straddle, a short strangle, an iron condor, a long call butterfly, a
+      covered call. They are in `docs/acceptance/r1_structures.toml` with their entry prices.
+    - The entry prices are made up and typed: they are no quotes. With one expiration the
+      figures at expiry depend on the legs and their entries only.
+    - `tools/expiry_figures.py` prints the application's figures from that file: the name, the
+      net price, the maximum profit and loss with "unlimited", the breakevens. It calls the
+      function that the ticket service calls (`s3t.pricing.payoff.payoff`) and needs no broker.
+      It does not run the service's path from a stored ticket to that function.
+    - A structure of two expirations is refused: its figures at the first expiry are the
+      model's value of the later leg and come from quotes. That, the lines before expiry and
+      the Greeks wait for a trading day (WP-1.9).
+    - **The result (2026-11-29): the maximum profit, the maximum loss and every breakeven
+      agree for all eight structures.** OptionStrat's figures were read from its strategy
+      builder, without a login: it takes the legs, the quantities and the typed entry prices in
+      its address. The inputs, both sets of figures and what was not compared are in
+      `docs/acceptance/R1.md`.
+    - **The reading is a tool** (decided 2026-11-29, owner): `frontend/tools/optionstrat.ts`, on
+      the browser suite's Playwright. It takes the structures and the application's figures
+      from `tools/expiry_figures.py --json`, opens OptionStrat's builder once per structure,
+      reads the summary and says for each structure whether the three figures agree to the
+      cent. What is known of the site is in one module with unit tests
+      (`frontend/tools/optionstrat_read.ts`): the form of an address, the labels of the
+      summary, and that the legs the page ends with are the legs that were asked.
+      It is a stated check of an outside site, run by hand, never by `make check`: no login,
+      it only reads, one page at a time, nothing is stored, and the quotes on the page are not
+      read. It rests on how that page is written today; a page it cannot read is an error, not
+      a guess. WP-1.9 uses it for the checklist of WB-11.
+
 ## 4. Requirements
 
 ### 4.1 General
@@ -1670,7 +1826,7 @@ State after WP-1.3 (2026-11-28): STO-05 is closed by tests. Migration 0003 bring
 
 | ID | Requirement | Release | Verify |
 |---|---|---|---|
-| SEC-01 | One user. The password is stored as an argon2 hash. A session is a cookie with HttpOnly and SameSite=Strict. | R0 | T |
+| SEC-01 | One user. The password is stored as an argon2 hash. A session is a cookie with HttpOnly and SameSite=Strict. It ends a configured time after its last use, and a use is a touch of a page by the person, which the page reports: a page that is open and not touched is logged out, whatever it shows (decided 2026-11-29, section 3, "WP-1.3R, part 3"). | R0 | T |
 | SEC-02 | Every REST route, the WebSocket and the MCP endpoint require authentication. The WebSocket also checks the origin. | R0 | T |
 | SEC-03 | The backend listens on one configured address, never on all interfaces. | R0 | T |
 | SEC-04 | MCP uses its own bearer token, separate from the browser session, and can be revoked without changing the password. | R4 | T |
@@ -1694,11 +1850,11 @@ State after WP-0.7 (2026-11-25):
 
 | ID | Requirement | Release | Verify |
 |---|---|---|---|
-| UI-01 | Each screen has an address (hash route) and can run in its own browser window. | R1 | T |
+| UI-01 | Each screen has an address (hash route) and can run in its own browser window. The address carries the parameters of its screen, and a window builds the screen of its address and no other (2026-11-29, section 3, "WP-1.3R, part 3"). | R1 | T |
 | UI-02 | A ticket is addressed by id in the URL; any screen can open it. | R1 | T |
 | UI-03 | One WebSocket client module, one store per topic. | R0 | R |
 | UI-04 | The app works in current Chromium, Firefox and WebKit browsers on a laptop. Phone layouts are later. | R1 | T |
-| UI-05 | Loss of the connection is visible on every screen, and live values are marked stale until it returns. | R0 | T |
+| UI-05 | Loss of the connection is visible on every screen, and live values are marked stale until it returns. A value is live only while the subscription that brought it is current: not after the backend ended it, and not while it waits for its snapshot (2026-11-29, section 3, "WP-1.3R, part 3"). | R0 | T |
 | UI-06 | Colours come from the design tokens of the backtester viewer; a side is shown by colour and sign, not by words alone, and never by colour alone. | R1 | R |
 | UI-07 | Numbers use tabular figures and fixed decimals per column. | R1 | R |
 | UI-08 | At laptop size the window does not scroll: the top bars and the status bar stay in place and each area that can overflow scrolls on its own. Below a stated width the areas stack and the page scrolls as a whole. | R1 | T |
