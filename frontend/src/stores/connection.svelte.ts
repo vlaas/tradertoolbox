@@ -1,49 +1,81 @@
 /** The app's one connection (UI-03): the module `lib/connection.ts` on this page's WebSocket, and
  * its state for the screens. A store of a topic subscribes here; nothing else opens a WebSocket. */
+import { probeSession } from '../lib/api'
+import { builtFiles, ownFiles, type Reloaded, reloadFor } from '../lib/build'
 import {
   Connection,
   type ConnectionState,
   type Handle,
   type Listener,
   mayReload,
-  probeSession,
   type Topic,
   webSocket,
   wireOf,
 } from '../lib/connection'
 
 const RELOADED_AT = 's3t.reloaded-at'
+const RELOADED_FOR = 's3t.reloaded-for'
+const DOCUMENT_MS = 10_000
 
-/** The backend speaks another version of the messages: load the page it serves now, but at most
- * once a minute. */
-function reload(): void {
-  let last: number | null = null
+/** What this page remembers of its last reload, over the reload (the tab's own storage). */
+function reloaded(): Reloaded {
   try {
-    const saved = sessionStorage.getItem(RELOADED_AT)
-    last = saved === null ? null : Number(saved)
+    const at = sessionStorage.getItem(RELOADED_AT)
+    return { at: at === null ? null : Number(at), names: sessionStorage.getItem(RELOADED_FOR) }
   } catch {
-    // no storage: reload anyway
+    return { at: null, names: null } // no storage: reload anyway
   }
-  if (!mayReload(last, Date.now())) return
+}
+
+function reloadNow(names: string | null): void {
   try {
     sessionStorage.setItem(RELOADED_AT, String(Date.now()))
+    if (names !== null) sessionStorage.setItem(RELOADED_FOR, names)
   } catch {
     // as above
   }
   location.reload()
 }
 
+/** The backend speaks another version of the messages: load the page it serves now, but at most
+ * once a minute. */
+function reload(): void {
+  if (mayReload(reloaded().at, Date.now())) reloadNow(null)
+}
+
+/** The connection has opened: is this page of the build that the backend serves now
+ * (`lib/build.ts`)? The document is public, so the answer does not depend on the session. */
+async function checkBuild(): Promise<void> {
+  const own = ownFiles(document)
+  if (own.length === 0) return // the dev server
+  const limit = new AbortController()
+  const timer = setTimeout(() => limit.abort(), DOCUMENT_MS)
+  try {
+    const answer = await fetch(location.pathname, { cache: 'no-store', signal: limit.signal })
+    if (!answer.ok) return
+    const names = reloadFor(own, builtFiles(await answer.text()), reloaded(), Date.now())
+    if (names !== null) reloadNow(names)
+  } catch {
+    // no answer: asked again when the connection opens again
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 const endings: ((reason: string) => void)[] = []
 
 class ConnectionStore {
+  /** Replaced only when something of it changed: what reads the phase runs then, and not at a
+   * heartbeat. */
   state = $state.raw<ConnectionState>({
     phase: 'idle',
     since: Date.now(),
     reason: '',
     retryAt: null,
     opened: 0,
-    dataTimeUs: null,
   })
+  /** The time of the data, from the last heartbeat: a signal of its own (every 5 s). */
+  dataTimeUs = $state<number | null>(null)
 }
 
 export const connection = new ConnectionStore()
@@ -52,7 +84,12 @@ const core = new Connection({
   open: webSocket(),
   session: probeSession,
   wire: wireOf(location.search),
-  changed: (state) => (connection.state = state),
+  changed: (state) => {
+    const opened = state.opened !== connection.state.opened
+    connection.state = state
+    if (opened) void checkBuild()
+  },
+  dataTime: (us) => (connection.dataTimeUs = us),
   ended: (reason) => endings.forEach((end) => end(reason)),
   reload,
 })

@@ -3,6 +3,7 @@
   // local time, UTC, or a zone by its name. Every time on a screen says its zone. A name of the
   // browser's list of zones applies as soon as it is typed or picked; any other name on Enter or
   // when the field is left. (WebKit gives Enter to the open list of suggestions.)
+  import { untrack } from 'svelte'
   import { isZone, localZone, MARKET_ZONE, zoneName } from '../lib/zones'
   import { setTimes, settings } from '../stores/settings.svelte'
 
@@ -10,6 +11,21 @@
   let mode = $state(FIXED.includes(settings.times) ? settings.times : 'zone')
   let typed = $state(FIXED.includes(settings.times) ? '' : settings.times)
   let bad = $state(false)
+  // A choice that another window made is shown here too (stores/settings.svelte.ts).
+  $effect(() => {
+    const times = settings.times
+    untrack(() => {
+      if (FIXED.includes(times)) {
+        if (mode !== 'zone' || typed.trim() === '' || isZone(typed.trim())) mode = times
+      } else {
+        mode = 'zone'
+        typed = times
+        bad = false
+      }
+    })
+  })
+  // A choice is for now: its label is the zone's name today.
+  const today = new Date()
   const zones = Intl.supportedValuesOf('timeZone')
   const known = new Set(zones)
 
@@ -40,8 +56,8 @@
   <label>
     Times
     <select value={mode} onchange={(e) => pick(e.currentTarget.value)} data-testid="times">
-      <option value="exchange">Exchange ({zoneName(MARKET_ZONE)})</option>
-      <option value="local">Local ({zoneName(localZone())})</option>
+      <option value="exchange">Exchange ({zoneName(MARKET_ZONE, today)})</option>
+      <option value="local">Local ({zoneName(localZone(), today)})</option>
       <option value="UTC">UTC</option>
       <option value="zone">A zone…</option>
     </select>

@@ -33,6 +33,12 @@ export class Control {
     return this.send('DELETE', `/quote?symbol=${symbol}`)
   }
 
+  /** The backend's wall clock is that much later from now on: its sessions age by it. The
+   * market's time of data stays. */
+  age(hours: number): Promise<void> {
+    return this.send('POST', `/age?hours=${hours}`)
+  }
+
   /** The fake broker closes its stream sessions. */
   dropStream(): Promise<void> {
     return this.send('POST', '/drop-stream')
@@ -68,4 +74,14 @@ export async function logIn(page: Page, address = '/'): Promise<void> {
 /** The row of a symbol in the status screen's quote list. */
 export function quoteRow(page: Page, symbol: string) {
   return page.getByTestId(`quote-${symbol}`)
+}
+
+/** Before a restart: a quote that the test set is on the screen, so the page's subscription holds
+ * its pair and has its value, whatever the page of the test before left behind (plan section 8,
+ * the review of 2026-11-28). The restart ends the fixed quote: the backend starts with a new
+ * broker. */
+export async function fixedQuote(page: Page, control: Control, symbol: string): Promise<void> {
+  await control.quote(symbol, 101.01, 101.03)
+  await expect(quoteRow(page, symbol).locator('[data-col=bid]')).toHaveText('101.01')
+  await expect(quoteRow(page, symbol)).toHaveAttribute('data-state', 'live')
 }

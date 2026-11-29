@@ -5,6 +5,7 @@
  * snapshot, which replaces everything. The order of the rows is the order of the snapshot. */
 import type { Note, Quotes } from '../gen/s3t/wire/v1/channel_pb'
 import { cell, rowCount } from './columns'
+import type { Reader } from './topic'
 
 export interface QuoteRow {
   symbol: string
@@ -56,6 +57,15 @@ export function apply(view: QuotesView, message: Quotes, snapshot: boolean): Quo
   }
   const notes = message.notes !== undefined ? [...message.notes.note] : base.notes
   return { symbols, rows, notes }
+}
+
+/** The reader of the topic for its store (`lib/topic.ts`). */
+export const QUOTES: Reader<QuotesView> = {
+  empty: EMPTY,
+  apply(view, message) {
+    if (message.body.case !== 'quotes') throw new Error('not a message of this topic')
+    return apply(view, message.body.value, message.snapshot)
+  },
 }
 
 /** The symbols of a list as a person types them: split at commas and spaces, upper case, each

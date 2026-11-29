@@ -56,8 +56,10 @@ const SHORT: Record<string, string> = {
 }
 
 /** The short name a time is labelled with: ET and CT for the two exchange zones, else the
- * browser's short name at that instant (EET, GMT+2). */
-export function zoneName(zone: string, at: Date = new Date()): string {
+ * browser's short name at that instant (EET, GMT+2). The instant is the one that is shown: a
+ * zone has another name in summer, so the name of today is wrong beside a time of another season
+ * (WP-1.3R part 3). `lib/format.ts` writes a time and its label together. */
+export function zoneName(zone: string, at: Date): string {
   const known = SHORT[zone]
   if (known) return known
   const parts = new Intl.DateTimeFormat('en-US', { timeZone: zone, timeZoneName: 'short' })

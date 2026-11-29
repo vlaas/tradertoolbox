@@ -4,7 +4,7 @@
   // use, the broker's requests, the mark; then the time of the data, "Read-only" and the information icon
   // that explains the figures. Compact: each part says its whole sentence when pointed at, and the
   // status screen has every figure.
-  import { dateTime, hm } from '../lib/format'
+  import { dateTime, hmZoned } from '../lib/format'
   import {
     connectionPart,
     brokerPart,
@@ -12,7 +12,6 @@
     subscriptionsPart,
     type Part,
   } from '../lib/statusline'
-  import { zoneName } from '../lib/zones'
   import { connection } from '../stores/connection.svelte'
   import { shownZone } from '../stores/settings.svelte'
   import { status } from '../stores/status.svelte'
@@ -27,7 +26,7 @@
   const current = $derived(status.current)
   const zone = $derived(shownZone())
   const nowUs = $derived(current?.dataTimeUs ?? null)
-  const dataTimeUs = $derived(connection.state.dataTimeUs ?? nowUs)
+  const dataTimeUs = $derived(connection.dataTimeUs ?? nowUs)
   const parts: { id: string; part: Part }[] = $derived([
     { id: 'connection', part: connectionPart(connection.state, now) },
     { id: 'stream', part: streamPart(current?.stream, nowUs, zone) },
@@ -50,7 +49,7 @@
   {#if dataTimeUs !== null}
     <span
       title="The time of the broker's data: {dateTime(dataTimeUs, zone)}"
-      data-testid="data-time">{hm(dataTimeUs, zone)} {zoneName(zone)}</span
+      data-testid="data-time">{hmZoned(dataTimeUs, zone)}</span
     >
   {/if}
   <span title="Read-only: no orders are sent, and nothing at the broker is changed">Read-only</span>

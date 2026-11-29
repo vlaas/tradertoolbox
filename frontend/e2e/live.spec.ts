@@ -1,4 +1,4 @@
-import { expect, logIn, quoteRow, test } from './app.ts'
+import { expect, fixedQuote, logIn, quoteRow, test } from './app.ts'
 
 // The two sentences of WP-0.8's "done when", in each engine: a quote changed in the fake broker
 // appears in the browser; the loss of the connection is shown and recovered from. Then the loss of
@@ -29,6 +29,7 @@ test('the loss of the connection is shown on the screen, and the app recovers', 
   const spy = quoteRow(page, 'SPY')
   await expect(spy).toHaveAttribute('data-state', 'live')
   await expect(page.getByTestId('connections-opened')).toHaveText('1')
+  await fixedQuote(page, control, 'SPY')
 
   await control.restart(3)
   // UI-05: the loss on the screen, and the values marked stale until the connection returns.
@@ -84,4 +85,70 @@ test('the JSON form for reading along carries the same app', async ({ page, cont
   await expect(quoteRow(page, 'SPY')).toHaveAttribute('data-state', 'live')
   expect(sockets).toHaveLength(2)
   expect([...sockets[1]]).toEqual(['object'])
+})
+
+test('the status screen asks the health route when the connection opens, not at every heartbeat', async ({
+  page,
+}) => {
+  // The review of 2026-11-28: the state of the connection was replaced at every heartbeat, so the
+  // screen asked every 5 s. It asks at the start, after a reconnect and every 30 s.
+  const asked: string[] = []
+  page.on('request', (request) => {
+    if (new URL(request.url()).pathname === '/api/health') asked.push(request.method())
+  })
+  await logIn(page)
+  await expect(page.getByTestId('rates-source')).toBeVisible() // the first answer is on the screen
+  await page.waitForTimeout(11_000) // two heartbeats, and less than the 30 s
+  expect(asked).toEqual(['GET'])
+})
+
+test('rows of a subscription that the backend ended are not live, and it is asked again', async ({
+  page,
+}) => {
+  // The review of 2026-11-28: such rows stayed on the screen as live. The test stands between the
+  // page and the backend, in the JSON form: it ends the quotes subscription as the backend would
+  // end one that failed, and holds the page's next question back until it has looked.
+  let quotesId = 0
+  let end = false
+  let ended = 0
+  let passing = false
+  let forward: (data: string) => void = () => undefined
+  const held: string[] = []
+  await page.routeWebSocket(/\/api\/ws$/, (ws) => {
+    const server = ws.connectToServer()
+    forward = (data) => server.send(data)
+    ws.onMessage((data) => {
+      const message = JSON.parse(String(data))
+      if (message.subscribe?.quotes) quotesId = message.subscribe.id
+      if (ended && !passing) held.push(String(data))
+      else server.send(data)
+    })
+    server.onMessage((data) => {
+      const message = JSON.parse(String(data))
+      if (end && !ended && message.id === quotesId) {
+        ended = message.id
+        const refused = { kind: 'REFUSAL_KIND_FAILED', reason: 'ended by the test' }
+        ws.send(JSON.stringify({ id: ended, refused }))
+      } else if (message.id !== ended) {
+        ws.send(data) // the backend goes on under the ended number; the page hears none of it
+      }
+    })
+  })
+  await logIn(page, '/?wire=json#/status')
+  const spy = quoteRow(page, 'SPY')
+  await expect(spy).toHaveAttribute('data-state', 'live')
+
+  end = true
+  await expect(spy).toHaveAttribute('data-state', 'stale')
+  await expect(spy.locator('[data-col=state]')).toHaveText('stale')
+  await expect(page.getByTestId('quotes-refused')).toHaveText(
+    'Failed, asked again: ended by the test',
+  )
+  // The page asks again by itself, 2 s later, under a new number.
+  await expect.poll(() => held.length).toBe(1)
+  expect(JSON.parse(held[0]).subscribe.id).toBeGreaterThan(ended)
+  passing = true
+  for (const data of held.splice(0)) forward(data)
+  await expect(spy).toHaveAttribute('data-state', 'live')
+  await expect(page.getByTestId('quotes-refused')).toHaveCount(0)
 })

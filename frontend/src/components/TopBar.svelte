@@ -4,7 +4,7 @@
   // nickname (GEN-03), Log out.
   import { hashOf } from '../lib/route'
   import { SCREENS } from '../screens/registry'
-  import { logOut } from '../stores/session.svelte'
+  import { logOut, session } from '../stores/session.svelte'
   import { status } from '../stores/status.svelte'
   import ConnectionMark from './ConnectionMark.svelte'
   import SourceMark from './SourceMark.svelte'
@@ -29,6 +29,9 @@
   <SourceMark where="top" />
   {#if account}
     <span class="chip" data-testid="account" title="The account's nickname">{account}</span>
+  {/if}
+  {#if session.logoutError}
+    <span class="error" role="alert" data-testid="logout-error">{session.logoutError}</span>
   {/if}
   <button type="button" onclick={() => void logOut()}>Log out</button>
 </header>

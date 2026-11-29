@@ -19,8 +19,8 @@ import {
   type Subscriptions,
 } from '../gen/s3t/wire/v1/status_pb'
 import type { ConnectionState } from './connection'
-import { count, decimal, hm, seconds, time } from './format'
-import { MARKET_ZONE, zoneName } from './zones'
+import { count, decimal, hm, seconds, span, timeZoned } from './format'
+import { MARKET_ZONE } from './zones'
 
 export type Level = 'ok' | 'warn' | 'error' | 'quiet'
 
@@ -100,17 +100,14 @@ export function streamPart(
 
 function streamState(stream: StreamState | undefined, nowUs: number | null, zone: string): Part {
   if (stream === undefined) return { text: 'Stream ?', title: 'No status yet.', level: 'quiet' }
-  const z = zoneName(zone)
   const g = stream.lastGap
-  const gapTitle = g
-    ? ` Last gap ${time(g.sinceUs, zone)}–${time(g.untilUs, zone)} ${z} (${g.reason}).`
-    : ''
+  const gapTitle = g ? ` Last gap ${span(g.sinceUs, g.untilUs, zone)} (${g.reason}).` : ''
   const recent = g !== undefined && nowUs !== null && nowUs - g.untilUs < RECENT_GAP_US
   const gap = recent ? ` · gap ${seconds((g.untilUs - g.sinceUs) / 1000)}` : ''
   if (stream.stalled) {
     return {
       text: `Stream stalled${gap}`,
-      title: `Stream stalled: no data since ${time(stream.lastDataAtUs, zone)} ${z}; reconnecting.${gapTitle}`,
+      title: `Stream stalled: no data since ${timeZoned(stream.lastDataAtUs, zone)}; reconnecting.${gapTitle}`,
       level: 'warn',
     }
   }
@@ -187,7 +184,7 @@ export function brokerStateName(state: BrokerPhase): string {
 /** The value of one fact of the broker's own: its text, and its instant in `zone`. The app
  * knows neither the name nor the text (GEN-09): it shows what the broker module said. */
 export function detailValue(detail: BrokerDetail, zone: string = MARKET_ZONE): string {
-  const at = detail.atUs === undefined ? '' : `${time(detail.atUs, zone)} ${zoneName(zone)}`
+  const at = detail.atUs === undefined ? '' : timeZoned(detail.atUs, zone)
   return [detail.text, at].filter((part) => part !== '').join(' ') || '—'
 }
 
@@ -200,7 +197,6 @@ export function brokerPart(
   zone: string = MARKET_ZONE,
 ): Part {
   if (broker === undefined) return { text: 'Broker ?', title: 'No status yet.', level: 'quiet' }
-  const z = zoneName(zone)
   const held =
     broker.heldUntilUs !== undefined && nowUs !== null && broker.heldUntilUs > nowUs
       ? broker.heldUntilUs
@@ -221,7 +217,7 @@ export function brokerPart(
     state = ' · ?'
   }
   if (held !== null) {
-    title += ` Every request waits until ${time(held, zone)} ${z}: the broker said the limit was passed.`
+    title += ` Every request waits until ${timeZoned(held, zone)}: the broker said the limit was passed.`
   }
   if (broker.detail.length > 0) {
     title += ` ${broker.detail.map((d) => `${d.name}: ${detailValue(d, zone)}`).join('; ')}.`

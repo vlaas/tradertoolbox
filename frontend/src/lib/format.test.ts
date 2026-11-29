@@ -1,6 +1,17 @@
 // Numbers with fixed decimals and a dash for what is missing; instants in New York time.
-import { describe, expect, it } from 'vitest'
-import { count, dateTime, decimal, micros, MISSING, seconds, time } from './format'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import {
+  count,
+  dateTime,
+  decimal,
+  hmZoned,
+  micros,
+  MISSING,
+  seconds,
+  span,
+  time,
+  timeZoned,
+} from './format'
 
 describe('numbers', () => {
   it('have fixed decimals and groups, and a dash when missing, never zero', () => {
@@ -34,5 +45,36 @@ describe('instants', () => {
   it('a wait is whole seconds, at least one', () => {
     expect(seconds(2100)).toBe('3 s')
     expect(seconds(0)).toBe('1 s')
+  })
+})
+
+describe('a time with its zone', () => {
+  // The review of 2026-11-28: the label was the zone's name today, beside a time of another
+  // season: a replay of a summer recording in winter, or the hour before a clock change.
+  const SUMMER = Date.UTC(2026, 6, 1, 12, 0, 0) * 1000
+  const WINTER = Date.UTC(2026, 11, 1, 12, 0, 0) * 1000
+  const zone = 'Europe/Tallinn'
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('is labelled with the zone name of its own instant, whatever today is', () => {
+    for (const today of ['2026-11-29T12:00:00Z', '2026-07-15T12:00:00Z']) {
+      vi.useFakeTimers()
+      vi.setSystemTime(new Date(today))
+      expect(hmZoned(SUMMER, zone)).toMatch(/^15:00 (EEST|GMT\+3)$/)
+      expect(hmZoned(WINTER, zone)).toMatch(/^14:00 (EET|GMT\+2)$/)
+      expect(timeZoned(SUMMER, zone)).toMatch(/^15:00:00 (EEST|GMT\+3)$/)
+      expect(span(SUMMER, SUMMER + 2_000_000, zone)).toMatch(/^15:00:00–15:00:02 (EEST|GMT\+3)$/)
+    }
+  })
+
+  it('is ET and CT for the two exchange zones, and a dash without the zone when missing', () => {
+    expect(hmZoned(SUMMER)).toBe('08:00 ET')
+    expect(timeZoned(WINTER, 'America/Chicago')).toBe('06:00:00 CT')
+    expect(hmZoned(null, zone)).toBe(MISSING)
+    expect(timeZoned(undefined, zone)).toBe(MISSING)
+    expect(span(null, SUMMER, zone)).toMatch(/^—–15:00:00 /)
   })
 })

@@ -19,22 +19,30 @@ import {
 } from '../gen/s3t/wire/v1/channel_pb'
 import { QuotesTopicSchema, StatusTopicSchema } from '../gen/s3t/wire/v1/channel_pb'
 import {
+  AGAIN_FIRST_MS,
+  AGAIN_LONGEST_MS,
   type Carrier,
   type CarrierEvents,
+  CONNECT_MS,
   Connection,
   FIRST_WAIT_MS,
   JSON_FORM,
   LONGEST_WAIT_MS,
   type Listener,
   mayReload,
+  PROBE_MS,
   PROTOBUF,
   RESTART_CODE,
   SILENCE_MS,
   SILENT_CODE,
+  STEADY_MS,
+  type SubscriptionState,
   type Topic,
   UNREADABLE_CODE,
   wireOf,
 } from './connection'
+import { QUOTES } from './quoterows'
+import { TopicFeed } from './topic'
 
 type Init = MessageInitShape<typeof ServerMessageSchema>
 
@@ -91,8 +99,13 @@ class FakeCarrier implements Carrier {
 class Rig {
   carriers: FakeCarrier[] = []
   session: 'in' | 'out' | 'unreachable' = 'in'
+  /** The backend does not answer the question for the session at all. */
+  hangs = false
   ended: string[] = []
   reloads = 0
+  /** How often the state was told, and every time of data that was. */
+  changes = 0
+  dataTimes: number[] = []
   connection: Connection
 
   constructor(wire: 'protobuf' | 'json' = 'protobuf') {
@@ -102,8 +115,10 @@ class Rig {
         this.carriers.push(carrier)
         return carrier
       },
-      session: async () => this.session,
+      session: () => (this.hangs ? new Promise(() => {}) : Promise.resolve(this.session)),
       wire,
+      changed: () => (this.changes += 1),
+      dataTime: (us) => this.dataTimes.push(us),
       ended: (reason) => this.ended.push(reason),
       reload: () => (this.reloads += 1),
     })
@@ -129,16 +144,18 @@ class Rig {
 
 class Recorder implements Listener {
   got: ServerMessage[] = []
+  /** Every state that was told, in order. */
+  states: SubscriptionState[] = []
   refusals: string[] = []
-  losses = 0
+  /** The listener cannot read what comes, as a store cannot read columns of different lengths. */
+  fails = false
   message(message: ServerMessage): void {
+    if (this.fails) throw new Error('columns of different lengths')
     this.got.push(message)
   }
-  refused(refused: { reason: string }): void {
-    this.refusals.push(refused.reason)
-  }
-  lost(): void {
-    this.losses += 1
+  state(state: SubscriptionState, refused: { reason: string } | null): void {
+    this.states.push(state)
+    if (refused !== null) this.refusals.push(refused.reason)
   }
 }
 
@@ -155,6 +172,10 @@ const statusMessage = (id: number, snapshot = false): Init => ({
   id,
   snapshot,
   body: { case: 'status', value: { account: 'main' } },
+})
+const refusal = (id: number, kind: RefusalKind, reason = 'the topic has ended'): Init => ({
+  id,
+  body: { case: 'refused', value: { kind, reason } },
 })
 
 beforeEach(() => {
@@ -257,6 +278,232 @@ describe('subscriptions', () => {
   })
 })
 
+describe('the state of a subscription', () => {
+  it('is waiting until its snapshot came, and waiting again after a change', () => {
+    const rig = new Rig()
+    const a = new Recorder()
+    const handle = rig.connection.subscribe(quotes('SPY'), a)
+    const carrier = rig.open()
+    expect(a.states).toEqual([]) // it starts as waiting; only a change is told
+    carrier.push({ id: 1, snapshot: true, body: { case: 'quotes', value: {} } })
+    expect(a.states).toEqual(['current'])
+    handle.change(quotes('SPY', 'SPX'))
+    expect(a.states).toEqual(['current', 'waiting'])
+    carrier.push({ id: 2, snapshot: true, body: { case: 'quotes', value: {} } })
+    carrier.push({ id: 2, body: { case: 'quotes', value: {} } })
+    expect(a.states).toEqual(['current', 'waiting', 'current'])
+  })
+
+  it('is refused when the backend ends it, with what the backend said', () => {
+    const rig = new Rig()
+    const a = new Recorder()
+    rig.connection.subscribe(quotes('SPY'), a)
+    const carrier = rig.open()
+    carrier.push({ id: 1, snapshot: true, body: { case: 'quotes', value: {} } })
+    carrier.push(refusal(1, RefusalKind.UNAVAILABLE, 'the broker refused the grant'))
+    expect(a.states).toEqual(['current', 'refused'])
+    expect(a.refusals).toEqual(['the broker refused the grant'])
+  })
+
+  it('a topic that failed is asked again after 2 s, doubling to 60 s', () => {
+    const rig = new Rig()
+    const a = new Recorder()
+    rig.connection.subscribe(quotes('SPY'), a)
+    const carrier = rig.open()
+    const waits: number[] = []
+    for (let id = 1; id <= 7; id++) {
+      carrier.push(refusal(id, RefusalKind.FAILED))
+      expect(carrier.moves.at(-1)).toBe(id)
+      let waited = 0
+      while (carrier.moves.at(-1) === id && waited < 10 * AGAIN_LONGEST_MS) {
+        vi.advanceTimersByTime(1000)
+        carrier.push(heartbeat(1)) // the connection stays
+        waited += 1000
+      }
+      waits.push(waited)
+    }
+    expect(waits).toEqual([2000, 4000, 8000, 16_000, 32_000, AGAIN_LONGEST_MS, AGAIN_LONGEST_MS])
+    expect(waits[0]).toBe(AGAIN_FIRST_MS)
+    expect(carrier.moves).toEqual([1, 2, 3, 4, 5, 6, 7, 8]) // a refused number is not ended again
+    expect(a.states.slice(0, 4)).toEqual(['refused', 'waiting', 'refused', 'waiting'])
+  })
+
+  it('waits 2 s again once it was current for a minute', () => {
+    const rig = new Rig()
+    rig.connection.subscribe(quotes('SPY'), new Recorder())
+    const carrier = rig.open()
+    const steady = (ms: number) => {
+      for (let passed = 0; passed < ms; passed += 5000) {
+        vi.advanceTimersByTime(5000)
+        carrier.push(heartbeat(1))
+      }
+    }
+    carrier.push(refusal(1, RefusalKind.FAILED))
+    vi.advanceTimersByTime(AGAIN_FIRST_MS)
+    carrier.push(refusal(2, RefusalKind.FAILED))
+    vi.advanceTimersByTime(2 * AGAIN_FIRST_MS)
+    expect(carrier.moves).toEqual([1, 2, 3])
+    // Current, but not for a minute: the wait goes on doubling.
+    carrier.push({ id: 3, snapshot: true, body: { case: 'quotes', value: {} } })
+    steady(STEADY_MS - 5000)
+    carrier.push(refusal(3, RefusalKind.FAILED))
+    vi.advanceTimersByTime(4 * AGAIN_FIRST_MS - 1)
+    expect(carrier.moves).toEqual([1, 2, 3])
+    vi.advanceTimersByTime(1)
+    expect(carrier.moves).toEqual([1, 2, 3, 4])
+    // Current for a minute: from 2 s again.
+    carrier.push({ id: 4, snapshot: true, body: { case: 'quotes', value: {} } })
+    steady(STEADY_MS)
+    carrier.push(refusal(4, RefusalKind.FAILED))
+    vi.advanceTimersByTime(AGAIN_FIRST_MS)
+    expect(carrier.moves).toEqual([1, 2, 3, 4, 5])
+  })
+
+  it('what the same question would get again is not asked again by itself', () => {
+    for (const kind of [RefusalKind.UNAVAILABLE, RefusalKind.INVALID, RefusalKind.UNKNOWN_TOPIC]) {
+      const rig = new Rig()
+      const a = new Recorder()
+      rig.connection.subscribe(quotes('SPY'), a)
+      const carrier = rig.open()
+      carrier.push(refusal(1, kind))
+      for (let i = 0; i < 60; i++) {
+        vi.advanceTimersByTime(5000)
+        carrier.push(heartbeat(1))
+      }
+      expect(carrier.moves).toEqual([1])
+      expect(a.states).toEqual(['refused'])
+    }
+  })
+
+  it('a message that the listener cannot read ends the number, and the topic is asked again', () => {
+    const rig = new Rig()
+    const a = new Recorder()
+    rig.connection.subscribe(quotes('SPY'), a)
+    const carrier = rig.open()
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    a.fails = true
+    carrier.push({ id: 1, snapshot: true, body: { case: 'quotes', value: {} } })
+    expect(a.states).toEqual(['refused']) // never current: its snapshot was not taken
+    expect(a.refusals).toEqual(['a message could not be read: columns of different lengths'])
+    expect(carrier.moves).toEqual([1, -1]) // the backend still holds the number
+    a.fails = false
+    vi.advanceTimersByTime(AGAIN_FIRST_MS)
+    expect(carrier.moves).toEqual([1, -1, 2])
+    carrier.push({ id: 1, body: { case: 'quotes', value: {} } }) // the old number says nothing
+    carrier.push({ id: 2, snapshot: true, body: { case: 'quotes', value: {} } })
+    expect(a.states).toEqual(['refused', 'waiting', 'current'])
+    expect(a.got.map((m) => m.id)).toEqual([2])
+    // A change that cannot be read ends a current subscription the same way.
+    a.fails = true
+    carrier.push({ id: 2, body: { case: 'quotes', value: {} } })
+    expect(a.states.at(-1)).toBe('refused')
+    expect(carrier.moves).toEqual([1, -1, 2, -2])
+  })
+
+  it('a first message that is no snapshot is a message that cannot be read', () => {
+    const rig = new Rig()
+    const a = new Recorder()
+    rig.connection.subscribe(quotes('SPY'), a)
+    const carrier = rig.open()
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    carrier.push({ id: 1, body: { case: 'quotes', value: {} } })
+    expect(a.got).toEqual([])
+    expect(a.refusals).toEqual(['a message could not be read: the first message is no snapshot'])
+    expect(carrier.moves).toEqual([1, -1])
+  })
+
+  it('a quotes message whose columns differ in length ends in a new subscription', () => {
+    // Until WP-1.3R, part 3, it ended in a line of the console and the old rows stayed.
+    const rig = new Rig()
+    const views: { state: SubscriptionState; symbols: readonly string[] }[] = []
+    new TopicFeed(
+      (topic, listener) => rig.connection.subscribe(topic, listener),
+      quotes('SPY', 'SPX'),
+      QUOTES,
+      (view) => views.push({ state: view.state, symbols: view.value.symbols }),
+    )
+    const carrier = rig.open()
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const rows = (bid: number[]) => ({
+      symbol: ['SPY', 'SPX'],
+      bid,
+      ask: [1, 2],
+      bidSize: [1, 2],
+      askSize: [1, 2],
+      last: [1, 2],
+      lastSize: [1, 2],
+      dayVolume: [1, 2],
+      prevClose: [1, 2],
+      quoteReceivedUs: [1, 2],
+      tradeReceivedUs: [1, 2],
+    })
+    carrier.push({ id: 1, snapshot: true, body: { case: 'quotes', value: { rows: rows([1, 2]) } } })
+    expect(views.at(-1)).toEqual({ state: 'current', symbols: ['SPY', 'SPX'] })
+    carrier.push({ id: 1, body: { case: 'quotes', value: { rows: rows([1]) } } })
+    expect(views.at(-1)).toEqual({ state: 'refused', symbols: ['SPY', 'SPX'] }) // rows stay, not live
+    vi.advanceTimersByTime(AGAIN_FIRST_MS)
+    expect(carrier.moves).toEqual([1, -1, 2])
+    expect(views.at(-1)?.state).toBe('waiting')
+    carrier.push({ id: 2, snapshot: true, body: { case: 'quotes', value: { rows: rows([3, 4]) } } })
+    expect(views.at(-1)?.state).toBe('current')
+  })
+
+  it('a change, a close or a loss during the wait give one subscription, none and one', () => {
+    const waiting = () => {
+      const rig = new Rig()
+      const a = new Recorder()
+      const handle = rig.connection.subscribe(quotes('SPY'), a)
+      const carrier = rig.open()
+      carrier.push(refusal(1, RefusalKind.FAILED))
+      vi.advanceTimersByTime(AGAIN_FIRST_MS / 2)
+      return { rig, a, handle, carrier }
+    }
+    const changed = waiting()
+    changed.handle.change(quotes('AAPL'))
+    expect(changed.carrier.moves).toEqual([1, 2])
+    expect(changed.a.states).toEqual(['refused', 'waiting'])
+    vi.advanceTimersByTime(SILENCE_MS - 1) // the timer of the wait would have come by now
+    expect(changed.carrier.moves).toEqual([1, 2])
+
+    const closed = waiting()
+    closed.handle.close()
+    vi.advanceTimersByTime(AGAIN_LONGEST_MS)
+    expect(closed.carrier.moves).toEqual([1])
+
+    const lost = waiting()
+    lost.carrier.end(1006)
+    expect(lost.a.states).toEqual(['refused', 'waiting'])
+    vi.advanceTimersByTime(FIRST_WAIT_MS)
+    const next = lost.rig.open()
+    vi.advanceTimersByTime(AGAIN_FIRST_MS)
+    expect(next.moves).toEqual([2])
+    expect(lost.carrier.moves).toEqual([1])
+  })
+
+  it('nothing is asked again after a stop', () => {
+    const rig = new Rig()
+    rig.connection.subscribe(quotes('SPY'), new Recorder())
+    const carrier = rig.open()
+    carrier.push(refusal(1, RefusalKind.FAILED))
+    rig.connection.stop()
+    vi.advanceTimersByTime(AGAIN_LONGEST_MS)
+    expect(carrier.moves).toEqual([1])
+    expect(rig.carriers).toHaveLength(1)
+  })
+
+  it('a refusal of a number that was changed away counts for nothing', () => {
+    const rig = new Rig()
+    const a = new Recorder()
+    const handle = rig.connection.subscribe(quotes('SPY'), a)
+    const carrier = rig.open()
+    handle.change(quotes('AAPL'))
+    carrier.push(refusal(1, RefusalKind.FAILED))
+    carrier.push({ id: 2, snapshot: true, body: { case: 'quotes', value: {} } })
+    expect(a.states).toEqual(['current'])
+    expect(a.refusals).toEqual([])
+  })
+})
+
 describe('a loss', () => {
   it('is followed by fresh subscriptions under new numbers, and the listeners hear of it', () => {
     const rig = new Rig()
@@ -264,9 +511,10 @@ describe('a loss', () => {
     rig.connection.subscribe(status, a)
     rig.connection.subscribe(quotes('SPY'), new Recorder())
     const first = rig.open()
+    first.push(statusMessage(1, true))
     first.end(1006)
     expect(rig.phase).toBe('waiting')
-    expect(a.losses).toBe(1)
+    expect(a.states).toEqual(['current', 'waiting'])
     vi.advanceTimersByTime(FIRST_WAIT_MS - 1)
     expect(rig.carriers).toHaveLength(1)
     vi.advanceTimersByTime(1)
@@ -274,7 +522,8 @@ describe('a loss', () => {
     expect(second.moves).toEqual([3, 4])
     first.push(statusMessage(1)) // the old carrier says nothing any more
     second.push(statusMessage(3, true))
-    expect(a.got.map((m) => m.id)).toEqual([3])
+    expect(a.got.map((m) => m.id)).toEqual([1, 3])
+    expect(a.states).toEqual(['current', 'waiting', 'current'])
     expect(rig.connection.state.opened).toBe(2)
   })
 
@@ -301,7 +550,7 @@ describe('a loss', () => {
     const carrier = rig.open()
     vi.advanceTimersByTime(SILENCE_MS - 1000)
     carrier.push(heartbeat(1_795_186_800_000_000))
-    expect(rig.connection.state.dataTimeUs).toBe(1_795_186_800_000_000)
+    expect(rig.connection.dataTimeUs).toBe(1_795_186_800_000_000)
     vi.advanceTimersByTime(SILENCE_MS - 1)
     expect(rig.phase).toBe('open')
     vi.advanceTimersByTime(1)
@@ -327,6 +576,112 @@ describe('a loss', () => {
     carrier.raw(new Uint8Array([0xff, 0xff, 0xff]).buffer)
     expect(carrier.closedWith?.[0]).toBe(UNREADABLE_CODE)
     expect(rig.phase).toBe('waiting')
+  })
+})
+
+describe('the time of the data', () => {
+  it('comes with every heartbeat as a signal of its own, and the state stays as it is', () => {
+    // An effect that reads the phase must not run every 5 s (the review of 2026-11-28: the status
+    // screen asked the health route at every heartbeat).
+    const rig = new Rig()
+    const carrier = rig.open()
+    const state = rig.connection.state
+    const changes = rig.changes
+    carrier.push(heartbeat(1_795_186_800_000_000))
+    carrier.push(heartbeat(1_795_186_805_000_000))
+    expect(rig.connection.state).toBe(state)
+    expect(rig.changes).toBe(changes)
+    expect(rig.dataTimes).toEqual([1_795_186_800_000_000, 1_795_186_805_000_000])
+    expect('dataTimeUs' in rig.connection.state).toBe(false)
+  })
+
+  it('is kept over a loss, as the last that was told', () => {
+    const rig = new Rig()
+    const carrier = rig.open()
+    carrier.push(heartbeat(1_795_186_800_000_000))
+    carrier.end()
+    expect(rig.connection.dataTimeUs).toBe(1_795_186_800_000_000)
+  })
+})
+
+describe('the limits of a connection', () => {
+  it('a carrier that neither opens nor closes is given up after 10 s', () => {
+    const rig = new Rig()
+    rig.connection.start()
+    vi.advanceTimersByTime(CONNECT_MS - 1)
+    expect(rig.phase).toBe('connecting')
+    vi.advanceTimersByTime(1)
+    expect(rig.last.closedWith?.[0]).toBe(SILENT_CODE)
+    expect(rig.phase).toBe('waiting')
+    expect(rig.connection.state.reason).toBe('the backend did not accept the connection in 10 s')
+    rig.last.accept() // what it says later counts for nothing
+    expect(rig.phase).toBe('waiting')
+    vi.advanceTimersByTime(FIRST_WAIT_MS)
+    expect(rig.carriers).toHaveLength(2)
+  })
+
+  it('a carrier that opened in time is not given up for it', () => {
+    const rig = new Rig()
+    const carrier = rig.open()
+    vi.advanceTimersByTime(CONNECT_MS)
+    carrier.push(heartbeat(1))
+    vi.advanceTimersByTime(CONNECT_MS)
+    expect(rig.phase).toBe('open')
+  })
+
+  it('a question for the session that is not answered counts as no answer after 10 s', async () => {
+    const rig = new Rig()
+    rig.hangs = true
+    rig.connection.start()
+    rig.last.end(1006)
+    await vi.advanceTimersByTimeAsync(PROBE_MS - 1)
+    expect(rig.phase).toBe('connecting')
+    await vi.advanceTimersByTimeAsync(1)
+    expect(rig.phase).toBe('waiting')
+    expect(rig.connection.state.reason).toBe('the backend does not answer')
+    await vi.advanceTimersByTimeAsync(FIRST_WAIT_MS)
+    expect(rig.carriers).toHaveLength(2)
+  })
+
+  it('an answer for a connection that was stopped and started again counts for nothing', async () => {
+    const rig = new Rig()
+    let answer: (a: 'out') => void = () => {}
+    const connection = new Connection({
+      open: (protocol, events) => {
+        const carrier = new FakeCarrier(protocol, events)
+        rig.carriers.push(carrier)
+        return carrier
+      },
+      session: () => new Promise((resolve) => (answer = resolve)),
+      ended: (reason) => rig.ended.push(reason),
+    })
+    connection.start()
+    rig.last.end(1006) // the session is asked
+    connection.stop()
+    connection.start()
+    rig.last.accept()
+    answer('out')
+    await vi.advanceTimersByTimeAsync(0)
+    expect(connection.state.phase).toBe('open')
+    expect(rig.ended).toEqual([])
+  })
+
+  it('a Bye is no message that starts the wait anew', () => {
+    // A backend that takes the connection and ends it at once is not asked twice a second.
+    const rig = new Rig()
+    rig.connection.start()
+    const waits: number[] = []
+    for (let i = 0; i < 3; i++) {
+      rig.last.accept()
+      rig.last.push({
+        id: 0,
+        body: { case: 'bye', value: { kind: ByeKind.PROTOCOL, reason: 'not a message' } },
+      })
+      rig.last.end(1000)
+      waits.push((rig.connection.state.retryAt ?? 0) - Date.now())
+      vi.advanceTimersByTime(waits.at(-1) ?? 0)
+    }
+    expect(waits).toEqual([500, 1000, 2000])
   })
 })
 

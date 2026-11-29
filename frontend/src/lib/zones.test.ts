@@ -42,6 +42,13 @@ describe('a time', () => {
   it('names the two exchange zones ET and CT, whatever the season', () => {
     expect(zoneName('America/New_York', new Date(T))).toBe('ET')
     expect(zoneName('America/Chicago', new Date(Date.UTC(2026, 6, 1)))).toBe('CT')
-    expect(zoneName('UTC')).toBe('UTC')
+    expect(zoneName('UTC', new Date(T))).toBe('UTC')
+  })
+
+  it('names another zone as it is called at the instant, not as it is called today', () => {
+    const summer = new Date(Date.UTC(2026, 6, 1, 12))
+    const winter = new Date(Date.UTC(2026, 11, 1, 12))
+    expect(zoneName('Europe/Tallinn', summer)).toMatch(/^(EEST|GMT\+3)$/)
+    expect(zoneName('Europe/Tallinn', winter)).toMatch(/^(EET|GMT\+2)$/)
   })
 })

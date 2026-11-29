@@ -69,6 +69,30 @@ export function hm(us: number | null | undefined, zone: string = MARKET_ZONE): s
   return d === null ? MISSING : formatIn(zone, 'minutes').format(d)
 }
 
+/** The time with the name its zone has at that instant: 14:05:09 ET. */
+export function timeZoned(us: number | null | undefined, zone: string = MARKET_ZONE): string {
+  const d = date(us)
+  return d === null ? MISSING : `${formatIn(zone, 'seconds').format(d)} ${zoneName(zone, d)}`
+}
+
+/** Hours and minutes with the name the zone has at that instant: 14:05 ET. */
+export function hmZoned(us: number | null | undefined, zone: string = MARKET_ZONE): string {
+  const d = date(us)
+  return d === null ? MISSING : `${formatIn(zone, 'minutes').format(d)} ${zoneName(zone, d)}`
+}
+
+/** A span of time, labelled once, with the name the zone has at its end:
+ * 10:00:00–10:00:02 ET. */
+export function span(
+  sinceUs: number | null | undefined,
+  untilUs: number | null | undefined,
+  zone: string = MARKET_ZONE,
+): string {
+  const end = date(untilUs) ?? date(sinceUs)
+  const label = end === null ? '' : ` ${zoneName(zone, end)}`
+  return `${time(sinceUs, zone)}–${time(untilUs, zone)}${label}`
+}
+
 /** The date and time of an instant in microseconds, with the zone's name:
  * 2026-11-20 10:00:00 ET. */
 export function dateTime(us: number | null | undefined, zone: string = MARKET_ZONE): string {

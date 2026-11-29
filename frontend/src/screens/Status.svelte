@@ -7,13 +7,14 @@
   import { NoteKind, RefusalKind } from '../gen/s3t/wire/v1/channel_pb'
   import { type BrokerDetail, DemandClass } from '../gen/s3t/wire/v1/status_pb'
   import { CallFailed, features, type Features, health, type Health } from '../lib/api'
-  import { count, dateTime, decimal, micros, time } from '../lib/format'
+  import { count, dateTime, decimal, micros, span, time } from '../lib/format'
   import { rowState } from '../lib/live'
   import { symbolsOf } from '../lib/quoterows'
   import { brokerStateName, connectionPart, phaseName } from '../lib/statusline'
   import { exchangeZone, MARKET_ZONE, zoneName } from '../lib/zones'
   import { connection } from '../stores/connection.svelte'
   import { QuoteList } from '../stores/quotes.svelte'
+  import { route, setParams } from '../stores/route.svelte'
   import { shownZone } from '../stores/settings.svelte'
   import { liveBasis, status } from '../stores/status.svelte'
 
@@ -21,6 +22,8 @@
   const DEFAULT_SYMBOLS = ['SPY', 'SPX', 'AAPL']
   const REFRESH_MS = 30_000
 
+  // The list of symbols: the one of the address (`#/status?symbols=SPY,SPX`), else the one kept in
+  // this browser, else the default. A list that is chosen is written into both.
   function saved(): string[] {
     try {
       const symbols = symbolsOf(localStorage.getItem(SYMBOLS_KEY) ?? '')
@@ -29,23 +32,35 @@
       return DEFAULT_SYMBOLS
     }
   }
+  const addressed = () => symbolsOf(route.params.symbols ?? '')
 
-  const quotes = new QuoteList(saved())
+  const quotes = new QuoteList(untrack(addressed).length ? untrack(addressed) : saved())
   onDestroy(() => quotes.close())
   let typed = $state(quotes.symbols.join(', '))
+
+  function show(symbols: string[]): void {
+    typed = symbols.join(', ')
+    if (symbols.join() !== quotes.symbols.join()) quotes.setSymbols(symbols)
+  }
 
   function choose(event: SubmitEvent): void {
     event.preventDefault()
     const symbols = symbolsOf(typed)
     if (!symbols.length) return
-    typed = symbols.join(', ')
-    quotes.setSymbols(symbols)
+    show(symbols)
+    setParams({ symbols: symbols.join(',') })
     try {
       localStorage.setItem(SYMBOLS_KEY, typed)
     } catch {
       // kept for this page only
     }
   }
+
+  // An address that changes while the page is open (typed, or a link) is followed.
+  $effect(() => {
+    const symbols = addressed()
+    if (symbols.length) untrack(() => show(symbols))
+  })
 
   // The health and features routes: at the start, after each reconnect, and every 30 s.
   let report = $state.raw<Health | null>(null)
@@ -73,6 +88,12 @@
     [DemandClass.VIEWS]: 'views',
     [DemandClass.BACKGROUND]: 'background',
   }
+  // A subscription that failed is asked again by the connection's rule; the others stay ended
+  // until the list changes or the connection opens again (lib/connection.ts).
+  const REFUSALS: Partial<Record<RefusalKind, string>> = {
+    [RefusalKind.UNAVAILABLE]: 'Unavailable',
+    [RefusalKind.FAILED]: 'Failed, asked again',
+  }
   const NOTES: Record<NoteKind, string> = {
     [NoteKind.UNSPECIFIED]: 'no data',
     [NoteKind.UNKNOWN]: 'unknown',
@@ -90,6 +111,14 @@
   // UI-12: the times of the backend take the market's zone in exchange time; a quote its own.
   const zone = $derived(shownZone())
   const quoteZone = $derived(shownZone(MARKET_ZONE))
+  // The columns of times name their zone once, as it is called at the time of the data: the
+  // times in them are of that day (a zone has another name in summer).
+  const quoteZoneName = $derived(
+    zoneName(
+      quoteZone,
+      new Date((connection.dataTimeUs ?? s?.dataTimeUs ?? Date.now() * 1000) / 1000),
+    ),
+  )
   const instant = (us: number | undefined | null) => dateTime(us ?? null, zone)
   // One fact of the broker's own: its text, and its instant in the zone shown (GEN-09).
   const own = (d: BrokerDetail) =>
@@ -108,14 +137,14 @@
       {@render fact('Connection', connectionPart(connection.state, Date.now()).text)}
       {@render fact('Connections opened', count(connection.state.opened), 'connections-opened')}
       {@render fact('Since', instant(connection.state.since * 1000))}
-      {@render fact('Data time', instant(connection.state.dataTimeUs ?? s?.dataTimeUs))}
+      {@render fact('Data time', instant(connection.dataTimeUs ?? s?.dataTimeUs))}
       {@render fact('Live since', instant(status.fresh ? s?.liveSinceUs : undefined))}
       {@render fact('Source', s?.source?.mark || (s ? 'the live broker' : '—'))}
       {@render fact('Account', s?.account || '—')}
       {@render fact('Version', report?.version ?? '—')}
       {@render fact('Started', iso(report?.started_at))}
     </dl>
-    {#if status.refused}<p class="error">status refused: {status.refused}</p>{/if}
+    {#if status.refused}<p class="error">status refused: {status.refused.reason}</p>{/if}
   </Panel>
 
   <Panel title="Stream" {old}>
@@ -144,7 +173,7 @@
       {@render fact(
         'Last gap',
         s?.stream?.lastGap
-          ? `${time(s.stream.lastGap.sinceUs, zone)}–${time(s.stream.lastGap.untilUs, zone)} ${zoneName(zone)}, ${s.stream.lastGap.reason}`
+          ? `${span(s.stream.lastGap.sinceUs, s.stream.lastGap.untilUs, zone)}, ${s.stream.lastGap.reason}`
           : 'none',
         'stream-gap',
       )}
@@ -243,14 +272,14 @@
     {#snippet info()}
       <p>
         Stocks, ETFs and indexes, at most 100. A value is live when it was received since the
-        stream's data counts as current; a row that is not live is dimmed and says "stale" (UI-05).
-        A dash is a value that is missing, never a zero. Times are New York time.
+        stream's data counts as current, and while the list's subscription is current; a row that is
+        not live is dimmed and says "stale" (UI-05). A dash is a value that is missing, never a
+        zero. Times are New York time.
       </p>
     {/snippet}
     {#if quotes.refused}
       <p class="error" data-testid="quotes-refused">
-        {quotes.refused.kind === RefusalKind.UNAVAILABLE ? 'Unavailable' : 'Refused'}: {quotes
-          .refused.reason}
+        {REFUSALS[quotes.refused.kind] ?? 'Refused'}: {quotes.refused.reason}
       </p>
     {/if}
     <table class="figures" data-testid="quotes">
@@ -265,8 +294,8 @@
           <th>Last size</th>
           <th>Volume</th>
           <th>Prev close</th>
-          <th>Quote at ({zoneName(quoteZone)})</th>
-          <th>Trade at ({zoneName(quoteZone)})</th>
+          <th>Quote at ({quoteZoneName})</th>
+          <th>Trade at ({quoteZoneName})</th>
           <th class="text">State</th>
         </tr>
       </thead>
@@ -277,7 +306,7 @@
             <!-- Every symbol of the topic is of the market's zone (lib/zones.ts), so the columns
                  name the zone once. -->
             {@const qz = shownZone(exchangeZone(symbol))}
-            {@const state = rowState([q.quoteReceivedUs, q.tradeReceivedUs], basis)}
+            {@const state = rowState([q.quoteReceivedUs, q.tradeReceivedUs], basis, quotes.fresh)}
             <tr data-testid="quote-{symbol}" data-state={state} class:stale={state === 'stale'}>
               <td class="text">{symbol}</td>
               <td class="price" data-col="bid">{decimal(q.bid)}</td>

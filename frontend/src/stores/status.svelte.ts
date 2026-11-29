@@ -4,36 +4,30 @@ import { create } from '@bufbuild/protobuf'
 import { StatusTopicSchema } from '../gen/s3t/wire/v1/channel_pb'
 import type { Status } from '../gen/s3t/wire/v1/status_pb'
 import type { LiveBasis } from '../lib/live'
-import { connection, subscribe } from './connection.svelte'
+import type { Reader } from '../lib/topic'
+import { connection } from './connection.svelte'
+import { TopicStore } from './topic.svelte'
 
-class StatusStore {
-  /** The last status; it may be of a connection that has gone. */
-  current = $state.raw<Status | null>(null)
-  /** The last status came on the current connection. */
-  fresh = $state(false)
-  /** Why the backend refused the topic, if it did. */
-  refused = $state('')
+const STATUS: Reader<Status | null> = {
+  empty: null,
+  apply(_, message) {
+    if (message.body.case !== 'status') throw new Error('not a message of this topic')
+    return message.body.value
+  },
+}
+
+class StatusStore extends TopicStore<Status | null> {
+  constructor() {
+    super({ case: 'status', value: create(StatusTopicSchema) }, STATUS)
+  }
+
+  /** The last status; it may be of a connection that has gone (then the store is not `fresh`). */
+  get current(): Status | null {
+    return this.value
+  }
 }
 
 export const status = new StatusStore()
-
-subscribe(
-  { case: 'status', value: create(StatusTopicSchema) },
-  {
-    message(message) {
-      if (message.body.case !== 'status') return
-      status.current = message.body.value
-      status.fresh = true
-      status.refused = ''
-    },
-    refused(refused) {
-      status.refused = refused.reason
-    },
-    lost() {
-      status.fresh = false
-    },
-  },
-)
 
 /** What the live rule needs now (UI-05). */
 export function liveBasis(): LiveBasis {

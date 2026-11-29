@@ -33,7 +33,6 @@ const state = (patch: Partial<ConnectionState>): ConnectionState => ({
   reason: '',
   retryAt: null,
   opened: 1,
-  dataTimeUs: null,
   ...patch,
 })
 
@@ -221,6 +220,12 @@ describe('the broker’s connection for requests', () => {
     expect(detailValue(fact({ atUs: T }))).toBe('10:00:00 ET')
     expect(detailValue(fact({ text: 'about', atUs: T }), 'UTC')).toBe('about 15:00:00 UTC')
     expect(detailValue(fact({}))).toBe('—')
+    // The zone is named as it is called at the instant shown, not as it is called today.
+    const summer = Date.UTC(2026, 6, 1, 12) * 1000
+    expect(detailValue(fact({ atUs: summer }), 'Europe/Tallinn')).toMatch(
+      /^15:00:00 (EEST|GMT\+3)$/,
+    )
+    expect(detailValue(fact({ atUs: T }), 'Europe/Tallinn')).toMatch(/^17:00:00 (EET|GMT\+2)$/)
   })
 })
 

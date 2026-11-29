@@ -1,6 +1,6 @@
 import { AxeBuilder } from '@axe-core/playwright'
 import type { Page } from '@playwright/test'
-import { expect, logIn, quoteRow, test } from './app.ts'
+import { expect, fixedQuote, logIn, quoteRow, test } from './app.ts'
 
 // The accessibility checks of plan 3.5, as the backtester viewer has them: WCAG 2 A and AA, with a
 // contrast of 4.5:1 for text, in both themes, on every screen and state of the shell (decided
@@ -43,7 +43,7 @@ for (const colorScheme of ['dark', 'light'] as const) {
     test('the status screen while the connection is lost', async ({ page, control }) => {
       test.setTimeout(60_000)
       await logIn(page)
-      await expect(quoteRow(page, 'SPY')).toHaveAttribute('data-state', 'live')
+      await fixedQuote(page, control, 'SPY')
       await control.restart(4)
       await expect(quoteRow(page, 'SPY')).toHaveClass(/stale/)
       await expect(page.getByTestId('connection-lost')).toBeVisible()
