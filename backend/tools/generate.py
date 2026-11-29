@@ -328,6 +328,295 @@ TICKET_VALUES: dict[str, Any] = {
 SELECTION_VALUES: dict[str, Any] = {"id": 12, "snapshot": True, "selection": {"symbol": "SPX"}}
 
 
+# A chain and a ticket with a value of its own in every field (2026-11-29, WP-1.3R: the review
+# found that the fixtures above prove the encoding and not the columns: the put side all NaN, no
+# Greek of an option leg, most totals unset). They are what the backend's own builders make of the
+# records in backend/tests/api/test_columns.py, which compares the two; the frontend test decodes
+# them and compares every field with the JSON here. `fixtures` refuses a field of them that is
+# left at its default, so a field that is added to a message gets its value here.
+CHAIN_FULL_VALUES: dict[str, Any] = {
+    "id": 13,
+    "snapshot": True,
+    "chain": {
+        "head": {
+            "underlying": "SPY",
+            "kind": "etf",
+            "spot": 600.25,
+            "spot_source": "quote",
+            "data_time_us": 1795186800000000.0,
+            "stale_after_s": 120.0,
+            "earnings": "2026-12-03",
+            "earnings_time": "after_close",
+            "earnings_estimated": True,
+        },
+        "expiration": [
+            {
+                "index": 7,
+                "key": "SPY:2026-12-18",
+                "root": "SPY",
+                "date": "2026-12-18",
+                "settlement": "pm",
+                "settles_at_us": 1797627600000000.0,
+                "kind": "regular",
+                "multiplier": 100.0,
+                "standard": True,
+                "strikes": 2,
+                "forward": 601.5,
+                "forward_source": "parity",
+                "atm_iv": 0.145,
+                "expected_move": 17.25,
+                "expected_move_method": "straddle 0.85",
+                "broker_iv": 0.151,
+                "ex_dividend": ["2026-12-04", "2026-12-11"],
+                "ex_dividend_projected": [False, True],
+                "earnings_before": True,
+                "note": "the calendar gives no settlement instant",
+                "smile_model": "svi",
+                "smile_rmse": 0.0123,
+                "smile_loose": True,
+                "smile_at_limit": True,
+                "smile_note": "the smile misses its quotes by 1.2 volatility points",
+            }
+        ],
+        "rows": {
+            "expiration": [7, 7],
+            "strike": [595.0, 600.0],
+            "iv": [0.157, 0.148],
+            "call": {
+                "symbol": ["SPY 261218C595", "SPY 261218C600"],
+                "bid": [11.1, 8.2],
+                "ask": [11.3, 8.4],
+                "bid_size": [21.0, 22.0],
+                "ask_size": [31.0, 32.0],
+                "quote_us": [1795186801000000.0, 1795186802000000.0],
+                "stale": [False, True],
+                "iv": [0.151, 0.148],
+                "delta": [0.61, 0.52],
+                "gamma": [0.011, 0.012],
+                "theta": [-0.21, -0.22],
+                "vega": [0.61, 0.62],
+                "source": ["GREEKS_SOURCE_OWN", "GREEKS_SOURCE_BROKER"],
+                "volume": [1100.0, 1200.0],
+                "open_interest": [5100.0, 5200.0],
+            },
+            "put": {
+                "symbol": ["SPY 261218P595", "SPY 261218P600"],
+                "bid": [5.1, 7.2],
+                "ask": [5.3, 7.4],
+                "bid_size": [41.0, 42.0],
+                "ask_size": [51.0, 52.0],
+                "quote_us": [1795186803000000.0, 1795186804000000.0],
+                "stale": [True, False],
+                "iv": [0.157, 0.149],
+                "delta": [-0.39, -0.48],
+                "gamma": [0.013, 0.014],
+                "theta": [-0.17, -0.18],
+                "vega": [0.63, 0.64],
+                "source": ["GREEKS_SOURCE_BROKER", "GREEKS_SOURCE_OWN"],
+                "volume": [2100.0, 2200.0],
+                "open_interest": [6100.0, 6200.0],
+            },
+        },
+        "notes": {
+            "note": [
+                {
+                    "symbol": "SPY:2026-12-18",
+                    "kind": "NOTE_KIND_WINDOW",
+                    "text": "the window is cut to 400 strikes",
+                }
+            ]
+        },
+    },
+}
+TICKET_FULL_VALUES: dict[str, Any] = {
+    "id": 14,
+    "snapshot": True,
+    "ticket": {
+        "id": "a1b2c3d4e5f6",
+        "underlying": "SPY",
+        "revision": 4,
+        "name": "Mine",
+        "generated_name": "Custom, 3 legs SPY 18 Dec",
+        "strategy": "Custom, 3 legs",
+        "limit": -3.95,
+        "basis": "TICKET_BASIS_NOW",
+        "created_us": 1795179600000000.0,
+        "updated_us": 1795183200000000.0,
+        "data_time_us": 1795186800000000.0,
+        "spot": 600.25,
+        "spot_source": "quote",
+        "leg": [
+            {
+                "quantity": 100,
+                "stock": True,
+                "expiration": "",
+                "right": "TICKET_RIGHT_UNSPECIFIED",
+                "held": True,
+                "cost": 588.4,
+                "symbol": "SPY",
+                "multiplier": 1.0,
+                "date": "",
+                "bid": 600.2,
+                "ask": 600.3,
+                "mid": 600.25,
+                "iv_source": "IV_SOURCE_NONE",
+                "delta": 1.0,
+                "gamma": 0.0,
+                "theta": 0.0,
+                "vega": 0.0,
+                "greeks_source": "GREEKS_SOURCE_OWN",
+                "stale": False,
+                "entry": 588.4,
+                "extrinsic": 0.0,
+                "note": "",
+                "estimated": False,
+            },
+            {
+                "quantity": -2,
+                "stock": False,
+                "expiration": "SPY:2026-12-18",
+                "strike": 610.0,
+                "right": "TICKET_RIGHT_CALL",
+                "held": False,
+                "symbol": "SPY 261218C610",
+                "multiplier": 100.0,
+                "date": "2026-12-18",
+                "settles_at_us": 1797606000000000.0,
+                "bid": 4.1,
+                "ask": 4.3,
+                "mid": 4.2,
+                "iv": 0.141,
+                "iv_source": "IV_SOURCE_OWN",
+                "delta": 0.31,
+                "gamma": 0.015,
+                "theta": -0.19,
+                "vega": 0.55,
+                "greeks_source": "GREEKS_SOURCE_BROKER",
+                "stale": True,
+                "entry": 4.2,
+                "extrinsic": 4.15,
+                "note": "the broker's Greeks",
+                "estimated": False,
+            },
+            {
+                "quantity": 3,
+                "stock": False,
+                "expiration": "SPY:2026-12-18",
+                "strike": 560.0,
+                "right": "TICKET_RIGHT_PUT",
+                "held": True,
+                "cost": 0.9,
+                "symbol": "SPY 261218P560",
+                "multiplier": 100.0,
+                "date": "2026-12-18",
+                "settles_at_us": 1797606000000000.0,
+                "bid": 0.0,
+                "ask": 0.35,
+                "mid": 0.21,
+                "iv": 0.212,
+                "iv_source": "IV_SOURCE_SURFACE_LOOSE",
+                "delta": -0.04,
+                "gamma": 0.002,
+                "theta": -0.03,
+                "vega": 0.12,
+                "greeks_source": "GREEKS_SOURCE_SURFACE",
+                "stale": False,
+                "entry": 0.9,
+                "extrinsic": 0.21,
+                "note": "no bid: the model's value at the smile's IV",
+                "estimated": True,
+            },
+        ],
+        "totals": {
+            "units": 2,
+            "per": 200.0,
+            "mid": 4.2,
+            "natural": 4.1,
+            "limit": -3.95,
+            "limit_entered": True,
+            "pnl": -112.5,
+            "extrinsic": 767.0,
+            "delta": 26.0,
+            "gamma": -2.4,
+            "theta": 29.0,
+            "vega": -74.0,
+        },
+        "payoff": {
+            "horizon": "SPY:2026-12-18",
+            "horizon_us": 1797606000000000.0,
+            "exact": True,
+            "max_profit": 3010.5,
+            "max_loss": -58750.5,
+            "profit_unlimited": False,
+            "loss_unlimited": False,
+            "breakeven": [587.5, 640.25],
+            "at_zero": -58750.5,
+        },
+        "margin": {
+            "requirement": 12000.5,
+            "effect": 4400.25,
+            "method": "Reg-T estimate, tastytrade rules",
+            "note": "no price for the new legs",
+        },
+        "european_formula": True,
+        "note": ["payoff: 1 settled legs are left out", "estimated: 1 leg has no usable mid"],
+        "estimated": True,
+    },
+}
+FULL_BUT: dict[str, set[str]] = {
+    # One expiration, so one index in the rows' column.
+    "chain_full": {"rows.expiration: the same value in every row"},
+    # What is unlimited is a flag and no number (PRC-08): with both figures as numbers the two
+    # flags are false. The fixture `ticket` has an unlimited side.
+    "ticket_full": {
+        "payoff.profit_unlimited: at its default",
+        "payoff.loss_unlimited: at its default",
+    },
+}
+"""What a full fixture may leave at a default, and why."""
+
+
+def unvalued(descriptor: Any, values: Any, path: str = "") -> list[str]:
+    """The fields of a message that `values` does not hold, or holds at a default: zero, empty,
+    unspecified, or the same in every row of a column. Of a list of messages each field needs
+    its value in one of them at least: a stock leg has no strike, an option leg no zero Greek."""
+    if isinstance(values, list):
+        merged: dict[str, Any] = {}
+        for field in descriptor.fields:
+            for item in values:
+                value = item.get(field.name)
+                if value not in (None, 0, 0.0, "", False) and not _unspecified(value):
+                    merged[field.name] = value
+                    break
+            else:
+                if any(field.name in item for item in values):
+                    merged[field.name] = values[0].get(field.name, 0)
+        values = merged
+    found: list[str] = []
+    for field in descriptor.fields:
+        name = f"{path}.{field.name}" if path else field.name
+        if field.name not in values:
+            found.append(f"{name}: no value")
+            continue
+        value = values[field.name]
+        if field.message_type is not None:
+            found += unvalued(field.message_type, value, name)
+        elif field.is_repeated:
+            if not value or (isinstance(value[0], bool) and len(set(value)) < 2):
+                found.append(f"{name}: a column without both values")
+            elif len(value) > 1 and len(set(map(str, value))) < 2:
+                found.append(f"{name}: the same value in every row")
+        elif value in (0, 0.0, "", False):
+            found.append(f"{name}: at its default")
+        elif _unspecified(value):
+            found.append(f"{name}: unspecified")
+    return found
+
+
+def _unspecified(value: Any) -> bool:
+    return isinstance(value, str) and value.endswith("_UNSPECIFIED")
+
+
 def proto_files() -> list[Path]:
     return sorted(p.relative_to(PROTO) for p in PROTO.rglob("*.proto"))
 
@@ -412,8 +701,16 @@ def fixtures(out: Path) -> None:
         ("ticket_subscribe", channel_pb2.ClientMessage(**TICKET_SUBSCRIBE_VALUES)),
         ("ticket", channel_pb2.ServerMessage(**TICKET_VALUES)),
         ("selection", channel_pb2.ServerMessage(**SELECTION_VALUES)),
+        ("chain_full", channel_pb2.ServerMessage(**CHAIN_FULL_VALUES)),
+        ("ticket_full", channel_pb2.ServerMessage(**TICKET_FULL_VALUES)),
     ):
         write(name, "channel", "channel.test.ts", message)
+    for name, values in (("chain_full", CHAIN_FULL_VALUES), ("ticket_full", TICKET_FULL_VALUES)):
+        topic = name.removesuffix("_full")
+        body = getattr(channel_pb2.ServerMessage(**values), topic)
+        left = set(unvalued(body.DESCRIPTOR, values[topic])) - FULL_BUT[name]
+        if left:
+            sys.exit(f"generate: the fixture {name} leaves fields without a value: {sorted(left)}")
 
 
 def _fixture(path: Path, proto: str, test: str, message: Any) -> None:

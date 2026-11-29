@@ -173,7 +173,9 @@ async def test_a_whole_expiration_as_arrow(rig: ApiRig) -> None:
     table = pa.ipc.open_stream(answer.content).read_all()
     meta = {k.decode(): v.decode() for k, v in (table.schema.metadata or {}).items()}
     assert meta["underlying"] == "SPY" and meta["key"] == KEY and meta["settlement"] == "pm"
-    assert int(meta.get("strikes", table.num_rows)) == table.num_rows > 100
+    # The entry was not in the metadata until 2026-11-29, and this line read its own default.
+    assert int(meta["strikes"]) == table.num_rows > 100
+    assert meta["expiration_kind"] in ("regular", "weekly", "quarterly", "end_of_month", "other")
     strikes = table.column("strike").to_pylist()
     assert strikes == sorted(strikes)
     names = set(table.column_names)

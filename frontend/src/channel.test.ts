@@ -14,17 +14,24 @@ import {
 } from '@bufbuild/protobuf'
 import { describe, expect, it } from 'vitest'
 import chainFixture from '../../proto/fixtures/chain.json'
+import chainFullFixture from '../../proto/fixtures/chain_full.json'
 import chainSubscribeFixture from '../../proto/fixtures/chain_subscribe.json'
 import quotesFixture from '../../proto/fixtures/quotes.json'
 import selectionFixture from '../../proto/fixtures/selection.json'
 import statusFixture from '../../proto/fixtures/status.json'
 import subscribeFixture from '../../proto/fixtures/subscribe.json'
 import ticketFixture from '../../proto/fixtures/ticket.json'
+import ticketFullFixture from '../../proto/fixtures/ticket_full.json'
 import ticketSubscribeFixture from '../../proto/fixtures/ticket_subscribe.json'
 import { GreeksSource } from './gen/s3t/wire/v1/chain_pb'
-import { ClientMessageSchema, NoteKind, ServerMessageSchema } from './gen/s3t/wire/v1/channel_pb'
+import {
+  ChainSchema,
+  ClientMessageSchema,
+  NoteKind,
+  ServerMessageSchema,
+} from './gen/s3t/wire/v1/channel_pb'
 import { BrokerPhase, DemandClass, SourceKind, StreamPhase } from './gen/s3t/wire/v1/status_pb'
-import { IvSource, TicketBasis, TicketRight } from './gen/s3t/wire/v1/ticket_pb'
+import { IvSource, TicketBasis, TicketRight, TicketSchema } from './gen/s3t/wire/v1/ticket_pb'
 import { cell, rowCount } from './lib/columns'
 
 const nan = Number.NaN
@@ -231,6 +238,50 @@ function sameInBothLanguages<T extends DescMessage>(
   expect(toJson(schema, expected)).toEqual(fixture.json)
 }
 
+/** A message of the Python code read here: the bytes and the JSON say the same in both
+ * languages, field by field, without the values being stated a second time. */
+function readAsPythonWroteIt(fixture: Fixture) {
+  const message = fromBinary(ServerMessageSchema, bytes(fixture.binary_hex))
+  expect(toJson(ServerMessageSchema, message)).toEqual(fixture.json)
+  expect(fromJson(ServerMessageSchema, fixture.json as JsonValue)).toEqual(message)
+  expect(hex(toBinary(ServerMessageSchema, message))).toBe(fixture.binary_hex)
+  return message
+}
+
+/** The fields of a message that have no value: unset, zero, empty, unspecified, or the same in
+ * every row of a column. Of a list of messages each field needs its value in one of them at
+ * least. The rule of `unvalued` in backend/tools/generate.py, on the decoded message: a field
+ * that is added to a message and not given a value in the fixture is named here. */
+function unvalued(schema: DescMessage, value: unknown, path = ''): string[] {
+  const items = (Array.isArray(value) ? value : [value]) as Record<string, unknown>[]
+  const found: string[] = []
+  for (const field of schema.fields) {
+    const name = path === '' ? field.name : `${path}.${field.name}`
+    const filled = items
+      .map((item) => item[field.localName])
+      .find((v) => !(v === undefined || v === 0 || v === '' || v === false || isEmpty(v)))
+    if (field.fieldKind === 'message') {
+      if (filled === undefined) found.push(`${name}: no value`)
+      else found.push(...unvalued(field.message, filled, name))
+    } else if (field.fieldKind === 'list') {
+      const column = filled as unknown[] | undefined
+      if (column === undefined) found.push(`${name}: a column without both values`)
+      else if (field.listKind === 'message') found.push(...unvalued(field.message, column, name))
+      else if (typeof column[0] === 'boolean' && new Set(column).size < 2)
+        found.push(`${name}: a column without both values`)
+      else if (column.length > 1 && new Set(column.map(String)).size < 2)
+        found.push(`${name}: the same value in every row`)
+    } else if (filled === undefined) {
+      found.push(`${name}: at its default`)
+    }
+  }
+  return found
+}
+
+function isEmpty(value: unknown): boolean {
+  return Array.isArray(value) && value.length === 0
+}
+
 // The ticket topic and the selection (WP-1.3), as backend/tools/generate.py writes them.
 const ticketSubscribe: MessageInitShape<typeof ClientMessageSchema> = {
   body: {
@@ -371,6 +422,93 @@ describe('the messages of the connection', () => {
     expect(message.body.value.head?.earningsEstimated).toBeUndefined()
     expect(cell(message.body.value.rows?.put?.bid ?? [], 0)).toBeNull()
     expect(cell(message.body.value.rows?.call?.openInterest ?? [], 0)).toBe(0)
+  })
+
+  // The review of 2026-11-28 (WP-1.3R, part 2): the fixtures above prove the encoding, with the
+  // put side all NaN and most figures unset. These two have a value of its own in every field.
+  // They are what the backend's builders make of the service's records (the backend's
+  // test_columns.py holds that), so a value is followed from the service into the app's message.
+  it('reads every column of a chain, the put side as the call side', () => {
+    const message = readAsPythonWroteIt(chainFullFixture)
+    if (message.body.case !== 'chain') throw new Error('not a chain')
+    const chain = message.body.value
+    expect(unvalued(ChainSchema, chain)).toEqual(['rows.expiration: the same value in every row'])
+    // By its name, not only by the comparison of the whole: what the grid will read.
+    const put = chain.rows?.put
+    expect(put?.symbol).toEqual(['SPY 261218P595', 'SPY 261218P600'])
+    expect([put?.bid, put?.ask]).toEqual([
+      [5.1, 7.2],
+      [5.3, 7.4],
+    ])
+    expect([put?.delta, put?.gamma, put?.theta, put?.vega]).toEqual([
+      [-0.39, -0.48],
+      [0.013, 0.014],
+      [-0.17, -0.18],
+      [0.63, 0.64],
+    ])
+    expect(put?.source).toEqual([GreeksSource.BROKER, GreeksSource.OWN])
+    expect([put?.stale, put?.volume, put?.openInterest]).toEqual([
+      [true, false],
+      [2100, 2200],
+      [6100, 6200],
+    ])
+    expect(chain.rows?.call?.source).toEqual([GreeksSource.OWN, GreeksSource.BROKER])
+    // Every column of the rows and of each side has the two rows.
+    expect([chain.rows, chain.rows?.call, put].map((columns) => rowCount(columns ?? {}))).toEqual([
+      2, 2, 2,
+    ])
+    expect(chain.head).toMatchObject({
+      earnings: '2026-12-03',
+      earningsTime: 'after_close',
+      earningsEstimated: true,
+    })
+    expect(chain.expiration[0]).toMatchObject({
+      expectedMove: 17.25,
+      exDividend: ['2026-12-04', '2026-12-11'],
+      exDividendProjected: [false, true],
+      earningsBefore: true,
+      smileModel: 'svi',
+      smileRmse: 0.0123,
+      smileLoose: true,
+      smileAtLimit: true,
+      smileNote: 'the smile misses its quotes by 1.2 volatility points',
+    })
+  })
+
+  it('reads every field of a ticket, an estimated leg among its legs', () => {
+    const message = readAsPythonWroteIt(ticketFullFixture)
+    if (message.body.case !== 'ticket') throw new Error('not a ticket')
+    const ticket = message.body.value
+    // What is unlimited is a flag and no number: with both figures there, the flags are false.
+    expect(unvalued(TicketSchema, ticket)).toEqual([
+      'payoff.profit_unlimited: at its default',
+      'payoff.loss_unlimited: at its default',
+    ])
+    const [shares, call, put] = ticket.leg
+    expect([shares?.stock, shares?.held, shares?.cost, shares?.strike]).toEqual([
+      true,
+      true,
+      588.4,
+      undefined,
+    ])
+    expect([call?.delta, call?.gamma, call?.theta, call?.vega]).toEqual([0.31, 0.015, -0.19, 0.55])
+    expect([call?.greeksSource, call?.stale]).toEqual([GreeksSource.BROKER, true])
+    // The leg without a bid: the model's value at the smile's IV, and it says so.
+    expect(put).toMatchObject({
+      estimated: true,
+      bid: 0,
+      mid: 0.21,
+      iv: 0.212,
+      ivSource: IvSource.SURFACE_LOOSE,
+      greeksSource: GreeksSource.SURFACE,
+      right: TicketRight.PUT,
+      note: "no bid: the model's value at the smile's IV",
+    })
+    expect([shares?.estimated, call?.estimated, ticket.estimated]).toEqual([false, false, true])
+    expect(ticket.totals).toMatchObject({ pnl: -112.5, gamma: -2.4, theta: 29, vega: -74 })
+    expect(ticket.payoff).toMatchObject({ maxProfit: 3010.5, maxLoss: -58750.5, atZero: -58750.5 })
+    expect(ticket.margin).toMatchObject({ requirement: 12000.5, effect: 4400.25 })
+    expect([ticket.name, ticket.limit, ticket.basis]).toEqual(['Mine', -3.95, TicketBasis.NOW])
   })
 
   it('keeps what is missing apart from what is zero', () => {

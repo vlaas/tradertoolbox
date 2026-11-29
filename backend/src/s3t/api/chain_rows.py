@@ -220,6 +220,9 @@ def _metadata(snapshot: ExpirationSnapshot) -> dict[str, str]:
     def number(x: float | None) -> str:
         return "" if x is None or not math.isfinite(x) else repr(float(x))
 
+    def flag(x: bool | None) -> str:
+        return "" if x is None else "true" if x else "false"
+
     return {
         "underlying": head.underlying,
         "kind": head.kind or "",
@@ -229,13 +232,16 @@ def _metadata(snapshot: ExpirationSnapshot) -> dict[str, str]:
         "stale_after_s": number(head.stale_after_s),
         "earnings": _iso(head.earnings),
         "earnings_time": head.earnings_time or "",
+        "earnings_estimated": flag(head.earnings_estimated),
         "key": e.key,
         "root": e.root,
         "date": e.expiration_date.isoformat(),
         "settlement": e.settlement,
         "settles_at_us": "" if e.settles_at is None else number(micros(e.settles_at)),
+        "expiration_kind": e.kind,  # `kind` is the underlying's, as in the message's head
         "multiplier": number(e.multiplier),
-        "standard": "true" if e.standard else "false",
+        "standard": flag(e.standard),
+        "strikes": str(e.strikes),
         "forward": number(e.forward),
         "forward_source": e.forward_source,
         "atm_iv": number(e.atm_iv),
@@ -243,11 +249,12 @@ def _metadata(snapshot: ExpirationSnapshot) -> dict[str, str]:
         "expected_move_method": e.expected_move_method,
         "broker_iv": number(e.broker_iv),
         "ex_dividend": ",".join(d.ex_date.isoformat() for d in e.ex_dividends),
-        "earnings_before": "true" if e.earnings_before else "false",
+        "ex_dividend_projected": ",".join(flag(d.projected) for d in e.ex_dividends),
+        "earnings_before": flag(e.earnings_before),
         "note": e.note or "",
         "smile_model": e.smile_model or "",
         "smile_rmse": number(e.smile_rmse),
-        "smile_loose": "true" if e.smile_loose else "false",
-        "smile_at_limit": "true" if e.smile_at_limit else "false",
+        "smile_loose": flag(e.smile_loose),
+        "smile_at_limit": flag(e.smile_at_limit),
         "smile_note": e.smile_note or "",
     }
