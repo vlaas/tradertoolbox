@@ -100,6 +100,7 @@ def test_the_declaration() -> None:
 
 # Routes and topics of the process itself: they need no data.
 SYSTEM_ROUTES = {"/api/login", "/api/logout", "/api/session", "/api/health", "/api/features"}
+SYSTEM_ROUTES |= {"/api/session/use"}  # the page's report of a touch: of the login, no data
 SYSTEM_ROUTES |= {"/api/ws"}  # its topics state their own
 SYSTEM_ROUTES |= {"/api/selection"}  # what the windows follow is a state of the application
 SYSTEM_TOPICS = {"status", "selection"}

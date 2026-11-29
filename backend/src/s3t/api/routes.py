@@ -161,6 +161,17 @@ async def session(session: SessionDep) -> SessionReport:
     return SessionReport(created_at=session.created_at, expires_at=session.expires_at)
 
 
+@router.post("/session/use", operation_id="use_session", responses=UNAUTHENTICATED | BAD_ORIGIN)
+async def use_session(session: SessionDep, backend: BackendDep) -> SessionReport:
+    """The person has touched a page: the session's end moves. This is the one use of a session.
+    No other request and no message of the WebSocket moves its end, because a page makes those
+    by itself (decided 2026-11-29, WP-1.3R part 3)."""
+    used = await backend.login.renew(session.id)
+    if used is None:  # it ended between the guard's look and this one
+        raise Failure(401, "unauthenticated", "log in first")
+    return SessionReport(created_at=used.created_at, expires_at=used.expires_at)
+
+
 @router.get("/health", operation_id="health", responses=UNAUTHENTICATED)
 async def get_health(backend: BackendDep) -> Health:
     """The state of everything."""

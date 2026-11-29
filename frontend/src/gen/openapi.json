@@ -2559,6 +2559,45 @@
         "summary": "Session"
       }
     },
+    "/api/session/use": {
+      "post": {
+        "description": "The person has touched a page: the session's end moves. This is the one use of a session.\nNo other request and no message of the WebSocket moves its end, because a page makes those\nby itself (decided 2026-11-29, WP-1.3R part 3).",
+        "operationId": "use_session",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionReport"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "There is no session."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "The page is not of this backend."
+          }
+        },
+        "summary": "Use Session"
+      }
+    },
     "/api/tickets": {
       "get": {
         "description": "The working tickets of an underlying.",

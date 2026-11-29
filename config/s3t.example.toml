@@ -100,9 +100,10 @@ state_file = "../data/state.sqlite"
 # flat_rate = 0.04
 
 [login]
-# Optional. Hours from the last use of a browser's session to its end (SEC-01): a request, the
-# opening of the live connection, or a message the browser sends on it. Raise it to stay logged in
-# longer. The password is set with tools/set_password.py.
+# Optional. Hours from the last use of a browser's session to its end (SEC-01). A use is a touch
+# of a page by the person: a key, a click or a tap, the wheel. What a page does by itself is none,
+# so a page that is open and not touched is logged out. Raise it to stay logged in longer. The
+# password is set with tools/set_password.py.
 # session_hours = 48
 
 [store]

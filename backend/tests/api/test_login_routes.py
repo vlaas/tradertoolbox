@@ -92,13 +92,45 @@ async def test_a_logout_ends_the_session_and_its_websockets(rig: ApiRig) -> None
     assert not theirs.received and theirs.closed is None  # another browser stays
 
 
-async def test_the_end_moves_with_each_use(rig: ApiRig) -> None:
+async def test_the_end_moves_with_a_use_that_the_page_reports_and_with_nothing_else(
+    rig: ApiRig,
+) -> None:
+    """A use is a touch of a page by the person, which the page reports (decided 2026-11-29,
+    WP-1.3R part 3). A request that a page makes by itself is none."""
     await rig.log_in()
     rig.clock.now += 3600
-    answer = await rig.http.get("/api/session")
-    assert answer.json()["expires_at"] == "2026-11-22T16:00:00Z"
+    for path in ("/api/session", "/api/health", "/api/features", "/api/selection"):
+        assert (await rig.http.get(path)).status_code == 200
+    assert (await rig.http.get("/api/session")).json()["expires_at"] == "2026-11-22T15:00:00Z"
+    answer = await rig.http.post("/api/session/use")
+    assert answer.status_code == 200
+    assert answer.json() == {
+        "created_at": "2026-11-20T15:00:00Z",
+        "expires_at": "2026-11-22T16:00:00Z",
+    }
     rig.clock.now += 30  # within the minute: no write, and the same end
+    assert (await rig.http.post("/api/session/use")).json()["expires_at"] == "2026-11-22T16:00:00Z"
     assert (await rig.http.get("/api/session")).json()["expires_at"] == "2026-11-22T16:00:00Z"
+
+
+async def test_a_page_that_only_asks_by_itself_is_logged_out(rig: ApiRig) -> None:
+    """The review of 2026-11-28: the status screen asks the health route again and again, every
+    request was a use, and so an open status screen was never logged out. Here it asks every half
+    hour, which under the old rule moved the end as every 30 s did."""
+    await rig.log_in()
+    for _ in range(95):  # 47.5 hours
+        rig.clock.now += 1800
+        assert (await rig.http.get("/api/health")).status_code == 200
+    rig.clock.now += 1800
+    assert (await rig.http.get("/api/health")).status_code == 401
+    assert (await rig.http.post("/api/session/use")).status_code == 401  # too late to use it
+
+
+async def test_a_use_needs_a_session_and_a_page_of_this_backend(rig: ApiRig) -> None:
+    assert (await rig.http.post("/api/session/use")).status_code == 401
+    await rig.log_in()
+    answer = await rig.http.post("/api/session/use", headers={"origin": "http://evil.example"})
+    assert (answer.status_code, answer.json()["code"]) == (403, "bad_origin")
 
 
 async def until_closed(socket: Socket) -> None:
@@ -108,8 +140,10 @@ async def until_closed(socket: Socket) -> None:
         await asyncio.sleep(0.01)
 
 
-async def test_an_open_page_that_nobody_uses_is_logged_out(rig: ApiRig) -> None:
-    """What the backend sends is no use. What the browser sends is. Two browsers, two logins."""
+async def test_an_open_page_that_nobody_touches_is_logged_out(rig: ApiRig) -> None:
+    """What the backend sends is no use, and neither is what a page does by itself: it opens its
+    WebSocket again after a loss and subscribes again, with nobody there (a laptop that wakes).
+    What the person does is a use, and the page reports it. Two browsers, two logins."""
     left_alone = await rig.log_in()
     rig.http.cookies.clear()
     await rig.log_in()
@@ -117,15 +151,19 @@ async def test_an_open_page_that_nobody_uses_is_logged_out(rig: ApiRig) -> None:
     for socket in (left, used):
         socket.subscribe(status={})
     await rig.clock.settle()
-    # Its own subscription was the last use of the page left alone, so it ends 48 hours later,
-    # at the fifth half day.
-    for _ in range(5):
+    for _ in range(3):  # at 12, 24 and 36 hours
         rig.clock.now += 12 * 3600  # the time passes without waking anything
-        used.subscribe(quotes={"symbol": ["SPY"]})
+        left.subscribe(quotes={"symbol": ["SPY"]})  # the page left alone, by itself
+        again = await rig.socket(token=left_alone)  # and its connection opened anew
+        again.subscribe(status={})
+        assert (await rig.http.post("/api/session/use")).status_code == 200  # the person
         await rig.clock.advance(61)  # and every look that is due comes once
+        assert left.closed is None and again.closed is None
+    rig.clock.now += 12 * 3600  # 48 hours after the login of the page left alone
+    await rig.clock.advance(61)
     await until_closed(left)
     assert left.closed == 1000 and left.received[-1].bye.kind == BYE_KIND_SESSION_ENDED
-    assert len(left.of(1)) >= 4  # it was sent the status all the while
+    assert len(left.of(1)) >= 3  # it was sent the status all the while
     assert used.closed is None
     assert (await rig.http.get("/api/session")).status_code == 200
 

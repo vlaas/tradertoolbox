@@ -17,6 +17,7 @@ ROUTES = {
     ("POST", "/api/login"): "public: it is how a session is opened",
     ("POST", "/api/logout"): "needs a session",
     ("GET", "/api/session"): "needs a session",
+    ("POST", "/api/session/use"): "needs a session",
     ("GET", "/api/health"): "needs a session",
     ("GET", "/api/features"): "needs a session",
     ("GET", "/api/chain/{underlying}/{expiration}"): "needs a session",
@@ -112,7 +113,7 @@ async def test_a_session_that_has_expired_is_refused(rig: ApiRig, method: str, p
     await rig.log_in()
     for _ in range(3):  # a week, used every two days less a second
         rig.clock.now += 48 * 3600 - 1
-        assert (await rig.http.get("/api/session")).status_code == 200
+        assert (await rig.http.post("/api/session/use")).status_code == 200
     rig.clock.now += 48 * 3600
     assert (await rig.http.request(method, path)).status_code == 401
 

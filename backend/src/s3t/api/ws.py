@@ -5,10 +5,12 @@ by the subprotocol which codec it speaks: ``s3t.v1.protobuf``, or ``s3t.v1.json`
 The version in it is the one of the messages. A page that speaks another is refused, before it is
 open, and reloads.
 
-The login session is looked at again while the connection is open, and a message of the client is
-a use of it. A logout ends the connection at once, because it happens in this process. A session
-that ends because it was not used, or a password that was changed by the tool, is seen at the next
-look.
+The login session is looked at again while the connection is open. Looking is no use of it, and
+neither is the opening of the connection or a message of the client: a page opens its connection
+again and subscribes again by itself. The one use is the page's report that the person touched it
+(``POST /api/session/use``; decided 2026-11-29, WP-1.3R part 3). A logout ends the connection at
+once, because it happens in this process. A session that ends because it was not used, or a
+password that was changed by the tool, is seen at the next look.
 """
 
 import asyncio
@@ -42,8 +44,6 @@ LOG = logging.getLogger(__name__)
 class WebSocketCarrier:
     def __init__(self, websocket: WebSocket) -> None:
         self._ws = websocket
-        self.received = 0
-        """Messages of the client so far: a use of its login session."""
 
     async def receive(self) -> Data:
         try:
@@ -52,7 +52,6 @@ class WebSocketCarrier:
             raise CarrierClosed(str(e)) from None
         if message["type"] == "websocket.disconnect":
             raise CarrierClosed("closed by the client")
-        self.received += 1
         data: Data | None = message.get("bytes")
         if data is None:
             data = message.get("text")
@@ -91,7 +90,7 @@ async def websocket(websocket: WebSocket) -> None:
         sleep=backend.time.sleep,
     )
     connections.add(session.id, connection)
-    watch = asyncio.create_task(_watch(backend, session.id, connection, carrier))
+    watch = asyncio.create_task(_watch(backend, session.id, connection))
     try:
         await connection.run()
     finally:
@@ -105,18 +104,13 @@ async def websocket(websocket: WebSocket) -> None:
                 await websocket.close()
 
 
-async def _watch(
-    backend: Backend, session_id: str, connection: Connection, carrier: WebSocketCarrier
-) -> None:
-    """The session ends for the connection too. What the client sent since the last look is a use
-    of the session; what was sent to it is not."""
-    seen = carrier.received
+async def _watch(backend: Backend, session_id: str, connection: Connection) -> None:
+    """The session ends for the connection too. Nothing that passes over the connection is a use
+    of the session."""
     while True:
         await backend.time.sleep(SESSION_LOOK_S)
-        used, seen = carrier.received != seen, carrier.received
-        login = backend.login
         try:
-            held = await (login.renew(session_id) if used else login.check(session_id))
+            held = await backend.login.check(session_id)
         except Exception:
             LOG.exception("the login session could not be looked at")
             held = None

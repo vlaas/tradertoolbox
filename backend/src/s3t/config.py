@@ -255,7 +255,8 @@ class LoginConfig(_Section):
     """The login (SEC-01). Decided 2026-11-26 (owner, WP-0.7 review)."""
 
     session_hours: int = Field(default=48, ge=1, le=8760)
-    """Hours from the last use of a session to its end. Raise it to stay logged in longer."""
+    """Hours from the last use of a session to its end; a use is a touch of a page by the person
+    (``s3t.system.login``). Raise it to stay logged in longer."""
 
 
 class StoreConfig(_Section):

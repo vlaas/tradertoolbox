@@ -85,12 +85,27 @@ async def test_a_session_ends_48_hours_after_its_last_use(rig: Rig) -> None:
     token = opened.token.get_secret_value()
     for day in range(1, 8):  # a week, used once a day
         rig.now = NOW + timedelta(days=day)
-        used = await login.session(token)
+        used = await login.renew(opened.session.id)
         assert used is not None and used.expires_at == rig.now + timedelta(hours=48)
         assert used.created_at == NOW
+        assert await login.session(token) == used
     rig.now += timedelta(hours=48)
     assert await login.session(token) is None
     assert await login.renew(opened.session.id) is None  # an ended one is not renewed
+
+
+async def test_finding_the_session_of_a_token_is_no_use_of_it(rig: Rig) -> None:
+    """Every request and every WebSocket finds its session so. A page makes requests by itself,
+    so that cannot be a use (decided 2026-11-29, WP-1.3R part 3)."""
+    await set_password(rig.store, PASSWORD, hasher=CHEAP)
+    login = rig.login()
+    opened = await login.log_in(PASSWORD)
+    token = opened.token.get_secret_value()
+    for hour in range(1, 48):
+        rig.now = NOW + timedelta(hours=hour)
+        assert await login.session(token) == opened.session  # found, and its end not moved
+    rig.now = NOW + timedelta(hours=48)
+    assert await login.session(token) is None
 
 
 async def test_looking_is_no_use_and_a_minute_is_one_use(rig: Rig) -> None:

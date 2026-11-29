@@ -6,10 +6,13 @@
   the hash anew.
 - **A session** is 256 random bits. The browser has them in a cookie, the state file has their
   SHA-256, so a copy of the state file opens no session. It ends a configured time after its last
-  use (48 hours), at a logout, or with the password. Use is what the browser does: a request, the
-  opening of the WebSocket, a message it sends there. What the backend sends to an open page is not
-  use, so a page that nobody touches is logged out too. The end is moved at most once a minute,
-  because each move is a write to the state file.
+  use (48 hours), at a logout, or with the password. **A use is a touch of a page by the person,**
+  which the page reports (``POST /api/session/use``; decided 2026-11-29, owner, WP-1.3R part 3).
+  Until then a use was whatever the browser did: a request, the opening of the WebSocket, a message
+  there. But a page does those by itself (it asks the health route, it opens its connection again
+  after a loss), so an open page was never logged out. Finding the session of a request is no use
+  now, and neither is anything on the WebSocket. The end is moved at most once a minute, because
+  each move is a write to the state file.
 - **Wrong passwords.** The first five cost nothing. After that each one holds every login, 1 s at
   first, twice as long each time, at most 60 s. The right password ends it. There is one user, so
   one count; it is not kept over a restart. One password is checked at a time, and the hold is
@@ -199,8 +202,9 @@ class Login:
         return NewSession(SecretStr(token), _session(row))
 
     async def session(self, token: str) -> Session | None:
-        """The session of a token, if it is one now. This is a use of it."""
-        return await self.renew(_id(token))
+        """The session of a token, if it is one now. This is no use of it: every request and
+        every WebSocket finds its session so, and a page makes requests by itself."""
+        return await self.check(_id(token))
 
     async def check(self, session_id: str) -> Session | None:
         """The session, if it is still one. This is no use of it."""
@@ -209,7 +213,8 @@ class Login:
         return None if row is None else _session(row)
 
     async def renew(self, session_id: str) -> Session | None:
-        """A use of the session: its end moves, unless it has ended."""
+        """A use of the session: its end moves, unless it has ended. The one caller is the route
+        by which a page reports that the person touched it (``POST /api/session/use``)."""
         found = await self.check(session_id)
         if found is None:
             return None

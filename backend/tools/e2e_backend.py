@@ -22,8 +22,12 @@ routes does not see it. It answers with no body:
   reconnects (BRK-06). 204.
 - ``POST /quote?symbol=SPY&bid=111.11&ask=111.13``: the fake broker's next tick sends that bid and
   ask (``FakeDxLink.fixed_quotes``). ``DELETE /quote?symbol=SPY``: the market's quote again. 204.
+- ``POST /age?hours=47``: the wall clock of the backend is that much later from now on, and stays
+  so over a restart. It is the clock of the login, so a session ages by it (SEC-01: 48 hours
+  after its last use). The fake broker keeps the true clock: the market does not jump, and its
+  time of data stays what the tests of the times expect. 204.
 
-While the backend is away, everything but a restart is 503.
+While the backend is away, everything but a restart and the ageing is 503.
 """
 
 import argparse
@@ -31,6 +35,7 @@ import asyncio
 import contextlib
 import sys
 import tempfile
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from urllib.parse import parse_qsl, urlsplit
 
@@ -40,7 +45,7 @@ from s3t.api.server import SIGNALS, listen, serve
 from s3t.broker.fake.broker import FakeBroker
 from s3t.config import Config, load_config
 from s3t.store.state import StateStore
-from s3t.system.backend import Backend, open_backend
+from s3t.system.backend import Backend, Time, make_broker, open_backend
 from s3t.system.login import set_password
 
 PASSWORD = "e2e-password-of-the-browser-suite"
@@ -77,6 +82,11 @@ class Control:
         self.stop = asyncio.Event()
         self.down_s: float | None = None
         """Set by a restart: how long the backend stays away."""
+        self.aged = timedelta(0)
+        """How much later than the true time the backend's wall clock is."""
+
+    def now(self) -> datetime:
+        return datetime.now(UTC) + self.aged
 
     def _fake(self) -> FakeBroker:
         if self.backend is None:
@@ -91,7 +101,9 @@ class Control:
                 self.down_s = float(query.get("down", "0"))
                 self.stop.set()
             return "202 Accepted"
-        if (method, path) == ("POST", "/drop-stream"):
+        if (method, path) == ("POST", "/age"):
+            self.aged += timedelta(hours=float(query["hours"]))
+        elif (method, path) == ("POST", "/drop-stream"):
             self._fake().dxlink.drop()
         elif (method, path) == ("POST", "/quote"):
             bid, ask = float(query["bid"]), float(query["ask"])
@@ -141,7 +153,10 @@ async def run(config: Config, control_port: int) -> None:
         while True:
             sock = listen(config.server)
             with contextlib.closing(sock):
-                async with open_backend(config) as backend:
+                # The login's clock is the control's; the broker and its market keep the true one.
+                broker, _ = await make_broker(config, Time())
+                clocks = Time(now=control.now)
+                async with open_backend(config, clocks=clocks, broker=broker) as backend:
                     control.backend = backend
                     await serve(create_app(backend), sock, stop=control.stop)
                     control.backend = None
