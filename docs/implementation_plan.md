@@ -1487,6 +1487,8 @@ Found but not planned into a package yet.
       that the stamp is also the one of the IV per expiration; whether anything is renewed
       outside the session. The recordings of 2026-11-30 read the metrics every 5 minutes and
       will show the first.
+      **Seen live on 2026-11-30,** all three, for SPY and AMD on that day (below, "From
+      WP-1.4, part 1", and note B, addendum of 2026-11-30).
     - The replica counts time to 16:00 New York on the wall clock, also on a half day. The
       application's settlement rule (13:00 on an early close, the morning for AM) is not its
       clock. *Carried: WP-1.4.*
@@ -1847,12 +1849,46 @@ Found but not planned into a package yet.
     windows, two complete recordings. **Not verified:** a live window; the five minutes for
     the filling are an estimate (30 s on the synthetic market); an exchange holiday is not
     known to it.
-  - **Not verified, all of it live:** the IV index and the stamp in a live document read by
-    this code (the parser was run on the shapes of `tt`'s documents, not on a live answer); a
-    renewal; a ticket's numbers beside the platform's screen. The fit to the screen is the
-    stored captures', where the IV of the expiration was read from the screen: with the API's
-    IV, which is all the application has, `tt` found 18 of 26 and same-day tickets up to 6
-    points off. **That comparison, side by side on a trading day, belongs to WP-1.9.**
+  - **The broker's renewals of its IV figures were seen live on 2026-11-30,** in the three
+    recordings of that day (SPY and AMD; 27 reads of the metrics, 5 minutes apart within a
+    window; note B, addendum of 2026-11-30, has the stamps). Read from the recordings; no
+    call was made for it.
+    - **The period is 30 minutes:** successive stamps of a symbol within a window lie 29:59
+      or 30:00 apart (four cases). Each symbol has its own minute and keeps it, also across
+      the weekend: AMD at 18 and 48 past the hour, SPY at 26 and 56.
+    - **The stamp covers the IV per expiration,** which part 1 had to assume: with each of
+      the 6 new stamps the IV index and the IV of every expiration changed; in the 36 reads
+      that brought the same stamp again, nothing did.
+    - **A new document is served within about a minute and a half:** AMD's three renewals
+      were read 85 to 91 s after their stamp. SPY's were first read 222 to 229 s after theirs,
+      and the read before was made before the stamp, so for SPY it is only known to be under
+      4 minutes. The slack of 2 minutes (`[metrics] iv_slack_s`) would have found AMD's new
+      figures each time; for SPY the recordings do not say.
+    - **Nothing is renewed outside the session.** At 09:45 on Monday both documents still had
+      the stamps of Friday's last slots before its early close (12:47 and 12:56; the close was
+      13:00). The first stamps of Monday are 09:48:33 and 09:56:21.
+    - **The parser reads a live document:** all 27 reads have the IV index and the stamp.
+    - **Not seen:** the hours between the windows and after 15:45; a slot that is left out;
+      any other symbol or day; an index.
+  - **Found with it, not done:**
+    - **The refresh rule is slow at the open.** Figures that are not renewed are asked for
+      less and less often, down to every 30 minutes, so a backend that ran through the night
+      can find the first renewal of the day up to 30 minutes late. A symbol keeps its minute,
+      so the rule could ask at its next slot: the last stamp plus a whole number of periods,
+      plus the slack. Proposed for part 2 or a fix of its own; not decided.
+    - **For the first 18 to 26 minutes of a session the platform mode rests on the figures of
+      the session before.** Each number says the time of the broker's figures; nothing marks
+      figures of another day. Proposed: mark a number whose figures are older than the
+      session as unreliable. Not decided.
+    - **An expiration listed anew has no IV from the broker until the first renewal of the
+      day:** SPY's document had 32 entries against 34 expirations in the chain until 09:56,
+      then 34. The platform mode gives no POP for such an expiration until then, with the
+      reason. Which expirations the three new ones were was not looked at.
+  - **Not verified, still:** a ticket's numbers beside the platform's screen. The fit to the
+    screen is the stored captures', where the IV of the expiration was read from the screen:
+    with the API's IV, which is all the application has, `tt` found 18 of 26 and same-day
+    tickets up to 6 points off. **That comparison, side by side on a trading day, belongs to
+    WP-1.9.**
   - **The Greeks pairs are the first that a short budget cuts** (the chain asks for them after
     the quotes). A leg without the broker's IV has no P50 and no CVaR, with the reason. On the
     fake a Greeks event comes once a minute, so the first run of a ticket can wait that long.

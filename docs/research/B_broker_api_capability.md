@@ -653,8 +653,69 @@ of 11 to 28 November 2026). Types, counts and times only; no values. No live cal
   entries, four keys each). That the document's stamp is theirs too is assumed, not shown.
 - **Not measured:** a renewal seen live; how long after its stamp a new document is served.
   `tools/surface_record.py` reads the metrics every 5 minutes and records each read with its
-  time, so the recordings of 2026-11-30 will show both.
+  time, so the recordings of 2026-11-30 will show both. *They did: the next addendum.*
 
 The application types both keys since WP-1.4 (`MarketMetrics.iv_index`, `iv_updated_at`) and
 reads the metrics of an underlying with an open chain view again by the stamp
 (`s3t.refdata.metrics`; requirements, section 3, "WP-1.4, part 1", item 5).
+
+## Addendum 2026-11-30 (WP-1.4): the renewals of the IV figures, seen live
+
+Read from the three recordings that `tools/surface_record.py` made on Monday 2026-11-30 (SPY
+and AMD; 09:45 to 10:15, 12:00 to 12:30 and 15:15 to 15:45 New York; production API). Each holds
+9 reads of the market metrics with the time of the read: 7 by the tool, 5 minutes apart, and 2
+by its backend. The reads went through the application's parser, so the IV index and the stamp
+of a live document are typed as the addendum before assumed: all 27 reads have both, for both
+symbols. Times and counts only; no value was kept here. No call was made for this note.
+
+The broker's stamps of its IV figures (`iv_updated_at`), in New York time:
+
+| | Before the first window | 09:45 to 10:15 | 12:00 to 12:30 | 15:15 to 15:45 |
+|---|---|---|---|---|
+| AMD | Friday 27 Nov 12:47:56 | 09:48:33 | 11:48:34, then 12:18:33 | 14:48:37, then 15:18:37 |
+| SPY | Friday 27 Nov 12:56:25 | 09:56:21 | 11:56:17, then 12:26:17 | 14:56:21, then 15:26:21 |
+
+- **The period is 30 minutes.** Where two successive stamps of a symbol fell into one window
+  they lie 29:59 or 30:00 apart (four cases). Between the windows the stamps lie whole
+  multiples of 30 minutes apart, within 4 seconds.
+- **Each symbol has its own minute and keeps it:** AMD at 18 and 48 past the hour, SPY at 26 and
+  56, also across the weekend (Friday's 12:47 and 12:56). Both lie in the two clusters of the
+  addendum before. So the next renewal of a symbol can be told from any of its stamps.
+- **The stamp is the one of the IV per expiration too.** With each of the 6 new stamps the IV
+  index changed and so did the IV of every expiration that the document before also had (24
+  of 24, 31 of 31, 25 of 25, 34 of 34, 25 of 25, 34 of 34). In the 36 reads that brought the
+  stamp of the read before, nothing changed: not the index and no IV of an expiration. This
+  settles what the addendum before left as assumed, for these two symbols on this day.
+- **How soon a new document is served.** AMD's three renewals were read 85, 89 and 91 seconds
+  after their stamp, each at the first read after it. SPY's three were read 222 to 229 seconds
+  after theirs; the read before each of them was made before the stamp, so for SPY the reads
+  bound it to under 4 minutes and no closer. A document is served 91 seconds after its stamp
+  at the latest in three cases of three where the reads could tell.
+- **The first renewal of a day comes after the open.** At 09:45, a quarter of an hour into the
+  session, both documents still had Friday's stamp. The first stamps of Monday are 09:48:33
+  and 09:56:21: each symbol's first slot after 09:30. So there is no renewal before the open
+  and none at a weekend, and for the first 18 to 26 minutes of the session the figures are
+  those of the session before.
+- **The last renewal of a day is the last slot before the close, also on a half day.** Friday
+  27 November closed at 13:00, and its last stamps are 12:47:56 and 12:56:25.
+- **The list of expirations is renewed with the figures.** SPY's document with Friday's stamp
+  had 32 entries, while the chain read in the same minute listed 34 expirations. After the
+  first renewal it had 34: 31 of the 32 were still there and 3 were new. AMD's had 25 before
+  and after, 24 of them the same. Until the first renewal of a day an expiration that is new
+  has no IV from the broker.
+- **Not seen:** the hours between the windows (10:15 to 12:00, 12:30 to 15:15) and after
+  15:45, so whether a slot is ever left out, and what the document says after the close; any
+  symbol but these two; any day but this one; an index.
+
+What it means for the application (`s3t.refdata.metrics`; nothing was changed for it):
+
+- The period of 30 minutes and the slack of 2 hold: a read 2 minutes after a stamp was due
+  would have found AMD's new document each time. For SPY the recordings do not say.
+- **The rule is slow at the open.** Figures that are not renewed are asked for less and less
+  often, down to every 30 minutes. A backend that ran through the night is at that pace when
+  the first renewal of the day comes, and can find it up to 30 minutes late. Since a symbol
+  keeps its minute, the rule could ask at the next of its slots instead: the last stamp plus a
+  whole number of periods, plus the slack. Proposed, not built.
+- In the first half hour of a session the platform mode's numbers rest on the figures of the
+  session before, and an expiration listed anew has no POP in that mode. Each number says the
+  time of the broker's figures.
