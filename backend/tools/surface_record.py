@@ -29,6 +29,9 @@ On the live broker it gives up when the sets ask for more pairs than ``--most-pa
 watches are released at once. ``--greeks`` adds the Greeks of the same contracts (the broker's IV
 of each contract), which doubles the pairs.
 
+``tools/surface_windows.py`` starts this tool at given New York times, several windows in a
+day, into a data directory of its own.
+
 ``--fake`` records the synthetic market instead, to try the tool: it starts on a weekday at 10:00
 New York, knows SPY, SPX and AAPL, and has no bound on the pairs. No price is printed.
 """

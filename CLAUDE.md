@@ -137,6 +137,12 @@ cd backend && uv run python tools/capture.py NAME --fake --minutes 1 --config ..
 # given up above --most-pairs. --fake tries it on the synthetic market (SPY, SPX, AAPL)
 cd backend && uv run python tools/surface_record.py NAME --symbols SPY,AMD --minutes 30 --port N --data-dir DIR --config ../config/s3t.toml
 
+# the same at given New York times, one window after the other (default 09:45, 12:00 and 15:15, away
+# from the day run's drops; started the evening before, it waits for the next weekday). It records
+# into <data_dir>/surface on the configured port plus one. --dry-run prints the plan and starts
+# nothing; --fake --windows +0,+7 --minutes 1 --symbols SPY,AAPL tries it
+cd backend && uv run python tools/surface_windows.py --config ../config/s3t.toml
+
 # size of a recording's stream file, zstd against gzip, on the fake broker (keeps nothing)
 cd backend && uv run python tools/recording_size.py
 

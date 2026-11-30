@@ -1828,6 +1828,16 @@ Found but not planned into a package yet.
   - **For the windows of 2026-11-30:** the day run drops the stream at 10:30 and 14:30 New York
     and removes a quote at 11:00, each watched for some minutes. The tool's time counts from
     the moment every set has its wings.
+    **A wrapper starts it at its times** (2026-11-30, asked for by the owner):
+    `tools/surface_windows.py` waits for each window on the wall clock and runs the recorder
+    as its own process, into `<data_dir>/surface` and on the configured port plus one, so that
+    nothing of the day run's is written to. Its windows are 09:45, 12:00 and 15:15 New York
+    by default, 30 minutes each; it refuses a plan in which a window, with five minutes for the
+    filling, meets one of the day run's times. A time of day is of the next weekday that still
+    has a window, so it can be started the evening before. Tried on the synthetic market: two
+    windows, two complete recordings. **Not verified:** a live window; the five minutes for
+    the filling are an estimate (30 s on the synthetic market); an exchange holiday is not
+    known to it.
   - **Not verified, all of it live:** the IV index and the stamp in a live document read by
     this code (the parser was run on the shapes of `tt`'s documents, not on a live answer); a
     renewal; a ticket's numbers beside the platform's screen. The fit to the screen is the
