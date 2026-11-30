@@ -320,6 +320,15 @@ class Day:
             quotes_in_10s_after_adding_again=back,
         )
 
+    def later(self, when: datetime, what: str) -> bool:
+        """Whether a planned instant is still ahead; one that has passed is skipped, not done at
+        once, and the file says so."""
+        if when > datetime.now(UTC):
+            return True
+        LOG.warning("live_day: the %s at %s has passed and is skipped", what, f"{when:%H:%M} UTC")
+        self.write("skipped", what=what, planned=when.isoformat())
+        return False
+
     async def at(self, when: datetime, work: Any) -> None:
         await asyncio.sleep(max(0.0, (when - datetime.now(UTC)).total_seconds()))
         await work()
@@ -345,10 +354,14 @@ class Day:
             tasks.append(asyncio.create_task(self.minutes(), name="measure-minutes"))
             for text in filter(None, args.drops.split(",")):
                 when = at_time(text, start)
-                tasks.append(asyncio.create_task(self.at(when, self.drop), name="measure-drop"))
+                if self.later(when, "drop"):
+                    task = asyncio.create_task(self.at(when, self.drop), name="measure-drop")
+                    tasks.append(task)
             if args.removal_at:
                 when = at_time(args.removal_at, start)
-                tasks.append(asyncio.create_task(self.at(when, self.removal), name="measure-rm"))
+                if self.later(when, "removal"):
+                    task = asyncio.create_task(self.at(when, self.removal), name="measure-rm")
+                    tasks.append(task)
             until = at_time(args.until, start)
             await asyncio.sleep(max(0.0, (until - datetime.now(UTC)).total_seconds()))
         except Exception as e:
@@ -422,7 +435,7 @@ def print_summary(path: Path, start: str, end: str) -> int:
         if x["kind"] == "minute" and since <= datetime.fromisoformat(x["at"]) < until
     ]
     for line in lines:
-        if line["kind"] in ("start", "drop", "removal", "end", "failed"):
+        if line["kind"] in ("start", "drop", "removal", "skipped", "end", "failed"):
             print(json.dumps(line))
     if not minutes:
         print(f"no minute between {start} and {end} New York")

@@ -98,6 +98,9 @@ cd backend && uv run python tools/stream_check.py --config ../config/s3t.toml
 # 2,200 pairs, forced drops and a removal at New York times; writes to <data_dir>/measurements
 # (git-ignored). --fake tries it on the synthetic market; --summary FILE summarises a run
 cd backend && uv run python tools/live_day.py --config ../config/s3t.toml
+# the same at the right time: waits for 08:45 New York on the next weekday (--at HH:MM, --now) and
+# keeps the machine awake (caffeinate, systemd-inhibit); options after -- go to live_day.py
+cd backend && tools/day_run.sh
 
 # timings for an idle machine: the calendar, the chains (3 live requests), a recording replayed,
 # the surface fit in the process pool (PRF-05; on the fake broker, no network; with --config
