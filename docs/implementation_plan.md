@@ -437,7 +437,8 @@ the real broker in regular hours. Each has a checklist and a named point in the 
 - *Part 2, for 2026-11-30:*
   - **The owner** starts `cd backend && tools/day_run.sh` (added 2026-11-30) at any time before
     08:45 New York (15:45 local). It waits until then, keeps the machine awake and runs
-    `tools/live_day.py`, for 25 hours by default.
+    `tools/live_day.py`, for 25 hours by default. The run listens on port 8790, so that it does not
+    meet the backend's 8740 or the browser suite's 4178 to 4183 (decided 2026-11-30, owner).
     - The machine is idle from 09:30 to 16:00 New York; the night needs no idle machine.
     - The owner looks at the app at the drops, 10:30 and 14:30, and once in the late session.
   - **The follow-up session:**
