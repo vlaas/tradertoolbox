@@ -448,6 +448,15 @@ the real broker in regular hours. Each has a checklist and a named point in the 
     - `stream_check.py --candles 2026-11-27`;
     - the rows of `docs/measurements.md`;
     - PRF-09 closed, and the status set to done. QA-08 is closed by review, decided 2026-11-27.
+    - Two fixes found during the run of 2026-11-30, to be made after it ends (owner, 2026-11-30):
+      - **FRED refuses the rates client's User-Agent** `s3t/<version>`: since the weekend the
+        server resets the stream at once, while the same request with curl's agent or httpx's
+        default `python-httpx/0.28.1` is answered 200 (single requests, 2026-11-30, 14:30 New
+        York). Every refresh of the run failed; the rates of 2026-11-27 were used. Fix: send
+        httpx's default agent (`s3t.refdata.fred`).
+      - **The day run took an /ES expiration that ended the same day** (EW 2026-11-30, at 16:00),
+        so the night had the /ES future but no /ES options. Fix: `live_day.py` takes the first /ES
+        expiration after the run's end.
 
 Order: WP-0.1 first. Then WP-0.2, WP-0.3 and WP-0.6 are independent of each other. WP-0.4
 needs WP-0.3; WP-0.5 needs WP-0.4; WP-0.7 needs WP-0.5 and WP-0.6; WP-0.8 needs WP-0.7;
