@@ -95,7 +95,8 @@ async def test_the_request_names_the_series_and_nothing_else() -> None:
     assert text == FILE
     assert request.method == "GET" and str(request.url).startswith(URL)
     assert dict(request.url.params) == {"id": "SOFR", "cosd": START.isoformat()}
-    assert request.headers["user-agent"].startswith("s3t/")
+    # httpx's default agent: FRED refused the application's own name (2026-11-30).
+    assert request.headers["user-agent"].startswith("python-httpx/")
     assert not {"authorization", "cookie", "from", "referer"} & set(request.headers)
 
 

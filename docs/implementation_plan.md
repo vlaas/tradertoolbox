@@ -59,7 +59,7 @@ names its split point.
 | WP-0.6 | Storage, configuration, reference data | M | done 2026-11-25 |
 | WP-0.7 | API shell, login, WebSocket | M | done 2026-11-25; SEC-06 open for Linux |
 | WP-0.8 | Frontend shell | M | done 2026-11-27 |
-| WP-0.9 | R0 live measurements and acceptance | S | in progress: tools and rehearsal 2026-11-27; the day run 2026-11-30 |
+| WP-0.9 | R0 live measurements and acceptance | S | done 2026-12-01 |
 | WP-1.1 | Forwards and surface | L | done 2026-11-28: part 1 (numerics, dividends, the fake) 2026-11-27; part 2 (pool, fit service, PRF-05 measured) 2026-11-28. On the synthetic market only: not verified live or on real quotes |
 | WP-1.2 | Chain service | M | done 2026-11-28: the service, the `chain` topic and the Arrow route; every proposal decided by the owner the same day. On the synthetic market and one recording only: not verified live |
 | WP-1.3 | Ticket model and evaluation | L | done 2026-11-28, both parts in one session; PRF-01 measured the same day on an idle machine (5.7 ms at most against 50 ms). Every proposal of the package decided by the owner the same day, item 14 changed: the strategy names are a module of their own (requirements, section 3, "The ticket package"). On the synthetic market only: not verified live |
@@ -457,6 +457,38 @@ the real broker in regular hours. Each has a checklist and a named point in the 
       - **The day run took an /ES expiration that ended the same day** (EW 2026-11-30, at 16:00),
         so the night had the /ES future but no /ES options. Fix: `live_day.py` takes the first /ES
         expiration after the run's end.
+- *Part 2, done 2026-12-01:*
+  - **The run of PRF-09:** 25 hours from Monday 2026-11-30, 08:45 New York, without a restart, with
+    2,211 pairs. **PRF-09 is met:**
+    - the peak memory was 215 MB from 10:48 on Monday to the end, 23 hours later;
+    - no stall, no lost batch, no failure, no rate error.
+  - **The regular session on an idle machine** (337 minutes):
+    - about 500 events a second at the median, 658 at most;
+    - a batch waited 0.9 ms at the p95;
+    - IV for 272 contracts a flush in 4.3 ms;
+    - the event loop used 1.2% of one core, about 80 times headroom (computed).
+  - **Five losses, each connected again within about 2 s:**
+    - the two forced drops (all pairs sent again after about 16 s);
+    - a close without a close frame after the futures' daily break;
+    - a "Service Restart" of the server;
+    - **the quote token's expiry 24 hours after the start,** which the session handled as built.
+  - **Fixed after the run** (decided 2026-11-30):
+    - the FRED client's User-Agent; `rates_check.py` downloads all six series again;
+    - the choice of the /ES expiration in `live_day.py`.
+    - Also added: `--load-below` for `--summary`.
+  - **The early close in the candles:** the late session ended at 17:00 on 2026-11-27, and the
+    futures at 13:15; on Thanksgiving the futures stopped at 13:00 and reopened at 18:00. The
+    calendar says the same.
+  - **The timings again, with CPU time, on an idle machine** (2026-12-01, 17:46 New York): the
+    calendar 1.3 s and 88 MB; the parse of the SPX chain 13 ms at the median, 18.7 ms at most; the
+    reader replay up to about 49,000 events a second without a loss. Each CPU time equals its
+    wall time.
+  - PRF-09 and QA-08 are closed; the "to measure" points of R0 are answered or closed by decision.
+    M1 is reached.
+  - **Not done:** nobody looked at the app on the live broker during the run. That look, with what
+    to test and what to pay attention to, is carried to WP-1.9 (decided 2026-12-02, owner).
+  - Facts in note B, addendum of 2026-12-01; figures in `docs/measurements.md`; a new proposal in
+    the requirements, section 3: renew the quote token before it ends the session.
 
 Order: WP-0.1 first. Then WP-0.2, WP-0.3 and WP-0.6 are independent of each other. WP-0.4
 needs WP-0.3; WP-0.5 needs WP-0.4; WP-0.7 needs WP-0.5 and WP-0.6; WP-0.8 needs WP-0.7;
@@ -670,6 +702,55 @@ with a commit offered at its end. Decided 2026-11-28, owner: no new package star
   a trading day with the real broker; the chain's Greek units against Tastytrade's chain.
 - *Write:* `docs/acceptance/R1.md` with inputs, results and the differences found.
 - *Closes:* WB-11, QA-03, QA-06 (R1).
+- *Also, carried from WP-0.9 (decided 2026-12-02, owner): the first look at the app on the live
+  broker.* Nothing of the app has been seen on the live broker yet; WP-0.8 saw it on the fake
+  broker only. Do it on the trading day of the trial, in regular hours and once in the late
+  session, in Chromium and in Safari, at a window of 1440 by 900. Write what was seen, with the
+  time, the browser and a screenshot of each point, into `docs/acceptance/R1.md`.
+  - **Set-up.**
+    - Run the backend on the live broker. Either `python -m s3t`, or `tools/day_run.sh --now
+      -- --until +120`, which gives a measured demand and forced drops at set times (`--drops`).
+    - The day run listens on port 8790. Log in with the password of `tools/set_password.py`.
+  - **No mark of other data (GEN-11).** On the live broker no "SYNTHETIC DATA" and no "REPLAY"
+    appears: not in the status bar, and not in the header of any screen. So far this is shown by a
+    unit test only.
+  - **The status bar** (UI-03, BRK-06, BRK-09, SUB-07; its layout of 2026-11-27):
+    - "Backend ok".
+    - "Stream ok · 0.5 s", with the period the server granted.
+    - "Subs N/10,000": N is what the status screen and the health route say, and nothing is
+      pending once the demand has settled.
+    - "REST n/min ≤2/s · token renews HH:MM". Between reads the token goes from valid to due to
+      lapsed, and the next read renews it; that is as built, not a fault.
+    - "Read-only".
+    - The time of the data, in New York time with its zone (UI-12).
+    - Each part shows its whole sentence when pointed at. The information icon's box opens fully
+      inside the window.
+  - **The status screen:**
+    - The stream: phase, reconnects, the last gap.
+    - The use per class and per consumer.
+    - The REST state.
+    - The rates: the source is "curve" with SOFR and Treasury dates of the last business day, not
+      "flat". FRED refused the application's User-Agent until 2026-12-01; if it is flat, look at
+      the last error there.
+    - The calendar and its version, and the data tiers.
+    - The quote list, for example with SPY, SPX and QQQ: the rows move in regular hours. In the late session a quiet symbol
+      may be stale for minutes, which is right (UI-05).
+  - **A forced drop of the stream,** with the page open (`--drops`, or wait for one):
+    - the status bar shows the reconnect, then "gap N s" for ten minutes;
+    - the rows are greyed as a whole until their next event, then live again;
+    - the page needs no reload.
+    - The same is to be expected once a day when the quote token expires (note B, addendum of
+      2026-12-01).
+  - **The browser's connection:** stop the backend for 10 s and start it again. The bar shows
+    "Backend lost · retry N s", the rows go stale, and the page comes back with fresh snapshots,
+    without a new login.
+  - **The choice of time zone** (UI-12): local time, UTC and a zone by its name each change every
+    time shown, and each time keeps its zone.
+  - **Pay attention to:**
+    - any figure that disagrees between the status bar, the status screen and `/api/health`;
+    - any text cut off at the window's edge;
+    - a row that stays live although its symbol has stopped moving;
+    - any request in the browser's console that fails, and any error in the backend's log.
 
 Order: WP-1.1 and WP-1.5 part 1 can start at once. WP-1.2 needs WP-1.1. WP-1.3 needs only
 the pricing core. WP-1.3R comes before every package below it (decided 2026-11-28). WP-1.4 needs
@@ -1076,16 +1157,27 @@ Found but not planned into a package yet.
     - the server's answer beyond the cap, beyond the change limit, and to a sixth session;
     - the real REST limits.
     The client's defaults stay (requirements, section 3, "The live measurements").
-  - **For part 2 (2026-11-30):**
-    - PRF-09, the full day;
-    - the stall rule on real silence, if any comes;
-    - `MarketStatus.lost` over a day;
-    - rates on a normal day;
-    - the owner's look at the status bar and the status screen on the live broker, with a browser
-      open during a forced drop (from WP-0.7 and WP-0.8);
-    - the early close of 2026-11-27 from the 15-minute candles: whether the late session ends at
-      17:00, and the futures at 13:15 (from WP-0.6);
-    - the GEN-11 mark seen absent on the live broker (from WP-0.8).
+  - **Part 2, done 2026-12-01:**
+    - PRF-09: 25 hours, met (above, WP-0.9).
+    - The stall rule on real silence: no stall came in 25 hours. In the regular session the data
+      never paused for 60 s, and outside it the rule does not apply. Not seen live, still.
+    - `MarketStatus.lost` over 25 hours: 0. Since nothing was lost, the feed's resubscribing after a
+      loss (decided 2026-11-24) did not arise.
+    - Rates on a normal day: about 500 events a second at the median for 2,211 pairs, per pair the
+      same as the half day.
+    - The early close of 2026-11-27 and Thanksgiving, from the candles: as the calendar says.
+    - **Not done, carried to WP-1.9** (decided 2026-12-02, owner): the look at the status bar and
+      the status screen on the live broker, with a browser open during a forced drop, and the
+      GEN-11 mark absent there (from WP-0.7 and WP-0.8). Nobody looked at the app during the run.
+      WP-1.9 lists what to test and what to pay attention to.
+  - **From part 2, carried:**
+    - **Renew the quote token before it ends the session:** proposed 2026-12-01, not decided
+      (requirements, section 3). Until then the session is lost once a day, at the hour the
+      backend started, and comes back in about 2 s.
+    - **The server ends sessions by itself:** a close without a close frame after the futures'
+      daily break, and a "Service Restart", on one day. Handled by the reconnect. Whether that is
+      usual is to be seen with longer use.
+    - The week of normal use after the run (decided 2026-11-27) is still to come.
   - **Carried, with their dates:**
     - The broker's feed from 2026-12-06 on: whether the hour from 20:00 to 21:00 keeps its bars,
       and a holiday evening (2026-12-25, 2027-01-01). For R2, or a check after the first of them

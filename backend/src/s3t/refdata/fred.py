@@ -9,6 +9,11 @@ Changed in the port (2026-11-25, WP-0.6):
 - The merge with a local parquet file is dropped (architecture note, extraction table).
 
 Values are percent, as quoted, until ``s3t.pricing.rates`` converts them.
+
+**No User-Agent of its own** (2026-12-01, WP-0.9). From the weekend of 2026-11-28 on, FRED's server
+reset at once every request that named itself ``s3t/<version>``; the same request with httpx's
+default agent, or curl's, was answered (single requests, 2026-11-30). The client sends httpx's
+default, which says nothing of the application either.
 """
 
 import csv
@@ -17,8 +22,6 @@ import math
 from datetime import date
 
 import httpx
-
-from s3t import __version__
 
 URL = "https://fred.stlouisfed.org/graph/fredgraph.csv"
 START = date(2018, 1, 1)
@@ -79,7 +82,7 @@ class FredClient:
 
     def __init__(self, *, transport: httpx.AsyncBaseTransport | None = None) -> None:
         self._http = httpx.AsyncClient(
-            headers={"User-Agent": f"s3t/{__version__}", "Accept": "text/csv"},
+            headers={"Accept": "text/csv"},  # httpx's own User-Agent: see the docstring
             timeout=TIMEOUT_S,
             transport=transport,
             follow_redirects=False,

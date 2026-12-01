@@ -30,8 +30,9 @@ same process, it measures what WP-0.9 asks (plan, sections 4 and 7):
 
 **The demand** is the consumer ``measure`` in the class of views: Quote, Trade, Summary and
 Profile of SPY and SPX, Quote, Trade and Summary of the front /ES future, and Quote and Greeks of
-the options nearest the money: two SPY expirations of 150 strikes, one SPXW expiration of 200 and
-the first /ES expiration of 50, from the day of the data on. The /ES options give the night data.
+the options nearest the money: two SPY expirations of 150 strikes and one SPXW expiration of 200,
+from the day of the data on, and 50 strikes of the first /ES expiration after the run's last day.
+The /ES future and its options give the night data.
 That is about 2,200 pairs. The tool refuses more than 2,500. A stated, read-only use: it places
 no order and changes nothing (GEN-01); the subscription manager sends every subscription (SUB-02).
 
@@ -130,7 +131,10 @@ class Day:
         es_first = es_front = None
         if self.args.es_strikes:
             es = await backend.instruments.futures_chain("ES")
-            listed = [e for e in es.expirations if e.expiration_date >= day]
+            # The first expiration after the run's last day, so that the night has /ES options
+            # (on 2026-11-30 the nearest one ended at 16:00 of the first day).
+            last_day = at_time(self.args.until, self.started).astimezone(NY).date()
+            listed = [e for e in es.expirations if e.expiration_date > last_day]
             es_first = listed[0] if listed else None
             streams = {f.symbol: f.stream_symbol for f in es.futures}
             es_front = streams.get(es_first.underlying) if es_first else None
@@ -421,7 +425,7 @@ def fake_config(config: Config, directory: Path, port: int | None) -> Config:
     )
 
 
-def print_summary(path: Path, start: str, end: str) -> int:
+def print_summary(path: Path, start: str, end: str, load_below: float | None = None) -> int:
     """Median, 95th percentile and maximum of each measure over a stretch of the run. ``start``
     and ``end`` are times as for the run (``HH:MM`` on its first day, ``YYYY-MM-DD HH:MM``, or
     ``+N`` minutes after its first line); empty means its beginning or its end."""
@@ -434,6 +438,10 @@ def print_summary(path: Path, start: str, end: str) -> int:
         for x in lines
         if x["kind"] == "minute" and since <= datetime.fromisoformat(x["at"]) < until
     ]
+    if load_below is not None:
+        every = len(minutes)
+        minutes = [m for m in minutes if m["load"][0] < load_below]
+        print(f"minutes with a 1-minute load below {load_below:g}: {len(minutes)} of {every}")
     for line in lines:
         if line["kind"] in ("start", "drop", "removal", "skipped", "end", "failed"):
             print(json.dumps(line))
@@ -536,9 +544,12 @@ def main() -> int:
     parser.add_argument("--summary", type=Path, metavar="FILE", help="summarise a run instead")
     parser.add_argument("--from", dest="start", default="", help="with --summary: a time")
     parser.add_argument("--to", dest="end", default="", help="with --summary: a time")
+    parser.add_argument(
+        "--load-below", type=float, help="with --summary: only minutes of a lower 1-minute load"
+    )
     args = parser.parse_args()
     if args.summary:
-        return print_summary(args.summary, args.start, args.end)
+        return print_summary(args.summary, args.start, args.end, args.load_below)
 
     install_logging()
     config = load_config(args.config)

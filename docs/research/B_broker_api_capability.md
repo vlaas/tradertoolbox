@@ -719,3 +719,75 @@ What it means for the application (`s3t.refdata.metrics`; nothing was changed fo
 - In the first half hour of a session the platform mode's numbers rest on the figures of the
   session before, and an expiration listed anew has no POP in that mode. Each number says the
   time of the broker's figures.
+
+## Addendum 2026-12-01 (WP-0.9, part 2): 25 hours on the live broker, and the early close in the candles
+
+**The run of PRF-09:** `backend/tools/day_run.sh` started `tools/live_day.py` on Monday 2026-11-30 at
+08:45 New York. It ran without a restart until Tuesday 09:45, 1,515 minutes.
+- One session, with 2,211 pairs:
+  - Quote, Trade, Summary and Profile of SPY and SPX, and Quote, Trade and Summary of the front
+    /ES future;
+  - Quote and Greeks of 1,100 options near the money: SPY 2026-11-30 and 2026-12-01, SPXW 2026-11-30,
+    and /ES EW 2026-11-30.
+- All measured, on one run. The figures are in `docs/measurements.md`.
+
+- **The quote token ends the session 24 hours after it was issued.** At 08:45:25 on Tuesday the
+  server sent `ERROR` with the code `UNAUTHORIZED` on channel 0, "Your authentication token has
+  expired, reauthentication is required", then refused the session's state. The session fetched a
+  new token and was connected again 2.0 s later, as built (BRK-02). The manager then sent the 2,211
+  pairs again; that took about 15 s at its pace. **Nothing renews the token before that moment,** so
+  a backend that runs for days loses its session once a day, at the hour it was started.
+- **The server ends sessions by itself.**
+  - Monday 18:07: closed without a close frame, a few minutes after the futures' daily break.
+  - Tuesday 07:37: close code 1012 "Service Restart".
+  - Both times the session was connected again within 1.6 s. Two losses in a day of the server's
+    own, besides the token, on one day; whether that is usual was not seen.
+- **No stall in 25 hours.** The stall rule asks the regular session of the stock market only, and
+  the data never paused for 60 s within it.
+- **No batch was lost** by any reader in 25 hours, the market state's included.
+- **No rate error,** no failure, no parse error, no ignored event. Of the change limit, 2,211
+  changes in about 15 s, five times, is the most that was asked.
+- **The night carries little.** From 20:00 to 04:00 about 4 events a second came, nearly all from
+  the /ES future and the overnight quotes of SPY. The /ES options of the run had expired at 16:00
+  on Monday, so the night had none (fixed since: the run takes the first expiration after its last
+  day).
+- **Regular-hours rates of a normal day,** for these 2,211 pairs: about 500 events a second at the
+  median, at most 658. The thin half day of 2026-11-27 gave 471 for 2,008 pairs: per pair about the
+  same (0.23 events a second). Each pair is still at most two events a second, the aggregation
+  period.
+- **The REST client** renewed its access token twice: at the start, and when the stream needed a
+  new quote token after 24 hours. No 429 in 25 hours.
+- **The daily copy** of the state file was made at the start and again 24 hours and 10 minutes
+  later (it is checked every 10 minutes).
+
+**FRED refused the application's User-Agent.** Every refresh of the rates in the run failed, 16
+times, with `ReadError` or `ReadTimeout`. Single requests with `curl` on 2026-11-30, 14:30 New York:
+- HTTP 200 with curl's own agent, and with `python-httpx/0.28.1`;
+- the stream reset at once (HTTP/2 `INTERNAL_ERROR`) with `s3t/0`, with or without
+  `Accept: text/csv`, and with `s3t-rates/0.1 (FRED CSV download)`.
+
+On 2026-11-27 the same client had been answered. The client now sends httpx's default agent
+(`s3t.refdata.fred`, 2026-12-01). `tools/rates_check.py` then got all six series: 2026-12-01,
+17:31 New York, six requests in 9.4 s, values up to 2026-11-30.
+
+**The early close of 2026-11-27 and Thanksgiving in the broker's 15-minute candles:**
+`tools/stream_check.py --candles`, 2026-12-01, 17:33 New York. Two runs, each one session with two
+candle subscriptions and one REST request. Times only.
+
+| Day | SPY | /ES front (/ESZ6) |
+|---|---|---|
+| Thu 2026-11-26, Thanksgiving | 20:00 to 23:45 | 00:00 to 12:45, then 18:00 to 23:45 |
+| Fri 2026-11-27, early close | 00:00 to 16:45, no gap | 00:00 to 13:00 |
+
+The times are the starts of the first and last bars.
+
+- **On an early close the stock market's late session ends at 17:00,** four hours after the 13:00
+  close.
+- **The futures end at 13:15 on an early close,** and at 13:00 on a day the stock market is closed.
+  They reopen at 18:00 for the next day.
+- **A holiday has no overnight session before it:** no SPY bar from 00:00 to 04:00 on Thanksgiving.
+  The overnight belongs to the trading day after it: Friday's began at 20:00 on Thursday.
+
+All of this is what the calendar of the application says (requirements, section 3, "Sessions by
+class"). Its "not verified" for the late session on an early close, and for the futures on a
+holiday and an early close, is closed for these two days.

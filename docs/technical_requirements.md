@@ -474,8 +474,10 @@ facts behind it are in note B, addendum "WP-0.6". The signatures are in `s3t.sto
   04:00, early to 09:30, regular, late for four hours after the close (20:00; 17:00 on an early
   close). Indexes: regular only. Futures: from 18:00 the evening before to 17:00, to 13:15 when the
   stock market closes early, to 13:00 when it is closed. The overnight session belongs to the
-  trading day after it (measured, note B, addendum "WP-0.6"). **Not verified:** the end of late on
-  an early close, and the futures' holidays and early closes.
+  trading day after it (measured, note B, addendum "WP-0.6"). The end of late on an early close
+  (17:00), the futures on an early close (13:15) and on a closed day (13:00, then 18:00): seen in the
+  broker's candles of 2026-11-26 and 2026-11-27 (note B, addendum of 2026-12-01). **Not verified:**
+  other holidays of the futures.
 - **Options have no class.** They settle by the regular session. Their own quoting hours differ by
   symbol: ETF options to 16:15, and since 2026-10-19 longer hours at Cboe for some symbols (search
   excerpts). Nothing needs them before WP-1.2.
@@ -738,6 +740,38 @@ to `broker_check.py` and `stream_check.py`.
     changes, it is treated as a rate error too (plan, section 8).
 - **QA-08 is closed by review:** every timing row of `docs/measurements.md` since WP-0.3 records
   the load average, and each package that took no timing says so.
+
+**Decided 2026-11-30 (owner), during the run of PRF-09:**
+
+- **The run listens on port 8790** (`tools/day_run.sh --port`), so that it meets neither the
+  backend's 8740 nor the browser suite's 4178 to 4183, which other captures use.
+- **The FRED client sends httpx's default User-Agent,** not `s3t/<version>`, which FRED's server
+  has refused since the weekend of 2026-11-28 (note B, addendum of 2026-12-01). Done 2026-12-01 in
+  `s3t.refdata.fred` (REF-01).
+- **The run takes the first /ES expiration after its last day,** so that the night has /ES options.
+  Done 2026-12-01 in `tools/live_day.py`.
+
+**The result, 2026-12-01:** PRF-09 is met on the 25 hours from Monday 2026-11-30, 08:45 New York:
+- the peak memory stayed at 215 MB for the last 23 hours;
+- no stall and no lost batch;
+- every loss came back within about 2 s;
+- the event loop used about 1.2% of a core in the regular session.
+
+The figures are in `docs/measurements.md`, the facts in note B.
+
+**Proposed 2026-12-01 (WP-0.9), to be decided:**
+
+- **Renew the quote token before it ends the session.** The server ends a session when its quote
+  token expires, 24 hours after it was issued, at the hour the backend started (note B, addendum of
+  2026-12-01). The session comes back in about 2 s. The manager then needs 15 s for 2,211 pairs,
+  and about 67 s for a full budget of 10,000 (computed). If the backend was started in the regular
+  session, that happens in the regular session of the next day.
+  - Proposal: when less than an hour of the token's life is left, and the stock market's regular
+    session is not open, the session fetches a new token and reconnects on its own. At the latest
+    it does so at the expiry, as now.
+  - Whether DXLink takes a new `AUTH` on an open connection, which would need no reconnect, is not
+    known. It was not tried.
+  - For R1 or a fix of its own (plan, section 8).
 
 The surface package (WP-1.1), part 1: forwards, dividends, the surface and its distribution.
 **Proposed 2026-11-27 (WP-1.1) and decided the same day (owner): every item as proposed.** The
@@ -2318,7 +2352,7 @@ Targets unless marked measured. Each is measured in the release named and record
 | PRF-06 | The chart shows 8,000 bars with four moving averages and two indicator panes in under 300 ms after the data has arrived. Measured in the prototype: 50 to 145 ms across three browsers. | R2 | M |
 | PRF-07 | A live candle update costs under 10 ms in the browser and delays no frame at two updates a second. Measured in the prototype: 1 to 5 ms, no late frame. | R2 | M |
 | PRF-08 | The chain grid scrolls and updates without late frames at one update a second for 400 visible-or-buffered rows. | R1 | M |
-| PRF-09 | The backend runs without restart across every session and the weekend, without growth of memory beyond a configured bound. The bound is `[process] memory_bound_mb`, 1,024 MB, observed and not a limit. Measured at R0 over 25 hours (reworded from "a full trading day" and decided 2026-11-27, WP-0.9; section 3, "The live measurements"). | R0 | M |
+| PRF-09 | The backend runs without restart across every session and the weekend, without growth of memory beyond a configured bound. The bound is `[process] memory_bound_mb`, 1,024 MB, observed and not a limit. Measured at R0 over 25 hours (reworded from "a full trading day" and decided 2026-11-27, WP-0.9; section 3, "The live measurements"). Met 2026-11-30 to 12-01: 25 hours, peak memory 215 MB (`docs/measurements.md`). | R0 | M |
 
 ### 4.19 Quality
 
@@ -2368,12 +2402,13 @@ To measure:
 - ~~Whether the subscription cap counts symbols or symbol-event pairs (R0).~~ Not measured, by
   decision of 2026-11-27; the budget counts pairs (section 3, "The live measurements").
 - ~~REST rate limits~~ (R0): not published and not stated in the headers; not probed, by decision
-  of 2026-11-27. Stream behaviour in regular hours (R0): seen in a rehearsal on 2026-11-27, a thin
-  half day (note B, addendum "WP-0.9"); the day run on 2026-11-30 measures it.
-- Throughput of the stream reader together with per-flush IV inversion (R0): a replay of a
-  regular-hours recording took about 49,000 events a second without a loss, against at most 590
-  seen live (`docs/measurements.md`, 2026-11-27, without the DXLink decoding). The day run on
-  2026-11-30 gives the live cost on an idle machine.
+  of 2026-11-27. ~~Stream behaviour in regular hours~~ (R0): measured on 2026-11-30, a normal day
+  (note B, addendum of 2026-12-01; `docs/measurements.md`).
+- ~~Throughput of the stream reader together with per-flush IV inversion~~ (R0): measured.
+  - Live on 2026-11-30, on an idle machine: 500 events a second at the median, with IV for 272
+    contracts a flush, cost 1.2% of one core.
+  - A replay of a regular-hours recording took about 49,000 events a second without a loss
+    (2026-11-27, without the DXLink decoding).
 - The grid round trip and the simulation time against PRF-01, PRF-02 and PRF-04 (R1, R1b).
 - Touch on a real tablet or phone (before the phone step).
 - Whether the IV index of the market metrics is the same series as the candle value, and at
