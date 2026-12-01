@@ -24,7 +24,7 @@ from google.protobuf import json_format
 
 from generate import CHAIN_FULL_VALUES, FULL_BUT, TICKET_FULL_VALUES, unvalued
 from s3t.analysis.chain import ExpirationInfo, ExpirationSnapshot, Head, Part, Row, Side, ViewNote
-from s3t.analysis.probability import Probability
+from s3t.analysis.probability import Assignment, Probability
 from s3t.analysis.ticket import (
     Body,
     Evaluation,
@@ -324,6 +324,25 @@ EVALUATION = Evaluation(
             assumptions=("a replica of Tastytrade's platform, version 0.1",),
             paths=100_000,
             seed=7,
+            level=462.5,
+            level_of="breakeven",
+            horizon=datetime.fromtimestamp(1797541200, UTC),
+        ),
+    ),
+    assignments=(
+        Assignment(
+            symbol="SPY   261218C00470000",
+            expiration="SPY:2026-12-18",
+            strike=470.0,
+            right="call",
+            contracts=2,
+            state="watch",
+            reason="the contract has no price",
+            dollars=364.0,
+            extrinsic=410.0,
+            ex_date=date(2026, 12, 11),
+            estimated=True,
+            notes=("the dividend is projected from the last payment",),
         ),
     ),
 )
@@ -369,6 +388,34 @@ def test_a_number_that_is_not_shown_has_its_reason_and_no_value() -> None:
         .HasField("value")
     )
     assert ticket_message(replace(EVALUATION, probabilities=())).probability == []
+    # A number that is about no price and no date has neither on the wire.
+    plain = replace(EVALUATION.probabilities[0], level=None, level_of=None, horizon=None)
+    sent = ticket_message(replace(EVALUATION, probabilities=(plain,))).probability[0]
+    assert not sent.HasField("level") and not sent.HasField("horizon_us")
+    assert sent.level_of == ticket_pb2.PROBABILITY_LEVEL_UNSPECIFIED
+
+
+def test_every_kind_of_number_has_its_place_on_the_wire() -> None:
+    """A kind without one would stop the whole ticket's message."""
+    from typing import get_args
+
+    from s3t.analysis.probability import Kind
+    from s3t.api.ticket_rows import _KIND
+
+    assert set(_KIND) == set(get_args(Kind.__value__))
+    assert len(set(_KIND.values())) == len(_KIND)
+
+
+def test_a_flag_that_cannot_be_said_has_its_reason_and_no_state() -> None:
+    """PRB-06: three states with the dollars at stake, and never a percentage."""
+    unknown = replace(
+        EVALUATION.assignments[0], state=None, dollars=None, extrinsic=None, ex_date=None
+    )
+    sent = ticket_message(replace(EVALUATION, assignments=(unknown,))).assignment[0]
+    assert sent.state == ticket_pb2.ASSIGNMENT_STATE_UNSPECIFIED and sent.reason
+    assert not sent.HasField("dollars") and not sent.HasField("extrinsic") and sent.ex_date == ""
+    fields = {f.name for f in ticket_pb2.Assignment.DESCRIPTOR.fields}
+    assert not any("percent" in name or "prob" in name for name in fields)
 
 
 def test_what_a_ticket_does_not_have_is_unset_and_a_flag_says_unlimited() -> None:

@@ -16,6 +16,10 @@ call leaves the machine. It measures:
 - **the evaluation** that is made again when a quote of a leg changes, while the synthetic market
   moves: of the condor (one expiration: a broken line) and of a calendar (two expirations: the
   payoff is scanned), with the lag of a 10 ms timer beside it.
+- **the market-implied numbers** (WP-1.4, part 2): what they add to one evaluation, the same
+  ticket on the same context evaluated without them and with them, for the condor, the largest
+  ticket and the calendar; and the probability below a price over the grid's prices and dates
+  (PRB-15), from the market-implied model and from the platform model.
 
 Nothing here keeps a price: the output is times, sizes and counts.
 """
@@ -25,6 +29,7 @@ import tempfile
 import time
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 from zoneinfo import ZoneInfo
 
 import httpx
@@ -32,7 +37,15 @@ import numpy as np
 
 from s3t.analysis import ticket as ticket_module
 from s3t.analysis.surface import spot_of
-from s3t.analysis.ticket import Body, Evaluation, GridRequest, Leg, Ticket
+from s3t.analysis.ticket import (
+    BelowRequest,
+    Body,
+    Evaluation,
+    GridRequest,
+    Leg,
+    Ticket,
+    evaluate,
+)
 from s3t.analysis.tickets import TicketView
 from s3t.api.app import create_app
 from s3t.config import Config
@@ -185,6 +198,67 @@ async def _route(backend: Backend, ticket: Ticket, request: GridRequest, runs: i
     print(f"  the answer is {size:,} bytes of JSON")
 
 
+async def _numbers(backend: Backend, view: Any, what: str, runs: int, show: Show) -> None:
+    """What the market-implied numbers add to one evaluation on the event loop (WP-1.4, part 2;
+    PRF-05): the same ticket on the same context, evaluated without them and with them."""
+    tickets = backend.tickets
+    shown = view._shown  # the tool looks inside, as its neighbours do
+    for _ in range(600):  # the surface's first fit: until then the numbers say why they are not
+        found = shown.evaluation
+        if found is not None and any(
+            p.model == "market_implied" and p.value is not None for p in found.probabilities
+        ):
+            break
+        await asyncio.sleep(0.1)
+    context = tickets._context(shown)
+    tail = backend.config.implied.tail
+    with_them = evaluate(shown.ticket, context, tickets._margin, implied=tail)
+    mine = [p for p in with_them.probabilities if p.model == "market_implied"]
+    valued = sum(p.value is not None for p in mine)
+    plain, more, cpu = [], [], []
+    for _ in range(runs):
+        started = time.perf_counter()
+        evaluate(shown.ticket, context, tickets._margin)
+        middle, used = time.perf_counter(), time.thread_time()
+        evaluate(shown.ticket, context, tickets._margin, implied=tail)
+        plain.append((middle - started) * 1000)
+        more.append((time.perf_counter() - middle) * 1000)
+        cpu.append((time.thread_time() - used) * 1000)
+        await asyncio.sleep(0)
+    print(f"{what}: {len(mine)} market-implied numbers, {valued} with a value")
+    show("  an evaluation without them, wall", plain, "ms")
+    show("  the same with them, wall", more, "ms")
+    show("    its CPU", cpu, "ms")
+    show("  what they add", [b - a for a, b in zip(plain, more, strict=True)], "ms")
+
+
+async def _below(backend: Backend, ticket: Ticket, request: GridRequest, runs: int, show: Show):
+    """The probability below a price over the prices and dates of the grid (PRB-15), by the
+    service, on the event loop."""
+    tickets = backend.tickets
+    tickets.below_timings.clear()
+    asked = BelowRequest(request.low, request.high, request.prices, request.dates)
+    found = await tickets.below(ticket.id, asked)
+    for _ in range(runs - 1):
+        found = await tickets.below(ticket.id, asked)
+        await asyncio.sleep(0)
+    valued = sum(c.values is not None for c in found.columns)
+    wall = [w * 1000 for _, w, _ in tickets.below_timings]
+    print(
+        f"below a price: {len(found.prices)} prices by {len(found.columns)} dates, {valued} valued"
+    )
+    show("  by the service, wall", wall, "ms")
+    show("    its CPU", [c * 1000 for _, _, c in tickets.below_timings], "ms")
+    platform = BelowRequest(
+        request.low, request.high, request.prices, 1, None, "tastytrade_replica"
+    )
+    tickets.below_timings.clear()
+    for _ in range(max(runs // 5, 5)):
+        await tickets.below(ticket.id, platform)
+    wall = [w * 1000 for _, w, _ in tickets.below_timings]
+    show("  the platform model at the expiration, wall", wall, "ms")
+
+
 async def _evaluations(backend: Backend, what: str, seconds: float, show: Show) -> None:
     tickets = backend.tickets
     tickets.evaluate_timings.clear()
@@ -214,6 +288,10 @@ async def grid(own: Config | None, runs: int, seconds: float, show: Show) -> int
                 await _core(backend, view, request, runs, show)
                 await _route(backend, condor, request, runs, show)
             show("the lag of a 10 ms timer while the grids ran", lag.ms, "ms")
+            async with Lag() as lag:
+                await _numbers(backend, view, "an iron condor", runs, show)
+                await _below(backend, condor, request, runs, show)
+            show("the lag of a 10 ms timer while these ran", lag.ms, "ms")
 
             # The largest grid a request may ask for.
             limits = config.ticket
@@ -224,6 +302,7 @@ async def grid(own: Config | None, runs: int, seconds: float, show: Show) -> int
             dates = min(limits.grid_dates, limits.grid_values // (legs * PRICES))
             most = GridRequest(request.low, request.high, PRICES, dates)
             await _service(backend, largest, most, max(runs // 5, 5), show)
+            await _numbers(backend, wide, f"the largest ticket ({legs} legs)", runs, show)
 
             wide.close()
 
@@ -233,6 +312,7 @@ async def grid(own: Config | None, runs: int, seconds: float, show: Show) -> int
             calendar = await _calendar(backend)
             later = await tickets.open(calendar.id)
             await _valued(later, "the calendar")
+            await _numbers(backend, later, "a calendar of SPX", runs, show)
             await _evaluations(backend, "a calendar of SPX", seconds / 2, show)
             later.close()
             status = tickets.status()

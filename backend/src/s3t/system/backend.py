@@ -220,6 +220,7 @@ async def open_backend(
             iv_period=config.metrics.iv_period_s,
             iv_slack=config.metrics.iv_slack_s,
             iv_recheck=config.metrics.iv_recheck_s,
+            market_open=calendar.market_open,
         )
         dividends = Dividends(
             metrics, config.dividends.frequency, config.dividends.default_frequency
@@ -265,6 +266,8 @@ async def open_backend(
             sleep=clocks.sleep,
             pool=fits or pool,
             replica=config.replica,
+            implied=config.implied,
+            calendar=calendar,
         )
         closing.push_async_callback(tickets.aclose)
 

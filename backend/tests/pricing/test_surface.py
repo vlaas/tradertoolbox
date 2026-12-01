@@ -159,11 +159,11 @@ def test_a_slice_far_from_its_quotes_is_ok_and_marked_loose():
     bad = out.slice("30d")
     assert bad is not None and bad.status == OK and bad.model == SVI
     assert bad.butterfly is not None and bad.butterfly.ok
-    assert bad.rmse == pytest.approx(0.0147, abs=0.001)  # 1.47 points, above the bound of 1.0
-    assert bad.loose
+    assert bad.rmse == pytest.approx(0.0147, abs=0.001)  # 1.47 points
+    assert bad.rmse > 0.025 * bad.atm_iv and bad.loose  # above 2.5 % of the at-the-money IV
     assert [s.loose for s in out.slices] == [False, True, False]
     # The bound is a setting.
-    wide = fit_surface(inputs, settings=Settings(max_rmse_volpts=2.0)).slice("30d")
+    wide = fit_surface(inputs, settings=Settings(max_rmse_share=0.2)).slice("30d")
     assert wide is not None and wide.rmse == pytest.approx(bad.rmse) and not wide.loose
 
 

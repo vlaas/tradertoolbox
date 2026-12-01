@@ -791,7 +791,8 @@ def test_the_filter_is_on_the_solvers_logger_once() -> None:
 # The review of 2026-11-28: a fitted slice was `ok` whatever its distance to the quotes, and a
 # value read from it carried no mark.
 
-LOOSE = SMALL + "max_rmse_volpts = 0.05\n[chain]\ngrace_s = 20.0\nstale_after_s = 30.0\n"
+WIDE = SMALL + "max_rmse_share = 0.1\n[chain]\ngrace_s = 20.0\nstale_after_s = 30.0\n"
+LOOSE = SMALL + "max_rmse_share = 0.0025\n[chain]\ngrace_s = 20.0\nstale_after_s = 30.0\n"
 
 
 async def test_an_expiration_says_how_its_smile_ended(tmp_path: Path) -> None:
@@ -811,11 +812,12 @@ async def test_an_expiration_says_how_its_smile_ended(tmp_path: Path) -> None:
                 continue
             seen += 1
             assert (e.smile_model, e.smile_at_limit) == (s.model, s.at_limit)
-            assert e.smile_rmse == s.rmse and e.smile_loose == (s.rmse > 0.0005)
+            assert e.smile_rmse == s.rmse and e.smile_loose == (s.rmse > 0.0025 * s.atm_iv)
             if e.smile_loose:
                 points = f"{s.rmse * 100:.1f}"
                 said = f"the smile misses its quotes by {points} volatility points "
-                said += "(RMS; the bound is 0.05)"
+                said += f"(RMS), {s.rmse / s.atm_iv * 100:.1f} % of its at-the-money IV "
+                said += "(the bound is 0.25 %)"
                 # The limit alone is not said in words; with a loose smile it is.
                 assert e.smile_note == said + ("; its solver stopped at its limit" * s.at_limit)
             else:
@@ -836,7 +838,8 @@ async def test_the_fallback_of_a_failed_slice_reaches_the_chain(
     nothing. The fits run in place of the pool here, so the patch reaches them."""
     from s3t.pricing import svi
 
-    async with chains(tmp_path) as rig:
+    # The bound is wide here: this test is about the fallback's own note.
+    async with chains(tmp_path, WIDE) as rig:
         key = await rig.key("SPY", 20)
         view = await rig.open("SPY", Window(key))
         # Once the wings are there, the expiration has a smile of its own.
@@ -859,7 +862,8 @@ async def test_the_fallback_of_a_failed_slice_reaches_the_chain(
         assert after.note is None and not after.smile_loose
         # The fallback is the surface's shape with a level of this expiration's own quotes. The
         # synthetic smiles are not of one SSVI family, so it sits beside the own fit: 0.37
-        # points at the money here (seen), inside the bound of a point.
+        # points at the money here (seen), which is 2.5 % of its at-the-money IV: at the
+        # default bound it would be marked loose as well.
         assert after.atm_iv == pytest.approx(before.atm_iv, abs=0.006)
         assert after.atm_iv != before.atm_iv and 0 < after.smile_rmse < 0.01
         assert after.forward == pytest.approx(before.forward, rel=1e-3)

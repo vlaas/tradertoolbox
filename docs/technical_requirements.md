@@ -1654,7 +1654,8 @@ building is listed at the end and is a proposal until the owner has said so.
      expirations' broker IV and the head's IV index of the views. Nothing is built anew.
    - **The rule** (`[metrics]`): a record is due at the stamp of its IV figures plus 30 minutes
      (`iv_period_s`) plus 2 (`iv_slack_s`), and never sooner than 5 minutes after it was read
-     (`iv_recheck_s`). A read that brings the same figures doubles the wait, from 5 minutes to
+     (`iv_recheck_s`). **Changed 2026-12-01 (part 2, item 18): a read is also due at the
+     symbol's next slot.** A read that brings the same figures doubles the wait, from 5 minutes to
      30. A record without a stamp is due every 30 minutes. A read that fails keeps the record
      held and is tried again after 5 minutes.
    - **Where the 30 minutes come from:** the 173 metrics documents that `tt` holds have 40
@@ -1735,6 +1736,190 @@ Changed or added while building, each a proposal:
   an error of the document, as for the other numbers.
 - **The test backends run 2,000 paths.**
 - **`[paths] tt_dir`** is a new optional setting that only the tests marked `captures` read.
+
+**WP-1.4, part 2 (2026-12-01): the fit on real quotes, and the market-implied numbers.** The
+brief is in the plan, section 4. The part began with a study of the surface fit on the three
+recordings of 2026-11-30 (SPY and AMD, wings on every expiration): 164 surfaces, 4,856 slice
+fits, replayed through the backend by `tools/surface_study.py`. Its tables are in
+`docs/measurements.md` (2026-12-01); only counts and statistics are kept. **Decided 2026-12-01
+(owner), after the study's report: items 1 to 9.**
+
+1. **The bound on a smile's distance to its quotes is relative** (PRC-06): a smile is `loose`
+   when its RMSE is above 2.5 % of the slice's at-the-money IV (`[surface] max_rmse_share`,
+   0.025). It replaces `max_rmse_volpts` (1.0 volatility point, an estimate).
+   - Why: volatility points misjudge the two underlyings. AMD at 0.5 to 1 point lies inside the
+     bid and the ask on every quote; SPY at 0.14 lies inside on 27 %. Relative to the
+     at-the-money IV both are at about 0.7 % (median). A smile 2.5 to 5 % from its quotes was
+     off by 1.4 points of P(below) on SPY (median; p99 2.7) and by 0.6 on AMD (the fallback
+     smile read as such a smile, the own fit as the truth).
+   - Before, at 1.0 point: loose are 0.1 % of SPY's slice fits with an own SVI, 5.0 % of AMD's
+     (37.5 % of its 0 to 1 day ones), 81.8 % of the fallback smiles. After, at 2.5 %: 3.0 % of
+     SPY's (all beyond a year), 0.4 % of AMD's, 15.3 % of the fallback smiles.
+2. **A loose slice keeps its own smile.** The fallback (SSVI) lay closer to the quotes than the
+   own SVI in 0.0 % of SPY's 2,856 slice fits and 0.9 % of AMD's 1,824; of AMD's 91 loose ones
+   (at 1.0 point) in 5.5 %. **A number read from a fallback smile is marked `unreliable`:** the
+   fallback differed from an own fit by 1.7 points of P(below) at the median on SPY, 5.7 at the
+   99th percentile.
+3. **The fit is not changed.** The solver stopped at its limit of 200 evaluations in 4.4 % of
+   SPY's own fits and 18.4 % of AMD's, not in the 88 % seen on a 0DTE slice of SPXW. Run to
+   2,000 evaluations no status changed and P(below) moved by 0.08 points at most on SPY and
+   0.73 on AMD, for 1.7 to 3.4 times the time. `at_limit` stays a count and marks no number.
+   Not taken: a limit of 60 (AMD's surface 1.67 s to 1.08 s, differences under 0.4 points); a
+   delta cut of 0.005 for the fitted quotes (SPY's probability above the fitted strikes 1.86 %
+   to 0.22 %, the put side unchanged because the set ends at 3 deviations, AMD's failed fits
+   doubled).
+4. **Every expiration gets its wings:** `[surface] max_dte` is 1100 by default, its upper
+   bound (it was 90). On the default set a slice beyond 90 days rested on 12 strikes, took the
+   fallback, had 80 to 95 % of its probability outside the fitted strikes, and differed from
+   the same slice with wings by 1.0 to 3.7 points of P(below) at the median, 4.7 at most.
+   - The cost, counted on the kept fits: an expiration costs 24 quote pairs without wings and
+     about 72 with them (32 to 83 seen). From 90 to 1100 days SPY goes from 1,636 to 2,338
+     option quotes and AMD from 1,143 to 1,728.
+   - **Not covered:** an expiration beyond 1,100 days, which an index may list (no index chain
+     was looked at); wings that a short budget cuts. Such a slice is sparse, and its numbers
+     carry the mark of item 2.
+5. **The guards of the market-implied numbers** (PRB-13):
+   - a level (a strike, a breakeven, a price asked) outside the strikes the fit saw: shown,
+     `estimated`, with the share of probability beyond the fitted strikes on that side;
+   - CVaR whose loss is not flat where the tail lies beyond the fitted strikes: `unreliable`,
+     with the share of the tail that lies there. The fit drops quotes below 0.02 delta and the
+     set ends at 3 deviations, so about 2 to 3 % of probability lies beyond each end (SPY 3.1 %
+     below and 1.9 % above at the median; AMD 4.2 % and 1.5 %), and against the quotes beyond
+     the range the extrapolated smile's price is 0.65 of the mid for SPY's calls and 0.91 for
+     AMD's puts (medians);
+   - a smile that fails its butterfly check: `unreliable`, not hidden. All 50 failures seen
+     (38 of SPY, 12 of AMD) were by g, none inside the fitted range, SPY's at a g of -0.0014
+     at the median;
+   - a loose smile, a fallback smile: `unreliable`;
+   - no smile, or a settled expiration: no value, with the reason;
+   - an earlier date with an earnings report between it and a neighbouring expiration, or
+     whose two smiles cross inside the range both fits saw: `unreliable`. The slice's own
+     calendar flag is not used for it: it looks 6 deviations out and was set on 52 % of SPY's
+     slice fits and 62 % of AMD's; inside the fitted ranges the smiles crossed in 5.9 % and
+     2.7 %.
+6. **Expected P/L is shown, and said to be no edge** (GEN-06; product definition 6.4). Under the
+   market-implied measure a ticket entered at the smile's value has an expected P/L of about
+   zero. The number is the entry price against the smile's value of the payoff: the spread, the
+   fit's residual, the early-exercise premium in an American quote, a held leg's cost. It is
+   its own kind on the wire with that explanation in its notes; the app gives it its own accent
+   and the explanation under the information button (WP-1.6).
+7. **The platform model answers P(below a price) at an expiration** (PRB-15, "from the selected
+   model"), through the replica's own `pop` of one long put struck a cent above the price at a
+   limit of zero. No rule is derived: it is the distribution the platform's POP is summed from,
+   and is named so. It is not a figure the platform was seen to show. An earlier date is the
+   market-implied model's alone.
+   - Platform less fitted smile on the recordings, points of P(below): the largest over the
+     fitted strikes 13.3 on SPY and 4.9 on AMD at the median (15.4 and 8.5 at most); at the
+     forward +12.1 and +4.2. It is the skew, which the flat model has not.
+8. **The parity forwards are taken as they are.** Every forward of the study came from parity.
+   Their scatter from fit to fit moves P(below the forward) by 0.02 to 0.4 points. The far
+   expirations are biased (SPY beyond a year: basis to the model forward -17 bp, residual 22
+   bp, slope of the per-strike forwards -8.9 bp per 1 % of strike; AMD -70 bp), which fits the
+   early exercise of American puts that the forward does not handle (plan, section 8); the
+   cause was not isolated. The computed effect on P(below the forward) is 0.3 to 0.4 points.
+9. **The two open proposals of part 1 are built:** the refresh of the broker's IV figures asks
+   at the symbol's next slot, with the short waits starting again after a slot while the
+   market is open; a platform number whose figures are older than the session under way is
+   `unreliable`.
+
+Built 2026-12-01 on those decisions. The signatures are in `s3t.pricing.implied`,
+`s3t.analysis.implied`, `s3t.analysis.ticket` and `s3t.refdata.metrics`.
+
+10. **The model is `market_implied`, version 1** (PRB-01, PRC-12). Its entries stand before the
+    replica's in a ticket's list (product definition 6.4); a model is found by its name. It
+    reads the slice of the application's surface, the application's forward and its time to
+    the settlement instant, and nothing of the broker's IV figures, the IV index or the
+    platform's clock. Tests change each of those and see no number move, in both directions;
+    a test of the imports holds that neither of its modules knows the replica.
+11. **The distribution at an expiration** is the slice's smile in forward moneyness on the
+    forward and the time of now (`Marginal.at`): the fit is some seconds old, and the mean has
+    to be today's forward. The slice is the one the chain's forwards were made from. A leg
+    without a mid is valued at the smile's IV at its strike with the fit's forward (WP-1.3R),
+    so between two fits the two read slightly different IVs at one strike; "beyond the fitted
+    strikes" is said of the same prices by both.
+12. **No simulation and no quadrature** (PRB-04). The P/L at the first expiration is a broken
+    line (`s3t.pricing.payoff.line`, which `payoff` itself is now made from). On a piece of it
+    an expectation needs two closed forms of the smile at the piece's ends, `surface.masses`:
+    P(S < x) = N(-d2) + n(d2) w' / (2 sqrt(w)) and E[S; S < x] = F (N(-d1) + n(d1) w' / (2
+    sqrt(w))). They are not clipped inside a sum; what is returned is.
+    - POP is one less the probability of a P/L at or below the payoff's own threshold.
+    - CVaR is the usual one with an atom: a flat part of the payoff holds probability at one
+      result, and a defined-risk ticket whose maximum loss is likelier than the tail has that
+      loss as its CVaR. The threshold is looked for among the line's values first.
+    - Legs of several expirations: the line runs through the points of the payoff's scan. The
+      numbers are `estimated`, and have a reason and no value when a later leg is valued at
+      the broker's IV.
+    - **Checked against what the module did not produce:** an integration on 400,000 cells
+      whose probabilities are second differences of the test's own Black prices on its own
+      smile formulas (SVI, SSVI, a date between two slices; ten structures); the static
+      replication in the test's own call prices; a call's and a put's Black price at the
+      smile's IV; the lognormal's closed forms on a flat smile; quotes of the BSM reference at
+      a yield of 3 % and a rate of 7 %, fitted. And on the 4,856 slices fitted to the recorded
+      quotes a put entered at the smile's own value has an expected P/L of nothing, to 1e-12
+      of its premium (a one-off).
+13. **The numbers of a ticket** (`Evaluation.probabilities`; `ticket.proto`): `pop`,
+    `expected_pl` and `cvar` at the first expiration; then for each short strike (at its own
+    expiration) and each breakeven (at the first) a `below` and a `touch`. A `Probability` has
+    three more fields for them: the price, whether it is a strike or a breakeven, and the
+    instant. Percent for the probabilities, dollars for the whole ticket for the other two.
+    `[implied] tail` (0.05) is the CVaR's tail.
+14. **Touch** (PRB-05) is the reflection principle's closed form at a constant volatility, the
+    level's own IV on the smile, with the drift of the application's forward. Checked against
+    a seeded simulation with a bridge correction, and at zero drift it is twice the
+    probability beyond the level.
+15. **Marks as built** (PRB-13; item 5): beside those of item 5, a piece of probability
+    further below zero than 0.01 % marks every number `unreliable`; the expected P/L is
+    `estimated` when the P/L still changes beyond the fitted strikes; a later leg makes the
+    numbers `estimated`. No kind exists for a percentage of early assignment, a Kelly fraction
+    or an edge, and a test holds the list of kinds.
+16. **The probability below a price** (PRB-15): `POST /api/tickets/{id}/below` with a price
+    range, a count of prices, a count of dates, optionally an expiration of the ticket and the
+    model. One date is the expiration alone; more are instants from now to its settlement,
+    spaced as the columns of a P/L grid. The column of now is the step at the price.
+    - An expiration takes its slice and the chain's forward, so its column is the ticket's own
+      distribution. A date before it takes `Surface.marginal_at` on the model forward to the
+      date times the basis of the fitted forwards (`ChainView.dated`).
+    - Each column has its marks: whether it is interpolated, the prices between which its
+      smiles were fitted, `unreliable` with the notes of item 5.
+    - The platform model answers the expiration's column only (item 7). A test pins the
+      identity against the lognormal written out.
+17. **The assignment flag** (PRB-06; `Evaluation.assignments`, `Assignment` in `ticket.proto`):
+    one entry per option that is short on balance (held and new legs together) and can be
+    exercised early. In the money: a call's time value against the next dividend that goes ex
+    before its expiration, a put's against the interest on its strike to the expiration,
+    K (1 - DF); high below it, watch below twice it, else low. Out of the money: low. The
+    dollars at stake are the dividend or the interest for all the contracts. `estimated` when
+    the time value rests on a model's value of the leg or the dividend is projected. No state
+    and a reason without a price. No percentage (product definition 6.4).
+18. **The refresh rule as built** (`Metrics._set_due`): the next slot is the stamp plus the
+    least whole number of periods, plus the slack, that lies after the read. A read of the
+    same figures is due at the sooner of its doubled wait and the next slot; when it was a
+    slot's read and the market is open, the wait starts again at the recheck time. New
+    figures, a record without a stamp and a failed read are as before. On the stamps of
+    2026-11-30 a backend that ran through the night finds SPY's first renewal 7:04 after its
+    stamp and AMD's 6:23 after, where the old rule found both 14 to 21 minutes after
+    (replayed in a test and a one-off; no live read). AMD's stamp moved 37 s across the
+    weekend, so the slot's own read came 8 s before the document: the second read finds it.
+19. **The saved snapshot** has the new fields of a number and the assignment flags under its
+    present format number, as part 1 added keys.
+20. **The cost** (PRF-05; `docs/measurements.md`, 2026-12-01): on the event loop the numbers
+    add 1.8 ms to the evaluation of an iron condor, 14.5 ms to that of 16 legs and 15.4 ms to
+    a calendar's (median); 200 prices by 60 dates of P(below) take 24 ms. All under 50 ms, so
+    nothing of it runs in the pool.
+
+Changed or added while building, each a proposal:
+
+- **A test that counts the set of 90 days names it** (`max_dte = 90` in its configuration);
+  one new test holds the default. The synthetic SPX asks 3,155 pairs with wings everywhere
+  against 1,934, and SPY, SPX and AAPL together 5,878 of the 10,000 granted.
+- **The chain's note on a loose smile** says the share of the at-the-money IV beside the
+  volatility points.
+- **A later leg at the broker's IV shows no market-implied number,** as the replica refuses the
+  application's IV.
+- **The slot rule: a failed read at a slot does not use the slot up,** and the day change still
+  starts the short waits once.
+- **`tools/surface_study.py` is a tool of the repository** with its test (two recordings of the
+  fake broker; the backend suite takes about 30 s more than after part 1).
 
 ## 4. Requirements
 
@@ -1905,6 +2090,16 @@ The numbers and their stages are those of the product definition, section 6.4.
 
 State after WP-1.3 (2026-11-28): PRB-12 is closed for the backend by tests: one shift for all
 contracts, or one per expiration. Its side-by-side check (S) is WP-1.9's.
+
+State after WP-1.4 (2026-12-01): PRB-02 and PRB-03 were closed by part 1 (the port against the
+captures). Part 2 closes for the backend, by tests: PRB-01 (two models in one list, the
+market-implied one first; the switch itself is the app's, WP-1.6), PRB-04 (the sums against an
+independent integration), PRB-05 (touch against a simulation), PRB-06 (the flag, three states
+and the dollars), PRB-13 (a reason in place of every number that is not shown; no kind for what
+is never shown) and PRB-15 (below a price at an expiration from either model, at an earlier
+date from the surface). On the synthetic market and on given marks; the fit behind them was
+studied on recordings of SPY and AMD of one day. Not verified: live, on a page, or beside the
+platform's screen (WP-1.9).
 
 ### 4.8 Candles and the time model
 

@@ -138,14 +138,18 @@ state_file = "../data/state.sqlite"
 
 [metrics]
 # Optional. The renewal of the broker's IV figures: its IV of each expiration and its IV index,
-# which the replica of the platform's numbers is computed from. The broker renews them about every
-# 30 minutes in the regular session (counted from stored documents, not measured live).
-# Seconds between two renewals.
+# which the replica of the platform's numbers is computed from. The broker renews them every 30
+# minutes in the regular session, each symbol at its own minute (counted from stored documents;
+# seen live on 2026-11-30 for two symbols). The figures are asked for at the symbol's slots: the
+# time of the figures held plus a whole number of periods.
+# Seconds between two renewals: from one slot of a symbol to its next.
 # iv_period_s = 1800.0
-# Seconds past the period before the figures are asked for again.
+# Seconds past a slot before the figures are asked for: the broker serves a new document some
+# time after the time it states (seen: 85 seconds to under 4 minutes).
 # iv_slack_s = 120.0
 # Seconds before figures that were not renewed are asked for again; doubled with every read that
-# brings the same, up to the period.
+# brings the same, up to the period, and never past the next slot. The doubling starts again after
+# a slot's read while the market is open. Also the wait after a read that failed.
 # iv_recheck_s = 300.0
 
 [numerics]
@@ -158,17 +162,18 @@ state_file = "../data/state.sqlite"
 # Seconds from one fit to the next. A fit is skipped when no quote of its set has changed.
 # refresh_s = 30.0
 # Expirations up to this many days ahead get their wings subscribed; later ones keep the strikes
-# around the money, which give a forward and the fallback smile.
-# max_dte = 90
+# around the money, which give a forward and the fallback smile. The default is the bound: every
+# expiration gets its wings. A lower value saves about 48 quote pairs for each expiration beyond.
+# max_dte = 1100
 # Strikes each side of the money, calls and puts, of every expiration: for the forward.
 # core_strikes = 6
 # At most this many out-of-the-money strikes each side of an expiration within max_dte.
 # wing_strikes = 30
 # How far the wings reach, in at-the-money standard deviations to the expiration.
 # wing_deviations = 3.0
-# A smile further than this many volatility points (RMS) from its fitted quotes is marked as
-# loose. An estimate: no study on real quotes has set it.
-# max_rmse_volpts = 1.0
+# A smile whose RMS distance to its fitted quotes is above this share of its at-the-money IV is
+# marked as loose. From the fits of SPY and AMD on real quotes, which lie at 0.007 at the median.
+# max_rmse_share = 0.025
 
 [chain]
 # Optional. The option chain's views.
@@ -219,3 +224,9 @@ state_file = "../data/state.sqlite"
 # With no other input changed, the clock alone asks for a new run this often, on a weekday before
 # 16:00 New York.
 # clock_step_s = 300.0
+
+[implied]
+# Optional. The market-implied model: a ticket's numbers at its expiration from the distribution
+# that the application's own fitted smile implies. It reads nothing of the broker's IV figures.
+# CVaR is the mean of this share of the outcomes at the expiration, the worst ones.
+# tail = 0.05

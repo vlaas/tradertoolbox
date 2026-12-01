@@ -260,6 +260,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/tickets/{ticket_id}/below": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Below
+         * @description The probability that the underlying is below each of some prices, at an expiration of
+         *     the ticket and at dates before it, from the model named (PRB-15). An earlier date is the
+         *     market-implied model's alone. It changes nothing: it is a POST for its body.
+         */
+        post: operations["ticket_below"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/tickets/{ticket_id}/grid": {
         parameters: {
             query?: never;
@@ -335,6 +357,75 @@ export interface components {
             code: string;
             /** Message */
             message: string;
+        };
+        /** BelowColumn */
+        BelowColumn: {
+            /** Assumptions */
+            assumptions: string[];
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** High */
+            high: number | null;
+            /** Interpolated */
+            interpolated: boolean;
+            /** Low */
+            low: number | null;
+            /** Notes */
+            notes: string[];
+            /** Reason */
+            reason: string | null;
+            /** Unreliable */
+            unreliable: boolean;
+            /** Values */
+            values: number[] | null;
+        };
+        /** BelowQuery */
+        BelowQuery: {
+            /**
+             * Dates
+             * @default 1
+             */
+            dates: number;
+            /** Expiration */
+            expiration?: string | null;
+            /** High */
+            high: number;
+            /** Low */
+            low: number;
+            /**
+             * Model
+             * @default market_implied
+             * @enum {string}
+             */
+            model: "market_implied" | "tastytrade_replica";
+            /**
+             * Prices
+             * @default 200
+             */
+            prices: number;
+        };
+        /** BelowRecord */
+        BelowRecord: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Columns */
+            columns: components["schemas"]["BelowColumn"][];
+            /** Expiration */
+            expiration: string;
+            /** Model */
+            model: string;
+            /** Prices */
+            prices: number[];
+            /** Spot */
+            spot: number | null;
+            /** Version */
+            version: string;
         };
         /**
          * BodyRecord
@@ -1961,6 +2052,77 @@ export interface operations {
                 };
             };
             /** @description The broker's data is not there. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    ticket_below: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ticket_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BelowQuery"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BelowRecord"];
+                };
+            };
+            /** @description There is no session. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The page is not of this backend. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description There is no such ticket, or it is of another source of data. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The request cannot be read, or is no ticket. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The ticket cannot be valued now, or the broker's data is not there. */
             503: {
                 headers: {
                     [name: string]: unknown;

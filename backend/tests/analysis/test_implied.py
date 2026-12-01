@@ -1,0 +1,591 @@
+"""The market-implied numbers of a ticket, from given marks (WP-1.4, part 2): PRB-01, PRB-04 to
+PRB-06, PRB-13, GEN-06. No backend. The sums themselves are tested in
+tests/pricing/test_implied.py against an independent integration; here it is what reaches a
+ticket: which figures are read, what is marked, what is not shown, and the assignment flag.
+"""
+
+import ast
+import json
+import math
+from dataclasses import replace
+from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
+from typing import Any, get_args
+
+import pytest
+
+from analysis.test_replica import (
+    AT,
+    KEY,
+    LATER,
+    RULES,
+    SPOT,
+    TASTY,
+    TODAY,
+    context,
+    opt,
+    quote,
+    ticket,
+)
+from analysis.test_replica import expiry as bare_expiry
+from s3t.analysis import implied
+from s3t.analysis.chain import DateFacts
+from s3t.analysis.probability import Kind, Probability
+from s3t.analysis.replica import Outcome, with_simulation
+from s3t.analysis.replica_task import Inputs, Simulated
+from s3t.analysis.ticket import (
+    Below,
+    BelowRequest,
+    Context,
+    Evaluation,
+    Expiry,
+    Leg,
+    TicketInvalid,
+    below,
+    check_below,
+    evaluate,
+    snapshot,
+)
+from s3t.pricing import svi
+from s3t.pricing.surface import OK, SPARSE, SSVI, SVI, Slice, Surface
+
+SIGMA = 0.2
+FORWARD = 501.0
+SRC = Path(__file__).resolve().parents[2] / "src" / "s3t"
+
+
+def cdf(x: float) -> float:
+    return 0.5 * (1 + math.erf(x / math.sqrt(2)))
+
+
+def smile(key: str = KEY, *, sigma: float = SIGMA, forward: float = FORWARD, **more: Any) -> Slice:
+    """A flat smile of one expiration, fitted a little while ago: 20 % at every strike between
+    two deviations each way."""
+    day = date.fromisoformat(key.split(":")[1])
+    tau = (day - TODAY).days / 365 + 1e-4  # the fit is some minutes older than the context
+    sd = sigma * math.sqrt(tau)
+    fields: dict[str, Any] = dict(
+        key=key, tau=tau, df=1.0, spot=SPOT, forward=forward, forward_source="parity",
+        forward_model=forward, parity=None, status=OK, model=SVI,
+        x=(sigma**2, 0.0, 0.0, 0.0, 0.1), theta=None, shape=None, atm_iv=sigma, rmse=0.0008,
+        quotes=40, fitted=40, outliers=0, k_min=-2 * sd, k_max=2 * sd,
+        butterfly=svi.Butterfly(True, 0.5, 0.0, 0.1), calendar_ok=None,
+    )  # fmt: skip
+    return Slice(**{**fields, **more})
+
+
+def expiry(key: str = KEY, **more: Any) -> Expiry:
+    """The application's figures of an expiration, with its smile."""
+    facts: dict[str, Any] = dict(forward=FORWARD, df=0.998, smile=smile(key), smile_at=AT)
+    return bare_expiry(key, **{**facts, **more})
+
+
+def market(*quotes: Any, **more: Any) -> Context:
+    facts: dict[str, Any] = {"expiries": {KEY: expiry(), LATER: expiry(LATER)}}
+    return context(*quotes, **{**facts, **more})
+
+
+def numbers(found: Evaluation) -> list[Probability]:
+    mine = [p for p in found.probabilities if p.model == "market_implied"]
+    assert all(p.version == "1" and p.iv_at is None for p in mine)
+    assert all((p.value is None) != (p.reason is None) for p in mine)
+    assert all(p.value is None or math.isfinite(p.value) for p in mine)
+    return mine
+
+
+def value(p: Probability) -> float:
+    assert p.value is not None, p.reason
+    return p.value
+
+
+def by_kind(found: Evaluation) -> dict[str, Probability]:
+    return {p.kind: p for p in numbers(found)[:3]}
+
+
+PUT = ticket(opt(-1, 470.0, "put"), limit=3.5)
+PUT_QUOTE = quote(3.4, 3.6)
+TAIL = 0.05
+
+
+def own(t: Any = PUT, where: Context | None = None, **more: Any) -> Evaluation:
+    where = market(PUT_QUOTE) if where is None else where
+    return evaluate(t, where, TASTY, implied=TAIL, **more)
+
+
+# --- the numbers ----------------------------------------------------------------------------------
+
+
+def test_the_numbers_of_a_short_put_are_the_lognormals_on_a_flat_smile() -> None:
+    """The application's forward, its time to its own settlement instant, the smile's IV."""
+    found = own()
+    x = found.ticket and market(PUT_QUOTE).expiries[KEY]
+    sd = SIGMA * math.sqrt(x.tau)
+
+    def below(price: float) -> float:
+        return cdf(math.log(price / FORWARD) / sd + sd / 2)
+
+    got = by_kind(found)
+    assert list(got) == ["pop", "expected_pl", "cvar"]
+    assert got["pop"].value == pytest.approx(100 * (1 - below(466.5)), abs=1e-9)
+    put = 470.0 * below(470.0) - FORWARD * cdf(math.log(470.0 / FORWARD) / sd - sd / 2)
+    assert got["expected_pl"].value == pytest.approx(100 * (3.5 - put), abs=1e-7)
+    assert got["cvar"].value is not None and -600 < got["cvar"].value < -300  # in the put
+    assert all(p.horizon == x.settles_at and p.at == AT for p in got.values())
+    # The short strike and the breakeven each have the probability below them and of a touch.
+    levels = numbers(found)[3:]
+    assert [(p.kind, p.level, p.level_of) for p in levels] == [
+        ("below", 466.5, "breakeven"),
+        ("touch", 466.5, "breakeven"),
+        ("below", 470.0, "strike"),
+        ("touch", 470.0, "strike"),
+    ]
+    assert levels[0].value == pytest.approx(100 * below(466.5), abs=1e-9)
+    assert levels[2].value == pytest.approx(100 * below(470.0), abs=1e-9)
+    assert value(levels[1]) > value(levels[0])  # touched at some time, or more
+    assert value(levels[3]) > value(levels[2])
+    assert value(got["pop"]) + value(levels[0]) == pytest.approx(100.0, abs=1e-9)
+
+
+def test_every_number_says_what_it_is(GEN06: None = None) -> None:
+    """GEN-06: the model, its version and its assumptions on every number."""
+    found = numbers(own())
+    for p in found:
+        text = " ".join(p.assumptions)
+        assert p.model == "market_implied" and p.assumptions
+        assert "risk-neutral" in text or "no risk premium" in text
+    pop, mean, risk = found[:3]
+    assert any("application's surface" in a and "SVI" in a for a in pop.assumptions)
+    assert any("forward (parity)" in a for a in pop.assumptions)
+    # The expected P/L is no edge, and says so (product definition 6.4, "not shown").
+    assert mean.notes[0] == implied.NO_EDGE and "not an edge" in mean.notes[0]
+    assert "about zero" in mean.notes[0]
+    assert any("worst 5 %" in n for n in risk.notes)
+    touch = next(p for p in found if p.kind == "touch")
+    assert any("constant volatility" in a for a in touch.assumptions)
+    below = next(p for p in found if p.kind == "below")
+    assert "above this price: the rest of 100 %" in below.notes
+
+
+def test_a_ticket_at_the_smiles_own_value_expects_about_nothing() -> None:
+    """What the expected P/L measures: the entry price against the smile's value. Entered at
+    that value it is the interest on the premium, entered a dime better it is ten dollars."""
+    x = market(PUT_QUOTE).expiries[KEY]
+    sd = SIGMA * math.sqrt(x.tau)
+    undiscounted = 470.0 * cdf(math.log(470.0 / FORWARD) / sd + sd / 2) - FORWARD * cdf(
+        math.log(470.0 / FORWARD) / sd - sd / 2
+    )
+    fair = undiscounted * x.df
+    at_value = value(by_kind(own(ticket(opt(-1, 470.0, "put"), limit=fair)))["expected_pl"])
+    assert at_value == pytest.approx(-100 * undiscounted * (1 - x.df), abs=1e-6)
+    assert abs(at_value) < 0.2  # cents on a premium of dollars
+    dime = ticket(opt(-1, 470.0, "put"), limit=fair + 0.10)
+    better = value(by_kind(own(dime))["expected_pl"])
+    assert better - at_value == pytest.approx(10.0, abs=1e-9)
+
+
+# --- the two models apart -------------------------------------------------------------------------
+
+
+def test_the_market_implied_model_reads_none_of_the_brokers_figures() -> None:
+    """Whatever the broker's IV of the leg, of the expiration, its IV index, the time of its
+    figures and the platform's rate are: no market-implied number moves."""
+    plain = numbers(own())
+    other = market(
+        quote(3.4, 3.6, broker=0.61),
+        expiries={KEY: expiry(broker_iv=0.44), LATER: expiry(LATER)},
+        iv_index=0.9,
+        iv_at=AT - timedelta(days=3),
+        session_open=AT - timedelta(minutes=5),
+    )
+    assert numbers(own(where=other)) == plain
+    assert numbers(own(where=other, replica=replace(RULES, rate=0.2))) == plain
+    # And each of the application's own figures does move them.
+    changes: tuple[dict[str, Any], ...] = (
+        {"forward": 495.0},
+        {"tau": 0.08},
+        {"smile": smile(sigma=0.3)},
+    )
+    for change in changes:
+        moved = own(where=market(PUT_QUOTE, expiries={KEY: expiry(**change)}))
+        assert by_kind(moved)["pop"].value != by_kind(own())["pop"].value, change
+
+
+def test_the_platform_mode_does_not_read_the_smile() -> None:
+    """The other direction (part 1's test, with what part 2 added to the context)."""
+    plain = evaluate(PUT, market(PUT_QUOTE), TASTY, replica=RULES).probabilities
+    other = market(PUT_QUOTE, expiries={KEY: expiry(smile=smile(sigma=0.6), forward=432.1)})
+    assert evaluate(PUT, other, TASTY, replica=RULES).probabilities == plain
+    assert evaluate(PUT, context(PUT_QUOTE), TASTY, replica=RULES).probabilities != ()
+
+
+def test_the_two_models_come_in_their_order_and_the_simulation_leaves_this_one() -> None:
+    both = evaluate(PUT, market(PUT_QUOTE), TASTY, replica=RULES, implied=TAIL)
+    models = [p.model for p in both.probabilities]
+    assert models == ["market_implied"] * 7 + ["tastytrade_replica"] * 3  # this one first
+    assert evaluate(PUT, market(PUT_QUOTE), TASTY).probabilities == ()
+    inputs = Inputs(((-1.0, 470.0, "P", 0.26),), 3.5, 3.5, SPOT, 0.22, 0.21, AT, TODAY, 1, 100.0)
+    run = Outcome(1, inputs, None, False, (), Simulated(71.0, -900.0, 3.4, 4000, 0.1, 0.1))
+    merged = with_simulation(both.probabilities, run, 1, RULES, both.payoff)
+    assert all(a is b for a, b in zip(merged[:7], both.probabilities[:7], strict=True))
+    assert [p.value for p in merged[8:]] == [71.0, -900.0]
+
+
+def test_neither_module_of_this_model_knows_the_replica() -> None:
+    """PRC-12: the platform mode's conventions are used by nothing else."""
+    for path in (SRC / "analysis" / "implied.py", SRC / "pricing" / "implied.py"):
+        tree = ast.parse(path.read_text())
+        names = {n.module or "" for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)}
+        names |= {a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
+        assert not any("replica" in name for name in names), path.name
+        assert "broker_iv" not in path.read_text() and "iv_index" not in path.read_text()
+
+
+def test_no_kind_exists_for_what_is_not_shown() -> None:
+    """PRB-13; product definition 6.4: no percentage of early assignment, no Kelly fraction, no
+    edge, no theta-to-tail score. A number that is not a kind cannot be sent."""
+    assert set(get_args(Kind.__value__)) == {"pop", "p50", "cvar", "expected_pl", "below", "touch"}
+
+
+# --- what is not shown, and what is marked (PRB-13) -----------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("change", "words"),
+    [
+        ({"smile": None}, "no smile of SPY:2026-12-15 yet"),
+        ({"settled": True}, "has settled"),
+        ({"forward": math.nan}, "no forward"),
+        ({"tau": math.nan}, "no forward or no time"),
+    ],
+)
+def test_without_a_distribution_nothing_is_shown_and_the_reason_is_said(change, words) -> None:
+    found = numbers(own(where=market(PUT_QUOTE, expiries={KEY: expiry(**change)})))
+    assert [p.kind for p in found] == ["pop", "expected_pl", "cvar"]
+    for p in found:
+        assert p.value is None and p.reason is not None
+        assert not p.estimated and not p.unreliable and p.notes == ()
+    if not change.get("settled") and "tau" not in change:
+        assert all(words in (p.reason or "") for p in found)
+
+
+def test_a_ticket_of_stock_alone_has_no_expiration_to_take_a_distribution_from() -> None:
+    stock = ticket(Leg(100))
+    found = numbers(own(stock, market(None)))
+    assert all(p.value is None for p in found)
+    assert all("no option leg" in (p.reason or "") for p in found)
+
+
+@pytest.mark.parametrize(
+    ("change", "words"),
+    [
+        ({"loose": True, "rmse": 0.012}, "misses its quotes by 1.2 volatility points"),
+        ({"model": SSVI, "status": SPARSE, "x": None, "theta": 0.0016, "shape": (-0.5, 1.0, 0.3)},
+         "the surface's shape and not a fit of its own"),
+        ({"butterfly": svi.Butterfly(False, -0.004, 0.2, 0.1)}, "fails its butterfly check"),
+    ],
+)  # fmt: skip
+def test_a_weak_smile_marks_every_number_as_unreliable(change, words) -> None:
+    where = market(PUT_QUOTE, expiries={KEY: expiry(smile=smile(**change))})
+    found = numbers(own(where=where))
+    assert len(found) == 7
+    for p in found:
+        assert p.value is not None and p.unreliable
+        assert any(words in n for n in p.notes), (p.kind, p.notes)
+    assert not any(p.unreliable for p in numbers(own()) if p.kind != "cvar")
+
+
+def test_a_level_beyond_the_fitted_strikes_is_marked_and_says_how_much_lies_there() -> None:
+    """The fit saw two deviations each way: about 2 % of the probability lies beyond each end.
+    A strike out there is read from the extrapolated smile."""
+    far = ticket(opt(-1, 440.0, "put"), limit=0.4)
+    found = numbers(own(far, market(quote(0.35, 0.45))))
+    strike = next(p for p in found if p.kind == "below" and p.level_of == "strike")
+    assert strike.estimated and not strike.unreliable
+    assert any("440 lies below the fitted strikes" in n and "2.4 %" in n for n in strike.notes)
+    # The breakeven lies out there too, so POP says so; the strike of the first test does not.
+    assert found[0].estimated and any("below the fitted strikes" in n for n in found[0].notes)
+    near = numbers(own())
+    assert not any(p.estimated for p in near if p.kind in ("pop", "below", "touch"))
+
+
+def test_cvar_says_how_much_of_its_tail_rests_on_the_extrapolated_smile() -> None:
+    """A short put's worst 5 % reach below the fitted strikes, where the loss still grows: the
+    number hangs on the smile out there. A spread that is flat there hangs only on how much
+    probability lies there, which the smile at the last fitted strike says."""
+    naked = by_kind(own())["cvar"]
+    assert naked.unreliable and any(
+        "of the tail lies beyond the fitted strikes" in n for n in naked.notes
+    )
+    assert any(n.startswith("47.4 % of the tail") for n in naked.notes)  # 2.4 % of the 5 %
+    mean = by_kind(own())["expected_pl"]
+    assert mean.estimated and not mean.unreliable
+    assert any("where the P/L still changes" in n for n in mean.notes)
+
+    spread = ticket(opt(-1, 480.0, "put"), opt(1, 475.0, "put"), limit=1.2)
+    found = by_kind(own(spread, market(quote(3.4, 3.6), quote(2.2, 2.4))))
+    assert not found["cvar"].unreliable and not found["expected_pl"].estimated
+    assert found["cvar"].value == pytest.approx(-380.0, abs=1e-9)  # the maximum loss
+    assert any("all the same result" in n for n in found["cvar"].notes)
+    assert not any("all the same result" in n for n in naked.notes)
+
+
+def test_a_leg_valued_by_the_model_marks_the_numbers_as_estimated() -> None:
+    no_bid = quote(0.0, 0.05, own=math.nan)
+    no_bid = replace(no_bid, iv=math.nan, iv_source="none", smile_iv=0.2)
+    spread = ticket(opt(-1, 470.0, "put"), opt(1, 430.0, "put"), limit=3.4)
+    found = own(spread, market(PUT_QUOTE, no_bid))
+    assert found.estimated
+    assert all(p.estimated for p in numbers(found))
+    assert all(any("valued by the pricing model" in n for n in p.notes) for p in numbers(found))
+
+
+def test_legs_of_a_later_expiration_are_a_models_value_and_never_the_brokers() -> None:
+    calendar = ticket(opt(-1, 500.0, "call"), opt(1, 500.0, "call", LATER), limit=-6.0)
+    found = numbers(own(calendar, market(quote(5.0, 5.2, own=0.2), quote(11.0, 11.4, own=0.21))))
+    assert found[0].value is not None and all(p.estimated for p in found if p.value is not None)
+    assert any("later expiration" in n for n in found[0].notes)
+    # The short strike of the first expiration and the long one's own are read at their own
+    # expirations; the breakevens at the first.
+    assert {p.horizon for p in found} == {market().expiries[KEY].settles_at}
+    # Where the later leg has only the broker's IV, its value at the first expiration would mix
+    # the two models' inputs: nothing is shown.
+    later = replace(quote(11.0, 11.4, own=0.24), iv_source="broker")
+    found = numbers(own(calendar, market(quote(5.0, 5.2, own=0.2), later)))
+    assert all(p.value is None and "the broker's IV" in (p.reason or "") for p in found)
+
+
+def test_the_distribution_is_read_at_the_time_and_the_forward_of_now() -> None:
+    """The fit is older than the context. The same smile in moneyness, a shorter time and a
+    moved forward: the numbers are those of now, not of the fit."""
+    older = smile(forward=FORWARD - 3.0)
+    older = replace(older, tau=older.tau + 0.01)
+    found = by_kind(own(where=market(PUT_QUOTE, expiries={KEY: expiry(smile=older)})))
+    fresh = by_kind(own())
+    assert found["pop"].value == pytest.approx(fresh["pop"].value, abs=1e-9)
+    assert found["expected_pl"].value == pytest.approx(fresh["expected_pl"].value, abs=1e-6)
+
+
+# --- the platform's figures of an earlier session -------------------------------------------------
+
+
+def test_a_platform_number_on_figures_from_before_todays_open_is_marked() -> None:
+    """Part 1's open proposal: for the first minutes of a session the broker has not renewed
+    its IV figures, and the platform mode rests on those of the session before."""
+    opened = AT - timedelta(minutes=10)
+    stale = AT - timedelta(hours=20)
+    old = context(PUT_QUOTE, iv_at=stale, session_open=opened)
+    pop = evaluate(PUT, old, TASTY, replica=RULES).probabilities[0]
+    assert pop.value is not None and pop.unreliable
+    assert any("of an earlier session" in n and "New York" in n for n in pop.notes)
+    # Renewed since the open, or outside a session: no mark.
+    for facts in ({"iv_at": AT - timedelta(minutes=3), "session_open": opened},
+                  {"iv_at": stale, "session_open": None}):  # fmt: skip
+        pop = evaluate(PUT, context(PUT_QUOTE, **facts), TASTY, replica=RULES).probabilities[0]
+        assert pop.value is not None and not pop.unreliable
+    # A run of the simulation carries the session it was made in.
+    both = evaluate(PUT, old, TASTY, replica=RULES).probabilities
+    inputs = Inputs(((-1.0, 470.0, "P", 0.26),), 3.5, 3.5, SPOT, 0.22, 0.21, AT, TODAY, 1, 100.0)
+    result = Simulated(71.0, -900.0, 3.4, 4000, 0.1, 0.1)
+    marked = with_simulation(
+        both, Outcome(1, inputs, stale, False, (), result, opened), 1, RULES, None
+    )
+    assert all(p.unreliable and any("earlier session" in n for n in p.notes) for p in marked[1:])
+    plain = with_simulation(both, Outcome(1, inputs, stale, False, (), result), 1, RULES, None)
+    assert not any("earlier session" in n for p in plain[1:] for n in p.notes)
+
+
+# --- the assignment flag (PRB-06) -----------------------------------------------------------------
+
+
+def flags(t: Any, where: Context) -> list[Any]:
+    return list(evaluate(t, where, TASTY).assignments)
+
+
+def test_a_short_put_in_the_money_against_the_interest_on_its_strike() -> None:
+    """K (1 - DF) is what a holder gains by exercising now: 520 x 0.002 = 1.04 a share."""
+    put = ticket(opt(-2, 520.0, "put"))
+    for mid, state in ((20.5, "high"), (21.5, "watch"), (22.5, "low")):  # 0.5, 1.5, 2.5 over 20
+        (flag,) = flags(put, market(quote(mid - 0.1, mid + 0.1)))
+        assert (flag.state, flag.contracts, flag.right, flag.strike) == (state, 2, "put", 520.0)
+        assert flag.dollars == pytest.approx(520.0 * 0.002 * 200) and flag.reason is None
+        assert flag.extrinsic == pytest.approx((mid - 20.0) * 200) and flag.ex_date is None
+        assert not flag.estimated and "interest of 1.04 a share" in flag.notes[0]
+
+
+def test_a_short_call_in_the_money_against_the_next_dividend() -> None:
+    ex = TODAY + timedelta(days=6)
+    paying = {KEY: expiry(ex_dividends=((ex, 1.80, True), (ex + timedelta(days=91), 1.80, True)))}
+    call = ticket(opt(-1, 480.0, "call"))
+    for mid, state in ((21.0, "high"), (23.0, "watch"), (24.0, "low")):  # 1, 3, 4 over 20
+        (flag,) = flags(call, market(quote(mid - 0.1, mid + 0.1), expiries=paying))
+        assert (flag.state, flag.ex_date) == (state, ex)
+        assert flag.dollars == pytest.approx(180.0) and flag.estimated  # a projected dividend
+        assert any("projected" in n for n in flag.notes)
+    # Without a dividend before the expiration a call is not exercised early.
+    (flag,) = flags(call, market(quote(20.9, 21.1)))
+    assert flag.state == "low" and flag.dollars is None
+    assert "no ex-dividend date before the expiration" in flag.notes
+
+
+def test_what_has_no_flag_and_what_cannot_be_said() -> None:
+    # Out of the money: low, whatever the time value. No percentage anywhere.
+    (flag,) = flags(PUT, market(PUT_QUOTE))
+    assert flag.state == "low" and flag.notes == ("out of the money",)
+    assert not any("percent" in f or "prob" in f for f in vars(flag))
+    # A long option, stock and a European option have none.
+    assert flags(ticket(opt(1, 520.0, "put")), market(quote(20.4, 20.6))) == []
+    assert flags(ticket(Leg(100)), market(None)) == []
+    european = {KEY: expiry(american=False)}
+    assert flags(ticket(opt(-1, 520.0, "put")), market(quote(20.4, 20.6), expiries=european)) == []
+    # Held and new legs of one contract count together: one short on balance.
+    both = ticket(opt(-3, 520.0, "put", held=True, cost=18.0), opt(2, 520.0, "put"))
+    (flag,) = flags(both, market(quote(20.4, 20.6), quote(20.4, 20.6)))
+    assert flag.contracts == 1
+    # A contract without a price says so and has no state.
+    (flag,) = flags(ticket(opt(-1, 520.0, "put")), market(None))
+    assert flag.state is None and flag.reason == "the contract has no price"
+    assert flag.dollars is None and flag.extrinsic is None
+
+
+# --- the snapshot ---------------------------------------------------------------------------------
+
+
+def test_a_saved_ticket_keeps_the_new_numbers_under_the_same_format() -> None:
+    where = market(quote(20.4, 20.6))
+    found = evaluate(ticket(opt(-1, 520.0, "put")), where, TASTY, replica=RULES, implied=TAIL)
+    kept = json.loads(json.dumps(snapshot(found, where), allow_nan=False))
+    assert kept["v"] == 1
+    mine = [p for p in kept["probabilities"] if p["model"] == "market_implied"]
+    assert [p["kind"] for p in mine[:3]] == ["pop", "expected_pl", "cvar"]
+    level = next(p for p in mine if p["kind"] == "touch" and p["level_of"] == "strike")
+    assert level["level"] == 520.0 and level["level_of"] == "strike" and level["horizon_us"] > 0
+    assert kept["probabilities"][-1]["level"] is None
+    (flag,) = kept["assignments"]
+    assert flag["state"] == "high" and flag["right"] == "put" and flag["ex_date"] is None
+
+
+# --- the probability below a price, at an expiration and before it (PRB-15) -----------------------
+
+
+def facts(when: datetime, *, earnings: date | None = None, later: Slice | None = None) -> DateFacts:
+    """A date between now and the expirations KEY and LATER, on a surface of their two smiles."""
+    first, second = smile(KEY), later or smile(LATER, sigma=0.24)
+    tau = (when - AT).total_seconds() / 86400 / 365
+    return DateFacts(when, tau, tau + 1e-4, FORWARD, Surface((first, second), None), AT, earnings)
+
+
+def ask(t: Any = PUT, where: Context | None = None, **request: Any) -> Below:
+    where = market(PUT_QUOTE) if where is None else where
+    asked = BelowRequest(**{"low": 460.0, "high": 480.0, "prices": 3, **request})
+    return below(t, where, asked, lambda when: facts(when), RULES)
+
+
+def test_below_a_price_at_the_expiration_is_the_tickets_own_number() -> None:
+    found = ask()
+    assert (found.model, found.version, found.expiration) == ("market_implied", "1", KEY)
+    assert found.prices == [460.0, 470.0, 480.0] and len(found.columns) == 1
+    (last,) = found.columns
+    own_number = next(p for p in numbers(own()) if p.kind == "below" and p.level == 470.0)
+    assert last.values is not None and last.values[1] == pytest.approx(value(own_number), abs=1e-12)
+    assert last.at == market().expiries[KEY].settles_at and not last.interpolated
+    assert last.low == pytest.approx(FORWARD * math.exp(smile().k_min))
+    assert not last.unreliable and any("SVI" in a for a in last.assumptions)
+    assert list(last.values) == sorted(last.values) and 0 < last.values[0] < last.values[2] < 100
+
+
+def test_below_a_price_at_earlier_dates_is_read_from_the_surface_between_its_smiles() -> None:
+    found = ask(dates=4)
+    now, early, late, last = found.columns
+    # Now the price is known: every price above it has all of the probability below it.
+    assert now.at == AT and now.values == (0.0, 0.0, 0.0)  # the spot is 500
+    assert early.interpolated and late.interpolated and not last.interpolated
+    assert AT < early.at < late.at < last.at
+    # Before the first expiration its IV is kept at each moneyness: a flat 20 % here, so the
+    # lognormal of the time that is left.
+    for c in (early, late):
+        tau = (c.at - AT).total_seconds() / 86400 / 365
+        sd = SIGMA * math.sqrt(tau)
+        want = [100 * cdf(math.log(x / FORWARD) / sd + sd / 2) for x in found.prices]
+        assert c.values == pytest.approx(want, abs=1e-6) and not c.unreliable
+        assert any("before the first expiration" in a for a in c.assumptions)
+    # The nearer the date, the less lies below a price under the forward.
+    assert early.values is not None and late.values is not None and last.values is not None
+    assert early.values[0] < late.values[0] < last.values[0]
+
+
+def test_a_date_between_two_expirations_and_what_marks_it() -> None:
+    """Total variance linear in time between the two smiles. An earnings report between them,
+    and smiles that cross where both were fitted, make the date unreliable."""
+    settles = market().expiries[KEY].settles_at
+    assert settles is not None
+    between = settles + timedelta(days=10)
+    prices = [470.0, 500.0, 530.0]
+    plain = implied.date_column(between, prices, facts(between))
+    assert plain.values is not None and plain.interpolated and not plain.unreliable
+    assert any(f"between the smiles of {KEY} and {LATER}" in a for a in plain.assumptions)
+    a, b = smile(KEY), smile(LATER, sigma=0.24)
+    f = facts(between)
+    share = (f.tau_fit - a.tau) / (b.tau - a.tau)
+    w = ((1 - share) * SIGMA**2 * a.tau + share * 0.24**2 * b.tau) * f.tau / f.tau_fit
+    want = [100 * cdf(math.log(x / FORWARD) / math.sqrt(w) + math.sqrt(w) / 2) for x in prices]
+    assert plain.values == pytest.approx(want, abs=1e-9)
+
+    report = implied.date_column(between, prices, facts(between, earnings=date(2026, 12, 22)))
+    assert report.values == plain.values and report.unreliable
+    assert any("an earnings report on 2026-12-22" in n for n in report.notes)
+    # A later smile with less total variance than the earlier one: they cross.
+    low = facts(between, later=smile(LATER, sigma=0.08))
+    crossed = implied.date_column(between, prices, low)
+    assert crossed.unreliable and any("cross inside the fitted strikes" in n for n in crossed.notes)
+    # Behind the last expiration, and without a surface, there is nothing.
+    late = implied.date_column(between, prices, facts(between + timedelta(days=400)))
+    assert late.values is None and "behind the last fitted expiration" in (late.reason or "")
+    assert implied.date_column(between, prices, None).values is None
+
+
+def test_the_platform_model_answers_at_the_expiration_only_from_its_own_pop() -> None:
+    """PRB-15, "from the selected model". No rule is derived: the replica's POP of one long put
+    a cent above the price is the probability of a price below it. Pinned here against the
+    lognormal written out: the broker's IV of the expiration, the replica's rate, the wall
+    clock to 16:00 New York."""
+    found = ask(model="tastytrade_replica", dates=3)
+    assert (found.model, found.version) == ("tastytrade_replica", "0.1")
+    *earlier, last = found.columns
+    assert all(
+        c.values is None and "no rule for a date before" in (c.reason or "") for c in earlier
+    )
+    close = datetime(2026, 12, 15, 21, 0, tzinfo=UTC)  # 16:00 New York
+    t = (close - AT).total_seconds() / 86400 / 365
+    sd = 0.22 * math.sqrt(t)  # the broker's IV of the expiration in these tests
+    mu = math.log(SPOT) + (RULES.rate - 0.22**2 / 2) * t
+    want = [100 * cdf((math.log(x) - mu) / sd) for x in found.prices]
+    assert last.values == pytest.approx(want, abs=1e-6)
+    assert last.low is None and last.high is None and not last.interpolated
+    assert any("not a figure the platform was seen to show" in a for a in last.assumptions)
+    # It reads the broker's figures and none of the application's.
+    other = market(PUT_QUOTE, expiries={KEY: expiry(smile=smile(sigma=0.5), forward=432.0)})
+    assert ask(where=other, model="tastytrade_replica").columns[-1].values == last.values
+    moved = market(PUT_QUOTE, expiries={KEY: expiry(broker_iv=0.3)})
+    assert ask(where=moved, model="tastytrade_replica").columns[-1].values != last.values
+    # Figures from before today's open mark it, as they mark the platform's POP.
+    old = market(PUT_QUOTE, iv_at=AT - timedelta(hours=20), session_open=AT - timedelta(minutes=9))
+    assert ask(where=old, model="tastytrade_replica").columns[-1].unreliable
+    none = market(PUT_QUOTE, expiries={KEY: expiry(broker_iv=math.nan)})
+    assert ask(where=none, model="tastytrade_replica").columns[-1].values is None
+
+
+def test_what_a_question_below_a_price_may_ask() -> None:
+    with pytest.raises(TicketInvalid, match="no expiration of this ticket"):
+        ask(expiration=LATER)
+    with pytest.raises(TicketInvalid, match="no option leg"):
+        ask(ticket(Leg(100)), market(None))
+    for bad in ({"low": 0.0}, {"high": 400.0}, {"prices": 1}, {"dates": 0}, {"model": "other"}):
+        asked = BelowRequest(**{"low": 460.0, "high": 480.0, **bad})
+        with pytest.raises(TicketInvalid):
+            check_below(asked, 400, 100)
+    check_below(BelowRequest(460.0, 480.0), 400, 100)
+    # A ticket of two expirations is asked at the first one unless the other is named.
+    calendar = ticket(opt(-1, 500.0, "call"), opt(1, 500.0, "call", LATER), limit=-6.0)
+    where = market(quote(5.0, 5.2, own=0.2), quote(11.0, 11.4, own=0.21))
+    assert ask(calendar, where).expiration == KEY
+    assert ask(calendar, where, expiration=LATER).expiration == LATER

@@ -7,7 +7,7 @@ since 1970 in UTC as a double. What is unlimited is a flag and no number (PRC-08
 import math
 from datetime import datetime
 
-from s3t.analysis.probability import Probability
+from s3t.analysis.probability import Assignment, Probability
 from s3t.analysis.ticket import BROKER, OWN, SURFACE, SURFACE_LOOSE, Evaluation, LegMark
 from s3t.analysis.tickets import Selection
 from s3t.api.rows import micros
@@ -81,6 +81,18 @@ _KIND = {
     "pop": wire.PROBABILITY_KIND_POP,
     "p50": wire.PROBABILITY_KIND_P50,
     "cvar": wire.PROBABILITY_KIND_CVAR,
+    "expected_pl": wire.PROBABILITY_KIND_EXPECTED_PL,
+    "below": wire.PROBABILITY_KIND_BELOW,
+    "touch": wire.PROBABILITY_KIND_TOUCH,
+}
+_LEVEL: dict[str | None, wire.ProbabilityLevel] = {
+    "strike": wire.PROBABILITY_LEVEL_STRIKE,
+    "breakeven": wire.PROBABILITY_LEVEL_BREAKEVEN,
+}
+_STATE: dict[str | None, wire.AssignmentState] = {
+    "low": wire.ASSIGNMENT_STATE_LOW,
+    "watch": wire.ASSIGNMENT_STATE_WATCH,
+    "high": wire.ASSIGNMENT_STATE_HIGH,
 }
 
 
@@ -100,6 +112,27 @@ def probability_message(number: Probability) -> wire.Probability:
         assumption=number.assumptions,
         paths=number.paths,
         seed=number.seed,
+        level=number.level,
+        level_of=_LEVEL.get(number.level_of, wire.PROBABILITY_LEVEL_UNSPECIFIED),
+        horizon_us=_instant(number.horizon),
+    )
+
+
+def assignment_message(flag: Assignment) -> wire.Assignment:
+    """The early-assignment flag of one short option (PRB-06)."""
+    return wire.Assignment(
+        symbol=flag.symbol or "",
+        expiration=flag.expiration,
+        strike=flag.strike,
+        right=_RIGHTS.get(flag.right, wire.TICKET_RIGHT_UNSPECIFIED),
+        contracts=flag.contracts,
+        state=_STATE.get(flag.state, wire.ASSIGNMENT_STATE_UNSPECIFIED),
+        reason=flag.reason or "",
+        dollars=flag.dollars,
+        extrinsic=flag.extrinsic,
+        ex_date="" if flag.ex_date is None else flag.ex_date.isoformat(),
+        estimated=flag.estimated,
+        note=flag.notes,
     )
 
 
@@ -158,6 +191,7 @@ def ticket_message(found: Evaluation) -> wire.Ticket:
         note=found.notes,
         estimated=found.estimated,
         probability=[probability_message(number) for number in found.probabilities],
+        assignment=[assignment_message(flag) for flag in found.assignments],
     )
 
 

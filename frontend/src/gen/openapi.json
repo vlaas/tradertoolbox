@@ -20,6 +20,203 @@
         "title": "ApiError",
         "type": "object"
       },
+      "BelowColumn": {
+        "properties": {
+          "assumptions": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Assumptions",
+            "type": "array"
+          },
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "high": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "High"
+          },
+          "interpolated": {
+            "title": "Interpolated",
+            "type": "boolean"
+          },
+          "low": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Low"
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Notes",
+            "type": "array"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "unreliable": {
+            "title": "Unreliable",
+            "type": "boolean"
+          },
+          "values": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Values"
+          }
+        },
+        "required": [
+          "at",
+          "values",
+          "reason",
+          "interpolated",
+          "low",
+          "high",
+          "unreliable",
+          "notes",
+          "assumptions"
+        ],
+        "title": "BelowColumn",
+        "type": "object"
+      },
+      "BelowQuery": {
+        "additionalProperties": false,
+        "properties": {
+          "dates": {
+            "default": 1,
+            "title": "Dates",
+            "type": "integer"
+          },
+          "expiration": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expiration"
+          },
+          "high": {
+            "title": "High",
+            "type": "number"
+          },
+          "low": {
+            "title": "Low",
+            "type": "number"
+          },
+          "model": {
+            "default": "market_implied",
+            "enum": [
+              "market_implied",
+              "tastytrade_replica"
+            ],
+            "title": "Model",
+            "type": "string"
+          },
+          "prices": {
+            "default": 200,
+            "title": "Prices",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "low",
+          "high"
+        ],
+        "title": "BelowQuery",
+        "type": "object"
+      },
+      "BelowRecord": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "columns": {
+            "items": {
+              "$ref": "#/components/schemas/BelowColumn"
+            },
+            "title": "Columns",
+            "type": "array"
+          },
+          "expiration": {
+            "title": "Expiration",
+            "type": "string"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "prices": {
+            "items": {
+              "type": "number"
+            },
+            "title": "Prices",
+            "type": "array"
+          },
+          "spot": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Spot"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "model",
+          "version",
+          "at",
+          "spot",
+          "expiration",
+          "prices",
+          "columns"
+        ],
+        "title": "BelowRecord",
+        "type": "object"
+      },
       "BodyRecord": {
         "additionalProperties": false,
         "description": "What a ticket is, apart from its id.",
@@ -3071,6 +3268,96 @@
           }
         },
         "summary": "Replace"
+      }
+    },
+    "/api/tickets/{ticket_id}/below": {
+      "post": {
+        "description": "The probability that the underlying is below each of some prices, at an expiration of\nthe ticket and at dates before it, from the model named (PRB-15). An earlier date is the\nmarket-implied model's alone. It changes nothing: it is a POST for its body.",
+        "operationId": "ticket_below",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ticket_id",
+            "required": true,
+            "schema": {
+              "title": "Ticket Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BelowQuery"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BelowRecord"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "There is no session."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "The page is not of this backend."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "There is no such ticket, or it is of another source of data."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "The request cannot be read, or is no ticket."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "The ticket cannot be valued now, or the broker's data is not there."
+          }
+        },
+        "summary": "Below"
       }
     },
     "/api/tickets/{ticket_id}/grid": {

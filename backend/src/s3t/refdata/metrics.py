@@ -11,17 +11,33 @@ read of the day, so that everything built on the dividends has one view of the d
 **The latest record** (:meth:`Metrics.latest`, 2026-11-29, WP-1.4). The broker's IV of an
 expiration and its IV index move through the day, and the platform's numbers are computed from
 them, so a record of the morning is not good enough for them (the review of 2026-11-28).
-Tastytrade renews the figures about every 30 minutes in the regular session and not outside it
+Tastytrade renews the figures every 30 minutes in the regular session and not outside it
 (40 stamps in the 173 documents that ``tt`` holds, at minutes 16 to 28 and 46 to 57, all between
-11:00 and 16:00 New York; counted 2026-11-29, not measured live). The rule, with its settings in
-``[metrics]``:
+11:00 and 16:00 New York; counted 2026-11-29). Seen live on 2026-11-30, for two symbols on one
+day: each symbol keeps its own minute, also across a weekend, and a new document was served 85
+seconds to under 4 minutes after its stamp.
 
-- a record is due again at the stamp of its IV figures plus the period plus a slack, and never
-  sooner than the recheck time after it was read (so that old figures, read at night, are not
-  asked for again in the same moment);
-- a read that brings the same figures doubles the wait, from the recheck time up to the period;
+The rule, with its settings in ``[metrics]`` (the slots: decided 2026-12-01, owner):
+
+- **a slot** of a symbol is the stamp of its IV figures plus a whole number of periods. New
+  figures are due again at their next slot plus a slack, and never sooner than the recheck time
+  after they were read (so that old figures, read at night, are not asked for again in the same
+  moment);
+- a read that brings the same figures doubles the wait, from the recheck time up to the period,
+  and no wait goes past the next slot plus the slack. So figures that are not renewed are read
+  once a period, on the symbol's slot, and a backend that ran through the night asks at the
+  first slot of the day. Until 2026-12-01 the wait alone counted: the reads of a night fell
+  anywhere in the period, and the first renewal of a day was found up to a period late;
+- **the short waits start again after a slot's read that brought the same figures, while the
+  market is open.** One read at the slot plus 2 minutes can miss a document that is served up
+  to 4 minutes after its stamp, and the next slot is a whole period away. While the market is
+  closed nothing starts again: through a night there is one read a period;
 - a record without a stamp is due every period;
 - a read that fails keeps the record held and is tried again after the recheck time.
+
+What it costs in the session: one read a period where the new document is served within the
+slack, two where it comes later, and three in a period without a renewal (at the slot plus the
+slack, then 5 and 15 minutes later).
 
 The first read of the day is the day's record too: one call. Nothing here reads by itself: the
 one who keeps a record asks :meth:`Metrics.current` and then :meth:`Metrics.latest` (the chain
@@ -30,7 +46,7 @@ service does, for an underlying with an open view).
 
 import asyncio
 import logging
-from collections.abc import Coroutine
+from collections.abc import Callable, Coroutine
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from typing import Any
@@ -72,8 +88,12 @@ class Metrics:
         iv_period: float = IV_PERIOD_S,
         iv_slack: float = IV_SLACK_S,
         iv_recheck: float = IV_RECHECK_S,
+        market_open: Callable[[datetime], bool] | None = None,
     ) -> None:
+        """``market_open``: whether the broker renews its figures at an instant, which is the
+        regular session. Without it the market counts as closed."""
         self._broker = broker
+        self._market_open = market_open or _closed
         self._period = timedelta(seconds=iv_period)
         self._slack = timedelta(seconds=iv_slack)
         self._recheck = timedelta(seconds=min(iv_recheck, iv_period))
@@ -83,6 +103,9 @@ class Metrics:
         """From when on a latest record is read again: the time of the data."""
         self._wait: dict[str, timedelta] = {}
         """How long the next read waits if it brings the same figures again."""
+        self._slot: dict[str, datetime] = {}
+        """When the next slot was due, as the last read saw it. A read from then on is that
+        slot's read."""
         self._day: date | None = None
         self._reads_again = self._renewed = self._failed = 0
         self._last_renewed_at: datetime | None = None
@@ -107,6 +130,7 @@ class Metrics:
             self._latest.clear()
             self._due.clear()
             self._wait.clear()
+            self._slot.clear()
 
     async def of(self, symbol: str) -> MarketMetrics | None:
         """The metrics of a symbol as first read on this New York day; None when the broker has
@@ -150,19 +174,28 @@ class Metrics:
         return due is not None and self._broker.data_time() >= due
 
     def _set_due(self, symbol: str, record: MarketMetrics | None, *, new: bool) -> None:
-        """When the record is read again. ``new``: the read brought figures not seen before."""
+        """When the record is read again. ``new``: the read brought figures not seen before.
+        The same figures again wait at most until the next slot of their stamp."""
         at = self._broker.data_time()
         stamp = None if record is None else record.iv_updated_at
         if stamp is None:
             self._due[symbol] = at + self._period
             return
+        # The next slot with its slack: the first one after now.
+        periods = max((at - stamp - self._slack) // self._period + 1, 1)
+        slot = stamp + periods * self._period + self._slack
         if new:
             self._wait[symbol] = self._recheck
             self._due[symbol] = max(stamp + self._period + self._slack, at + self._recheck)
-            return
-        wait = self._wait.get(symbol, self._recheck)
-        self._due[symbol] = at + wait
-        self._wait[symbol] = min(2 * wait, self._period)
+        else:
+            wait = self._wait.get(symbol, self._recheck)
+            if at >= self._slot.get(symbol, slot) and self._market_open(at):
+                # A slot's read, and the figures are still the old ones: the new document may
+                # be served some minutes after its stamp, so the short waits start again.
+                wait = self._recheck
+            self._due[symbol] = min(at + wait, slot)
+            self._wait[symbol] = min(2 * wait, self._period)
+        self._slot[symbol] = slot
 
     async def _first(self, symbol: str) -> MarketMetrics | None:
         record = await self.of(symbol)  # the day's read, shared
@@ -195,6 +228,10 @@ class Metrics:
             if metrics.symbol == symbol:
                 return metrics
         return None
+
+
+def _closed(instant: datetime) -> bool:
+    return False
 
 
 def _read_done(pending: _Reading) -> bool:

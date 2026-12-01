@@ -198,9 +198,25 @@ def pnl_grid(
     return adjust + np.sum(size * (worth - entry[:, None, None]), axis=0)
 
 
-def payoff(legs: Legs, carry: Carry, adjust: float = 0.0, *, reach: float = REACH) -> Payoff:
-    """The payoff at the first expiry: breakevens, maximum profit and loss, the unlimited flags
-    (PRC-08). ``adjust`` as in :func:`pnl_grid`."""
+class Line(NamedTuple):
+    """The P/L at the horizon as a broken line through points, for whoever sums over it
+    (``s3t.pricing.implied``). With one expiration the line is the payoff itself; with later
+    legs it runs through the points of the scan and its refinements, a curve between them."""
+
+    xs: np.ndarray
+    """Prices of the underlying, rising, the first one zero."""
+    ys: np.ndarray
+    """Dollars: the P/L at each."""
+    up: float
+    """Dollars per unit of price above the last point. With later legs the slope the curve
+    comes to far above every strike."""
+    exact: bool
+    horizon: float
+    """As :class:`Payoff`."""
+
+
+def line(legs: Legs, carry: Carry, adjust: float = 0.0, *, reach: float = REACH) -> Line:
+    """The P/L at the first expiry as a broken line. ``adjust`` as in :func:`pnl_grid`."""
     quantity, multiplier, stock = _columns(legs)
     option = ~stock
     size = quantity * multiplier
@@ -221,33 +237,43 @@ def payoff(legs: Legs, carry: Carry, adjust: float = 0.0, *, reach: float = REAC
 
     if exact:
         xs = np.concatenate(([0.0], strikes))
-        ys = pnl(xs)
-        roots = _crossings(xs, ys)
+        return Line(xs, pnl(xs), up, exact, horizon)
+    top = reach * max(float(carry.spot), float(strikes[-1]))
+    xs = np.unique(np.concatenate((np.linspace(0.0, top, SCAN + 1), strikes[strikes < top])))
+    ys = pnl(xs)
+    profit = ys > PROFIT_TOL
+    steps = set(np.flatnonzero(profit[:-1] != profit[1:]).tolist())
+    for i in (int(np.argmax(ys)), int(np.argmin(ys))):
+        steps |= {j for j in (i - 1, i) if 0 <= j < xs.size - 1}
+    order = sorted(steps)
+    if order:
+        fine = np.linspace(xs[order], xs[np.array(order) + 1], FINE + 1, axis=1)[:, 1:-1].ravel()
+        xs = np.concatenate((xs, fine))
+        ys = np.concatenate((ys, pnl(fine)))
+        xs, first = np.unique(xs, return_index=True)
+        ys = ys[first]
+    return Line(xs, ys, up, exact, horizon)
+
+
+def payoff(legs: Legs, carry: Carry, adjust: float = 0.0, *, reach: float = REACH) -> Payoff:
+    """The payoff at the first expiry: breakevens, maximum profit and loss, the unlimited flags
+    (PRC-08). ``adjust`` as in :func:`pnl_grid`."""
+    return figures(line(legs, carry, adjust, reach=reach))
+
+
+def figures(found: Line) -> Payoff:
+    """The payoff's figures from its line."""
+    xs, ys, up = found.xs, found.ys, found.up
+    roots = _crossings(xs, ys)
+    if found.exact:
         last = float(ys[-1])
         if up != 0.0 and (last > PROFIT_TOL) != (up > 0.0):  # it crosses above the last kink
             roots.append(max(float(xs[-1]), float(xs[-1]) - last / up))
-        seen = ys
-    else:
-        top = reach * max(float(carry.spot), float(strikes[-1]))
-        xs = np.unique(np.concatenate((np.linspace(0.0, top, SCAN + 1), strikes[strikes < top])))
-        ys = pnl(xs)
-        profit = ys > PROFIT_TOL
-        steps = set(np.flatnonzero(profit[:-1] != profit[1:]).tolist())
-        for i in (int(np.argmax(ys)), int(np.argmin(ys))):
-            steps |= {j for j in (i - 1, i) if 0 <= j < xs.size - 1}
-        order = sorted(steps)
-        fine = np.linspace(xs[order], xs[np.array(order) + 1], FINE + 1, axis=1)
-        inside = pnl(fine.ravel()).reshape(fine.shape)
-        roots = [
-            r for row_x, row_y in zip(fine, inside, strict=True) for r in _crossings(row_x, row_y)
-        ]
-        seen = np.concatenate((ys, inside.ravel()))
-
     return Payoff(
-        horizon=horizon,
-        exact=exact,
-        max_profit=math.inf if up > 0.0 else float(np.max(seen)),
-        max_loss=-math.inf if up < 0.0 else float(np.min(seen)),
+        horizon=found.horizon,
+        exact=found.exact,
+        max_profit=math.inf if up > 0.0 else float(np.max(ys)),
+        max_loss=-math.inf if up < 0.0 else float(np.min(ys)),
         profit_unlimited=up > 0.0,
         loss_unlimited=up < 0.0,
         breakevens=tuple(float(r) for r in np.unique(np.round(np.array(roots), 9))),

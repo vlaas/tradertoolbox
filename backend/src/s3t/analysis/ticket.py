@@ -40,15 +40,16 @@ cash the new legs bring, less the value of new stock. Both are estimates and are
 """
 
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from typing import Any, Literal, NamedTuple
 
 import numpy as np
 
+from s3t.analysis import implied as market
 from s3t.analysis import replica as platform
-from s3t.analysis.probability import Probability
+from s3t.analysis.probability import Assignment, Probability
 from s3t.analysis.replica_task import Rules
 from s3t.analysis.strategy import Option, Position
 from s3t.analysis.strategy import name as strategy_name
@@ -57,7 +58,10 @@ from s3t.instants import to_micros
 from s3t.pricing.black76 import black_price
 from s3t.pricing.chain import contract_greeks
 from s3t.pricing.margin import MarginConfig, Series, group_requirement
-from s3t.pricing.payoff import Carry, Legs, payoff, pnl_grid
+from s3t.pricing.payoff import Carry, Legs, Line, pnl_grid
+from s3t.pricing.payoff import figures as payoff_figures
+from s3t.pricing.payoff import line as payoff_line
+from s3t.pricing.surface import Slice
 
 FORMAT = 1
 """The version of the stored body."""
@@ -312,6 +316,15 @@ class Expiry:
     atm_iv: float = math.nan
     broker_iv: float = math.nan
     expected_move: float = math.nan
+    smile: Slice | None = None
+    """The expiration's slice of the application's surface, as the fit left it: its forward and
+    its time are those of the fit, some seconds before now. Only the market-implied numbers
+    read it (WP-1.4, part 2); the replica of the platform does not."""
+    smile_at: datetime | None = None
+    """UTC, the time of the data of that fit."""
+    ex_dividends: tuple[tuple[date, float, bool], ...] = ()
+    """The ex-dates up to the expiration, each with its cash a share and whether it is
+    projected from the last payment: for the assignment flag."""
 
 
 @dataclass(frozen=True)
@@ -335,6 +348,9 @@ class Context:
     replica of the platform reads it (WP-1.4)."""
     iv_at: datetime | None = None
     """UTC. When the broker computed its IV figures: the index and the IV per expiration."""
+    session_open: datetime | None = None
+    """UTC. The open of the regular session that is under way; None outside one. A number of
+    the platform's that rests on figures from before it is marked (WP-1.4, part 2)."""
 
 
 # ---------------------------------------------------------------------- what comes out
@@ -441,7 +457,10 @@ class Evaluation:
     the margin of the ticket contain an estimate."""
     probabilities: tuple[Probability, ...] = ()
     """The probability and risk numbers, one entry per number and model (GEN-06; WP-1.4). Each
-    has its own time of data: a simulated one is of an earlier moment than the evaluation."""
+    has its own time of data: a simulated one is of an earlier moment than the evaluation. The
+    market-implied model's come first, then the replica of the platform's."""
+    assignments: tuple[Assignment, ...] = ()
+    """The early-assignment flag of each short option that can be exercised early (PRB-06)."""
 
 
 @dataclass(frozen=True)
@@ -747,9 +766,10 @@ def _first(marks: Sequence[LegMark], kept: Sequence[int], context: Context) -> E
 
 def _payoff(
     marks: Sequence[LegMark], context: Context, adjust: float
-) -> tuple[PayoffFigures | None, str | None]:
+) -> tuple[PayoffFigures | None, str | None, Line | None]:
+    """The payoff's figures, what is to be said of them, and its line for who sums over it."""
     if not marks:
-        return None, None
+        return None, None, None
     try:
         legs, carry, kept = _arrays(marks, context, model=False)
         option = ~legs.stock
@@ -757,9 +777,10 @@ def _payoff(
         if several:  # later legs are valued by the model
             legs, carry, kept = _arrays(marks, context, model=True)
     except NotValued as e:
-        return None, str(e)
+        return None, str(e), None
     with np.errstate(all="ignore"):  # one expiration needs no IV and no forward: NaN is not read
-        found = payoff(legs, carry, adjust)
+        line = payoff_line(legs, carry, adjust)
+    found = payoff_figures(line)
     first = _first(marks, kept, context)
     figures = PayoffFigures(
         horizon=None if first is None else first.key,
@@ -773,7 +794,7 @@ def _payoff(
         at_zero=found.at_zero,
     )
     left_out = len(marks) - len(kept)
-    return figures, f"{left_out} settled legs are left out" if left_out else None
+    return figures, f"{left_out} settled legs are left out" if left_out else None, line
 
 
 def _series(leg: Leg, mark: LegMark, context: Context) -> Series:
@@ -850,16 +871,134 @@ def _early_exercise(body: Body, context: Context) -> bool:
     return False
 
 
+def _can_be_exercised(expiry: Expiry | None, context: Context) -> bool:
+    style = None if expiry is None else expiry.american
+    return style is True or (style is None and context.kind != "index")
+
+
+def _assignments(marks: Sequence[LegMark], context: Context) -> tuple[Assignment, ...]:
+    """The early-assignment flag of each short option that can be exercised early (PRB-06;
+    product definition 6.4; research D, Q5). A screen in three states with the dollars at
+    stake, never a probability.
+
+    - A short call in the money with an ex-dividend date before its expiration: a holder gains
+      the dividend by exercising and gives up the option's time value. High when the time value
+      is below the next dividend, watch when below twice it.
+    - A short put in the money: a holder gains the interest on the strike to the expiration,
+      K (1 - DF). High when the time value is below it, watch when below twice it.
+    - Else low. Held and new legs of one contract count together: what is short on balance.
+    """
+    net: dict[tuple[str, float, str], int] = {}
+    first: dict[tuple[str, float, str], LegMark] = {}
+    for m in marks:
+        leg = m.leg
+        if leg.stock or leg.expiration is None or leg.strike is None or leg.right is None:
+            continue
+        key = (leg.expiration, float(leg.strike), leg.right)
+        net[key] = net.get(key, 0) + leg.quantity
+        first.setdefault(key, m)
+    out: list[Assignment] = []
+    for key, quantity in sorted(net.items()):
+        expiration, strike, right = key
+        expiry = context.expiries.get(expiration)
+        if quantity >= 0 or not _can_be_exercised(expiry, context):
+            continue
+        if expiry is not None and expiry.settled:
+            continue
+        mark, contracts = first[key], -quantity
+        size = mark.multiplier * contracts
+
+        def flag(
+            state: Literal["high", "watch", "low"] | None,
+            *,
+            mark: LegMark = mark,
+            contracts: int = contracts,
+            size: float = size,
+            expiration: str = expiration,
+            strike: float = strike,
+            right: str = right,
+            reason: str | None = None,
+            dollars: float | None = None,
+            ex_date: date | None = None,
+            estimated: bool = False,
+            notes: tuple[str, ...] = (),
+        ) -> Assignment:
+            value = mark.extrinsic
+            return Assignment(
+                symbol=mark.symbol,
+                expiration=expiration,
+                strike=strike,
+                right=right,  # type: ignore[arg-type]  # a leg's right is call or put
+                contracts=contracts,
+                state=state,
+                reason=reason,
+                dollars=dollars,
+                extrinsic=value * size if math.isfinite(value) else None,
+                ex_date=ex_date,
+                estimated=estimated or (state is not None and mark.estimated),
+                notes=notes,
+            )
+
+        spot, value = context.spot, mark.extrinsic
+        if not (math.isfinite(spot) and spot > 0):
+            out.append(flag(None, reason="the underlying has no price"))
+            continue
+        if not math.isfinite(value):
+            out.append(flag(None, reason="the contract has no price"))
+            continue
+        said = ("its time value rests on the pricing model's value",) if mark.estimated else ()
+        inside = spot > strike if right == "call" else spot < strike
+        if not inside:
+            out.append(flag("low", notes=("out of the money", *said)))
+            continue
+        if right == "call":
+            ahead = [d for d in (expiry.ex_dividends if expiry else ()) if d[0] > context.today]
+            if not ahead:
+                out.append(flag("low", notes=("no ex-dividend date before the expiration", *said)))
+                continue
+            day, cash, projected = min(ahead)
+            stake, what = cash, f"the dividend of {cash:g} a share that goes ex on {day}"
+            if projected:
+                said = (*said, "the dividend is projected from the last payment")
+        else:
+            df = math.nan if expiry is None else expiry.df
+            if not math.isfinite(df):
+                out.append(flag(None, reason="no discount factor to the expiration"))
+                continue
+            day, projected = None, False
+            stake = strike * (1 - df)
+            what = f"the interest of {stake:.2f} a share on the strike to the expiration"
+        state: Literal["high", "watch", "low"]
+        state = "high" if value < stake else "watch" if value < 2 * stake else "low"
+        out.append(
+            flag(
+                state,
+                dollars=stake * size,
+                ex_date=day,
+                estimated=projected,
+                notes=(f"a time value of {value:.2f} a share against {what}", *said),
+            )
+        )
+    return tuple(out)
+
+
 def evaluate(
-    ticket: Ticket, context: Context, margin: MarginConfig, *, replica: Rules | None = None
+    ticket: Ticket,
+    context: Context,
+    margin: MarginConfig,
+    *,
+    replica: Rules | None = None,
+    implied: float | None = None,
 ) -> Evaluation:
     """Everything the ticket shows, from what the market says now. With the rules of the
     replica it has the platform mode's numbers too (``s3t.analysis.replica``): POP, and P50 and
-    CVaR as "not computed yet", which the service replaces when its simulation has run."""
+    CVaR as "not computed yet", which the service replaces when its simulation has run. With
+    ``implied``, the tail of its CVaR, it has the market-implied model's numbers before them
+    (``s3t.analysis.implied``). The two models read different figures of the context."""
     body = ticket.body
     marks = _marks(ticket, context)
     totals, adjust = _totals(body, marks)
-    figures, payoff_note = _payoff(marks, context, adjust)
+    figures, payoff_note, line = _payoff(marks, context, adjust)
     notes = list(context.notes)
     if payoff_note is not None:
         notes.append(f"payoff: {payoff_note}")
@@ -884,9 +1023,21 @@ def evaluate(
         european_formula=_early_exercise(body, context),
         notes=tuple(notes),
         estimated=bool(estimated),
-        probabilities=()
-        if replica is None
-        else platform.probabilities(marks, totals, context, bool(estimated), replica),
+        probabilities=(
+            *(
+                ()
+                if implied is None
+                else market.probabilities(
+                    marks, context, line, figures, payoff_note, bool(estimated), implied
+                )
+            ),
+            *(
+                ()
+                if replica is None
+                else platform.probabilities(marks, totals, context, bool(estimated), replica)
+            ),
+        ),
+        assignments=_assignments(marks, context),
     )
 
 
@@ -931,11 +1082,123 @@ def grid(ticket: Ticket, context: Context, request: GridRequest) -> Grid:
     )
 
 
+@dataclass(frozen=True)
+class BelowRequest:
+    """The probability that the underlying is below each of some prices, at an expiration of
+    the ticket and at dates before it (PRB-15)."""
+
+    low: float
+    high: float
+    prices: int = 200
+    dates: int = 1
+    """1: the expiration alone. More: that many instants from now to its settlement, evenly
+    spaced, as the columns of a P/L grid to the same expiration are."""
+    expiration: str | None = None
+    """The key of an expiration of the ticket; None: its first one."""
+    model: str = market.MODEL
+    """``market_implied`` or ``tastytrade_replica``. The replica answers at the expiration
+    only: it has no rule for an earlier date."""
+
+
+@dataclass(frozen=True)
+class Below:
+    model: str
+    version: str
+    at: datetime
+    spot: float
+    expiration: str
+    prices: list[float]
+    columns: tuple[market.Column, ...]
+    """One per instant, in the order of time; the last one is the expiration."""
+
+
+def check_below(request: BelowRequest, most_prices: int, most_dates: int) -> None:
+    """Raises :class:`TicketInvalid` for a request that is out of bounds."""
+    if not (math.isfinite(request.low) and math.isfinite(request.high)):
+        raise TicketInvalid("the price range is two numbers")
+    if not 0.0 < request.low < request.high:
+        raise TicketInvalid("the price range rises from above zero")
+    if not 2 <= request.prices <= most_prices:
+        raise TicketInvalid(f"2 to {most_prices} prices")
+    if not 1 <= request.dates <= most_dates:
+        raise TicketInvalid(f"1 to {most_dates} dates")
+    if request.model not in (market.MODEL, platform.MODEL):
+        raise TicketInvalid(f"the models are {market.MODEL} and {platform.MODEL}")
+
+
+def below(
+    ticket: Ticket,
+    context: Context,
+    request: BelowRequest,
+    dated: Callable[[datetime], Any],
+    replica: Rules | None,
+) -> Below:
+    """P(below each price) at the expiration and at the dates before it. ``dated`` gives the
+    facts of a date that is no expiration (``ChainView.dated``). Raises :class:`TicketInvalid`
+    for an expiration that is not the ticket's."""
+    keys = sorted(
+        {leg.expiration for leg in ticket.body.legs if leg.expiration},
+        key=lambda k: expiration_date(k),
+    )
+    key = request.expiration or (keys[0] if keys else None)
+    if key is None:
+        raise TicketInvalid("the ticket has no option leg: there is no expiration to ask at")
+    if key not in keys:
+        raise TicketInvalid(f"{key} is no expiration of this ticket")
+    expiry = context.expiries.get(key)
+    prices = np.linspace(request.low, request.high, request.prices).tolist()
+    at = context.at
+    settles = None if expiry is None else expiry.settles_at
+    last = settles if settles is not None and settles > at else at
+    steps = request.dates
+    instants = [at + (last - at) * (i / (steps - 1)) for i in range(steps - 1)] if steps > 1 else []
+    columns: list[market.Column] = []
+    replica_model = request.model == platform.MODEL
+    for when in instants:
+        if replica_model:
+            reason = "the platform model has no rule for a date before the expiration"
+            columns.append(market.no_column(when, reason))
+        elif when <= at:  # now: the price is known
+            now = tuple(100.0 if p > context.spot else 0.0 for p in prices)
+            known = math.isfinite(context.spot)
+            columns.append(
+                market.Column(when, now, None, False, None, None, False, (), ("the price of now",))
+                if known
+                else market.no_column(when, "the underlying has no price")
+            )
+        else:
+            columns.append(market.date_column(when, prices, dated(when)))
+    if replica_model:
+        if replica is None:
+            columns.append(market.no_column(last, "the platform mode is not configured"))
+        else:
+            values, reason, weak = platform.below(prices, context, key, replica)
+            columns.append(
+                market.Column(
+                    last,
+                    values,
+                    reason,
+                    False,
+                    None,
+                    None,
+                    bool(weak) and values is not None,
+                    weak if values is not None else (),
+                    platform.BELOW_ASSUMPTIONS if values is not None else (),
+                )
+            )
+    else:
+        columns.append(market.expiration_column(last, prices, expiry))
+    version = platform.VERSION if replica_model else market.VERSION
+    return Below(request.model, version, at, context.spot, key, prices, tuple(columns))
+
+
 def snapshot(evaluation: Evaluation, context: Context) -> dict[str, Any]:
     """The context that is stored with a saved ticket (STO-05): the underlying's price, the IV
     figures, the legs' quotes and Greeks, the time. A number that is missing is null. Since
     WP-1.4 also the broker's IV figures and the probability numbers, each with its model, the
-    model's version, its seed and its own time of data (GEN-06)."""
+    model's version, its seed and its own time of data (GEN-06); since part 2 what a number is
+    about (a price, a date) and the assignment flags. New keys under the same format number:
+    a stored snapshot without them is an older one."""
 
     def number(x: float) -> float | None:
         return x if math.isfinite(x) else None
@@ -964,8 +1227,28 @@ def snapshot(evaluation: Evaluation, context: Context) -> dict[str, Any]:
                 "notes": list(p.notes),
                 "paths": p.paths,
                 "seed": p.seed,
+                "level": p.level,
+                "level_of": p.level_of,
+                "horizon_us": None if p.horizon is None else to_micros(p.horizon),
             }
             for p in evaluation.probabilities
+        ],
+        "assignments": [
+            {
+                "symbol": a.symbol,
+                "expiration": a.expiration,
+                "strike": a.strike,
+                "right": a.right,
+                "contracts": a.contracts,
+                "state": a.state,
+                "reason": a.reason,
+                "dollars": a.dollars,
+                "extrinsic": a.extrinsic,
+                "ex_date": None if a.ex_date is None else a.ex_date.isoformat(),
+                "estimated": a.estimated,
+                "notes": list(a.notes),
+            }
+            for a in evaluation.assignments
         ],
         "legs": [
             {

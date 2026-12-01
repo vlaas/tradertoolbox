@@ -64,7 +64,7 @@ names its split point.
 | WP-1.2 | Chain service | M | done 2026-11-28: the service, the `chain` topic and the Arrow route; every proposal decided by the owner the same day. On the synthetic market and one recording only: not verified live |
 | WP-1.3 | Ticket model and evaluation | L | done 2026-11-28, both parts in one session; PRF-01 measured the same day on an idle machine (5.7 ms at most against 50 ms). Every proposal of the package decided by the owner the same day, item 14 changed: the strategy names are a module of their own (requirements, section 3, "The ticket package"). On the synthetic market only: not verified live |
 | WP-1.3R | Fixes from the review of 2026-11-28 | L | done 2026-11-29, all three parts: part 1 (the backend's robustness) done 2026-11-28, on the fake broker only, every detail of it decided by the owner the same day (requirements, section 3, "WP-1.3R, part 1"). Part 2 (the ticket, the surface, the broker interface) done 2026-11-29, every item, on the fake broker only: not verified live or on real quotes (requirements, section 3, "WP-1.3R, part 2"); carried from it: the fake broker as its own implementation, the RMSE bound on real quotes (WP-1.4), and a frontend test of the Arrow table (WP-1.5); the two changes from the plan of the part were decided by the owner the same day (section 8). Part 3 (the app's foundation): items 1 to 8 done 2026-11-29, every one, on the fake broker and in three browsers, the plan of the part decided by the owner the same day (requirements, section 3, "WP-1.3R, part 3"); the browser suite passed ten times of ten; three details changed while building and were decided by the owner the same day, as built (section 8). Item 9, the first comparison with OptionStrat, done the same day: the maximum profit, the maximum loss and the breakevens at expiry of eight structures agree (`docs/acceptance/R1.md`). Not verified live or on real quotes; no page of the app was looked at |
-| WP-1.4 | Probabilities, stage a | L | part 1 (the platform mode on the replica) done 2026-11-29, with the recording tool that came before it: the replica's rules ported under version 0.1 and pinned, the broker's IV figures typed and renewed, POP on the event loop, P50 and CVaR by a seeded simulation in the process pool, the numbers on the wire as a list. The plan of the part was decided by the owner the same day (requirements, section 3, "WP-1.4, part 1"); five details changed while building are proposals (section 8). On the fake broker and against `tt`'s stored captures only: not verified live, no renewal of the broker's figures was seen, and no page shows the numbers yet. Part 2 (market-implied numbers) not started |
+| WP-1.4 | Probabilities, stage a | L | part 1 (the platform mode on the replica) done 2026-11-29, with the recording tool that came before it: the replica's rules ported under version 0.1 and pinned, the broker's IV figures typed and renewed, POP on the event loop, P50 and CVaR by a seeded simulation in the process pool, the numbers on the wire as a list. The plan of the part was decided by the owner the same day (requirements, section 3, "WP-1.4, part 1"); five details changed while building are proposals (section 8). On the fake broker and against `tt`'s stored captures only: not verified live, no renewal of the broker's figures was seen, and no page shows the numbers yet. Part 2 (the fit on real quotes, and the market-implied numbers) done 2026-12-01: the study of the fit on the three recordings of 2026-11-30 first, its nine decisions by the owner the same day (requirements, section 3, "WP-1.4, part 2"), then the model `market_implied` (POP, expected P/L and CVaR as exact sums, below and touch per short strike and breakeven), the probability below a price at an expiration and before it from either model, the assignment flag, and the two open proposals of part 1. Five details changed while building are proposals (section 8). On the synthetic market, on given marks and on recorded quotes: not verified live, a real surface was not timed on an idle machine, and no page shows the numbers yet |
 | WP-1.5 | Option chain grid | L | not started |
 | WP-1.6 | Ticket and probability panels | M | not started |
 | WP-1.7 | Payoff panel | M | not started |
@@ -627,6 +627,8 @@ with a commit offered at its end. Decided 2026-11-28, owner: no new package star
   numbers that are not shown. *From part 1:* the numbers are entries of `Evaluation.probabilities`
   and of the wire's list, so this model adds entries under its own name; the study of the fit on
   real quotes reads the recordings of 2026-11-30 (section 8).
+  **Done 2026-12-01,** the study first (`tools/surface_study.py`; `docs/measurements.md`). What
+  each became is in the requirements, section 3, "WP-1.4, part 2", and in section 8.
 - *Closes:* PRC-12, PRB-01 to PRB-06, PRB-13, PRB-15, GEN-06.
 
 **WP-1.5 Option chain grid** (L; split after the static grid)
@@ -1172,6 +1174,10 @@ Found but not planned into a package yet.
       negative density; its flag says so, the clip does not.
     - *All four carried to WP-1.4, part 2 (2026-11-29):* they are of the market-implied model.
       Part 1 reads nothing of the surface.
+      **Done 2026-12-01 (part 2):** a date's forward is the model forward times the basis
+      (`ChainView.dated`); a level outside the fitted strikes is marked `estimated` with the
+      share of probability that lies there; a number names the smile it rests on; a failed
+      butterfly check and a piece of probability below zero mark a number `unreliable`.
   - **Not built, by the decision of 2026-11-27:** the wing freeze with quality gates and the
     smoothing of the parameters in time (`bt_dataset`).
   - **Not handled:** the early-exercise premium of American puts in the parity forward of a
@@ -1527,6 +1533,9 @@ Found but not planned into a package yet.
       take the fallback.
       *Carried to WP-1.4, part 2 (2026-11-29):* both need real quotes of a whole chain. The
       recordings that the owner makes on 2026-11-30 with `tools/surface_record.py` are for it.
+      **Done 2026-12-01 (part 2), decided by the owner:** the bound is 2.5 % of the slice's
+      at-the-money IV (`[surface] max_rmse_share`), and a loose slice keeps its own smile: the
+      fallback lay closer in 0.0 % of SPY's slice fits and 0.9 % of AMD's.
     - A leg without a bid has no mid, and then the whole ticket has no payoff and no margin
       (asserted as intended in `test_ticket.py`). The far wing of a real condor often has no bid.
       The owner's to decide: the ask's half, the model's value at the surface IV, or as it is.
@@ -1876,10 +1885,14 @@ Found but not planned into a package yet.
       can find the first renewal of the day up to 30 minutes late. A symbol keeps its minute,
       so the rule could ask at its next slot: the last stamp plus a whole number of periods,
       plus the slack. Proposed for part 2 or a fix of its own; not decided.
+      **Done 2026-12-01 (part 2), decided by the owner,** with the short waits starting again
+      after a slot while the market is open (requirements, section 3, "WP-1.4, part 2", item
+      18).
     - **For the first 18 to 26 minutes of a session the platform mode rests on the figures of
       the session before.** Each number says the time of the broker's figures; nothing marks
       figures of another day. Proposed: mark a number whose figures are older than the
       session as unreliable. Not decided.
+      **Done 2026-12-01 (part 2), decided by the owner.**
     - **An expiration listed anew has no IV from the broker until the first renewal of the
       day:** SPY's document had 32 entries against 34 expirations in the chain until 09:56,
       then 34. The platform mode gives no POP for such an expiration until then, with the
@@ -1922,6 +1935,134 @@ Found but not planned into a package yet.
     name, from `Marginal` and the forward. `s3t.analysis.replica` reads nothing it needs.
   - **The health record has `metrics`** and the simulation's counters under `tickets`; the app
     shows neither.
+
+- From WP-1.4, part 2 (2026-12-01):
+  - **The nine decisions of the part were taken by the owner on 2026-12-01,** after the
+    study's report (requirements, section 3, "WP-1.4, part 2", items 1 to 9). **Five details
+    changed or were added while building and are proposals** (the end of that list): a test
+    that counts the 90-day set names it; the chain's note on a loose smile says the share; a
+    later leg at the broker's IV shows no market-implied number; a failed read does not use a
+    slot up; the study tool is a tool of the repository.
+  - **The study is of two underlyings and one day** (SPY and AMD, 2026-11-30). Not looked at:
+    an index (two roots, and expirations that may lie beyond the 1,100 days of `max_dte`), a
+    day with an event, a thin name, a wider set than 3 deviations.
+  - **A whole real surface was not timed on an idle machine.** Under a load of 20: SPY 0.66 s
+    and AMD 1.96 s in the worker at the median, the longest step on the loop 35.5 ms and a
+    10 ms timer late by 40.4 ms at most, against the 50 ms of PRF-05. Take it again:
+    `tools/surface_study.py replay surface-20261130-0945 --speed 1 --refresh 30 --minutes 10`.
+    AMD costs 79 ms a slice against SPY's 19: its fits end at the limit more often.
+  - **Every expiration has wings now** (`max_dte` 1100). A surface costs 45 to 50 % more
+    pairs: SPY 2,338, AMD 1,728 (counted), the synthetic SPX 3,155. Four to five underlyings
+    of that size fit the 10,000 granted pairs (computed); how the pairs of the chain views
+    overlap with the surface's was not measured, nor how many changes the wider set makes
+    when the money moves (the change budget, SUB-02).
+  - **The fit sees about 95 % of the probability.** It drops quotes below 0.02 delta and the
+    set ends at 3 deviations, so 2 to 3 % lie beyond each end, more for the far slices of
+    AMD. A 5 % CVaR of a loss that is not flat there rests on the extrapolated smile and is
+    marked so (the median share of the tail beyond the fitted strikes was 67 % for a put
+    struck where 16 % lie below). To see more: `wing_deviations` above 3 on the put side and
+    a lower delta cut, with a new recording to study them. Not proposed now: the lower cut
+    doubled AMD's failed fits.
+  - **Found on real quotes, not done:**
+    - The parity forward of a far expiration is biased (SPY beyond a year -17 bp to the model
+      forward, AMD -70 bp; a slope of the per-strike forwards against the strike), which
+      fits the early exercise of American puts (above, "Not handled"). About 0.3 to 0.4
+      points of P(below the forward), computed.
+    - AMD's far expirations give parity 4 pairs inside its band, one above the minimum.
+    - SPY's dividend flag is set on 56 % of the slice fits with a dividend ahead: the implied
+      dividend is more than 10 % off the schedule (the last payment repeated).
+    - The calendar flag of a slice looks 6 deviations out and is set on half the slices. A
+      check inside the fitted ranges is in `s3t.analysis.implied` for a date between two
+      expirations; the slice's own flag is as it was, and nothing reads it for a number.
+    - 50 `ok` slice fits failed the butterfly check of the surface, none inside the fitted
+      range: the fit accepts on its own grid, the slice is checked on another.
+    - Three expirations of AMD had no own smile through a window: one failed in 16 of 80
+      fits, two were sparse (too few strikes beyond 0.25 delta on a side).
+  - **The numbers cost more than expected on the loop:** 1.8 ms for a condor, about 15 ms for
+    16 legs and for a calendar, whose line has some 700 points (measured, load 1.9). Under
+    50 ms, so they stay on the loop. If a ticket is evaluated more often than once a second
+    it is worth a look: the CVaR's threshold search sums over the whole line a dozen times.
+  - **Not verified:** anything live; a page; a ticket's market-implied numbers beside
+    OptionStrat's or the platform's (WP-1.9); the platform model's P(below) against anything
+    the platform shows (it is the distribution behind its POP, by the replica's own rule);
+    the assignment flag on a real dividend; `make e2e` reads no new number.
+  - **The MCP package** gets the numbers through `TicketService.evaluation` and
+    `TicketService.below`; nothing is built for it here.
+  - **The label of a date** in an assumption is its UTC day; a settlement in the New York
+    afternoon has the same day in both.
+  - **For WP-1.6 (the probabilities column and the model switch):**
+    - `ticket.probability` is one list for both models; find a model by `model`, not by its
+      place. `market_implied` comes first: POP, `EXPECTED_PL`, CVaR, then for each short
+      strike and each breakeven a `BELOW` and a `TOUCH` with `level`, `level_of` and
+      `horizon_us`. `tastytrade_replica`: POP, P50, CVaR, as before.
+    - A number has a value or a reason, never both. `estimated` and `unreliable` with their
+      notes; the notes say how much probability lies beyond the fitted strikes.
+    - **The expected P/L is not shown as a probability or an edge** (decided 2026-12-01): its
+      own accent, and its first note (the text of `s3t.analysis.implied.NO_EDGE`) under the
+      information button. It is the entry price against the smile's value of the payoff.
+    - `BELOW` is the probability below the price; above is the rest of 100, and the number's
+      note says so.
+    - `iv_time_us` is unset on every market-implied number: nothing of the broker's figures
+      is in it. A platform number on figures from before today's open is `unreliable`.
+    - `ticket.assignment`: one entry per short option that can be exercised early, with
+      `state` (low, watch, high; unspecified with a `reason`), the dollars at stake, the time
+      value, the ex-date of a call, `estimated` and notes. Never a percentage.
+    - The pointer line of the payoff panel (WP-1.7): `POST /api/tickets/{id}/below` with the
+      grid's price range, prices and dates gives P(below) for the same columns as the grid,
+      from the model of the switch. The platform model has the expiration's column only.
+      Each column says whether it is interpolated, between which prices its smiles were
+      fitted, and whether it is unreliable (an earnings report between the expirations
+      around it, smiles that cross).
+    - The chain's expiration says `smile_loose` by the new bound; its note names the share.
+  - **For a look at the subscription budget** (asked for by the owner, 2026-12-01; nothing
+    here is decided). What the surface asks, as counted in this part:
+    - **The price of an expiration.** Every open expiration of a standard root costs 24 quote
+      pairs: `core_strikes` (6) each side of the money, a call and a put each. With wings it
+      costs 72 at the median (32 to 83 seen on SPY and AMD): the out-of-the-money strikes out
+      to `wing_deviations` (3) at-the-money deviations, one side each, at most `wing_strikes`
+      (30) a side, thinned to every n-th listed strike above that. The underlying adds 2. The
+      surface asks quotes only; Greeks of the same contracts would double it.
+    - **`max_dte` decides how many pay the larger price.** Option quotes of the set, counted on
+      the kept fits of 12:00 on 2026-11-30 (the counts at 90 and 1100 are those the replays
+      asked, within 1 %):
+
+      | `max_dte` | SPY, expirations with wings of 34 | SPY, quotes | AMD, of 25 | AMD, quotes |
+      |---|---|---|---|---|
+      | 30 | 13 | 1,335 | 9 | 956 |
+      | 90 | 19 | 1,636 | 13 | 1,143 |
+      | 180 | 24 | 1,857 | 16 | 1,286 |
+      | 365 | 28 | 2,061 | 19 | 1,418 |
+      | 730 | 32 | 2,235 | 22 | 1,573 |
+      | 1100 | 34 | 2,338 | 25 | 1,728 |
+
+      On the synthetic market at 1100: SPY 1,990, SPX 3,155 (two roots, 41 expirations), AAPL
+      733; the three together 5,878 of the 10,000 that the budget grants (the limit is 11,000).
+    - **The nearest expiration is the cheapest:** 3 deviations of a day are few strikes. SPY's
+      0DTE slice held 52, 35 and 26 symbols in the three windows of the day.
+    - **About an eighth of the set is asked and not fitted.** The fit drops quotes below 0.02
+      delta; the set reaches 3 at-the-money deviations each way. With a skew the two do not
+      meet. On SPY's call side the fit ends at 1.5 deviations and about 7.5 quotes a slice lie
+      beyond it, asked and unused (19,838 in 2,650 slice fits); on its put side the set ends at
+      3 deviations while the delta is still above 0.02, so 3 % of the probability lies beyond
+      and almost no quote does (73 in all). AMD: 4.5 unused quotes a slice below and 6.4 above.
+      A reach per side, in delta and not in deviations, would spend the same pairs where the
+      fit reads them: fewer calls, more puts. Not tried; the put side needs a new recording.
+    - **The set moves with the money.** Over a window of 30 minutes the recorder sent 49 to 65
+      subscribe lines and 7 to 24 unsubscribe lines, and held 2,381 to 2,413 distinct option
+      symbols of SPY against about 2,340 at one moment (counted in the recordings; lines, not
+      pairs). In a replay the set counted as filling again after such a move. How many changes
+      a day that is, against the change budget (SUB-02), is still not measured.
+    - **Not measured:** how the pairs of the chain views and of a ticket overlap with the
+      surface's (the budget counts symbol and event pairs; a view asks quotes and Greeks of
+      its window); an index on real quotes; what the broker's session does near its own cap.
+    - **Levers, as questions:** wings only for the expirations that a view or a ticket uses,
+      and the core for the rest (the far slices then take the fallback and are marked, as
+      before this part); `wing_strikes` and `wing_deviations` by time to expiry (a far
+      expiration has wide strikes and little use for 30 a side); the reach per side in delta;
+      fewer core strikes where the parity band holds only 4 of the 12 anyway (AMD's far
+      expirations); a bound per underlying, so that one wide chain cannot starve the next.
+      Each changes what the fit sees: the study tool answers what it costs in the smile
+      (`tools/surface_study.py`, on the kept fits or a new recording).
 
 ## 9. Starting a package in a fresh session
 

@@ -188,7 +188,7 @@ class WatchedStatus:
     slices: Mapping[str, int]
     """The slices of the latest fit by status: ok, sparse, fail, none."""
     loose: int
-    """Of them, smiles further from their quotes than ``[surface] max_rmse_volpts``."""
+    """Of them, smiles further from their quotes than ``[surface] max_rmse_share``."""
     at_limit: int
     """Of them, smiles whose solver stopped at its limit of evaluations. On real quotes that
     is the usual end of a fit, and no fault by itself."""
@@ -448,7 +448,7 @@ class SurfaceService:
         self._curve, self._sleep = curve, sleep
         # What of the configuration the fit itself reads: the bound on a smile's distance to
         # its quotes. Until 2026-11-28 nothing of [surface] reached the fit.
-        self._settings = Settings(max_rmse_volpts=config.max_rmse_volpts)
+        self._settings = Settings(max_rmse_share=config.max_rmse_share)
         self._now = market.now
         self._watched: dict[str, _Underlying] = {}
         self._demand: Demand | None = None
@@ -522,9 +522,10 @@ class SurfaceService:
                 self._changes = None
 
     @property
-    def max_rmse_volpts(self) -> float:
-        """The bound above which a smile is marked as loose, for who says so in words."""
-        return self._settings.max_rmse_volpts
+    def max_rmse_share(self) -> float:
+        """The bound above which a smile is marked as loose, as a share of its at-the-money IV,
+        for who says so in words."""
+        return self._settings.max_rmse_share
 
     def _status_of(self, u: _Underlying) -> WatchedStatus:
         fit, rows = u.latest, u.rows

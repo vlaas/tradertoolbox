@@ -64,7 +64,7 @@ from zoneinfo import ZoneInfo
 
 import numpy as np
 
-from s3t.analysis.surface import SurfaceService, Watch, spot_of
+from s3t.analysis.surface import SurfaceFit, SurfaceService, Watch, spot_of
 from s3t.analysis.units import position_units
 from s3t.broker.instruments import Expiration, OptionChain, Security
 from s3t.broker.interface import (
@@ -88,7 +88,7 @@ from s3t.pricing.black76 import FAIL_NAMES, FAIL_OK
 from s3t.pricing.chain import contract_values
 from s3t.pricing.moves import METHOD, expected_move, mids
 from s3t.pricing.rates import RateCurve
-from s3t.pricing.surface import FAIL, SSVI, Slice
+from s3t.pricing.surface import FAIL, SSVI, Slice, Surface
 from s3t.refdata.calendar import ExchangeCalendar
 from s3t.refdata.dividends import Dividends
 from s3t.refdata.metrics import Metrics
@@ -248,7 +248,7 @@ class ExpirationInfo:
     smile_rmse: float = math.nan
     """The RMS distance of the smile to its fitted quotes, as an IV; NaN without a smile."""
     smile_loose: bool = False
-    """That distance is above ``[surface] max_rmse_volpts``."""
+    """That distance is above the share ``[surface] max_rmse_share`` of the at-the-money IV."""
     smile_at_limit: bool = False
     """The solver of the smile stopped at its limit of evaluations. The usual end on real
     quotes; it is said in words only together with a loose smile."""
@@ -323,6 +323,26 @@ class ExpirationSnapshot:
     rows: tuple[Row, ...]
 
 
+@dataclass(frozen=True, eq=False)
+class DateFacts:
+    """What the application's distribution of the underlying at a date is made from, where the
+    date is no expiration (PRB-15): the surface as it was fitted, and the time and the forward
+    of now. The forward is the model forward to the date (the rate curve, the dividends that
+    go ex up to it) times the basis that the fitted forwards have to their model forwards."""
+
+    when: datetime
+    tau: float
+    """Years from now to the date."""
+    tau_fit: float
+    """Years from the fit's time to the date: where the surface is read."""
+    forward: float
+    surface: Surface
+    fit_at: datetime
+    earnings: date | None
+    """The day of an earnings report between the expirations around the date (or between now
+    and the first one); None when the broker states none there."""
+
+
 @dataclass(frozen=True)
 class ExpirationPricing:
     """What prices the contracts of an open expiration, as of the last flush (WP-1.3). The
@@ -341,7 +361,9 @@ class ExpirationPricing:
     settled: bool
     dividends: tuple[Dividend, ...]
     smile: Slice | None
-    """The expiration's slice of the latest surface fit."""
+    """The expiration's slice of the surface fit that the forwards were made from."""
+    smile_at: datetime | None = None
+    """UTC, the time of the data of that fit; None without one."""
 
 
 @dataclass(frozen=True)
@@ -478,6 +500,8 @@ class _Book:
         self.fit_number = 0
         self.slices: dict[str, Slice] = {}
         self.fit_spot = math.nan
+        self.fit: SurfaceFit | None = None
+        """The surface fit that the forwards were made from: the one of ``slices``."""
 
 
 # ---------------------------------------------------------------------- the view
@@ -543,7 +567,39 @@ class ChainView:
             settled=x.over and x.settles is not None,
             dividends=x.dividends,
             smile=book.slices.get(key),
+            smile_at=None if book.fit is None else book.fit.at,
         )
+
+    def dated(self, when: datetime) -> DateFacts | None:
+        """The facts of a date ahead that is no expiration; None while there is no surface or
+        no price, and for a date that is not after now or lies behind the last expiration."""
+        book, service = self._book, self._service
+        fit, at = book.fit, service._now()
+        spot = book.spot
+        if fit is None or when <= at or not (math.isfinite(spot) and spot > 0):
+            return None
+        after = [x for x in book.exps if x.settles is not None and x.settles >= when]
+        if not after:
+            return None
+        nearest = min(after, key=lambda x: x.settles or when)
+        today, day = at.astimezone(_NY).date(), when.astimezone(_NY).date()
+        tau = tau_cal(at, when)
+        rate = float(service._curve(at).rate(tau))
+        ahead = tuple(d for d in nearest.dividends if d.ex_date <= day)
+        pv = pv_dividends(ahead, today, rate) if ahead else 0.0
+        tau_fit = tau_cal(fit.at, when)
+        forward = float(model_forward(spot, rate, tau, pv)) * fit.surface.basis_at(tau_fit)
+        # A report between the two expirations around the date: its variance belongs to one
+        # day, and the mix of the two smiles spreads it over all the days between them.
+        report = service._earnings(book, at)
+        earnings = None
+        if report is not None:
+            out = _report_instant(report[0], report[1])
+            settled = [x.settles for x in book.exps if x.settles is not None]
+            before = max((s for s in settled if s < when), default=at)
+            if max(before, at) < out <= (nearest.settles or when):
+                earnings = report[0]
+        return DateFacts(when, tau, tau_fit, forward, fit.surface, fit.at, earnings)
 
     def snapshot(self) -> Part:
         self._resolve()
@@ -1132,6 +1188,7 @@ class ChainService:
             fit = watch.latest
         if fit is not None and fit.number != book.fit_number:
             book.fit_number = fit.number
+            book.fit = fit
             book.slices = {s.key: s for s in fit.surface.slices}
             book.fit_spot = fit.spot
             new = True
@@ -1223,9 +1280,11 @@ class ChainService:
         if smile.status == FAIL and smile.model == SSVI:
             said.append("the smile is the surface's fallback: the fit of this expiration failed")
         if smile.loose:
+            share = smile.rmse / smile.atm_iv * 100
             text = (
                 f"the smile misses its quotes by {smile.rmse * 100:.1f} volatility points "
-                f"(RMS; the bound is {self._surface.max_rmse_volpts:g})"
+                f"(RMS), {share:.1f} % of its at-the-money IV "
+                f"(the bound is {self._surface.max_rmse_share * 100:g} %)"
             )
             if smile.at_limit:
                 text += "; its solver stopped at its limit"

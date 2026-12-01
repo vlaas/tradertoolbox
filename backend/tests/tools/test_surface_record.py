@@ -23,8 +23,9 @@ from system.conftest import anyio_backend  # noqa: F401
 
 pytestmark = pytest.mark.anyio
 
-FEW = QUIET + "[surface]\nwing_strikes = 8\nrefresh_s = 30.0\n"
-"""Fewer pairs than the defaults ask for; ``max_dte`` stays the default of 90 days."""
+FEW = QUIET + "[surface]\nwing_strikes = 8\nrefresh_s = 30.0\nmax_dte = 90\n"
+"""Fewer pairs than the defaults ask for, and wings to 90 days only: the application's default
+when the tool was written. Since 2026-12-01 (WP-1.4) the default is the tool's 1,100 days."""
 CORE = 2 * 2 * 6
 """Pairs of an expiration that has no wings: the default of 6 strikes a side, calls and puts."""
 

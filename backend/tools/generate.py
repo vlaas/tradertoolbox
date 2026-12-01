@@ -577,6 +577,26 @@ TICKET_FULL_VALUES: dict[str, Any] = {
                 "assumption": ["a replica of Tastytrade's platform, version 0.1"],
                 "paths": 100000,
                 "seed": 7,
+                "level": 462.5,
+                "level_of": "PROBABILITY_LEVEL_BREAKEVEN",
+                "horizon_us": 1797541200000000.0,
+            }
+        ],
+        # One flag with a value in every field; a real one has a state or a reason.
+        "assignment": [
+            {
+                "symbol": "SPY   261218C00470000",
+                "expiration": "SPY:2026-12-18",
+                "strike": 470.0,
+                "right": "TICKET_RIGHT_CALL",
+                "contracts": 2,
+                "state": "ASSIGNMENT_STATE_WATCH",
+                "reason": "the contract has no price",
+                "dollars": 364.0,
+                "extrinsic": 410.0,
+                "ex_date": "2026-12-11",
+                "estimated": True,
+                "note": ["the dividend is projected from the last payment"],
             }
         ],
     },

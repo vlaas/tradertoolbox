@@ -270,6 +270,25 @@ Decided 2026-11-22:
   With no loss limit set, "loss limit first" is not shown, and the outcome mix has two
   outcomes: target reached before the management date, or not.
 
+Decided 2026-12-01 (owner, WP-1.4, part 2; the reasons and the figures are in the technical
+requirements, section 3, "WP-1.4, part 2"):
+
+- **The expected P/L of the own model is shown, and never as an edge.** Under the
+  market-implied distribution a ticket entered at the smile's own value expects about nothing,
+  so the number is the entry price against the smile's value of the payoff. It gets its own
+  colour accent, apart from the probabilities, and its explanation under the information
+  button. This is how the "not shown" rule above holds for it.
+- **The platform model also answers the probability below a price at an expiration:** the
+  distribution that its POP is summed from, by the replica's own rule. It is named so, and not
+  as a figure of the platform. On SPY it lies up to 15 points from the market-implied one: the
+  flat model has no skew.
+- **A probability read from a weak smile is marked unreliable, not hidden:** a smile further
+  than 2.5 % of its at-the-money IV from its quotes, the fallback smile, a failed butterfly
+  check. A CVaR whose tail reaches beyond the fitted strikes, where the loss still changes, is
+  marked too: the fit sees about 95 % of the probability.
+- **Every expiration gets its wings** (`[surface] max_dte = 1100`), so that a far expiration
+  has a smile of its own.
+
 Not verified: the report's compute times, the size of the gap between risk-neutral and
 real-world POP, and the default skew-stickiness ratio (1.5 for indexes) are its author's
 estimates. They are measured on own data before they are relied on.

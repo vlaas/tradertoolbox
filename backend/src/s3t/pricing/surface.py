@@ -31,6 +31,10 @@ New here:
 
       density of ln(S_T / F) = g(k) n(d2) / sqrt(w),  d2 = -k / sqrt(w) - sqrt(w) / 2
       P(S_T < K)             = N(-d2) + n(d2) w'(k) / (2 sqrt(w))
+      E[S_T; S_T < K]        = F (N(-d1) + n(d1) w'(k) / (2 sqrt(w))),  d1 = d2 + sqrt(w)
+
+  The third (2026-12-01, WP-1.4) is what an expectation of a payoff that is linear in pieces
+  needs beside the second (`masses`; `s3t.pricing.implied`).
 
 - Interpolation in time (`Surface.marginal_at`): total variance linear in time at fixed forward
   moneyness between the two neighbouring slices; before the first one, that slice's IV at the
@@ -70,7 +74,8 @@ class Settings:
     noise_volpts: float = 0.1  # sigma_noise of the fit weights, vol points
     min_abs_delta: float = 0.02  # quotes below it are not fitted
     band: float = parity.FWD_BAND  # the pair band of the parity forward
-    max_rmse_volpts: float = 1.0  # a smile further than this from its quotes is marked loose
+    max_rmse_share: float = 0.025  # a smile whose RMSE to its fitted quotes is above this
+    # share of its at-the-money IV is marked loose (2026-12-01, WP-1.4: until then 1.0 vol point)
     max_nfev: int = svi.MAX_NFEV  # the limit of evaluations of a slice's own fit
 
 
@@ -101,11 +106,28 @@ class Warm(NamedTuple):
     shape: tuple[float, ...] | None  # the SSVI shape
 
 
-def below(k, w, wp) -> np.ndarray:
-    """P(S_T < K) at k = ln(K / F) on a smile with total variance w and slope w' there."""
+def masses(k, w, wp) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """What lies below and above k = ln(K / F) on a smile with total variance w and slope w'
+    there: P(S_T < K), E[S_T; S_T < K] / F, P(S_T > K) and E[S_T; S_T > K] / F.
+
+    Not clipped: the two of a side add to one and to the forward exactly, which a sum over
+    pieces needs. The second is the first under the share measure: with P the undiscounted put,
+    E[S; S < K] = K P(S < K) - P, and dP/dw = F n(d1) / (2 sqrt(w))."""
     sw = np.sqrt(np.maximum(w, svi.W_MIN))
     d2 = -k / sw - sw / 2
-    return np.clip(_N(-d2) + _n(d2) * wp / (2 * sw), 0.0, 1.0)
+    d1 = d2 + sw
+    slope = wp / (2 * sw)
+    return (
+        _N(-d2) + _n(d2) * slope,
+        _N(-d1) + _n(d1) * slope,
+        _N(d2) - _n(d2) * slope,
+        _N(d1) - _n(d1) * slope,
+    )
+
+
+def below(k, w, wp) -> np.ndarray:
+    """P(S_T < K) at k = ln(K / F) on a smile with total variance w and slope w' there."""
+    return np.clip(masses(k, w, wp)[0], 0.0, 1.0)
 
 
 @dataclass(frozen=True, eq=False)
@@ -139,7 +161,8 @@ class Slice:
     # smile.
     at_limit: bool = False  # the solver that gave this smile stopped at its limit of
     # evaluations: of an own SVI the slice's fit, of an SSVI smile the fit of its theta
-    loose: bool = False  # rmse is above Settings.max_rmse_volpts: the smile misses its quotes
+    loose: bool = False  # rmse is above Settings.max_rmse_share of atm_iv: the smile misses
+    # its quotes
 
     @property
     def svi_params(self) -> tuple[float, ...] | None:
@@ -204,6 +227,31 @@ class Marginal:
     def prob_above(self, strike) -> np.ndarray:
         """P(S_T > strike)."""
         return 1.0 - self.prob_below(strike)
+
+    def masses(self, price) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+        """Below and above each price: P(S_T < x), E[S_T; S_T < x], P(S_T > x) and
+        E[S_T; S_T > x], the expectations in the price's unit. Not clipped (:func:`masses`). At
+        zero and below nothing lies below; at infinity nothing lies above."""
+        x = np.asarray(price, dtype=np.float64)
+        inside = (x > 0) & np.isfinite(x)
+        k = np.log(np.where(inside, x, self.forward) / self.forward)
+        w, wp, _ = self.w(k)
+        q, m, above, m_above = masses(k, w, wp)
+        low, top = x <= 0, np.isposinf(x)
+        q = np.where(low, 0.0, np.where(top, 1.0, q))
+        m = np.where(low, 0.0, np.where(top, 1.0, m))
+        above = np.where(low, 1.0, np.where(top, 0.0, above))
+        m_above = np.where(low, 1.0, np.where(top, 0.0, m_above))
+        return q, m * self.forward, above, m_above * self.forward
+
+    def at(self, tau: float, forward: float) -> "Marginal":
+        """This smile at another time and forward: the IV of each forward moneyness is kept, so
+        the total variance goes with the time. A smile of an earlier moment read now (the time
+        to the settlement is shorter and the forward has moved), with today's forward as its
+        mean. A shorter time keeps a smile free of butterfly arbitrage."""
+        scale = tau / self.tau
+        parts = tuple((weight * scale, part) for weight, part in self.parts)
+        return replace(self, tau=tau, forward=forward, parts=parts)
 
     def butterfly(self) -> svi.Butterfly:
         """The butterfly check of this date's smile, over eight at-the-money deviations."""
@@ -436,7 +484,6 @@ def _slice(f: _Work, st: Settings) -> Slice:
         butterfly=None,
         calendar_ok=None,
         at_limit=model is not None and f.at_limit,
-        loose=bool(rmse > st.max_rmse_volpts / 100),  # false for NaN: no smile, no mark
     )
     if model is None:
         atm = float(f.iv[np.argmin(np.abs(f.k))]) if f.k.size else np.nan
@@ -444,7 +491,8 @@ def _slice(f: _Work, st: Settings) -> Slice:
     w0 = float(out.w(0.0)[0])
     kg = svi.grid(f.k[f.used] if f.used.any() else np.zeros(1), w0)
     atm = float(np.sqrt(max(w0, 0.0) / f.tau))
-    return replace(out, atm_iv=atm, butterfly=svi.butterfly(out.w, kg))
+    loose = bool(rmse > st.max_rmse_share * atm)
+    return replace(out, atm_iv=atm, butterfly=svi.butterfly(out.w, kg), loose=loose)
 
 
 def _calendar(slices: list[Slice]) -> list[Slice]:

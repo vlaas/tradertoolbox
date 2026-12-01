@@ -66,6 +66,8 @@ class Outcome:
     estimated: bool
     notes: tuple[str, ...]
     result: Simulated
+    session_open: datetime | None = None
+    """The open of the session that was under way when the run's inputs were taken."""
 
 
 @dataclass(frozen=True)
@@ -258,6 +260,21 @@ def _assumptions(kind: Kind, rules: Rules) -> tuple[str, ...]:
     )
 
 
+def _old_figures(iv_at: datetime | None, session_open: datetime | None) -> tuple[str, ...]:
+    """What is to be said of the broker's IV figures when they are older than the session under
+    way (2026-12-01, WP-1.4, part 2). The broker renews them about every half hour of a
+    session and not outside one, so for the first minutes of a day the platform mode rests on
+    the figures of the session before (seen on 2026-11-30: 18 to 26 minutes). The session is
+    the application's calendar's: it marks the number and is no input of the replica."""
+    if iv_at is None or session_open is None or iv_at >= session_open:
+        return ()
+    stamp = iv_at.astimezone(PLATFORM_ZONE).strftime("%Y-%m-%d %H:%M")
+    return (
+        f"the broker's IV figures are of an earlier session ({stamp} New York): it has not "
+        "renewed them since today's open",
+    )
+
+
 def _far(inputs: Inputs) -> tuple[str, ...]:
     days = (inputs.expiry - _today(inputs.now)).days
     if days > rules_of.UNCHECKED_DAYS:
@@ -291,10 +308,61 @@ def probabilities(
     except ValueError:
         reason = "the platform's clock is past 16:00 New York on the expiration day"
         return (_number("pop", found, rules, at=at, reason=reason), *waiting)
-    first = _number(
-        "pop", found, rules, at=at, value=value, unreliable=_far(inputs), iv_at=found.iv_at
-    )
+    weak = (*_far(inputs), *_old_figures(found.iv_at, context.session_open))
+    first = _number("pop", found, rules, at=at, value=value, unreliable=weak, iv_at=found.iv_at)
     return (first, *waiting)
+
+
+def below(
+    prices: Sequence[float], context: "Context", key: str, rules: Rules
+) -> tuple[tuple[float, ...] | None, str | None, tuple[str, ...]]:
+    """The platform model's probability, in percent, that the underlying is below each price at
+    an expiration (PRB-15, "from the selected model"; decided 2026-12-01, owner): the values, or
+    why there are none, and what makes them unreliable.
+
+    No rule is derived for it. The replica's own POP of one long put struck a cent above a price,
+    at a limit of zero, is the probability of a profit of at least a cent: of a price below the
+    price. So this is the distribution that the platform's POP is summed from: one flat IV, the
+    broker's of the expiration, the replica's rate, the wall clock to 16:00 New York. It is not
+    a figure the platform was seen to show. A test pins the identity, so that a new version of
+    the replica that breaks it says so."""
+    expiry = context.expiries.get(key)
+    if expiry is None:
+        return None, "the expiration is not open", ()
+    if not (math.isfinite(context.spot) and context.spot > 0):
+        return None, "the underlying has no price", ()
+    if not (math.isfinite(expiry.broker_iv) and expiry.broker_iv > 0):
+        return None, "the broker states no IV of this expiration", ()
+    try:
+        values = tuple(
+            rules_of.pop(
+                [rules_of.Leg(1.0, price + rules_of.PROFIT_MIN, "P")],
+                0.0,
+                context.spot,
+                expiry.broker_iv,
+                context.at,
+                expiry.expiration_date,
+                zone=PLATFORM_ZONE,
+                rate=rules.rate,
+            )
+            for price in prices
+        )
+    except ValueError:
+        return None, "the platform's clock is past 16:00 New York on the expiration day", ()
+    days = (expiry.expiration_date - _today(context.at)).days
+    weak = ("a horizon beyond a year was not checked against the platform",)
+    weak = weak if days > rules_of.UNCHECKED_DAYS else ()
+    return values, None, (*weak, *_old_figures(context.iv_at, context.session_open))
+
+
+BELOW_ASSUMPTIONS = (
+    f"the distribution behind the POP of a replica of Tastytrade's platform, version {VERSION}: "
+    "not a figure the platform was seen to show",
+    "the price at expiry is lognormal at the broker's IV of the expiration, one IV for every "
+    "price: no smile and no skew",
+    "time by the wall clock to 16:00 New York on the expiration day, from the mid of the "
+    "underlying",
+)
 
 
 def with_simulation(
@@ -310,7 +378,7 @@ def with_simulation(
         return numbers
     result, inputs = outcome.result, outcome.inputs
     found = Gathered(inputs, None, (), False, outcome.iv_at, outcome.estimated, outcome.notes)
-    weak = list(_far(inputs))
+    weak = [*_far(inputs), *_old_figures(outcome.iv_at, outcome.session_open)]
     if _today(inputs.now).weekday() >= 5:
         weak.append(
             "computed at a weekend: the platform starts its simulation at the next trading day"

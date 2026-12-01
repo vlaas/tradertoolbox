@@ -6,9 +6,10 @@
                                           [--fake]
 
 What it is for (WP-1.4): the fit of the surface was never run on real quotes of a whole chain. The
-backend subscribes the wings of the expirations up to ``[surface] max_dte`` days only (90 by
-default) and keeps the far ones at their strikes around the money. This tool runs the same backend
-with ``max_dte`` raised, so that every expiration gets its wings, and records what the broker
+backend subscribes the wings of the expirations up to ``[surface] max_dte`` days only (90 when
+the tool was written; 1,100 by default since the study of 2026-12-01) and keeps the far ones at
+their strikes around the money. This tool runs the same backend with ``max_dte`` at its own
+value, 1,100 unless given, so that every expiration gets its wings, and records what the broker
 sends: the quotes of the set, every document read, and the market metrics again and again with
 the broker's IV figures. A replay of the recording then fits the surfaces as often as wanted.
 

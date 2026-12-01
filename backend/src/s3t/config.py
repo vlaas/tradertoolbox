@@ -308,18 +308,25 @@ class InstrumentsConfig(_Section):
 
 
 class MetricsConfig(_Section):
-    """The renewal of the broker's IV figures (WP-1.4, part 1; decided 2026-11-29, owner). The
-    values come from the stamps in the 173 metrics documents that ``tt`` holds: about every 30
-    minutes in the regular session, none outside it. Counted, not measured live."""
+    """The renewal of the broker's IV figures (WP-1.4, part 1; decided 2026-11-29, owner; the
+    slots 2026-12-01, owner). The broker renews them every 30 minutes in the regular session and
+    not outside it, each symbol at its own minute: counted in the 173 metrics documents that
+    ``tt`` holds, and seen live on 2026-11-30 for two symbols. The figures are asked for at the
+    symbol's slots: the stamp of the figures held plus a whole number of periods
+    (``s3t.refdata.metrics``)."""
 
     iv_period_s: float = Field(default=1800.0, ge=60, le=86_400)
-    """Seconds between two renewals of the broker's IV figures."""
+    """Seconds between two renewals of the broker's IV figures: from one slot of a symbol to
+    its next."""
     iv_slack_s: float = Field(default=120.0, ge=0, le=3600)
-    """Seconds past the period before the figures are asked for again: the broker's stamps lie
-    within some minutes of the half hour, not on it."""
+    """Seconds past a slot before the figures are asked for: the broker serves a new document
+    some time after its stamp (seen: 85 to 91 seconds for one symbol, under 4 minutes for the
+    other)."""
     iv_recheck_s: float = Field(default=300.0, ge=30, le=3600)
     """Seconds before figures that were not renewed are asked for again; doubled with every
-    read that brings the same, up to the period. Also the wait after a read that failed."""
+    read that brings the same, up to the period, and never past the next slot. The doubling
+    starts again after a slot's read while the market is open, for a document that is served
+    after the slack. Also the wait after a read that failed."""
 
 
 class NumericsConfig(_Section):
@@ -335,19 +342,23 @@ class SurfaceConfig(_Section):
     refresh_s: float = Field(default=30.0, ge=5, le=3600)
     """Seconds from one fit of an underlying to the next, while a view watches it. A fit is
     skipped when no quote of its set has changed."""
-    max_dte: int = Field(default=90, ge=1, le=1100)
+    max_dte: int = Field(default=1100, ge=1, le=1100)
     """Expirations up to this many days ahead get their wings subscribed. Later ones keep the
-    strikes around the money: a forward, and the fallback smile."""
+    strikes around the money: a forward, and the fallback smile. The default is the bound, so
+    that every expiration gets its wings (decided 2026-12-01, owner, WP-1.4: until then 90; a
+    slice on its strikes around the money was 1 to 4 points of probability off). A lower value
+    saves about 48 quote pairs for each expiration beyond it."""
     core_strikes: int = Field(default=6, ge=3, le=50)
     """Strikes each side of the money, calls and puts, of every expiration: for the forward."""
     wing_strikes: int = Field(default=30, ge=5, le=200)
     """At most this many out-of-the-money strikes each side of an expiration within `max_dte`."""
     wing_deviations: float = Field(default=3.0, ge=1, le=8)
     """How far the wings reach, in at-the-money standard deviations to the expiration."""
-    max_rmse_volpts: float = Field(default=1.0, ge=0.01, le=10)
-    """A smile whose RMS distance to its fitted quotes is above this many volatility points is
-    marked as loose (2026-11-28, WP-1.3R). An estimate: synthetic fits are below 0.1, and no
-    study on real quotes has set it (WP-1.4)."""
+    max_rmse_share: float = Field(default=0.025, gt=0, le=0.5)
+    """A smile whose RMS distance to its fitted quotes is above this share of its
+    at-the-money IV is marked as loose. Decided 2026-12-01 (owner, WP-1.4) from the fits of SPY
+    and AMD on real quotes, which lie at 0.7 % at the median: until then the bound was 1.0
+    volatility point, an estimate, which marked AMD and never SPY."""
 
 
 class ChainConfig(_Section):
@@ -414,6 +425,15 @@ class ReplicaConfig(_Section):
     before 16:00 New York: only then does the replica's time move."""
 
 
+class ImpliedConfig(_Section):
+    """The market-implied model: a ticket's numbers at its expiration from the distribution
+    that the application's own fitted smile implies (PRB-01, PRB-04). Decided 2026-12-01
+    (owner, WP-1.4, part 2). It reads nothing of the broker's IV figures."""
+
+    tail: float = Field(default=0.05, gt=0, le=0.5)
+    """CVaR is the mean of this share of the outcomes at the expiration, the worst ones."""
+
+
 class Config(_Section):
     server: ServerConfig
     paths: PathsConfig
@@ -433,6 +453,7 @@ class Config(_Section):
     chain: ChainConfig = Field(default_factory=ChainConfig)
     ticket: TicketConfig = Field(default_factory=TicketConfig)
     replica: ReplicaConfig = Field(default_factory=ReplicaConfig)
+    implied: ImpliedConfig = Field(default_factory=ImpliedConfig)
     source: Path
     """The file this configuration was read from."""
 

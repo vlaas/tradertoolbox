@@ -20,7 +20,10 @@ Since WP-1.1: parity (the forward of an expiration from quotes), svi and ssvi (t
 their fits), surface (all expirations of an underlying in one call, the checks, the
 distribution at a date). Since WP-1.2: chain (IV and spot Greeks of many contracts in one call),
 moves (the expected move). Since WP-1.3: payoff (a ticket's P/L over price and date, its payoff
-at the first expiry), margin (the Reg-T estimate). They are imported from their modules.
+at the first expiry), margin (the Reg-T estimate). Since WP-1.4: tastytrade_replica (the port
+of the platform's POP, P50 and CVaR; used by the platform mode alone) and implied (a ticket's
+numbers at one date from the distribution that the smile implies, as exact sums). They are
+imported from their modules.
 """
 
 from s3t.pricing.black76 import (

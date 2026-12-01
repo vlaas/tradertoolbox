@@ -945,8 +945,11 @@ OPEN_AT = datetime(2026, 11, 20, 15, 0, tzinfo=UTC)  # Friday 10:00 New York: th
 
 
 def platform(found: Evaluation) -> dict[str, Probability]:
-    assert [p.kind for p in found.probabilities] == ["pop", "p50", "cvar"]
-    return {p.kind: p for p in found.probabilities}
+    """The replica's three numbers; the market-implied model's stand before them."""
+    mine = [p for p in found.probabilities if p.model == "tastytrade_replica"]
+    assert [p.kind for p in mine] == ["pop", "p50", "cvar"]
+    assert found.probabilities[-3:] == tuple(mine)
+    return {p.kind: p for p in mine}
 
 
 async def test_the_simulation_runs_in_the_pool_on_its_own_cadence(tmp_path: Path) -> None:

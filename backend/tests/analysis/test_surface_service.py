@@ -35,13 +35,30 @@ def day_of(key: str) -> date:
     return date.fromisoformat(key.split(":")[1])
 
 
-# --- the three underlyings, with the default settings ---------------------------------------------
+# --- the three underlyings: the default settings, and wings to 90 days ----------------------------
+
+
+WINGS_TO_90 = QUIET + "[surface]\nmax_dte = 90\n"
+"""The default until 2026-12-01 (WP-1.4): wings for the expirations up to 90 days ahead."""
+
+
+async def test_by_default_every_expiration_gets_its_wings(tmp_path: Path) -> None:
+    """Decided 2026-12-01 (owner, WP-1.4): a slice on its strikes around the money takes the
+    fallback smile, and a probability read from it was 1 to 4 points off on real quotes."""
+    async with surfaces(tmp_path, QUIET) as rig:
+        assert rig.api.backend.config.surface.max_dte == 1100
+        watch = rig.service.watch("SPY")
+        fit = await rig.filled(watch)
+        status = rig.status("SPY")
+        assert status.expirations == 28 and status.slices == {OK: 28}
+        assert status.pairs == 1990 and fit.values == 1988
+        assert all((s.status, s.model) == (OK, SVI) for s in fit.surface.slices)
 
 
 async def test_spy_the_set_is_chosen_in_steps_and_the_surface_is_the_markets(
     tmp_path: Path,
 ) -> None:
-    async with surfaces(tmp_path, QUIET) as rig:
+    async with surfaces(tmp_path, WINGS_TO_90) as rig:
         watch = rig.service.watch("SPY")
         assert watch.latest is None and watch.problem is None
 
@@ -99,7 +116,7 @@ async def test_spy_the_set_is_chosen_in_steps_and_the_surface_is_the_markets(
 
 
 async def test_spx_an_index_has_no_dividends_and_a_slice_per_root(tmp_path: Path) -> None:
-    async with surfaces(tmp_path, QUIET) as rig:
+    async with surfaces(tmp_path, WINGS_TO_90) as rig:
         rig.api.fake.dxlink.index_without_quote = True  # its spot is the last trade
         watch = rig.service.watch("SPX")
         fit = await rig.filled(watch)
@@ -132,7 +149,7 @@ async def test_spx_an_index_has_no_dividends_and_a_slice_per_root(tmp_path: Path
 
 
 async def test_aapl_a_dividend_inside_the_nearest_expirations(tmp_path: Path) -> None:
-    async with surfaces(tmp_path, QUIET) as rig:
+    async with surfaces(tmp_path, WINGS_TO_90) as rig:
         watch = rig.service.watch("AAPL")
         fit = await rig.filled(watch)
         status = rig.status("AAPL")
@@ -543,17 +560,19 @@ async def test_the_bound_on_a_smiles_distance_is_a_setting_that_reaches_the_fit(
     tmp_path: Path,
 ) -> None:
     """The review of 2026-11-28: nothing read a slice's RMSE, and nothing of [surface] reached
-    the fit. With a bound of 0.05 points the synthetic market has smiles to mark: its nearest
-    expiration is 0.1 points from its quotes, which are rounded to the tick."""
-    async with surfaces(tmp_path, SMALL + "max_rmse_volpts = 0.05\n") as rig:
+    the fit. With a bound of 0.25 % of the at-the-money IV the synthetic market has smiles to
+    mark: its nearest expiration is 0.1 points from its quotes, which are rounded to the tick.
+    The bound is a share of the at-the-money IV since 2026-12-01 (WP-1.4)."""
+    async with surfaces(tmp_path, SMALL + "max_rmse_share = 0.0025\n") as rig:
         watch = rig.service.watch("SPY")
         fit = await rig.filled(watch)
         settings = rig.pool.calls[-1][2]
-        assert settings is not None and settings.max_rmse_volpts == 0.05
+        assert settings is not None and settings.max_rmse_share == 0.0025
         loose = [s for s in fit.surface.slices if s.loose]
         tight = [s for s in fit.surface.slices if not s.loose and s.model is not None]
         assert len(loose) >= 1 and len(tight) >= 10
-        assert all(s.rmse > 0.0005 for s in loose) and all(s.rmse <= 0.0005 for s in tight)
+        assert all(s.rmse > 0.0025 * s.atm_iv for s in loose)
+        assert all(s.rmse <= 0.0025 * s.atm_iv for s in tight)
         assert all(s.status in (OK, SPARSE) for s in loose)  # the status says nothing of it
         status = rig.status("SPY")
         assert status.loose == len(loose) and status.at_limit == 0

@@ -68,7 +68,7 @@ def test_the_package_is_found():
     assert {"bsm", "black76", "escrowed", "forward", "clocks", "rates"} <= names
     assert {"parity", "svi", "ssvi", "surface", "carry"} <= names  # WP-1.1
     assert {"payoff", "margin"} <= names  # WP-1.3
-    assert "tastytrade_replica" in names  # WP-1.4
+    assert {"tastytrade_replica", "implied"} <= names  # WP-1.4
 
 
 @pytest.mark.parametrize("path", MODULES, ids=lambda p: p.name)

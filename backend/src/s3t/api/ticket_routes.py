@@ -9,13 +9,22 @@ The ticket's routes serve the feature ``ticket``. The selection is a state of th
 serves none.
 """
 
+import math
 from datetime import datetime
 from typing import Any, Literal
 
 from fastapi import APIRouter
 from pydantic import BaseModel, ConfigDict, Field
 
-from s3t.analysis.ticket import Body, GridRequest, Leg, NotValued, Ticket, TicketInvalid
+from s3t.analysis.ticket import (
+    BelowRequest,
+    Body,
+    GridRequest,
+    Leg,
+    NotValued,
+    Ticket,
+    TicketInvalid,
+)
 from s3t.analysis.tickets import Saved, Selection, TicketConflict, TicketUnknown
 from s3t.api.guard import PREFIX
 from s3t.api.routes import BAD_ORIGIN, UNAUTHENTICATED, BackendDep, Failure, error, needs
@@ -122,6 +131,45 @@ class GridRecord(BaseModel):
     estimated: bool = False
     """A leg has no usable mid and is valued by the model at the smile's IV: the values
     contain an estimate."""
+
+
+class BelowQuery(_Request):
+    low: float
+    high: float
+    prices: int = 200
+    dates: int = 1
+    """1: the expiration alone. More: that many instants from now to its settlement."""
+    expiration: str | None = None
+    """The key of an expiration of the ticket; its first one when not given."""
+    model: Literal["market_implied", "tastytrade_replica"] = "market_implied"
+
+
+class BelowColumn(BaseModel):
+    at: datetime
+    values: list[float] | None
+    """Percent: the probability that the underlying is below each price at this instant; above
+    is the rest of 100. None where there is none, and ``reason`` says why (PRB-13)."""
+    reason: str | None
+    interpolated: bool
+    """The instant is no expiration: the distribution is mixed from the smiles around it."""
+    low: float | None
+    high: float | None
+    """The prices between which the smiles were fitted: a value outside them is read from an
+    extrapolation. None where the model has no such range."""
+    unreliable: bool
+    notes: list[str]
+    assumptions: list[str]
+
+
+class BelowRecord(BaseModel):
+    model: str
+    version: str
+    at: datetime
+    spot: float | None
+    expiration: str
+    prices: list[float]
+    columns: list[BelowColumn]
+    """One per instant in the order of time; the last one is the expiration."""
 
 
 class SelectionRecord(_Request):
@@ -319,6 +367,49 @@ async def grid(ticket_id: str, body: GridQuery, backend: BackendDep) -> GridReco
         instants=found.instants,
         values=found.values,
         estimated=found.estimated,
+    )
+
+
+@router.post(
+    "/tickets/{ticket_id}/below",
+    operation_id="ticket_below",
+    dependencies=_GATE,
+    responses=_WRITES
+    | _UNKNOWN
+    | {503: error("The ticket cannot be valued now, or the broker's data is not there.")},
+)
+async def below(ticket_id: str, body: BelowQuery, backend: BackendDep) -> BelowRecord:
+    """The probability that the underlying is below each of some prices, at an expiration of
+    the ticket and at dates before it, from the model named (PRB-15). An earlier date is the
+    market-implied model's alone. It changes nothing: it is a POST for its body."""
+    request = BelowRequest(
+        body.low, body.high, body.prices, body.dates, body.expiration, body.model
+    )
+    try:
+        found = await backend.tickets.below(ticket_id, request)
+    except _ERRORS as e:
+        raise _failure(e) from None
+    return BelowRecord(
+        model=found.model,
+        version=found.version,
+        at=found.at,
+        spot=found.spot if math.isfinite(found.spot) else None,
+        expiration=found.expiration,
+        prices=found.prices,
+        columns=[
+            BelowColumn(
+                at=c.at,
+                values=None if c.values is None else list(c.values),
+                reason=c.reason,
+                interpolated=c.interpolated,
+                low=c.low,
+                high=c.high,
+                unreliable=c.unreliable,
+                notes=list(c.notes),
+                assumptions=list(c.assumptions),
+            )
+            for c in found.columns
+        ],
     )
 
 

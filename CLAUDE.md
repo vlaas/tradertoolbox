@@ -38,6 +38,9 @@ holds.
   are configuration.
 - **The owner's other repositories** (`volcalc`, `tt`, `backtester`, `bt_dataset`,
   `streamer`, beside this one) are sources to read and port from. Never change them.
+- **Two probability models, two sets of inputs.** `market_implied` reads the application's own
+  surface, forward and settlement instant and nothing of the broker's IV figures;
+  `tastytrade_replica` reads the broker's figures only. Each number names its model.
 - **The platform mode is `tt`'s replica as it is.** `s3t.pricing.tastytrade_replica` is a port of
   `tt/tt_replica.py` under its version: its rules are not derived again, improved or tuned here.
   It takes the broker's figures only; the application's own IV, surface, forward and settlement
@@ -115,7 +118,8 @@ cd backend && uv run python tools/timings.py surface
 # its pace (the recording from <data_dir>/recordings; the state file is a temporary one)
 cd backend && uv run python tools/timings.py chain
 cd backend && uv run python tools/timings.py chain NAME --config ../config/s3t.toml --speeds 1,10
-# a ticket's P/L grid (PRF-01) and its evaluation, on the fake broker
+# a ticket's P/L grid (PRF-01), its evaluation, what the market-implied numbers add to it and the
+# probability below a price over the grid (PRB-15), on the fake broker
 cd backend && uv run python tools/timings.py grid
 # the platform replica's simulation in the process pool, and POP: made-up inputs, no broker
 cd backend && uv run python tools/timings.py simulation
@@ -142,6 +146,13 @@ cd backend && uv run python tools/surface_record.py NAME --symbols SPY,AMD --min
 # into <data_dir>/surface on the configured port plus one. --dry-run prints the plan and starts
 # nothing; --fake --windows +0,+7 --minutes 1 --symbols SPY,AAPL tries it
 cd backend && uv run python tools/surface_windows.py --config ../config/s3t.toml
+
+# the fit of the surface on such recordings: replay them through the backend and keep what every
+# fit was handed (in <data_dir>/surface/study, git-ignored: market data), then print counts and
+# statistics by underlying and time to expiry; --set and --against fit the kept inputs again
+# with other settings of the fit. --speed 1 --refresh 30 --minutes 10 times a real surface (PRF-05)
+cd backend && uv run python tools/surface_study.py replay NAME... --config ../config/s3t.toml
+cd backend && uv run python tools/surface_study.py tables FILE... [--set max_nfev=60] [--against ...]
 
 # size of a recording's stream file, zstd against gzip, on the fake broker (keeps nothing)
 cd backend && uv run python tools/recording_size.py

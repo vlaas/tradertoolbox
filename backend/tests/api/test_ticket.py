@@ -187,13 +187,42 @@ async def test_the_ticket_topic_sends_the_whole_ticket(rig: ApiRig) -> None:
     assert own.european_formula  # PRC-10: SPY's options are American
 
     # The platform mode's numbers come with the ticket, each with its model (WP-1.4, GEN-06).
-    numbers = {n.kind: n for n in own.probability}
+    replica = [n for n in own.probability if n.model == "tastytrade_replica"]
+    numbers = {n.kind: n for n in replica}
     assert list(numbers) == [
         wire.PROBABILITY_KIND_POP,
         wire.PROBABILITY_KIND_P50,
         wire.PROBABILITY_KIND_CVAR,
     ]
-    assert all(n.model == "tastytrade_replica" and n.version == "0.1" for n in own.probability)
+    assert all(n.version == "0.1" for n in replica)
+    # The market-implied model's numbers stand before them, under their own name (part 2): POP,
+    # the expected P/L and CVaR, then a `below` and a `touch` for each short strike and
+    # breakeven. Nothing of the broker's IV figures is in them.
+    implied = [n for n in own.probability if n.model == "market_implied"]
+    assert list(own.probability) == [*implied, *replica]
+    assert [n.kind for n in implied[:3]] == [
+        wire.PROBABILITY_KIND_POP,
+        wire.PROBABILITY_KIND_EXPECTED_PL,
+        wire.PROBABILITY_KIND_CVAR,
+    ]
+    assert all(not n.HasField("iv_time_us") for n in implied)
+    # Until the surface has its first fit they say why they have no value; then they have one.
+    fitted = await last(
+        rig,
+        socket,
+        number,
+        lambda t: any(n.model == "market_implied" and n.HasField("value") for n in t.probability),
+    )
+    implied = [n for n in fitted.probability if n.model == "market_implied"]
+    assert all(n.HasField("value") and n.assumption and not n.reason for n in implied)
+    assert all(not n.HasField("iv_time_us") and n.HasField("horizon_us") for n in implied)
+    assert 0 < implied[0].value < 100 and implied[2].value <= implied[1].value
+    levels = implied[3:]
+    assert levels and {n.kind for n in levels} == {
+        wire.PROBABILITY_KIND_BELOW,
+        wire.PROBABILITY_KIND_TOUCH,
+    }
+    assert all(n.HasField("level") and n.level_of for n in levels)
     pop = numbers[wire.PROBABILITY_KIND_POP]
     assert 0 < pop.value < 100 and not pop.reason and pop.data_time_us == own.data_time_us
     assert pop.HasField("iv_time_us") and not pop.HasField("paths") and pop.assumption
@@ -335,6 +364,62 @@ async def test_the_grid_route(rig: ApiRig) -> None:
     answer = await call(rig, rig.http.post(f"/api/tickets/{stale['id']}/grid", json=query))
     assert (answer.status_code, answer.json()["code"]) == (503, "not_valued")
     assert "no open expiration SPY:2020-01-17" in answer.json()["message"]
+
+
+# ---------------------------------------------------------------------- below a price (PRB-15)
+
+
+async def test_the_route_of_the_probability_below_a_price(rig: ApiRig) -> None:
+    """At the expiration, at dates before it from the surface between its smiles, and from the
+    platform model at the expiration. The ticket's own numbers are of the same distribution."""
+    await rig.log_in()
+    key, legs = await condor(rig)
+    ticket = await create(rig, "SPY", legs)
+    socket = await rig.socket()
+    number = socket.subscribe(ticket={"id": ticket["id"]})
+
+    def fitted(t: wire.Ticket) -> bool:
+        return any(n.model == "market_implied" and n.HasField("level") for n in t.probability)
+
+    found = await last(rig, socket, number, fitted)
+    strike = next(
+        n
+        for n in found.probability
+        if n.kind == wire.PROBABILITY_KIND_BELOW and n.level_of == wire.PROBABILITY_LEVEL_STRIKE
+    )
+    path = f"/api/tickets/{ticket['id']}/below"
+    query = {"low": strike.level - 5, "high": strike.level + 5, "prices": 3, "dates": 5}
+    answer = await call(rig, rig.http.post(path, json=query))
+    assert answer.status_code == 200, answer.text
+    asked = answer.json()
+    assert (asked["model"], asked["expiration"]) == ("market_implied", key)
+    assert asked["prices"] == [strike.level - 5, strike.level, strike.level + 5]
+    now, *between, last_one = asked["columns"]
+    assert set(now["values"]) <= {0.0, 100.0} and not now["interpolated"]
+    assert len(between) == 3 and all(c["interpolated"] and c["values"] for c in between)
+    assert not last_one["interpolated"] and last_one["low"] <= strike.level <= last_one["high"]
+    # The market moves between the topic's message and this answer: the same to a point.
+    assert last_one["values"][1] == pytest.approx(strike.value, abs=1.0)
+    for c in (*between, last_one):
+        assert c["values"] == sorted(c["values"]) and c["assumptions"] and c["reason"] is None
+        assert all(0.0 <= v <= 100.0 for v in c["values"])
+
+    platform = await call(rig, rig.http.post(path, json={**query, "model": "tastytrade_replica"}))
+    assert platform.status_code == 200, platform.text
+    *earlier, at_expiry = platform.json()["columns"]
+    assert all(c["values"] is None and c["reason"] for c in earlier)
+    assert at_expiry["values"] == sorted(at_expiry["values"]) and at_expiry["low"] is None
+    assert at_expiry["values"] != last_one["values"]  # two models, and they differ
+
+    for bad, why in (
+        ({**query, "low": 0}, "above zero"),
+        ({**query, "expiration": "SPY:2031-01-17"}, "no expiration of this ticket"),
+        ({**query, "model": "other"}, "model"),
+    ):
+        refused = await rig.http.post(path, json=bad)
+        assert refused.status_code == 422 and why in refused.text, refused.text
+    assert (await rig.http.post("/api/tickets/000000000000/below", json=query)).status_code == 404
+    assert len(rig.backend.tickets.below_timings) == 2
 
 
 # ---------------------------------------------------------------------- save and load

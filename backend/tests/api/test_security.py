@@ -31,6 +31,7 @@ ROUTES = {
     ("POST", "/api/tickets/{ticket_id}/save"): "needs a session",
     ("POST", "/api/tickets/{ticket_id}/load"): "needs a session",
     ("POST", "/api/tickets/{ticket_id}/grid"): "needs a session",
+    ("POST", "/api/tickets/{ticket_id}/below"): "needs a session",
     ("GET", "/api/saved-tickets"): "needs a session",
     ("GET", "/api/saved-tickets/{saved_id}"): "needs a session",
     ("DELETE", "/api/saved-tickets/{saved_id}"): "needs a session",
@@ -45,6 +46,7 @@ EXAMPLES = {
     "/api/tickets/{ticket_id}/save": "/api/tickets/000000000000/save",
     "/api/tickets/{ticket_id}/load": "/api/tickets/000000000000/load",
     "/api/tickets/{ticket_id}/grid": "/api/tickets/000000000000/grid",
+    "/api/tickets/{ticket_id}/below": "/api/tickets/000000000000/below",
     "/api/saved-tickets": "/api/saved-tickets?underlying=SPY",
     "/api/saved-tickets/{saved_id}": "/api/saved-tickets/000000000000",
 }
@@ -58,6 +60,7 @@ WITH_A_SESSION = {
     ("POST", "/api/tickets/000000000000/save"): 404,
     ("POST", "/api/tickets/000000000000/load"): 422,
     ("POST", "/api/tickets/000000000000/grid"): 422,
+    ("POST", "/api/tickets/000000000000/below"): 422,
     ("GET", "/api/saved-tickets/000000000000"): 404,
     ("DELETE", "/api/saved-tickets/000000000000"): 404,
     ("PUT", "/api/selection"): 422,

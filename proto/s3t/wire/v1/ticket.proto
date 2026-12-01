@@ -153,12 +153,33 @@ enum ProbabilityKind {
   PROBABILITY_KIND_P50 = 2;
   // The mean result of the worst outcomes. Dollars for the whole ticket; a loss is below zero.
   PROBABILITY_KIND_CVAR = 3;
+  // The expected P/L at the first expiry. Dollars for the whole ticket. Under the market-implied
+  // model it is the entry price against the smile's value of the payoff, and no edge: a note
+  // says so, and the app shows it apart from the probabilities (decided 2026-12-01).
+  PROBABILITY_KIND_EXPECTED_PL = 4;
+  // The probability that the underlying is below `level` at `horizon`. Percent; above is the
+  // rest of 100 (PRB-15).
+  PROBABILITY_KIND_BELOW = 5;
+  // The probability that the underlying trades at `level` at some time before `horizon`
+  // (PRB-05). Percent.
+  PROBABILITY_KIND_TOUCH = 6;
+}
+
+// What the price of a `below` or a `touch` is in the ticket.
+enum ProbabilityLevel {
+  PROBABILITY_LEVEL_UNSPECIFIED = 0;
+  // The strike of a short leg.
+  PROBABILITY_LEVEL_STRIKE = 1;
+  // A breakeven of the payoff at the first expiry.
+  PROBABILITY_LEVEL_BREAKEVEN = 2;
 }
 
 // One probability or risk number of a ticket, as one model gives it (GEN-06, PRB-01). A ticket
-// has a list of them and no fixed fields, so that another model is more entries: the replica of
-// the broker's platform first (PRC-12), the market-implied model and later ones after it. Each
-// number has the time of its own data: a simulated one is of an earlier moment than the ticket.
+// has a list of them and no fixed fields, so that another model is more entries. The entries of
+// the market-implied model come first (`market_implied`; product definition 6.4), then those of
+// the replica of the broker's platform (`tastytrade_replica`, PRC-12); a model is found by its
+// name, not by its place. Each number has the time of its own data: a simulated one is of an
+// earlier moment than the ticket.
 message Probability {
   // The name of the model, for example `tastytrade_replica`: it says whose rules it follows.
   string model = 1;
@@ -184,6 +205,50 @@ message Probability {
   // Of a simulated number.
   optional uint32 paths = 12;
   optional uint32 seed = 13;
+  // The price of the underlying that a `below` or a `touch` is about; unset for the others.
+  optional double level = 14;
+  ProbabilityLevel level_of = 15;
+  // The instant such a number is about, and the others of the market-implied model: the
+  // settlement of an expiration. Unset where a number has none.
+  optional double horizon_us = 16;
+}
+
+// How likely an early assignment is, as a screen and never as a percentage (PRB-06).
+enum AssignmentState {
+  ASSIGNMENT_STATE_UNSPECIFIED = 0;
+  ASSIGNMENT_STATE_LOW = 1;
+  // The time value is below twice what a holder gains by exercising.
+  ASSIGNMENT_STATE_WATCH = 2;
+  // The time value is below it: exercising pays.
+  ASSIGNMENT_STATE_HIGH = 3;
+}
+
+// The early-assignment flag of the short contracts of one option that can be exercised early
+// (PRB-06). A call: its time value against the next dividend before its expiration. A put: its
+// time value against the interest on the strike to the expiration. Out of the money it is low.
+message Assignment {
+  // The contract's symbol; empty when it is not listed.
+  string symbol = 1;
+  // The key of the expiration, `SPXW:2026-12-18`.
+  string expiration = 2;
+  double strike = 3;
+  TicketRight right = 4;
+  // The short contracts: held and new legs of the contract together.
+  uint32 contracts = 5;
+  // Unspecified where it cannot be said; `reason` says why.
+  AssignmentState state = 6;
+  string reason = 7;
+  // Dollars at stake for all the contracts: the dividend that would be owed, or the interest on
+  // the strike. Unset where there is none.
+  optional double dollars = 8;
+  // Dollars: the time value of all the contracts, which a holder gives up by exercising.
+  optional double extrinsic = 9;
+  // Calls: the next ex-dividend date before the expiration; empty without one.
+  string ex_date = 10;
+  // The time value rests on the pricing model's value of the leg, or the dividend is projected.
+  bool estimated = 11;
+  // For people: what was compared.
+  repeated string note = 12;
 }
 
 message Ticket {
@@ -219,8 +284,11 @@ message Ticket {
   // ticket contain the model's value of it.
   bool estimated = 20;
   // The probability and risk numbers, one entry per number and model; empty when none is
-  // computed. With one model: its POP, P50 and CVaR, in that order.
+  // computed. Of the market-implied model: POP, the expected P/L and CVaR, then a `below` and a
+  // `touch` for each short strike and each breakeven. Of the replica: POP, P50 and CVaR.
   repeated Probability probability = 21;
+  // One entry per short option that can be exercised early; empty when the ticket has none.
+  repeated Assignment assignment = 22;
 }
 
 // What the windows follow (API-07). An empty text is none.

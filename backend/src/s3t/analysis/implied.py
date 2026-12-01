@@ -1,0 +1,542 @@
+"""The market-implied numbers of a ticket (PRB-01, PRB-04, PRB-05, PRB-13, GEN-06; WP-1.4,
+part 2): the adapter between a ticket's marks and ``s3t.pricing.implied``.
+
+**Two models, two sets of inputs.** This one reads the application's own figures only: the
+smile of the expiration from the fitted surface, the application's forward and its time to the
+settlement instant. It never reads the broker's IV figures, the IV index or the platform's
+clock: those are the replica's (``s3t.analysis.replica``), and a test changes each of them and
+sees no number here move. The two are meant to differ; every number names its model.
+
+**The distribution at an expiration** is the slice's smile in forward moneyness, on the forward
+and the time of now (``Marginal.at``): the fit is some seconds old, and its mean has to be
+today's forward. A leg without a mid is valued at the smile's IV at its strike with the fit's
+forward (``s3t.analysis.tickets``, WP-1.3R), so between two fits the two read slightly
+different IVs at one strike. "Beyond the fitted strikes" is said of the same prices by both.
+
+**The numbers**, in this order, before the replica's in a ticket's list (product definition
+6.4: the market-implied model first):
+
+- ``pop``: the probability of a profit at the first expiration, percent;
+- ``expected_pl``: dollars. Under this measure a ticket entered at the smile's own value has an
+  expected P/L of about zero by construction. What is shown is therefore the entry price
+  against the smile's value of the payoff: the spread, the fit's distance to the quotes, the
+  early-exercise premium in an American quote, a held leg's cost. It is no edge, and the number
+  says so in its notes (decided 2026-12-01, owner);
+- ``cvar``: dollars, the mean of the worst ``tail`` of the outcomes at the first expiration;
+- per short strike and per breakeven, ``below`` (percent; above is the rest) at the settlement
+  of its expiration, and ``touch`` (percent) up to it.
+
+**What is marked and what is not shown** (PRB-13; decided 2026-12-01 from the study of the fit
+on real quotes, requirements, section 3, "WP-1.4, part 2", item 5):
+
+- no value, with the reason: no smile, a settled expiration, no forward, a ticket without an
+  option leg (the distribution is an expiration's), a later leg valued at the broker's IV;
+- ``unreliable``: the smile is loose, is the surface's fallback, fails its butterfly check or
+  gives a piece of probability below zero; and a CVaR whose tail reaches beyond the fitted
+  strikes where the loss still changes with the price;
+- ``estimated``: a leg of the ticket is valued by the pricing model; legs of a later
+  expiration (their value at the first one is a model's); a level beyond the fitted strikes;
+  an expected P/L that still changes beyond them.
+
+No percentage chance of early assignment, no Kelly fraction and no edge exist as a kind
+(product definition 6.4, "not shown").
+"""
+
+import math
+from collections.abc import Sequence
+from dataclasses import dataclass
+from datetime import datetime
+from typing import TYPE_CHECKING
+
+from s3t.analysis.probability import Kind, LevelOf, Probability
+from s3t.pricing import implied as model
+from s3t.pricing.payoff import Line
+from s3t.pricing.surface import SSVI, Marginal, Slice
+
+if TYPE_CHECKING:
+    from s3t.analysis.chain import DateFacts
+    from s3t.analysis.ticket import Context, Expiry, LegMark, PayoffFigures
+
+MODEL, VERSION = model.MODEL, model.VERSION
+NEGATIVE = 1e-4
+"""A piece of probability further below zero than this (a hundredth of a point) is said."""
+BROKER = "broker"
+CROSSING = 1e-3
+"""A later smile may lie this share below the earlier one before the two are said to cross."""
+
+NO_EDGE = (
+    "not an edge: under this distribution a ticket entered at the smile's own value has an "
+    "expected P/L of about zero; the number is the entry price against the smile's value of "
+    "the payoff (the spread, the fit's distance to the quotes, an early-exercise premium, a "
+    "held leg's cost)"
+)
+
+
+def _percent(share: float) -> str:
+    return f"{100 * share:.1f} %"
+
+
+def _weak(smile: Slice) -> list[str]:
+    """What makes a number read from this smile unreliable."""
+    weak: list[str] = []
+    if smile.model == SSVI:
+        why = "found none" if smile.status == "fail" else "has too few quotes for one"
+        weak.append(
+            f"the smile of {smile.key} is the surface's shape and not a fit of its own "
+            f"(the expiration {why})"
+        )
+    if smile.loose and smile.atm_iv > 0:
+        weak.append(
+            f"the smile of {smile.key} misses its quotes by {smile.rmse * 100:.1f} "
+            f"volatility points (RMS), {smile.rmse / smile.atm_iv * 100:.1f} % of its "
+            "at-the-money IV"
+        )
+    if smile.butterfly is not None and not smile.butterfly.ok:
+        weak.append(
+            f"the smile of {smile.key} fails its butterfly check: its density is below "
+            "zero somewhere"
+        )
+    return weak
+
+
+RISK_NEUTRAL = (
+    "no risk premium: not a real-world probability. For index puts the risk-neutral chance of "
+    "a large fall has historically been above the realised one"
+)
+
+
+@dataclass(frozen=True, eq=False)
+class _Smile:
+    """The distribution at one date now, and what is to be said of its smile."""
+
+    name: str
+    """The key of the expiration, or the date in words."""
+    settles_at: datetime | None
+    tau: float
+    forward: float
+    marginal: Marginal
+    low: float
+    high: float
+    """The prices between which the fit saw quotes."""
+    weak: tuple[str, ...]
+    assumptions: tuple[str, ...]
+
+    def outside(self) -> tuple[float, float]:
+        return model.outside(self.marginal, self.low, self.high)
+
+    def beyond(self, level: float) -> str | None:
+        """What is to be said of a level outside the strikes the fit saw."""
+        if self.low <= level <= self.high:
+            return None
+        below, above = self.outside()
+        side, share = ("below", below) if level < self.low else ("above", above)
+        return (
+            f"{level:g} lies {side} the fitted strikes, where the smile is extrapolated "
+            f"({_percent(share)} of the probability lies there)"
+        )
+
+
+def _prices(forward: float, k_min: float, k_max: float) -> tuple[float, float]:
+    low = forward * math.exp(k_min) if math.isfinite(k_min) else 0.0
+    high = forward * math.exp(k_max) if math.isfinite(k_max) else math.inf
+    return low, high
+
+
+def _at_expiration(expiry: "Expiry", smile: Slice) -> _Smile:
+    marginal = smile.marginal()
+    assert marginal is not None
+    source = "the surface's shape (SSVI)" if smile.model == SSVI else "its own fit (SVI)"
+    assumptions = (
+        f"the risk-neutral distribution of the underlying at the settlement of "
+        f"{expiry.key}, from the smile of the application's surface: {source}",
+        f"the application's forward ({smile.forward_source}) and its time to the "
+        "settlement instant; the smile is kept at each forward moneyness since its fit",
+        RISK_NEUTRAL,
+        "the value at the settlement only: early exercise and the path are not in it",
+    )
+    # The strikes the fit saw, as prices: the same ones whoever speaks of them.
+    low, high = _prices(smile.forward, smile.k_min, smile.k_max)
+    return _Smile(
+        expiry.key,
+        expiry.settles_at,
+        expiry.tau,
+        expiry.forward,
+        marginal.at(expiry.tau, expiry.forward),
+        low,
+        high,
+        tuple(_weak(smile)),
+        assumptions,
+    )
+
+
+def at_date(facts: "DateFacts") -> tuple[_Smile | None, str | None]:
+    """The distribution at a date that is no expiration (PRB-15), or why there is none: total
+    variance linear in time between the smiles of the two expirations around it, at the same
+    forward moneyness; before the first one, that smile's IV."""
+    found = facts.surface.marginal_at(facts.tau_fit, facts.forward)
+    if found is None:
+        return None, "no smile around this date: it lies behind the last fitted expiration"
+    usable = math.isfinite(facts.forward) and facts.forward > 0 and facts.tau > 0
+    if not usable:
+        return None, "no forward to this date"
+    marginal = found.at(facts.tau, facts.forward)
+    parts = [part for _, part in marginal.parts]
+    weak = [said for part in parts for said in _weak(part)]
+    k_min = max((p.k_min for p in parts if math.isfinite(p.k_min)), default=math.nan)
+    k_max = min((p.k_max for p in parts if math.isfinite(p.k_max)), default=math.nan)
+    names = " and ".join(p.key for p in parts)
+    if len(parts) == 2 and k_max > k_min:
+        # The slice's own calendar flag looks six deviations out, into both extrapolations
+        # (set on half the slices of real chains): here it is asked where both fits saw quotes.
+        kk = [k_min + (k_max - k_min) * i / 20 for i in range(21)]
+        earlier, later = parts[0].w(kk)[0], parts[1].w(kk)[0]
+        if bool((later < earlier * (1 - CROSSING)).any()):
+            weak.append(
+                f"the smiles of {names} cross inside the fitted strikes: the variance "
+                "between them is below zero somewhere"
+            )
+    if not marginal.butterfly().ok:
+        weak.append("the smile mixed for this date fails its butterfly check")
+    if facts.earnings is not None:
+        weak.append(
+            f"an earnings report on {facts.earnings} lies between the expirations around "
+            "this date: its variance is spread over the days between them, so the date has "
+            "too much or too little of it"
+        )
+    day = facts.when.date().isoformat()
+    how = (
+        f"total variance linear in time between the smiles of {names}, at the same forward "
+        "moneyness"
+        if len(parts) == 2
+        else f"before the first expiration: the IV of the smile of {names} at the same "
+        "forward moneyness"
+    )
+    assumptions = (
+        f"the risk-neutral distribution of the underlying on {day}, from the application's "
+        f"surface: {how}",
+        "the forward to the date is the model's (the rate curve, the dividends up to it) "
+        "times the basis of the fitted forwards",
+        RISK_NEUTRAL,
+    )
+    low, high = _prices(facts.forward, k_min, k_max)
+    smile = _Smile(
+        day, facts.when, facts.tau, facts.forward, marginal, low, high, tuple(weak), assumptions
+    )
+    return smile, None
+
+
+def _smile(expiry: "Expiry | None") -> tuple[_Smile | None, str | None]:
+    """The distribution at an expiration, or why there is none."""
+    if expiry is None:
+        return None, "the expiration is not open"
+    if expiry.settled:
+        return None, f"{expiry.key} has settled"
+    smile = expiry.smile
+    if smile is None or smile.model is None:
+        return None, f"no smile of {expiry.key} yet: the surface has no fit of it"
+    usable = (
+        math.isfinite(expiry.tau)
+        and expiry.tau > 0
+        and math.isfinite(expiry.forward)
+        and expiry.forward > 0
+        and smile.tau > 0
+        and math.isfinite(smile.forward)
+        and smile.forward > 0
+    )
+    if not usable:
+        return None, f"no forward or no time to the settlement of {expiry.key}"
+    return _at_expiration(expiry, smile), None
+
+
+@dataclass(frozen=True)
+class Column:
+    """P(below each price) at one instant, as one model gives it (PRB-15)."""
+
+    at: datetime
+    values: tuple[float, ...] | None
+    """Percent, one per price; None where there is none, and ``reason`` says why."""
+    reason: str | None
+    interpolated: bool
+    """The instant is no expiration: the distribution is mixed from the smiles around it."""
+    low: float | None
+    high: float | None
+    """The prices between which the smiles were fitted; a value outside them is read from an
+    extrapolation. None where the model has no such range."""
+    unreliable: bool
+    notes: tuple[str, ...]
+    assumptions: tuple[str, ...]
+
+
+def no_column(at: datetime, reason: str) -> Column:
+    return Column(at, None, reason, False, None, None, False, (), ())
+
+
+def column(at: datetime, prices: Sequence[float], found: _Smile, interpolated: bool) -> Column:
+    """The market-implied P(below) of each price at an instant."""
+    values = tuple(float(v) * 100 for v in found.marginal.prob_below(list(prices)))
+    high = None if math.isinf(found.high) else found.high
+    return Column(
+        at,
+        values,
+        None,
+        interpolated,
+        found.low,
+        high,
+        bool(found.weak),
+        found.weak,
+        found.assumptions,
+    )
+
+
+def expiration_column(at: datetime, prices: Sequence[float], expiry: "Expiry | None") -> Column:
+    found, reason = _smile(expiry)
+    if found is None:
+        return no_column(at, reason or "no smile")
+    return column(at, prices, found, False)
+
+
+def date_column(at: datetime, prices: Sequence[float], facts: "DateFacts | None") -> Column:
+    if facts is None:
+        return no_column(at, "no surface or no price of the underlying yet")
+    found, reason = at_date(facts)
+    if found is None:
+        return no_column(at, reason or "no smile")
+    return column(at, prices, found, True)
+
+
+def _number(
+    kind: Kind,
+    at: datetime,
+    *,
+    value: float | None = None,
+    reason: str | None = None,
+    estimated: Sequence[str] = (),
+    unreliable: Sequence[str] = (),
+    notes: Sequence[str] = (),
+    assumptions: Sequence[str] = (),
+    level: float | None = None,
+    level_of: LevelOf | None = None,
+    horizon: datetime | None = None,
+) -> Probability:
+    if value is not None and not math.isfinite(value):
+        value, reason = None, "the model gives no number here"
+    shown = value is not None
+    return Probability(
+        model=MODEL,
+        version=VERSION,
+        kind=kind,
+        value=value,
+        reason=reason,
+        at=at,
+        iv_at=None,  # nothing of the broker's IV figures is in it
+        estimated=shown and bool(estimated),
+        unreliable=shown and bool(unreliable),
+        notes=(*notes, *estimated, *unreliable) if shown else (),
+        assumptions=tuple(assumptions),
+        level=level,
+        level_of=level_of,
+        horizon=horizon,
+    )
+
+
+def _later_at_the_brokers_iv(marks: Sequence["LegMark"], horizon: str) -> str | None:
+    for m in marks:
+        if not m.leg.stock and m.leg.expiration != horizon and m.iv_source == BROKER:
+            return (
+                "a leg of a later expiration has the broker's IV and not the application's: "
+                "its value at the first expiration is not this model's"
+            )
+    return None
+
+
+def _levels(
+    marks: Sequence["LegMark"], figures: "PayoffFigures"
+) -> list[tuple[str, float, LevelOf]]:
+    """The prices that get a ``below`` and a ``touch``: each short strike at its own
+    expiration, each breakeven at the first one. A price is named once per expiration."""
+    found: dict[tuple[str, float], LevelOf] = {}
+    for m in marks:
+        leg = m.leg
+        if leg.stock or leg.quantity >= 0 or leg.expiration is None or leg.strike is None:
+            continue
+        found.setdefault((leg.expiration, float(leg.strike)), "strike")
+    if figures.horizon is not None:
+        for price in figures.breakevens:
+            found.setdefault((figures.horizon, float(price)), "breakeven")
+    return [(key, price, what) for (key, price), what in sorted(found.items())]
+
+
+def probabilities(
+    marks: Sequence["LegMark"],
+    context: "Context",
+    line: Line | None,
+    figures: "PayoffFigures | None",
+    why_not: str | None,
+    estimated: bool,
+    tail: float,
+) -> tuple[Probability, ...]:
+    """The market-implied numbers of a ticket. ``line`` and ``figures`` are the payoff at the
+    first expiration; without them ``why_not`` says why the ticket has no payoff."""
+    at = context.at
+
+    def none(reason: str) -> tuple[Probability, ...]:
+        return tuple(_number(kind, at, reason=reason) for kind in ("pop", "expected_pl", "cvar"))
+
+    if line is None or figures is None:
+        return none(why_not or "the ticket has no payoff yet")
+    if figures.horizon is None:
+        return none("no option leg: the distribution is that of an expiration")
+    first, reason = _smile(context.expiries.get(figures.horizon))
+    if first is None:
+        return none(reason or "no smile")
+    if not line.exact:
+        reason = _later_at_the_brokers_iv(marks, figures.horizon)
+        if reason is not None:
+            return none(reason)
+
+    common: list[str] = []
+    if estimated:
+        common.append("a leg of the ticket is valued by the pricing model")
+    if not line.exact:
+        common.append(
+            "legs of a later expiration: their value at the first one is the pricing model's, "
+            "each at its own IV"
+        )
+    weak = list(first.weak)
+    marginal = first.marginal
+    least = model.least_piece(marginal, line)
+    if least < -NEGATIVE:
+        weak.append(
+            f"a part of the payoff has a probability of {100 * least:.2f} % under this smile: "
+            "it has arbitrage in it"
+        )
+    horizon = first.settles_at
+
+    far = [said for price in figures.breakevens if (said := first.beyond(price)) is not None]
+    pop = _number(
+        "pop",
+        at,
+        value=100 * model.prob_profit(marginal, line),
+        estimated=(*common, *far),
+        unreliable=weak,
+        assumptions=first.assumptions,
+        horizon=horizon,
+    )
+
+    whole = model.part(marginal, line, low=first.low, high=first.high)
+    open_ended = []
+    if whole.sloped:
+        open_ended.append(
+            f"{_percent(whole.outside)} of the probability lies beyond the fitted strikes, "
+            "where the P/L still changes with the price"
+        )
+    mean = _number(
+        "expected_pl",
+        at,
+        value=whole.mean,
+        estimated=(*common, *open_ended),
+        unreliable=weak,
+        notes=(NO_EDGE,),
+        assumptions=first.assumptions,
+        horizon=horizon,
+    )
+
+    worst = model.cvar(marginal, line, tail, low=first.low, high=first.high)
+    reach = []
+    if worst.sloped and worst.outside > 0:
+        reach.append(
+            f"{_percent(worst.outside)} of the tail lies beyond the fitted strikes, where the "
+            "loss still changes with the price: it rests on the extrapolated smile"
+        )
+    said = [f"the mean of the worst {100 * tail:g} % of the outcomes at the first expiration"]
+    if worst.atom > 0 and abs(worst.value - worst.threshold) < 1e-9:
+        said.append("the worst outcomes are all the same result: a flat part of the payoff")
+    risk = _number(
+        "cvar",
+        at,
+        value=worst.value,
+        estimated=common,
+        unreliable=(*weak, *reach),
+        notes=said,
+        assumptions=first.assumptions,
+        horizon=horizon,
+    )
+    return (pop, mean, risk, *_at_levels(marks, context, figures, first, common))
+
+
+def _at_levels(
+    marks: Sequence["LegMark"],
+    context: "Context",
+    figures: "PayoffFigures",
+    first: _Smile,
+    common: Sequence[str],
+) -> list[Probability]:
+    at, spot = context.at, context.spot
+    smiles: dict[str, tuple[_Smile | None, str | None]] = {first.name: (first, None)}
+    out: list[Probability] = []
+    for key, price, what in _levels(marks, figures):
+        if key not in smiles:
+            smiles[key] = _smile(context.expiries.get(key))
+        smile, reason = smiles[key]
+        if smile is None:
+            for kind in ("below", "touch"):
+                out.append(_number(kind, at, reason=reason, level=price, level_of=what))
+            continue
+        far = smile.beyond(price)
+        estimated = (*common, *([far] if far else []))
+        horizon = smile.settles_at
+        below = float(smile.marginal.prob_below(price))
+        out.append(
+            _number(
+                "below",
+                at,
+                value=100 * below,
+                estimated=estimated,
+                unreliable=smile.weak,
+                notes=("above this price: the rest of 100 %",),
+                assumptions=smile.assumptions,
+                level=price,
+                level_of=what,
+                horizon=horizon,
+            )
+        )
+        sigma = float(smile.marginal.iv(price))
+        if not (math.isfinite(spot) and spot > 0):
+            reason = "the underlying has no price"
+            out.append(
+                _number("touch", at, reason=reason, level=price, level_of=what, horizon=horizon)
+            )
+            continue
+        out.append(
+            _number(
+                "touch",
+                at,
+                value=100 * model.touch(spot, smile.forward, smile.tau, price, sigma),
+                estimated=estimated,
+                unreliable=smile.weak,
+                assumptions=(
+                    f"the chance that the underlying trades at this price at some time before "
+                    f"the settlement of {key}",
+                    "a constant volatility, the IV of the application's smile at this price, "
+                    "and the drift of the application's forward: risk-neutral",
+                    "no jump and no change of volatility: real paths can touch more often",
+                ),
+                level=price,
+                level_of=what,
+                horizon=horizon,
+            )
+        )
+    return out
+
+
+__all__ = (
+    "MODEL",
+    "NO_EDGE",
+    "VERSION",
+    "Column",
+    "at_date",
+    "date_column",
+    "expiration_column",
+    "no_column",
+    "probabilities",
+)

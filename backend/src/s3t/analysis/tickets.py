@@ -59,6 +59,7 @@ from s3t.analysis.chain import (
 )
 from s3t.analysis.probability import Probability
 from s3t.analysis.replica import (
+    MODEL,
     NOT_YET,
     Outcome,
     gather,
@@ -73,6 +74,8 @@ from s3t.analysis.ticket import (
     OWN,
     SURFACE,
     SURFACE_LOOSE,
+    Below,
+    BelowRequest,
     Body,
     Context,
     Evaluation,
@@ -84,7 +87,9 @@ from s3t.analysis.ticket import (
     Quote,
     Ticket,
     TicketInvalid,
+    below,
     check,
+    check_below,
     check_grid,
     evaluate,
     from_json,
@@ -96,10 +101,11 @@ from s3t.analysis.ticket import (
 from s3t.broker.instruments import Security
 from s3t.broker.interface import BrokerError, EventType, ForbiddenCall, NotFound
 from s3t.broker.limits import Sleep
-from s3t.config import ReplicaConfig, TicketConfig
+from s3t.config import ImpliedConfig, ReplicaConfig, TicketConfig
 from s3t.market.registry import Instruments
 from s3t.market.state import MarketState
 from s3t.pricing.margin import MarginConfig
+from s3t.refdata.calendar import ExchangeCalendar
 from s3t.store.settings import get_setting, set_setting
 from s3t.store.state import StateStore
 from s3t.store.tickets import (
@@ -334,11 +340,17 @@ class TicketService:
         sleep: Sleep = asyncio.sleep,
         pool: Pool | None = None,
         replica: ReplicaConfig | None = None,
+        implied: ImpliedConfig | None = None,
+        calendar: ExchangeCalendar | None = None,
     ) -> None:
         self._config, self._source, self._store, self._chain = config, source, store, chain
         self._pool, self._replica = pool, replica
         self._rules = None if replica is None else rules_of(replica)
-        """The rules of the platform mode; None: a ticket has no probability numbers."""
+        """The rules of the platform mode; None: a ticket has none of the platform's numbers."""
+        self._tail = None if implied is None else implied.tail
+        """The tail of the market-implied CVaR; None: a ticket has no market-implied numbers."""
+        self._calendar = calendar
+        """For the open of the session under way; None: no number is marked for old figures."""
         self._one_run = asyncio.Lock()
         self._simulations = self._simulating = self._simulation_failures = 0
         self._simulations_dropped = 0
@@ -358,6 +370,8 @@ class TicketService:
         self.evaluate_timings: deque[tuple[float, float]] = deque(maxlen=2000)
         """Per evaluation: the wall and the CPU seconds on the event loop."""
         self.grid_timings: deque[tuple[int, float, float]] = deque(maxlen=2000)
+        self.below_timings: deque[tuple[int, float, float]] = deque(maxlen=2000)
+        """Values, wall and CPU seconds of each answer to a question of PRB-15."""
         """Per grid: its cells (legs by dates by prices), the wall and the CPU seconds."""
 
     def __repr__(self) -> str:
@@ -565,6 +579,29 @@ class TicketService:
         cells = len(shown.ticket.body.legs) * len(found.instants) * len(found.prices)
         self.grid_timings.append((cells, took, cpu))
         self._grids += 1
+        return found
+
+    async def below(self, ticket_id: str, request: BelowRequest) -> Below:
+        """The probability that the underlying is below each of some prices, at an expiration
+        of the ticket and at dates before it (PRB-15). On the event loop: closed forms of the
+        smile. Raises :class:`TicketUnknown`, :class:`TicketInvalid` and :class:`NotValued`."""
+        check_below(request, self._config.grid_prices, self._config.grid_dates)
+        view = await self.open(ticket_id)
+        try:
+            shown = view._shown
+            if not await view.ready(READY_WAIT_S):
+                raise NotValued("the ticket has no values yet")
+            started, used = time.perf_counter(), time.thread_time()
+            chain = shown.following[0].view if shown.following else None
+
+            def dated(when: datetime) -> Any:
+                return None if chain is None else chain.dated(when)
+
+            found = below(shown.ticket, self._context(shown), request, dated, self._rules)
+            took, cpu = time.perf_counter() - started, time.thread_time() - used
+        finally:
+            view.close()
+        self.below_timings.append((len(found.prices) * len(found.columns), took, cpu))
         return found
 
     def status(self) -> TicketStatus:
@@ -796,7 +833,9 @@ class TicketService:
     def _evaluate(self, shown: _Shown) -> None:
         started, used = time.perf_counter(), time.thread_time()
         context = self._context(shown)
-        found = evaluate(shown.ticket, context, self._margin, replica=self._rules)
+        found = evaluate(
+            shown.ticket, context, self._margin, replica=self._rules, implied=self._tail
+        )
         shown.base = found.probabilities
         shown.evaluation = self._with_run(shown, found)
         shown.context = context
@@ -805,7 +844,7 @@ class TicketService:
         self._evaluations += 1
         # The simulation is woken, not run: at the first values of a revision, and when a run
         # became possible (the broker's IV of a leg came). Otherwise it keeps its own cadence.
-        ready = any(p.reason == NOT_YET for p in found.probabilities)
+        ready = any(p.model == MODEL and p.reason == NOT_YET for p in found.probabilities)
         new = shown.looked != shown.ticket.revision
         if shown.simulated and (new or (ready and not shown.ready)):
             shown.wake.set()
@@ -869,7 +908,13 @@ class TicketService:
             took = time.perf_counter() - handed
             self._last_run = (result.wall_s, result.cpu_s, took, found.inputs.now)
             shown.outcome = Outcome(
-                revision, found.inputs, found.iv_at, found.estimated, found.notes, result
+                revision,
+                found.inputs,
+                found.iv_at,
+                found.estimated,
+                found.notes,
+                result,
+                self._session_open(found.inputs.now),
             )
             current = shown.evaluation
             if current is not None and current.ticket.revision == revision:
@@ -901,6 +946,7 @@ class TicketService:
             if info is None or pricing is None:
                 continue
             smiles[key] = pricing.smile
+            ahead = tuple((d.ex_date, d.amount, d.projected) for d in pricing.dividends)
             expiries[key] = Expiry(
                 key=key,
                 expiration_date=info.expiration_date,
@@ -918,6 +964,9 @@ class TicketService:
                 atm_iv=info.atm_iv,
                 broker_iv=info.broker_iv,
                 expected_move=info.expected_move,
+                smile=pricing.smile,
+                smile_at=pricing.smile_at,
+                ex_dividends=ahead,
             )
         spot = math.nan if head is None else head.spot
         quotes = tuple(
@@ -940,7 +989,17 @@ class TicketService:
             notes=tuple(notes),
             iv_index=None if head is None else head.iv_index,
             iv_at=None if head is None else head.iv_at,
+            session_open=self._session_open(at),
         )
+
+    def _session_open(self, at: datetime) -> datetime | None:
+        """The open of the regular session that is under way at ``at``; None outside one."""
+        if self._calendar is None:
+            return None
+        session = self._calendar.session(_today(at))
+        if session is None or not session[0] <= at < session[1]:
+            return None
+        return session[0]
 
     def _stock_quote(self, shown: _Shown, spot: float) -> Quote:
         bid = ask = math.nan
