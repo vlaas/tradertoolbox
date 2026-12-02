@@ -1955,6 +1955,141 @@ Changed or added while building, each a proposal:
 - **`tools/surface_study.py` is a tool of the repository** with its test (two recordings of the
   fake broker; the backend suite takes about 30 s more than after part 1).
 
+**The subscription demand by need (2026-12-02): decided, not built.** The owner asked for a look
+at the subscription budget on 2026-12-01 (plan, section 8, "From WP-1.4, part 2"). This is what
+the look found and what was decided in it. No code was changed: the application still asks as
+described above ("The surface package", "The chain package", item 4 of "WP-1.4, part 2").
+
+What the application asks today:
+
+- **Counted on the fake broker** (synthetic SPY, SPX and AAPL, the default configuration,
+  2026-12-02, by a one-off script; counts of pairs, no timing):
+  - A chain window of the default 20 strikes each side asks 322 pairs: quote, Greeks, summary
+    and trade of 80 contracts, and the spot. 282 of them are new beside the surface of the
+    same underlying. The surface thins its wings, holds no in-the-money wing and asks quotes
+    only, so 39 of the window's 81 quote pairs are shared.
+  - A window of 120 strikes asks 962 (902 new). A view of 8 default windows asks 2,562 (2,249
+    new). The four one-strike windows of an iron condor ask 34 (28 new): the call and the put
+    at each strike, four events each.
+  - Three views closed one after the other left 3,200 pairs in the grace period.
+- **Counted on the kept fits of 12:00 on 2026-11-30** (real quotes): the surface of SPY asks
+  2,340 pairs with the spot, 816 for the cores of 34 expirations and 1,522 for their wings;
+  AMD's asks 1,730, 600 and 1,128 for 25 expirations.
+- **The demand is a level, not a spike.** The pairs stand from the first view or ticket of an
+  underlying until the last one is closed and its grace period is over. The fit reads them
+  every `refresh_s`. Opening an underlying is a spike in the change budget only.
+- **Any chain view or ticket takes the whole surface** of its underlying, through the watch of
+  the chain's book. A ticket of four legs on SPY asks about 28 pairs and brings 2,340.
+
+What reads the surface's pairs (read in the code, 2026-12-02):
+
+- **The numbers at an expiration** (POP, expected P/L, CVaR, below and touch) read the smile,
+  the forward and the time of that expiration alone, when the slice has its own fit. Another
+  expiration contributes only through the fallback smile: its shape comes from all slices with
+  an own fit, and its level is held between the fitted neighbours.
+- **P(below) at a date that is no expiration** (PRB-15) reads the smiles of the two expirations
+  around the date, and nothing of the ticket's own when the date lies before them.
+- **The row of an expiration in the chain** reads the forward, the at-the-money IV and the
+  expected move: the quotes of five strikes, 10 pairs. The rows of a window read no smile.
+- **Nothing in R1 reads the wings of an expiration** that holds no ticket leg and lies around
+  no shown date. The reason of item 4 of "WP-1.4, part 2" stands for a slice that a number is
+  read from: without wings it was off by 1.0 to 3.7 points of P(below).
+
+Decided 2026-12-02 (owner):
+
+1. **Subscriptions are a resource to be spent with care.** The reasons: the broker may lower
+   its limits, and another broker in a later release may allow far fewer (GEN-09). A feature
+   may need many pairs; nothing else may hold them.
+2. **A pair is subscribed when something shown or computed now needs it,** not because it may
+   be needed. It is released when the need is over, after the hold of item 6.
+3. **Wings on every expiration are taken back** (item 4 of "WP-1.4, part 2", 2026-12-01). The
+   owner counts the raised `max_dte` as an error.
+4. **An expiration that nothing uses has no wings and no core of 12 strikes.** A better parity
+   forward of an expiration that is not in use is not worth its pairs.
+5. **The rows of the expiration list.** The quotes of five strikes (10 pairs) are asked for
+   the rows that are in view, and released when a row leaves the view: an open expiration may
+   hide all the others. It is a setting with a default by broker: the rows in view, the open
+   expirations only, or none, with a bound on the number of rows.
+   - **A row whose quotes are not subscribed may show an expected move from the broker's IV of
+     the expiration** (the market metrics' figure, already on the row). It is another rule
+     than the straddle blend of 2026-11-28 and is named so; the figure is the broker's and is
+     renewed about every 30 minutes in the session (note B, addendum of 2026-11-30).
+6. **The hold before a release is 15 s,** a setting, to be tuned on real use.
+7. **A page that is hidden gives up its views after 10 s,** a setting, to be tuned on real
+   use. With the hold a return within 25 s costs nothing.
+8. **The pairs that nothing needs are a pool with a bound:** 1,000 pairs by default (an
+   estimate: twice what one underlying asks under these rules), a setting. Over the bound
+   the oldest go at once. The time alone would not bound it when things move fast: an
+   underlying left every 2 s would hold about 3,750 pairs (computed).
+9. **The feed holds the released pairs, not each service.** A consumer states what it needs
+   now. A pair that leaves every demand goes to the feed's pool with the time of its release.
+   It leaves the pool when a consumer asks for it again (no change is sent), when it is older
+   than the hold, when the pool is over its bound, or first of all when the budget is short.
+   The chain's own grace period (`chain-held`, `[chain] grace_s`) goes; SUB-04 holds through
+   the feed, for every consumer.
+10. **The broker's Greeks on the chain's rows depend on a measurement** that is not made: how
+    well the own Greeks and the broker's agree. With no error that matters, the rows show own
+    Greeks only and ask no Greeks event. With a poor match the Greeks are asked for the rows
+    in view at least.
+11. **A function that is known to ask many pairs starts on the user's intent** (a button) and
+    has a time limit, so that what is left open does not stay subscribed.
+
+Proposed, to be decided:
+
+- **The needs, one by one** (the owner confirmed the principle of item 2, not this list):
+
+  | Need | Arises when | Asks | Pairs |
+  |---|---|---|---|
+  | Spot | the underlying is open | quote and trade | 2 |
+  | Row of the list | the row is in view (item 5) | quotes of 5 strikes | 10 a row |
+  | Rows of a window | the rows are in view | quotes | 2 a row |
+  | Open interest, volume | those columns are shown (WB-02) | summary and trade | 4 a row |
+  | Broker's IV of a leg | a ticket leg (the replica) | Greeks | 1 a leg |
+  | Own smile | an expiration holds a ticket leg | core of 12 strikes and wings | about 96 |
+  | Date before an expiration | the payoff panel shows it | the same, of the two expirations around the date | about 190 |
+  | The fallback's shape | a smile in use has no own fit | wings of the neighbours, more until the shape fits | 100 to 400 |
+
+  - An open window is no use of the smile: the wings come with the first leg. The first
+    market-implied number then waits for its quotes (expected 3 to 8 s; not measured).
+  - No set of expirations stands for the fallback. On real quotes SPY needed it for no slice
+    and AMD for three expirations in one window.
+  - A ticket leg asks its own contract, not the call and the put of its strike.
+- **`max_dte` is replaced by the needs** and does not follow the free budget: a set that
+  widens when there is room makes a number depend on what else is open.
+- **A need counts when it has rested for about a second,** so that a date control or a scroll
+  that moves across many expirations asks for none of those it passes.
+- **A consumer says at its registration whether its pairs are held** on release. A sweep or a
+  recording tool is not held: it would push everything else out of the pool.
+- **The chain's book** (documents, cells, the surface watch) is made again on a return within
+  the hold, or keeps a short life of its own. The documents come from the registry either way.
+- **What is gated** (item 11): a view of the whole surface (VOL-04), with a lapse after some
+  minutes unless renewed; the daily snapshot and the open interest (VOL-09, SUB-06) as sweeps
+  in bounded batches, never standing.
+- **The page tells the backend which rows are in view,** and a view's windows can change while
+  it runs. Today a changed window is a new subscription of the topic ("The chain package",
+  item 4). This belongs to the plan of WP-1.5.
+- **The pool's size is in the use report** (SUB-07).
+- **When it is built:** as a package of its own before WP-1.5, since the grid needs the rows in
+  view. The rows of 4.3 get their wording then.
+
+What it would cost, computed from the counts above and rough: a ticket on one expiration of
+SPY with one chain window about 500 pairs, where today it is about 2,650. The surface alone,
+with wings and the full core on the expirations in use only and 10 pairs for every other row:
+SPY 670 with one in use and 1,030 with eight, AMD 570 and 910. With the rows by view the
+demand is bounded by the screen and not by the chain: a closed list of 35 rows about 350
+pairs, whichever the underlying.
+
+Not measured:
+
+- The own Greeks against the broker's (item 10). It needs a recording with Greeks events.
+- The parity forward on 5 strikes against 12. The kept fits of 2026-11-30 can answer it for
+  SPY and AMD.
+- The wait for the first market-implied number after the first leg.
+- Whether the broker's IV of an expiration is the IVX on the platform's row, and how far an
+  expected move from it lies from the straddle blend (WP-1.9).
+- The hold, the hidden page's time and the pool's bound on real use (WP-1.5).
+- An index on real quotes.
+
 ## 4. Requirements
 
 ### 4.1 General
@@ -2005,6 +2140,11 @@ decision of 2026-11-27: section 3, "The live measurements". The budget counts pa
 State after WP-1.2 (2026-11-28): SUB-04 and SUB-05 are closed by tests on the synthetic market
 (`tests/analysis/test_chain_service.py`, `tests/api/test_chain.py`), with the decisions of section 3,
 "The chain package" (2026-11-28).
+
+State on 2026-12-02: decided and not built, a demand that follows the need, with a hold and a
+bounded pool of released pairs in the feed (section 3, "The subscription demand by need"). The
+grace period of SUB-04 becomes the feed's hold. The rows of this table get their wording with the
+package that builds it.
 
 ### 4.4 Market state and instruments
 

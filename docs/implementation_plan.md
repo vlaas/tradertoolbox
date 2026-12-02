@@ -2107,7 +2107,12 @@ Found but not planned into a package yet.
       around it, smiles that cross).
     - The chain's expiration says `smile_loose` by the new bound; its note names the share.
   - **For a look at the subscription budget** (asked for by the owner, 2026-12-01; nothing
-    here is decided). What the surface asks, as counted in this part:
+    here is decided). **Looked at on 2026-12-02:** the owner decided that a pair follows a need,
+    took the wings on every expiration back, and set a hold of 15 s, a bounded pool of released
+    pairs in the feed and 10 s for a hidden page (requirements, section 3, "The subscription
+    demand by need", with the counts of the chain views, the proposals that are open and what
+    is not measured). Not built; proposed as a package of its own before WP-1.5. The levers at
+    the end of this item are answered there. What the surface asks, as counted in this part:
     - **The price of an expiration.** Every open expiration of a standard root costs 24 quote
       pairs: `core_strikes` (6) each side of the money, a call and a put each. With wings it
       costs 72 at the median (32 to 83 seen on SPY and AMD): the out-of-the-money strikes out

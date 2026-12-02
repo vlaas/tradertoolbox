@@ -477,6 +477,14 @@ times the straddle at the money and 0.3 and 0.1 times the first and second stran
 the expiration's forward (requirements, section 3, "The chain package"); the rest of the chain
 service's proposals with it.
 
+Decided on 2026-12-02: subscriptions are a resource to be spent with care. A pair is subscribed
+when something shown or computed now needs it and is released when the need is over; a function
+that asks many pairs starts on the user's intent and has a time limit. The reasons are that the
+broker may lower its limits and that another broker may allow far fewer. With it: where the quotes
+of an expiration are not subscribed, its row may show an expected move from the broker's IV of the
+expiration, named as that rule and not as the straddle blend (requirements, section 3, "The
+subscription demand by need"). Not built yet.
+
 Decided on 2026-11-28 (WP-1.3): a ticket is a working ticket in the backend, which every window
 follows, with saved copies beside it: Save writes a copy under its name with the context of that
 moment, Load puts a copy back, and an edit never changes a copy. Every stored ticket carries the
