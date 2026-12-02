@@ -154,6 +154,13 @@ cd backend && uv run python tools/surface_windows.py --config ../config/s3t.toml
 cd backend && uv run python tools/surface_study.py replay NAME... --config ../config/s3t.toml
 cd backend && uv run python tools/surface_study.py tables FILE... [--set max_nfev=60] [--against ...]
 
+# own IV and Greeks against the broker's (PRC-13), on a recording that holds Greeks events (made
+# with --greeks, or by tools/capture.py; --recordings DIR for another directory): replay it, compare
+# each Greeks event with the own values at the event's own time, keep the events (in
+# <data_dir>/greeks/study, git-ignored: market data) and print counts, units and differences
+cd backend && uv run python tools/greeks_study.py replay NAME... --symbols SPY --config ../config/s3t.toml
+cd backend && uv run python tools/greeks_study.py tables FILE... [--gap 5] [--filling]
+
 # size of a recording's stream file, zstd against gzip, on the fake broker (keeps nothing)
 cd backend && uv run python tools/recording_size.py
 

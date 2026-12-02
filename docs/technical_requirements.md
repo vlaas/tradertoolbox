@@ -2081,7 +2081,25 @@ pairs, whichever the underlying.
 
 Not measured:
 
-- The own Greeks against the broker's (item 10). It needs a recording with Greeks events.
+- The own Greeks against the broker's (item 10). It needs a recording with Greeks events of
+  every expiration: `tools/surface_record.py --greeks`, one underlying a window, since the
+  Greeks double the pairs (SPY about 4,680). `tools/greeks_study.py` (2026-12-03) makes the
+  comparison: it replays the recording and compares each Greeks event with the own values at
+  the event's own time.
+  - **A first look, not an answer** (2026-12-03, load 2.5): the recording `rh-20261127`, 160
+    options of SPY and SPX that expired that day, 10 minutes of a half day, 310 events compared
+    at 11 looks after the surface's set had filled.
+  - **The broker's Greeks events are old when they come:** their own time lay 53 s (SPX) and
+    83 s (SPY) before the receipt at the median, 103 s at most. At that time the price of the
+    event lay half a half spread from the mid of SPY's quote (median size), so the time is the
+    time of the broker's computation.
+  - **The units agree** for the IV, delta, gamma and vega: own over the broker's 1.04, 1.00,
+    1.00 and 0.96 at the median, around the money. Theta gave 5.6 and no unit: on the day of
+    the expiration it says nothing.
+  - **The values do not agree on that day:** the own IV lay 1.8 to 1.9 volatility points above
+    the broker's at the median, and the delta within one delta point for 70 % of SPX's events
+    and 74 % of SPY's. A different time to the expiration would do that; it is not looked into.
+    A day of expiration is the hardest case and the smallest part of a chain.
 - The parity forward on 5 strikes against 12. The kept fits of 2026-11-30 can answer it for
   SPY and AMD.
 - The wait for the first market-implied number after the first leg.
