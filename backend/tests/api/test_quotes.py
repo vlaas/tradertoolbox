@@ -249,10 +249,16 @@ async def test_nothing_is_asked_for_after_the_view_is_closed(rig: ApiRig) -> Non
     assert len(rig.fake.dxlink.subscriptions()) == 6
     socket.unsubscribe(1)
     await rig.pass_time(1)
-    assert {symbol for _, symbol in rig.fake.dxlink.subscriptions()} == {"SPX"}
+    # Nothing asks for SPY any more. The feed holds its pairs for its hold (SUB-04, since
+    # 2026-12-03; they went at once before), and then they go.
+    status = rig.backend.feed.status()
+    assert {sub.symbol for sub in rig.backend.feed.granted()} == {"SPX"}
+    assert (status.granted, status.released.pairs) == (3, 3)
     before = len(socket.of(1))
     await rig.pass_time(3)
     assert len(socket.of(1)) == before and len(socket.of(other)) > 3
+    await rig.pass_time(15)
+    assert {symbol for _, symbol in rig.fake.dxlink.subscriptions()} == {"SPX"}
 
 
 async def test_a_changed_list_keeps_what_both_want(rig: ApiRig) -> None:
@@ -266,10 +272,15 @@ async def test_a_changed_list_keeps_what_both_want(rig: ApiRig) -> None:
     new = socket.subscribe(quotes={"symbol": ["SPX", "AAPL"]})
     socket.unsubscribe(old)
     await rig.pass_time(3)
-    changes = [m for m in rig.fake.dxlink.received[sent:] if m["type"] == "FEED_SUBSCRIPTION"]
-    touched = {e["symbol"] for m in changes for kind in ("add", "remove") for e in m.get(kind, ())}
-    assert touched == {"SPY", "AAPL"}
+
+    def touched() -> set[str]:
+        changes = [m for m in rig.fake.dxlink.received[sent:] if m["type"] == "FEED_SUBSCRIPTION"]
+        return {e["symbol"] for m in changes for kind in ("add", "remove") for e in m.get(kind, ())}
+
+    assert touched() == {"AAPL"}  # SPY is held by the feed for its hold (SUB-04), then removed
     assert socket.of(new)[0].quotes.rows.last[0] > 0
+    await rig.pass_time(15)
+    assert touched() == {"SPY", "AAPL"}
 
 
 @pytest.mark.parametrize(

@@ -206,6 +206,14 @@ class SubscriptionsConfig(_Section):
     candle_reserve: int = Field(default=5, ge=0)
     changes_per_minute: int = Field(default=10_000, ge=100)
     change_reserve: int = Field(default=2_000, ge=0)
+    hold_s: float = Field(default=15.0, ge=0, le=3600)
+    """Seconds the feed holds a pair that left every demand, when its consumer asked for the
+    hold (SUB-04; decided 2026-12-02): asked for again in that time it costs no subscription
+    change and has its value at once. To be tuned on real use. 0: nothing is held."""
+    most_released: int = Field(default=1_000, ge=0)
+    """Released pairs held at most; beyond it the oldest go at once (decided 2026-12-02). An
+    estimate: twice what one underlying asks under the rules of that day. They have no claim on
+    the budget: the grant takes their room first. 0: nothing is held."""
 
     @model_validator(mode="after")
     def _reserves_fit(self) -> "SubscriptionsConfig":
@@ -362,11 +370,10 @@ class SurfaceConfig(_Section):
 
 
 class ChainConfig(_Section):
-    """The option chain's views (SUB-04, SUB-05, MKT-06). Decided 2026-11-28 (owner, WP-1.2)."""
+    """The option chain's views (SUB-05, MKT-06). Decided 2026-11-28 (owner, WP-1.2). Its own
+    grace period, ``grace_s``, went on 2026-12-03 (WP-1.4D): the feed holds the released pairs
+    of every consumer (``[subscriptions] hold_s``)."""
 
-    grace_s: float = Field(default=60.0, ge=0, le=3600)
-    """Seconds a closed view keeps its subscriptions, so that a view opened again within them
-    has its values at once (SUB-04)."""
     stale_after_s: float = Field(default=120.0, ge=1, le=86_400)
     """A quote older than this is marked stale (MKT-06). Its age runs from its own time where the
     feed gives one, else from its receipt."""

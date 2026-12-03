@@ -195,18 +195,24 @@ def test_stream_and_subscription_sections(tmp_path: Path) -> None:
     assert config.stream.aggregation_period == 0.5 and config.stream.stall_after == 60.0
     subs = config.subscriptions
     assert (subs.budget, subs.candle_budget, subs.change_budget) == (10_000, 95, 8_000)
+    # The hold of a released pair and the bound on such pairs (SUB-04; decided 2026-12-02).
+    assert (subs.hold_s, subs.most_released) == (15.0, 1_000)
     assert config.paths.recordings_dir == tmp_path / "data" / "recordings"
 
     file.write_text(
         base + "[stream]\nstall_after = 30.0\n[subscriptions]\nlimit = 25000\nreserve = 5000\n"
+        "hold_s = 0.0\nmost_released = 0\n"
     )
     config = load_config(file)
     assert config.stream.stall_after == 30.0 and config.subscriptions.budget == 20_000
+    assert (config.subscriptions.hold_s, config.subscriptions.most_released) == (0.0, 0)
 
     for section in (
         "[subscriptions]\nreserve = 11000\n",
         "[subscriptions]\ncandle_reserve = 101\n",
         "[subscriptions]\nchange_reserve = 9950\n",
+        "[subscriptions]\nhold_s = -1.0\n",
+        "[subscriptions]\nmost_released = -1\n",
         "[stream]\nstall_after = 1.0\n",
         "[stream]\nperiod = 1.0\n",
     ):
@@ -359,19 +365,20 @@ def test_the_section_of_the_chain(tmp_path: Path) -> None:
     """WP-1.2: the chain's views."""
     plain = load_config(write(tmp_path, VALID.format(address="127.0.0.1")))
     assert plain.chain.model_dump() == {
-        "grace_s": 60.0,
         "stale_after_s": 120.0,
         "around_strikes": 20,
         "most_strikes": 120,
         "most_windows": 8,
     }
-    more = "[chain]\ngrace_s = 0.0\nstale_after_s = 30.0\nmost_strikes = 60\n"
+    more = "[chain]\nstale_after_s = 30.0\nmost_strikes = 60\n"
     config = load_config(write(tmp_path, VALID.format(address="127.0.0.1") + more))
-    assert (config.chain.grace_s, config.chain.stale_after_s, config.chain.most_strikes) == (
-        0.0,
-        30.0,
-        60,
-    )
+    assert (config.chain.stale_after_s, config.chain.most_strikes) == (30.0, 60)
+    # The chain's own grace period went on 2026-12-03 (WP-1.4D): a file that still sets it is
+    # refused, and not read as if it still meant something.
+    with pytest.raises(ConfigError, match="grace_s"):
+        load_config(
+            write(tmp_path, VALID.format(address="127.0.0.1") + "[chain]\ngrace_s = 60.0\n")
+        )
     with pytest.raises(ConfigError, match="chain"):
         load_config(
             write(tmp_path, VALID.format(address="127.0.0.1") + "[chain]\nmost_strikes = 5\n")

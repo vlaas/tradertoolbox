@@ -185,7 +185,10 @@
       <p>
         The symbol and event pairs held at the broker (SUB-07). Granted counts against the budget; a
         class is granted to itself or to a higher one, and the counted figures add up to the total.
-        Pending: changes not sent yet; nothing is planned while the stream is down.
+        Pending: changes not sent yet; nothing is planned while the stream is down. Released, still
+        held: pairs that nothing asks for any more and that stay subscribed for the hold, so that a
+        view that comes back costs no change (SUB-04). They are among Sent, not among Granted, and
+        give way to anything that is asked for.
       </p>
     {/snippet}
     {@const u = s?.subscriptions}
@@ -197,6 +200,14 @@
       )}
       {@render fact('Candles', u ? `${count(u.candles)} of ${count(u.candleBudget)}` : '—')}
       {@render fact('Sent', count(u?.sent))}
+      {@render fact(
+        'Released, still held',
+        u?.released
+          ? `${count(u.released.pairs)} of ${count(u.released.bound)}, for ${u.released.holdS} s`
+          : '—',
+        'subs-released',
+      )}
+      {@render fact('Taken again', count(u?.released?.takenAgain))}
       {@render fact('Pending', count(u?.pending))}
       {@render fact(
         'Changes, last minute',

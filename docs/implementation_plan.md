@@ -65,7 +65,7 @@ names its split point.
 | WP-1.3 | Ticket model and evaluation | L | done 2026-11-28, both parts in one session; PRF-01 measured the same day on an idle machine (5.7 ms at most against 50 ms). Every proposal of the package decided by the owner the same day, item 14 changed: the strategy names are a module of their own (requirements, section 3, "The ticket package"). On the synthetic market only: not verified live |
 | WP-1.3R | Fixes from the review of 2026-11-28 | L | done 2026-11-29, all three parts: part 1 (the backend's robustness) done 2026-11-28, on the fake broker only, every detail of it decided by the owner the same day (requirements, section 3, "WP-1.3R, part 1"). Part 2 (the ticket, the surface, the broker interface) done 2026-11-29, every item, on the fake broker only: not verified live or on real quotes (requirements, section 3, "WP-1.3R, part 2"); carried from it: the fake broker as its own implementation, the RMSE bound on real quotes (WP-1.4), and a frontend test of the Arrow table (WP-1.5); the two changes from the plan of the part were decided by the owner the same day (section 8). Part 3 (the app's foundation): items 1 to 8 done 2026-11-29, every one, on the fake broker and in three browsers, the plan of the part decided by the owner the same day (requirements, section 3, "WP-1.3R, part 3"); the browser suite passed ten times of ten; three details changed while building and were decided by the owner the same day, as built (section 8). Item 9, the first comparison with OptionStrat, done the same day: the maximum profit, the maximum loss and the breakevens at expiry of eight structures agree (`docs/acceptance/R1.md`). Not verified live or on real quotes; no page of the app was looked at |
 | WP-1.4 | Probabilities, stage a | L | part 1 (the platform mode on the replica) done 2026-11-29, with the recording tool that came before it: the replica's rules ported under version 0.1 and pinned, the broker's IV figures typed and renewed, POP on the event loop, P50 and CVaR by a seeded simulation in the process pool, the numbers on the wire as a list. The plan of the part was decided by the owner the same day (requirements, section 3, "WP-1.4, part 1"); five details changed while building are proposals (section 8). On the fake broker and against `tt`'s stored captures only: not verified live, no renewal of the broker's figures was seen, and no page shows the numbers yet. Part 2 (the fit on real quotes, and the market-implied numbers) done 2026-12-01: the study of the fit on the three recordings of 2026-11-30 first, its nine decisions by the owner the same day (requirements, section 3, "WP-1.4, part 2"), then the model `market_implied` (POP, expected P/L and CVaR as exact sums, below and touch per short strike and breakeven), the probability below a price at an expiration and before it from either model, the assignment flag, and the two open proposals of part 1. Five details changed while building are proposals (section 8). On the synthetic market, on given marks and on recorded quotes: not verified live, a real surface was not timed on an idle machine, and no page shows the numbers yet |
-| WP-1.4D | Subscription demand by need | L | not started. Proposed as a package on 2026-12-03; its rules were decided on 2026-12-02 (requirements, section 3, "The subscription demand by need") |
+| WP-1.4D | Subscription demand by need | L | part 1 (the feed holds released pairs) done 2026-12-03: the hold of 15 s and the bound of 1,000 pairs in the feed, for every consumer that asks for it; the order in which the held pairs go; additions before their removals; the chain's own grace period gone; the surface keeps its set and its last fit for the hold; the held pairs in the health record, the status message and the Status screen. The plan of the part, with its six proposals, was decided by the owner the same day (requirements, section 3, "WP-1.4D, part 1"); six details changed while building are proposals (section 8). No need was changed: part 2 does that. On the fake broker only: not verified live, and the Status screen was not looked at. Part 2 (the needs in the services) not started. Proposed as a package on 2026-12-03; its rules were decided on 2026-12-02 (requirements, section 3, "The subscription demand by need") |
 | WP-1.4G | Own Greeks against the broker's: recording and study | S | the tool is there (`tools/greeks_study.py`, 2026-12-03) and a first look at one small recording; waits for a recording with Greeks events of every expiration, which the owner makes on a trading day. Proposed as a package on 2026-12-03 |
 | WP-1.5 | Option chain grid | L | not started; part 1 can start, part 2 after WP-1.4D |
 | WP-1.6 | Ticket and probability panels | M | not started |
@@ -674,6 +674,9 @@ with a commit offered at its end. Decided 2026-11-28, owner: no new package star
 - *Build, part 1:* the feed holds released pairs: the hold, the bounded pool, the order in
   which it gives pairs up, a consumer that says whether its pairs are held, the pool in the use
   report. The chain's own grace period goes (SUB-04 through the feed).
+  **Done 2026-12-03.** What each became is in the requirements, section 3, "WP-1.4D, part 1",
+  and in section 8. It writes the wording of SUB-04 and SUB-07 and the held pairs' part of
+  SUB-03.
 - *Build, part 2:* the needs in the services: the surface asks cores and wings for the
   expirations in use only, a ticket leg its own contract, the rows of the expiration list by
   view with the expected move from the broker's IV where their quotes are not asked; the chain
@@ -2198,6 +2201,59 @@ Found but not planned into a package yet.
       expirations); a bound per underlying, so that one wide chain cannot starve the next.
       Each changes what the fit sees: the study tool answers what it costs in the smile
       (`tools/surface_study.py`, on the kept fits or a new recording).
+
+- From WP-1.4D, part 1 (2026-12-03):
+  - **The six proposals of the part's plan were decided by the owner on 2026-12-03** (with the
+    plan; requirements, section 3, "WP-1.4D, part 1", items 1 to 6): which consumers are held,
+    the chain's book made again with the surface keeping its set, the held pairs outside the
+    classes, the order in which they go, additions before their removals, the use report.
+    **Six details changed or were added while building and are proposals** (the same section):
+    the setting is `most_released`; an addition that a rate error followed is in doubt; the
+    surface keeps its set by the time of the data and without a timer; the budget's records
+    carry the consumer's `hold`; the status message carries the hold; `tools/timings.py ingest`.
+  - **The tests of WP-1.3R, part 1, stand unchanged** (`tests/subs/test_feed.py`,
+    `test_feed_recovery.py`, `tests/market/test_state.py`, `tests/broker/test_stream_session.py`):
+    their consumers do not ask for the hold. The tests that changed are the grace period's own
+    (`test_chain_service.py`, `tests/api/test_chain.py`, `test_ticket_service.py`,
+    `test_config.py`), two of `tests/api/test_quotes.py` that looked at the server 1 to 3 s after
+    a release, and the guards and records of the report (`test_status.py`, `test_health.py`,
+    `tests/system/test_backend.py`).
+  - **Found and fixed: an addition in doubt that is let go was never removed.** In the rule of
+    WP-1.3R, part 1: what was sent in the 2 s before a rate error or a refusal is not held for
+    certain. A removal among it was put in doubt and repeated; an addition was only taken as
+    not held. Let go before it was sent again, it was neither held nor in doubt, no removal
+    went out, and where the server had taken it, it stayed subscribed until the next session.
+    Reproduced on the fake broker with a consumer that is not held
+    (`test_an_addition_in_doubt_that_is_let_go_is_removed`). Not seen live.
+  - **Found, not done: a chain view that comes back has its quotes in its second message.** The
+    window is asked for when the documents are read, the grant follows after the gathering time
+    of 50 ms, and the topic takes its snapshot in between. The rows fill with the next flush,
+    within a second (seen in `tests/api/test_chain.py`). With the chain's grace period they were
+    in the snapshot. Two ways, neither tried: the topic waits for the grant; or a demand that
+    only takes back held pairs is granted without the gathering time. *For WP-1.5, part 2,
+    which changes how the topic takes its windows.*
+  - **Until part 2 the surface of a large underlying does not fit under the bound.** SPY's set
+    on real quotes is 2,340 pairs (counted 2026-11-30) against a bound of 1,000. Of 2,662 let go
+    with a window, 1,000 are held, the window and the nearest cores first; a return adds about
+    1,660 again, where the 60 s of the chain's grace period added none (computed). Part 2 brings
+    the set to 670 to 1,030 pairs (computed 2026-12-02), which the bound was estimated for.
+  - **The bound's case is one of the change budget at the real pace.** An underlying of 500
+    pairs left every 2 s asks 30,000 changes a minute against 8,000. The tests switch the pace
+    off to see the held pairs alone. What the queue of changes does under such use was not
+    looked at; the proposal that a need counts after it has rested for a second (part 2) is the
+    answer to it.
+  - **The time alone holds 4,000 pairs in that case, not 3,750** (counted; the decision's figure
+    was computed as 7.5 releases, and 8 are younger than 15 s at a time).
+  - **The market state takes a batch with a held pair row by row.** Timed (`docs/measurements.md`):
+    111 microseconds for 1,000 rows when all are granted, 267 with one row in ten of a held
+    pair. Nothing was changed for it.
+  - **Not done here, by the part's bounds:** the needs (part 2); a hidden page (decision 7);
+    what is gated (decision 11).
+  - **Not verified:** nothing was run against the real broker. That the broker goes on sending
+    for a pair while its removal has not gone out is how every subscription works, and was
+    seen on the fake only for the kept value. The hold of 15 s and the bound of 1,000 are the
+    decision's figures, to be judged on real use (WP-1.5). The row of the Status screen is
+    built and type-checked and the browser suite passes; the page was not looked at.
 
 ## 9. Starting a package in a fresh session
 

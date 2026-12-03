@@ -38,6 +38,8 @@ class Wanted:
     name: str
     priority: Priority
     subs: tuple[Sub, ...]
+    hold: bool = False
+    """Whether the feed holds its pairs when it lets them go. The grant does not depend on it."""
 
 
 @dataclass(frozen=True)
@@ -80,7 +82,9 @@ def allocate(wanted: Sequence[Wanted], limits: Limits, at: datetime) -> Grant:
             granted[sub] = consumer.priority
             candles += candle
         got = len(own) - len(cut)
-        use[consumer.name] = ConsumerUse(consumer.name, consumer.priority, len(own), got)
+        use[consumer.name] = ConsumerUse(
+            consumer.name, consumer.priority, len(own), got, consumer.hold
+        )
         if cut:
             reduction = Reduction(at, consumer.name, consumer.priority, len(own), got, tuple(cut))
             reductions.append(reduction)

@@ -35,6 +35,13 @@ index), and an expiration is chosen anew only when the money has moved by ``RECE
 the money or the reach by the share ``KEEP`` of the reach. Otherwise every fit would change
 subscriptions.
 
+**An underlying that was left** keeps its chosen set and its last fit for the feed's hold
+(``keep_s``; 2026-12-03, WP-1.4D), as data: no demand, no taker, no task. The feed holds its
+pairs for that time (SUB-04), and a return costs no subscription change only when all of them are
+asked for at once; chosen again in steps, the wings would be asked for seconds later, when the
+feed may have let them go. So a watch taken within the hold states the whole set at once, has the
+last fit from the start, with its own time of the data, and fits warm at its first look.
+
 **When it fits.** Every ``refresh_s`` seconds, and not when no quote of the set changed since the
 fit before. While the set fills (after a watch began or pairs were added) it looks every
 ``FILL_S`` seconds instead. The set has filled when the feed has sent all it was asked for and
@@ -107,6 +114,7 @@ LOG_EVERY = 100
 
 _NY = ZoneInfo("America/New_York")
 _DAY = timedelta(days=1)
+_NO_TIME = timedelta(0)
 _EXDIV_WINDOW = timedelta(days=2 * parity.EXDIV_DAYS + 4)  # holds that many sessions
 _QUOTE, _TRADE = EventType.QUOTE, EventType.TRADE
 
@@ -201,6 +209,8 @@ class WatchedStatus:
 class SurfaceStatus:
     refresh_s: float
     watched: tuple[WatchedStatus, ...]
+    kept: tuple[str, ...] = ()
+    """Underlyings that nobody watches and whose set and last fit are kept for the hold."""
 
 
 def spot_of(market: MarketState, security: Security) -> tuple[float, str]:
@@ -442,10 +452,15 @@ class SurfaceService:
         calendar: ExchangeCalendar,
         curve: Callable[[datetime], RateCurve],
         sleep: Sleep = asyncio.sleep,
+        keep_s: float = 0.0,
     ) -> None:
         self._config, self._pool, self._feed, self._market = config, pool, feed, market
         self._instruments, self._dividends, self._calendar = instruments, dividends, calendar
         self._curve, self._sleep = curve, sleep
+        self._keep = timedelta(seconds=keep_s)
+        """How long the set and the last fit of an underlying are kept after its last watch:
+        the feed's hold, on the time of the data."""
+        self._kept: dict[str, tuple[_Underlying, datetime]] = {}
         # What of the configuration the fit itself reads: the bound on a smile's distance to
         # its quotes. Until 2026-11-28 nothing of [surface] reached the fit.
         self._settings = Settings(max_rmse_share=config.max_rmse_share)
@@ -468,9 +483,9 @@ class SurfaceService:
             raise RuntimeError("the surface service is closed")
         u = self._watched.get(underlying)
         if u is None:
-            u = self._watched[underlying] = _Underlying(underlying)
+            u = self._watched[underlying] = self._back(underlying) or _Underlying(underlying)
             if self._demand is None:
-                self._demand = self._feed.consumer(CONSUMER, Priority.VIEWS)
+                self._demand = self._feed.consumer(CONSUMER, Priority.VIEWS, hold=True)
                 self._changes = self._market.changes(CONSUMER)
                 self._start(self._take(self._changes), "surface-changes")
             u.task = self._start(self._run(u), f"surface:{underlying}")
@@ -478,9 +493,11 @@ class SurfaceService:
         return Watch(self, u)
 
     def status(self) -> SurfaceStatus:
+        self._forget()
         return SurfaceStatus(
             refresh_s=self._config.refresh_s,
             watched=tuple(self._status_of(u) for u in self._watched.values()),
+            kept=tuple(self._kept),
         )
 
     async def aclose(self) -> None:
@@ -488,6 +505,7 @@ class SurfaceService:
         for u in list(self._watched.values()):
             u.watchers = 0
             self._drop(u)
+        self._kept.clear()
         await asyncio.gather(*self._tasks, return_exceptions=True)
 
     # ------------------------------------------------------------------ watches
@@ -504,13 +522,19 @@ class SurfaceService:
             self._drop(u)
 
     def _drop(self, u: _Underlying) -> None:
-        """Nobody watches it any more: everything of it goes, at once."""
+        """Nobody watches it any more: its demand and its task go at once. Its set and its last
+        fit are kept for the hold, when it has them."""
         if self._watched.get(u.symbol) is u:
             del self._watched[u.symbol]
         u.closed = True
         if u.task is not None:
             u.task.cancel()
+            u.task = None
         u.tell()
+        self._forget()
+        kept = u.latest is not None and u.rows is not None and not u.final
+        if kept and self._keep > _NO_TIME and not self._closed:
+            self._kept[u.symbol] = (u, self._now())
         if self._watched:
             self._state_demand()
         else:
@@ -520,6 +544,28 @@ class SurfaceService:
             if self._changes is not None:
                 self._changes.close()  # its task ends with it
                 self._changes = None
+
+    def _forget(self) -> None:
+        """What was kept for longer than the hold goes. Looked at when something is asked of
+        the service: there is no task for it."""
+        now = self._now()
+        for symbol in [s for s, (_, at) in self._kept.items() if now - at >= self._keep]:
+            del self._kept[symbol]
+
+    def _back(self, underlying: str) -> _Underlying | None:
+        """An underlying that was left within the hold, as it was: its set, which is stated
+        whole with its documents, and its last fit. It looks and fits as one that is new."""
+        self._forget()
+        kept = self._kept.pop(underlying, None)
+        if kept is None:
+            return None
+        u = kept[0]
+        u.closed, u.watchers = False, 0
+        u.wanted = u.ended = u.runs
+        u.filling, u.quiet, u.present = True, 0, 0
+        u.changed = True  # what moved while nobody watched is not known
+        u.wake = asyncio.Event()
+        return u
 
     @property
     def max_rmse_share(self) -> float:

@@ -21,9 +21,10 @@ on 2026-11-23 (requirements, section 3):
   WP-1.3R). A pair that was added and not removed since is held. A removal that a rate error
   followed is in doubt: its pairs are not held, the removal is repeated, and a pair of it that
   is wanted again is added again. It used to count as held, and a pair that the server had
-  dropped then never got a value. The market state keeps the value of a pair that left the
-  grant while the connection holds it, so a pair that comes back before its removal went out
-  costs no change and loses nothing.
+  dropped then never got a value. An addition that a rate error followed is in doubt in the
+  same way (2026-12-03, WP-1.4D): let go before it is sent again, it is removed. The market
+  state keeps the value of a pair that left the grant while the connection holds it, so a pair
+  that comes back before its removal went out costs no change and loses nothing.
 - **It gathers quick changes.** The grant is computed ``gather`` seconds after the first
   change, so a view that scrolls costs one computation. A pair wanted and dropped before
   its turn is never sent.
@@ -31,6 +32,19 @@ on 2026-11-23 (requirements, section 3):
   turn ends when the demand changes, a session opens or closes, or the server sends a notice.
   The grant is then computed after the gathering time, whatever the pacer holds back: a
   reduction is told and the market state serves by the new grant at once.
+- **It holds what was released** (SUB-04; decided 2026-12-02, WP-1.4D). A pair that left every
+  demand stays subscribed for ``hold_s`` seconds when a consumer that asked for the hold was
+  among the last to want it and the connection holds it for certain (``s3t.subs.released``).
+  It is not granted: the market state keeps its value aside and takes its events, as it does
+  for any pair whose removal has not gone out. Asked for again, it is granted and nothing is
+  sent. The held pairs take what the grant leaves of the budget, so the session never holds
+  more than the budget for them. A lost session takes them with it: they are no demand, and a
+  new session is not sent them.
+- **Additions go before the removals of what was held** (the same package). A pair that went
+  from the held ones for its age or for their bound is removed after the additions of the
+  grant, so that leaving one underlying does not put its removals in front of the next one's
+  quotes. As many of them as the additions need of room go first. Every other removal goes
+  first, as before.
 - **It says where it is** (BRK-06): :class:`FillState` ``resubscribing`` when a session
   opens and something is granted, ``resubscribed`` when all of it was sent.
 - **It reports its use** (SUB-07): :meth:`LocalFeed.status`.
@@ -54,7 +68,7 @@ import asyncio
 import logging
 import time
 from collections import deque
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Awaitable, Collection, Mapping, Sequence
 from datetime import datetime
 from typing import Literal
 
@@ -81,6 +95,7 @@ from s3t.subs.feed import (
     Reader,
     Reduction,
 )
+from s3t.subs.released import Released
 
 GATHER_S = 0.05
 RESEND_WINDOW_S = 2.0
@@ -96,8 +111,8 @@ type _Chunk = tuple[_Kind, EventType, tuple[Sub, ...]]
 
 
 class _Demand:
-    def __init__(self, feed: "LocalFeed", name: str, priority: Priority) -> None:
-        self._feed, self._name, self._priority = feed, name, priority
+    def __init__(self, feed: "LocalFeed", name: str, priority: Priority, hold: bool) -> None:
+        self._feed, self._name, self._priority, self._hold = feed, name, priority, hold
         self.subs: tuple[Sub, ...] = ()
         self.closed = False
 
@@ -108,6 +123,10 @@ class _Demand:
     @property
     def priority(self) -> Priority:
         return self._priority
+
+    @property
+    def hold(self) -> bool:
+        return self._hold
 
     def set(self, subs: Sequence[Sub]) -> None:
         if self.closed:
@@ -219,7 +238,14 @@ class LocalFeed:
         """What the connection holds for certain, each pair with the number of its send."""
         self._sends = 0
         self._doubt: set[Sub] = set()
-        """Pairs of a removal that may not have counted. Held or not: not known."""
+        """Pairs of a change that may not have counted. Held or not: not known."""
+        self._released = Released(config.hold_s, config.most_released)
+        """The pairs that nothing asks for and the connection holds for a time (SUB-04)."""
+        self._holding: Collection[Sub] = frozenset()
+        """What the consumers that asked for the hold wanted at the last grant."""
+        self._late: dict[Sub, None] = {}
+        """Pairs that went from the released ones and are still to be removed, the oldest first.
+        Their removals go after the additions."""
         self._plan: deque[_Chunk] = deque()
         self._version = 0
         self._recent: deque[tuple[float, _Chunk]] = deque()
@@ -246,10 +272,10 @@ class LocalFeed:
             self._stream.start()
             self._task = asyncio.create_task(self._run(), name="feed-manager")
 
-    def consumer(self, name: str, priority: Priority) -> Demand:
+    def consumer(self, name: str, priority: Priority, *, hold: bool = False) -> Demand:
         if name in self._consumers:
             raise ValueError(f"a consumer named {name} is registered already")
-        demand = self._consumers[name] = _Demand(self, name, priority)
+        demand = self._consumers[name] = _Demand(self, name, priority, hold)
         return demand
 
     def reader(
@@ -289,6 +315,7 @@ class LocalFeed:
             lost=self._lost,
             classes=grant.classes,
             consumers=grant.consumers,
+            released=self._released.use(),
         )
 
     async def aclose(self) -> None:
@@ -317,8 +344,9 @@ class LocalFeed:
 
     def _regrant(self) -> None:
         """Compute the grant from the demand as it stands, and tell who is reduced."""
-        wanted = [Wanted(d.name, d.priority, d.subs) for d in self._consumers.values()]
+        wanted = [Wanted(d.name, d.priority, d.subs, d.hold) for d in self._consumers.values()]
         at = self._now()
+        before = self._grant.subs
         grant = self._grant = allocate(wanted, self._limits, at)
         self._granted = dict(zip(grant.subs, grant.priorities, strict=True))
         cuts = {r.consumer: r for r in grant.reductions}
@@ -331,29 +359,92 @@ class LocalFeed:
                 self._publish(over)
         self._told = {name: reduction.cut for name, reduction in cuts.items()}
         self._blocked = False
+        self._release(before, cuts.values())
         self._replan()
 
+    def _release(self, before: Sequence[Sub], cuts: Collection[Reduction]) -> None:
+        """What left the grant is held for a time (SUB-04) when a consumer that asked for the
+        hold was among the last to want it, nobody wants it now (a pair that the budget cut is
+        still wanted), and the connection holds it for certain. What is granted again leaves
+        the held ones, and nothing is sent for it."""
+        released, granted, sent = self._released, self._granted, self._sent
+        if released.on:
+            cut = {sub for reduction in cuts for sub in reduction.cut}
+            holding = self._holding
+            gone = [
+                sub
+                for sub in before
+                if sub not in granted and sub in holding and sub in sent and sub not in cut
+            ]
+            released.add(gone, self._clock())
+            released.take([sub for sub in released if sub in granted])
+            self._holding = {sub for d in self._consumers.values() if d.hold for sub in d.subs}
+        self._trim()
+
+    def _trim(self) -> bool:
+        """Let go of the released pairs that are older than the hold, over their bound, or in
+        the room that the grant needs. Their removals are planned by the caller. True when
+        any went."""
+        room = self._limits.total - len(self._granted)
+        candle_room = self._limits.candles - self._grant.candles
+        gone = self._released.trim(self._clock(), room, candle_room)
+        self._late.update(dict.fromkeys(gone))
+        return bool(gone)
+
     def _replan(self) -> None:
-        """The changes still to send: the difference between the grant and what the
-        current connection was sent. Removals first, then the highest class first."""
+        """The changes still to send: the difference between the grant and what the current
+        connection was sent, less the released pairs that it holds for a time. Removals first,
+        then the additions, the highest class first, then the removals of what went from the
+        released pairs, of which as many go first as the additions need of room."""
         self._version += 1
         self._plan.clear()
-        removes: dict[EventType, list[Sub]] = {}
-        for sub in (*self._sent, *self._doubt):
-            if sub not in self._granted:
-                removes.setdefault(sub.event, []).append(sub)
+        granted, sent, released = self._granted, self._sent, self._released
+        late = self._late = {
+            sub: None
+            for sub in self._late
+            if sub not in granted and (sub in sent or sub in self._doubt)
+        }
+        first: list[Sub] = [
+            sub
+            for sub in (*sent, *self._doubt)
+            if sub not in granted and sub not in released and sub not in late
+        ]
+        added = [sub for sub in granted if sub not in sent]
+        last = list(late)
+        if last and added:
+            # What the connection would hold when the additions went before these removals.
+            # A pair in doubt may be held; one of them that is granted is among the additions.
+            doubted = [sub for sub in self._doubt if sub not in granted]
+            holds = len(sent) + len(doubted) - len(first) + len(added)
+            candles = sum(s.event is EventType.CANDLE for s in (*sent, *doubted, *added))
+            candles -= sum(s.event is EventType.CANDLE for s in first)
+            over = holds - self._limits.total
+            if candles > self._limits.candles:
+                bars = [sub for sub in last if sub.event is EventType.CANDLE]
+                first += bars
+                last = [sub for sub in last if sub.event is not EventType.CANDLE]
+                over -= len(bars)
+            if over > 0:
+                first += last[:over]
+                last = last[over:]
         size = self._pacer.burst
-        for event, subs in removes.items():
-            for i in range(0, len(subs), size):
-                self._plan.append(("remove", event, tuple(subs[i : i + size])))
+        self._plan_removals(first, size)
         adds: dict[tuple[Priority, int], list[Sub]] = {}
-        for sub, priority in self._granted.items():
-            if sub not in self._sent:
-                adds.setdefault((priority, _EVENT_ORDER[sub.event]), []).append(sub)
+        for sub in added:
+            adds.setdefault((granted[sub], _EVENT_ORDER[sub.event]), []).append(sub)
         for key in sorted(adds):
             subs = adds[key]
             for i in range(0, len(subs), size):
                 self._plan.append(("add", subs[0].event, tuple(subs[i : i + size])))
+        self._plan_removals(last, size)
+
+    def _plan_removals(self, subs: Sequence[Sub], size: int) -> None:
+        removes: dict[EventType, list[Sub]] = {}
+        for sub in subs:
+            removes.setdefault(sub.event, []).append(sub)
+        for event, of_event in removes.items():
+            for i in range(0, len(of_event), size):
+                self._plan.append(("remove", event, tuple(of_event[i : i + size])))
 
     # ------------------------------------------------------------------ the stream's items
 
@@ -376,6 +467,8 @@ class LocalFeed:
         self._sent.clear()
         self._doubt.clear()
         self._recent.clear()
+        self._released.clear()  # the session is gone, and what it held for a time with it
+        self._late.clear()
         self._settled.clear()
         self._connected = state.phase == "connected"
         self._filling = False
@@ -429,9 +522,13 @@ class LocalFeed:
             )
 
     def _take_back(self, event: EventType | None) -> int:
-        """What was sent lately for this event type, or for any, may not have counted. An
-        addition is not held for certain. A removal is in doubt: it is repeated, and a pair
-        of it that is wanted again is added again. Returns the number of pairs."""
+        """What was sent lately for this event type, or for any, may not have counted. Its
+        pairs are in doubt: not held for certain, so one that is wanted is added again, and
+        perhaps held, so one that is not wanted is removed again. Returns the number of pairs.
+
+        An addition used to be taken as not held and no more (until 2026-12-03, WP-1.4D): let
+        go before it was sent again, it was never removed, and where the server had taken it,
+        it stayed until the next session."""
         now, taken = self._clock(), 0
         for at, (kind, sent_event, subs) in self._recent:
             if now - at > RESEND_WINDOW_S or event not in (None, sent_event):
@@ -439,8 +536,8 @@ class LocalFeed:
             taken += len(subs)
             if kind == "add":
                 self._not_held(subs)
-            else:
-                self._doubt.update(subs)
+                self._released.drop(subs)  # a pair is held for a time only when held for certain
+            self._doubt.update(subs)
         self._recent = deque(entry for entry in self._recent if event not in (None, entry[1][1]))
         return taken
 
@@ -470,12 +567,20 @@ class LocalFeed:
             if not self._connected or self._blocked:
                 await self._wake.wait()
                 continue
+            due = self._released.due()
+            if due is not None and due <= self._clock() and self._trim():
+                self._settled.clear()
+                self._replan()  # the oldest of the released pairs are over their hold
+                continue
             if not self._plan:
                 if self._filling:
                     self._filling = False
                     self._publish(FillState(self._now(), "resubscribed", len(self._granted), 0))
                 self._settled.set()
-                await self._wake.wait()
+                if due is None:
+                    await self._wake.wait()
+                else:
+                    await self._first(self._sleep(max(due - self._clock(), 0.0)))
                 continue
             version = self._version
             kind, event, subs = chunk = self._plan[0]
@@ -500,6 +605,8 @@ class LocalFeed:
                 self._sent.update(dict.fromkeys(subs, self._sends))
             else:
                 self._not_held(subs)
+                for sub in subs:
+                    self._late.pop(sub, None)
             now = self._clock()
             self._recent.append((now, chunk))
             while self._recent and now - self._recent[0][0] > RESEND_WINDOW_S:
@@ -513,12 +620,17 @@ class LocalFeed:
 
         False: the wait was ended and nothing was counted. The pacer counts the changes only
         when it returns, so a wait that is cancelled costs none."""
-        turn = asyncio.ensure_future(self._pacer.acquire(count))
+        return await self._first(self._pacer.acquire(count))
+
+    async def _first(self, work: Awaitable[None]) -> bool:
+        """Wait for ``work`` or for the worker to be woken, whichever is first. True: the work
+        is done; an error of it is the worker's. False: woken, and the work is cancelled."""
+        turn = asyncio.ensure_future(work)
         woken = asyncio.ensure_future(self._wake.wait())
         try:
             await asyncio.wait({turn, woken}, return_when=asyncio.FIRST_COMPLETED)
             if turn.done():
-                turn.result()  # an error of the pacer is the worker's
+                turn.result()
                 return True
             return False
         finally:

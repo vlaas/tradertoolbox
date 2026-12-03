@@ -116,6 +116,7 @@ STATUS_VALUES: dict[str, Any] = {
             "classes": [
                 {"demand_class": "DEMAND_CLASS_VIEWS", "wanted": 4, "granted": 3, "counted": 3}
             ],
+            "released": {"pairs": 322, "bound": 1000, "hold_s": 15.0, "taken_again": 644},
         },
         "broker": {
             "state": "BROKER_PHASE_RETRYING",

@@ -8,7 +8,7 @@ their numbers. Every text passes the redactor once more on its way out.
 """
 
 from collections.abc import Sequence
-from dataclasses import fields, replace
+from dataclasses import asdict, fields, replace
 from datetime import date, datetime
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -62,6 +62,26 @@ class ConsumerReport(BaseModel):
     demand_class: ClassName
     wanted: int
     granted: int
+    hold: bool
+    """Whether the feed holds its pairs for a time when it lets them go (SUB-04)."""
+
+
+class ReleasedReport(BaseModel):
+    """The pairs that nothing asks for and the connection still holds for a time (SUB-04). The
+    counts are since the start."""
+
+    pairs: int
+    bound: int
+    hold_s: float
+    taken_again: int
+    """Pairs asked for again while they were held: each saved a removal and an addition."""
+    aged: int
+    """Pairs that went because they were older than the hold."""
+    over_bound: int
+    for_budget: int
+    """Pairs that went because the grant needed their room."""
+    dropped: int
+    """Pairs that a lost session took with it, or that were not held for certain any more."""
 
 
 class SubscriptionsReport(BaseModel):
@@ -80,6 +100,7 @@ class SubscriptionsReport(BaseModel):
     lost: int
     classes: list[ClassReport]
     consumers: list[ConsumerReport]
+    released: ReleasedReport
     failures: int
     """Unexpected errors of the manager. Not zero means a fault."""
     cap_refusals: int
@@ -162,6 +183,7 @@ def subscriptions_report(
         lost=status.lost,
         classes=_classes(status.classes),
         consumers=_consumers(status.consumers),
+        released=ReleasedReport(**asdict(status.released)),
         failures=failures,
         cap_refusals=cap_refusals,
         refused_messages=refused_messages,
@@ -187,6 +209,7 @@ def _consumers(consumers: Sequence[ConsumerUse]) -> list[ConsumerReport]:
             demand_class=CLASS_NAMES[use.priority],
             wanted=use.wanted,
             granted=use.granted,
+            hold=use.hold,
         )
         for use in consumers
     ]

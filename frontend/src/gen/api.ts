@@ -531,8 +531,6 @@ export interface components {
             };
             /** Flushes */
             flushes: number;
-            /** Grace S */
-            grace_s: number;
             /** Largest */
             largest: number;
             /** Underlyings */
@@ -555,6 +553,8 @@ export interface components {
             demand_class: components["schemas"]["ClassName"];
             /** Granted */
             granted: number;
+            /** Hold */
+            hold: boolean;
             /** Name */
             name: string;
             /** Wanted */
@@ -873,6 +873,29 @@ export interface components {
              */
             source: "curve" | "flat";
         };
+        /**
+         * ReleasedReport
+         * @description The pairs that nothing asks for and the connection still holds for a time (SUB-04). The
+         *     counts are since the start.
+         */
+        ReleasedReport: {
+            /** Aged */
+            aged: number;
+            /** Bound */
+            bound: number;
+            /** Dropped */
+            dropped: number;
+            /** For Budget */
+            for_budget: number;
+            /** Hold S */
+            hold_s: number;
+            /** Over Bound */
+            over_bound: number;
+            /** Pairs */
+            pairs: number;
+            /** Taken Again */
+            taken_again: number;
+        };
         /** ReplaceRequest */
         ReplaceRequest: {
             body: components["schemas"]["BodyRecord"];
@@ -1028,6 +1051,7 @@ export interface components {
             rate_errors: number;
             /** Refused Messages */
             refused_messages: number;
+            released: components["schemas"]["ReleasedReport"];
             /** Resubscribing */
             resubscribing: boolean;
             /** Sent */
@@ -1035,6 +1059,11 @@ export interface components {
         };
         /** SurfaceStatus */
         SurfaceStatus: {
+            /**
+             * Kept
+             * @default []
+             */
+            kept: string[];
             /** Refresh S */
             refresh_s: number;
             /** Watched */
@@ -1138,8 +1167,6 @@ export interface components {
             contracts: number;
             /** Expirations */
             expirations: number;
-            /** Held */
-            held: number;
             /** Problem */
             problem: string | null;
             /** Underlying */

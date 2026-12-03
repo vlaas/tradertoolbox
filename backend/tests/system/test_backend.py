@@ -142,7 +142,7 @@ async def test_the_pool_and_the_surface_service_do_nothing_until_a_view_takes_a_
         paths = [request.path for request in rig.fake.rest.requests]
         assert not any("option-chains" in p or "market-metrics" in p for p in paths)
         doc = (await health(backend)).model_dump(mode="json")
-        assert doc["surface"] == {"refresh_s": 30.0, "watched": []}
+        assert doc["surface"] == {"refresh_s": 30.0, "watched": [], "kept": []}
         assert doc["pool"] == {
             "workers": 2,
             "started_at": None,

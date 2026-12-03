@@ -23,7 +23,7 @@ WP-0.7 review):
 **chain** (WP-1.2). The view of an underlying by expiration and strike windows, from the chain
 service (``s3t.analysis.chain``): a snapshot with every open expiration and the rows of the
 windows, then what changed. A window that asks for more than a view may hold is refused as invalid
-(SUB-05). The service keeps the subscriptions of a closed view for the grace period (SUB-04).
+(SUB-05). The feed holds the pairs of a closed view for its hold (SUB-04).
 
 **ticket** (WP-1.3). A working ticket by its id, from the ticket service
 (``s3t.analysis.tickets``): the whole ticket with its evaluation in every message, when something
@@ -157,7 +157,7 @@ class _QuotesView:
         # The taker before the snapshot, so that what changes in between is not missed.
         taker = self._market.changes(self._name)
         reader = feed.reader(self._name, events=())
-        self._demand = feed.consumer(self._name, Priority.VIEWS)
+        self._demand = feed.consumer(self._name, Priority.VIEWS, hold=True)
         try:
             # It runs as far as the instruments are known already, before it has to wait.
             self._work.start(self._resolve())

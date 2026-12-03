@@ -577,3 +577,69 @@ async def test_the_bound_on_a_smiles_distance_is_a_setting_that_reaches_the_fit(
         status = rig.status("SPY")
         assert status.loose == len(loose) and status.at_limit == 0
         watch.release()
+
+
+# --- an underlying that was left (WP-1.4D, part 1) ------------------------------------------------
+#
+# The feed holds the pairs that the surface lets go for its hold (SUB-04). A return costs no
+# subscription change only when all of them are asked for at once; chosen again in steps, the
+# wings are asked for seconds later. So the service keeps the set and the last fit for the hold.
+
+
+async def test_a_watch_taken_again_within_the_hold_has_its_set_and_its_last_fit(
+    tmp_path: Path,
+) -> None:
+    async with surfaces(tmp_path) as rig:
+        feed = rig.api.backend.feed
+        first = rig.service.watch("AAPL")
+        fit = await rig.filled(first)
+        stated = list(feed._consumers["surface"].subs)  # type: ignore[attr-defined]
+        calls = len(rig.pool.calls)
+        first.release()
+        await rig.api.pass_time(10)
+        status = rig.service.status()
+        # Nothing of it runs or asks: it is kept as data.
+        assert status.watched == () and status.kept == ("AAPL",) and rig.use() is None
+        assert not [t for t in asyncio.all_tasks() if t.get_name().startswith("surface")]
+        assert len(rig.pool.calls) == calls
+
+        again = rig.service.watch("AAPL")
+        assert again.latest is fit  # from the start, with its own time of the data
+        assert rig.service.status().kept == ()
+        await rig.api.pass_time(0.5)
+        # The whole set with the watch, not the spot first and the rest in steps.
+        assert list(feed._consumers["surface"].subs) == stated  # type: ignore[attr-defined]
+        assert feed.status().released.taken_again == len(stated)
+        # The watch that was released stays released.
+        with pytest.raises(SurfaceUnavailable, match="released"):
+            await first.next()
+        # Its first look fits again, warm, whatever moved in between.
+        await rig.until(lambda: again.latest is not fit, 10)
+        assert again.latest is not None and again.latest.number == fit.number + 1
+        assert rig.pool.calls[-1][1] is not None  # the warm start of the fit that was kept
+        again.release()
+
+
+async def test_after_the_hold_a_watch_starts_anew(tmp_path: Path) -> None:
+    async with surfaces(tmp_path) as rig:
+        first = rig.service.watch("AAPL")
+        await rig.filled(first)
+        first.release()
+        await rig.api.pass_time(16)
+        assert rig.service.status().kept == ()
+        again = rig.service.watch("AAPL")
+        assert again.latest is None and rig.status("AAPL").fits == 0
+        await rig.until(lambda: again.latest is not None)
+        assert again.latest is not None and again.latest.number == 1  # its fits count anew
+        again.release()
+
+
+async def test_without_a_hold_nothing_of_a_left_underlying_is_kept(tmp_path: Path) -> None:
+    async with surfaces(tmp_path, "[subscriptions]\nhold_s = 0.0\n" + SMALL) as rig:
+        first = rig.service.watch("AAPL")
+        await rig.filled(first)
+        first.release()
+        assert rig.service.status().kept == ()
+        again = rig.service.watch("AAPL")
+        assert again.latest is None
+        again.release()

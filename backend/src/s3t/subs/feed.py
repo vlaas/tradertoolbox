@@ -19,6 +19,12 @@ Everything outside ``s3t.subs`` and ``s3t.broker`` reaches the stream through a
 - **A consumer is told of a reduction** (SUB-03) by a :class:`Reduction` item, which every
   reader gets, and by :meth:`Feed.status`. ``Demand.set`` returns nothing: the grant is
   computed a moment later, after quick changes have been gathered.
+- **The feed holds what was released** (SUB-04; decided 2026-12-02, built 2026-12-03 with
+  WP-1.4D). A consumer says at its registration whether its pairs are held when it lets them
+  go: one whose demand follows what a person looks at is, one that a program runs through once
+  is not. A held pair stays subscribed for the hold; it is not granted, so its value is not
+  served, and asked for again it costs no change and has its value at once
+  (``s3t.subs.released``). The chain's own grace period went with it.
 - **One queueing rule.** Each reader has a bounded queue. A full queue loses the newest
   batch, counts it and tells the reader with a :class:`Lost` item. States, gaps, notices
   and the feed's own items are never lost.
@@ -34,6 +40,7 @@ from enum import IntEnum
 from typing import Literal, Protocol
 
 from s3t.broker.interface import EventType, StreamItem, StreamStatus, Sub
+from s3t.subs.released import ReleasedUse
 
 
 class Priority(IntEnum):
@@ -96,6 +103,11 @@ class Demand(Protocol):
     @property
     def priority(self) -> Priority: ...
 
+    @property
+    def hold(self) -> bool:
+        """Whether the feed holds its pairs for a time after it let them go (SUB-04)."""
+        ...
+
     def set(self, subs: Sequence[Sub]) -> None:
         """State the full wanted set, the most important pair first. It replaces what was
         stated before. Returns at once."""
@@ -136,6 +148,8 @@ class ConsumerUse:
     priority: Priority
     wanted: int
     granted: int
+    hold: bool = False
+    """Whether its pairs are held when it lets them go (SUB-04)."""
 
 
 @dataclass(frozen=True)
@@ -161,6 +175,9 @@ class FeedStatus:
     """Batches lost by full reader queues, over all readers."""
     classes: tuple[ClassUse, ...]
     consumers: tuple[ConsumerUse, ...]
+    released: ReleasedUse
+    """The pairs that nothing asks for and the connection still holds for a time (SUB-04). They
+    are among ``sent`` and not among ``granted``."""
 
 
 class Feed(Protocol):
@@ -168,9 +185,13 @@ class Feed(Protocol):
         """Begin connecting. Returns at once."""
         ...
 
-    def consumer(self, name: str, priority: Priority) -> Demand:
+    def consumer(self, name: str, priority: Priority, *, hold: bool = False) -> Demand:
         """Register a consumer. Inside a class the one registered first keeps its pairs
-        when the budget is short."""
+        when the budget is short. With ``hold`` the feed keeps a pair that it lets go
+        subscribed for the hold (SUB-04), when no other consumer asks for it: say so for a
+        demand that follows what a person looks at, and not for a recording or a sweep, whose
+        releases would push everything else out. A pair of several consumers is held when
+        one that asks for the hold was among the last to want it."""
         ...
 
     def reader(
@@ -187,7 +208,8 @@ class Feed(Protocol):
 
     def granted(self) -> Sequence[Sub]:
         """The pairs granted now, to any consumer. A value of a pair that is not among them
-        is not live: it was released, or cut by the budget."""
+        is not live: it was released, or cut by the budget. A released pair that the feed still
+        holds is not among them."""
         ...
 
     def held(self) -> Mapping[Sub, int]:

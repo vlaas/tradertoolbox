@@ -2,7 +2,7 @@
 
 import asyncio
 import os
-from dataclasses import fields, replace
+from dataclasses import asdict, fields, replace
 from pathlib import Path
 from typing import Any
 
@@ -16,12 +16,14 @@ from s3t.broker.fake.clock import VirtualClock
 from s3t.broker.interface import BrokerDetail
 from s3t.pricing.surface import OK
 from s3t.subs.feed import ClassUse, ConsumerUse, FeedStatus, Priority
+from s3t.subs.released import ReleasedUse
 from s3t.system import health as service
 from s3t.system.health import (
     CLASS_NAMES,
     ClassReport,
     ConsumerReport,
     Health,
+    ReleasedReport,
     SubscriptionsReport,
     subscriptions_report,
 )
@@ -59,8 +61,10 @@ async def test_what_it_reports(rig: ApiRig) -> None:
     assert (use["granted"], use["budget"], use["sent"]) == (3, 10_000, 3)
     assert {c["demand_class"]: c["granted"] for c in use["classes"]}["views"] == 3
     assert use["consumers"] == [
-        {"name": "quotes:1:1", "demand_class": "views", "wanted": 3, "granted": 3}
+        {"name": "quotes:1:1", "demand_class": "views", "wanted": 3, "granted": 3, "hold": True}
     ]
+    # Nothing was let go yet (SUB-04).
+    assert (use["released"]["pairs"], use["released"]["bound"]) == (0, 1000)
     # What should be zero.
     assert (use["failures"], use["cap_refusals"], use["lost"]) == (0, 0, 0)
     faults = {k: doc["stream"][k] for k in ("parse_errors", "sink_errors", "ignored_events")}
@@ -81,7 +85,7 @@ async def test_what_it_reports(rig: ApiRig) -> None:
     assert 10 < process["peak_rss_mb"] < 10_000 and process["checked_at"] is not None
     # The pool and the surfaces (PRF-05): a view of quotes starts neither.
     assert doc["pool"]["workers"] == 2 and doc["pool"]["started_at"] is None
-    assert doc["surface"] == {"refresh_s": 30.0, "watched": []}
+    assert doc["surface"] == {"refresh_s": 30.0, "watched": [], "kept": []}
     # The tickets (WP-1.3): none is shown, so nothing is evaluated.
     tickets = doc["tickets"]
     assert (tickets["source"], tickets["shown"], tickets["evaluations"]) == ("fake", 0, 0)
@@ -156,9 +160,23 @@ async def test_a_watched_surface_is_fitted_in_worker_processes_and_reported(
             "demand_class": "views",
             "wanted": watched["pairs"],
             "granted": watched["pairs"],
+            "hold": True,
         }
         watch.release()
-        assert (await health(rig))["surface"]["watched"] == []
+        await rig.pass_time(1)
+        doc = await health(rig)
+        assert doc["surface"]["watched"] == [] and doc["surface"]["kept"] == ["AAPL"]
+        # What the surface let go, the feed holds for its hold (SUB-04).
+        assert doc["subscriptions"]["released"] == {
+            "pairs": min(watched["pairs"], 1000),
+            "bound": 1000,
+            "hold_s": 15.0,
+            "taken_again": 0,
+            "aged": 0,
+            "over_bound": max(watched["pairs"] - 1000, 0),
+            "for_budget": 0,
+            "dropped": 0,
+        }
     # The backend is closed: its workers are gone.
     assert not any(alive(pid) for pid in pids)
 
@@ -186,13 +204,20 @@ def test_every_field_of_the_use_is_reported() -> None:
     feed = {f.name for f in fields(FeedStatus)}
     own = {"failures", "cap_refusals", "refused_messages"}
     assert feed - {"stream"} == set(SubscriptionsReport.model_fields) - own
-    for record, report in ((ClassUse, ClassReport), (ConsumerUse, ConsumerReport)):
+    records = (
+        (ClassUse, ClassReport),
+        (ConsumerUse, ConsumerReport),
+        (ReleasedUse, ReleasedReport),
+    )
+    for record, report in records:
         own = {"demand_class" if f.name == "priority" else f.name for f in fields(record)}
         assert own == set(report.model_fields)
     report = subscriptions_report(FEED, failures=1, cap_refusals=2, refused_messages=3)
     assert (report.failures, report.cap_refusals, report.refused_messages) == (1, 2, 3)
-    for name in feed - {"stream", "classes", "consumers"}:
+    for name in feed - {"stream", "classes", "consumers", "released"}:
         assert getattr(report, name) == getattr(FEED, name), name
+    assert report.released == ReleasedReport(**asdict(FEED.released))
+    assert report.consumers[0].hold
     assert report.classes[0] == ClassReport(demand_class="views", wanted=11, granted=12, counted=13)
     assert report.consumers[0].name == "a view" and report.consumers[0].wanted == 14
     assert set(CLASS_NAMES) == set(Priority) and len(set(CLASS_NAMES.values())) == len(Priority)

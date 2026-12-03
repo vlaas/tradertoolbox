@@ -192,6 +192,7 @@ const status: MessageInitShape<typeof ServerMessageSchema> = {
         budget: 10000,
         refusedMessages: 2,
         classes: [{ demandClass: DemandClass.VIEWS, wanted: 4, granted: 3, counted: 3 }],
+        released: { pairs: 322, bound: 1000, holdS: 15, takenAgain: 644 },
       },
       broker: {
         state: BrokerPhase.RETRYING,

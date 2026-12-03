@@ -254,7 +254,9 @@ class Day:
                     "failures",
                     "cap_refusals",
                     "refused_messages",
+                    "released",  # since 2026-12-03 (WP-1.4D): the pairs held after a release
                 )
+                if k in use
             },
             market={k: market[k] for k in ("lost", "flushes", "failures", "values", "aside")},
             # The broker's connection as the interface states it, with the broker's own detail

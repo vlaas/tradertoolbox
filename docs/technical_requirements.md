@@ -1010,7 +1010,8 @@ fields are in note B, addendum "WP-1.2". PRF-03 is in `docs/measurements.md`.
    The chain's consumer is registered before the surface's, so the visible rows come first in the
    class of views.
 7. **The grace period** (SUB-04): `[chain] grace_s = 60`. The pairs of a closed view move to a
-   second consumer, `chain-held`, in the background class, until it ends.
+   second consumer, `chain-held`, in the background class, until it ends. *Gone since 2026-12-03:
+   the feed holds the released pairs of every consumer ("WP-1.4D, part 1").*
 8. **Stale** (MKT-06): `[chain] stale_after_s = 120`, a guess to be judged in use. The age runs
    from the quote's own bid or ask time where the feed gives one, else from its receipt. Each side
    has its mark; a row is sent again when a mark flips. Not caught: the first event after a
@@ -2059,16 +2060,18 @@ Proposed, to be decided:
 - **A need counts when it has rested for about a second,** so that a date control or a scroll
   that moves across many expirations asks for none of those it passes.
 - **A consumer says at its registration whether its pairs are held** on release. A sweep or a
-  recording tool is not held: it would push everything else out of the pool.
+  recording tool is not held: it would push everything else out of the pool. *Decided
+  2026-12-03 with the plan of WP-1.4D, part 1, and built: below.*
 - **The chain's book** (documents, cells, the surface watch) is made again on a return within
   the hold, or keeps a short life of its own. The documents come from the registry either way.
+  *Decided 2026-12-03, the same: made again, and the surface keeps its set and its last fit.*
 - **What is gated** (item 11): a view of the whole surface (VOL-04), with a lapse after some
   minutes unless renewed; the daily snapshot and the open interest (VOL-09, SUB-06) as sweeps
   in bounded batches, never standing.
 - **The page tells the backend which rows are in view,** and a view's windows can change while
   it runs. Today a changed window is a new subscription of the topic ("The chain package",
   item 4). This belongs to the plan of WP-1.5.
-- **The pool's size is in the use report** (SUB-07).
+- **The pool's size is in the use report** (SUB-07). *Built 2026-12-03: below.*
 - **When it is built:** as a package of its own before WP-1.5, since the grid needs the rows in
   view. The rows of 4.3 get their wording then.
 
@@ -2108,6 +2111,113 @@ Not measured:
 - The hold, the hidden page's time and the pool's bound on real use (WP-1.5).
 - An index on real quotes.
 
+**WP-1.4D, part 1 (2026-12-03): the feed holds released pairs.** Built on the fake broker and
+the virtual clock; no live call. **Decided 2026-12-03 (owner, with the plan of the part): items 1
+to 6.** The signatures are in `s3t.subs.released`, `s3t.subs.feed` and `s3t.subs.local`; the
+message is `Released` in `status.proto`. No need was changed: the chain, the surface, the quotes
+topic and a ticket ask for the same pairs as before. In code and in the reports the pool is called
+"released": "pool" is the process pool there.
+
+1. **A consumer says whether its pairs are held:** `Feed.consumer(name, priority, hold=...)`.
+   Held when the demand follows what a person looks at: `chain`, `surface` and the quotes topic.
+   A ticket has no consumer of its own; its legs are chain views. Not held when a program runs
+   through it once: every tool (the recorders, the day run's `measure`, whose removal check has
+   to unsubscribe). A consumer that says nothing is not held; a test of the repository requires
+   every registration in `backend/src` to say it. A pair of several consumers is held when one
+   that asks for the hold was among the last to want it. A pair that the budget cut is still
+   wanted and is not held.
+2. **The chain's book is made again on a return.** The underlying goes with its last view, with
+   its contracts and its watch of the surface. The documents come from the registry, the quotes
+   are in the market state, and the values are computed in the first flush. **The surface service
+   keeps the chosen set and the last fit of a left underlying for the hold,** as data: no demand,
+   no taker, no task. A watch taken in that time states the whole set at once, has the last fit
+   from the start (with its own time of the data) and fits warm at its first look. The reason was
+   counted (below): chosen again in steps, the wings are asked for 4 s after the return, when the
+   feed may have let them go.
+3. **The released pairs are no class and have no claim on the budget.** They hold what the grant
+   leaves over: at most the smaller of their bound and the budget less the granted pairs, and the
+   same for candles. The budget's rule does not see them, so no consumer of any class is cut
+   while one of them is held, and the session never holds more than the budget for them.
+4. **The order in which they go:** older than the hold; then over the bound, the oldest release
+   first; then what the grant needs of room. Inside one release the least important goes first,
+   the mirror of the budget's rule: the lowest class, the consumer registered last, the end of
+   its order. A lost session takes all of them: they are no demand, and a new session is not
+   sent them (BRK-02).
+5. **Additions go before the removals of what was held.** A pair that went for its age or for
+   the bound is removed after the additions of the grant, except as many as the additions need
+   to stay inside the budget. Every other removal goes first, as before. Without it, leaving an
+   underlying that is larger than the bound puts its removals in front of the next one's quotes:
+   SPY's 1,662 over the bound are about 11 s at 150 a second (computed).
+6. **The use report** (SUB-07). The health record has `subscriptions.released`: the pairs, the
+   bound, the hold, the pairs taken again (each saved a removal and an addition) and the counts of
+   those that went, by reason (age, bound, budget, dropped with a session or a doubt); `hold` on
+   each consumer; `surface.kept`. The status message has the pairs, the bound, the hold and the
+   pairs taken again, and the Status screen shows them. The day run's samples take the record.
+
+Settings: `[subscriptions] hold_s = 15.0` and `most_released = 1000`; 0 in either holds nothing.
+`[chain] grace_s` is gone, with the consumer `chain-held`, `ChainStatus.grace_s` and the count of
+held views. A configuration file that still sets it is refused at start.
+
+What a pair that comes back has, exactly: the grant follows the demand after the gathering time
+of 50 ms, as every grant does, and from then on the market state serves the value, the newest one
+received while the pair was held (the rule of "WP-1.3R, part 1", item 7). No message is sent.
+
+**Changed or added while building; proposals until the owner says so:**
+
+- The bound's setting is `most_released`, like `most_strikes` and `most_windows` (the plan said
+  `released`).
+- **An addition that a rate error or a refusal followed is in doubt, like a removal.** Found
+  while building, in the rule of "WP-1.3R, part 1", item 7: such an addition was taken as not
+  held and no more. Let go before it was sent again, it was never removed, and where the server
+  had taken it, it stayed subscribed until the next session. Reproduced on the fake broker with
+  a consumer that is not held, then fixed: its pairs are in doubt, so one that is wanted is added
+  again and one that is not is removed again. A held pair needs it: it sits at the server with
+  no removal planned.
+- The surface keeps its set by the time of the data, and forgets it when the service is next
+  asked something; it has no timer.
+- `Wanted` and `ConsumerUse` carry the consumer's `hold`, so the budget's module changed by one
+  field (the plan said it would not change). The grant does not depend on it.
+- The status message carries the hold beside the three figures of the plan.
+- `tools/timings.py ingest` is new (the timing below).
+
+Counted on the fake broker, 2026-12-03 (pairs and subscription changes as the fake server got
+them; the tests assert them, `tests/subs/test_feed_hold.py` and
+`tests/analysis/test_chain_service.py`):
+
+| Case | With the hold | Without |
+|---|---|---|
+| A window of 322 pairs let go and asked again after 10 s | 322 changes in all: none for the release, none for the return | 966 |
+| The same after 16 s | 966 | 966 |
+| Two underlyings of 500 pairs looked at in turns, every 2 s, 20 turns (the pace off) | 1,000 | 19,500 |
+| 20 underlyings of 500 pairs, each asked for 2 s (the pace off) | 20,000; at most 1,000 pairs held, 1,500 at the server | 20,000; 500 at the server |
+| The same with a bound that never binds | at most 4,000 held, 4,500 at the server | |
+| A budget of 100, 60 pairs held, the background class asks 80 | 80 granted, nobody cut; 40 of the held went first; never more than 100 at the server | |
+| A chain view of SPY closed and opened again after 5 s and after 12 s (1,149 pairs, small set) | 0 changes; every contract of the window computed and the forward of the kept fit in the snapshot | |
+| The same without the surface's kept set | 5 s and 9 s: 0 changes. 12 s: 179 pairs gone and added again, 358 changes. Each time the forward of a fit 4.0 s after the return | |
+
+- **The time alone holds 4,000 pairs, not 3,750,** in the case of decision 8: eight releases are
+  younger than 15 s at a time.
+- **At the real pace that case is bounded by the change budget, not by the pool:** 500 pairs
+  every 2 s are 30,000 changes a minute, against 8,000. The tests switch the pace off to see the
+  pool alone.
+- **Where nothing comes back the hold saves nothing and costs nothing:** the same removals go
+  later.
+
+Found and not done:
+
+- **A chain view that comes back has its quotes in its second message, not its first.** The
+  window is asked for when the documents are read, the grant follows 50 ms later, and the topic
+  takes its snapshot in between; the rows are filled by the next flush (seen in
+  `tests/api/test_chain.py`). With the chain's own grace period the snapshot had them. Two ways,
+  neither tried: the topic waits for the grant, or a demand that only takes back held pairs is
+  granted without the gathering time.
+- **The surface of SPY is larger than the bound until part 2.** On real quotes it asks 2,340
+  pairs (counted 2026-11-30); with a window, 2,662 are let go and 1,000 are held, the window and
+  the nearest cores first. A return then costs about 1,660 additions, where the 60 s of the
+  chain's grace period cost none (computed).
+- **Not verified:** nothing live; the hold and the bound on real use (WP-1.5); the Status screen
+  was built and its tests pass, the page was not looked at.
+
 ## 4. Requirements
 
 ### 4.1 General
@@ -2146,11 +2256,11 @@ Not measured:
 |---|---|---|---|
 | SUB-01 | The rest of the backend reaches the stream only through the feed interface: declarative demand (the full wanted set with a priority), data as plain batches, connection state in the stream. | R0 | R, T |
 | SUB-02 | The subscription manager is the only caller of subscribe and unsubscribe. It keeps the session inside the configured subscription limit (10,000 granted and a hard cap of 11,000 by default, decided 2026-11-23; 25,000 are published), 100 candle subscriptions and the change-rate limit, with a configured reserve. | R0 | T |
-| SUB-03 | Demand has priority classes: recorder, open positions and alerts, visible views, background work. When the budget is short, lower classes are reduced first and the consumer is told. | R0 | T |
-| SUB-04 | A closed view keeps its subscriptions for a grace period before release. | R1 | T |
+| SUB-03 | Demand has priority classes: recorder, open positions and alerts, visible views, background work. When the budget is short, lower classes are reduced first and the consumer is told. Pairs that the feed holds after a release (SUB-04) are no class: they give way before any consumer is reduced (reworded 2026-12-03, WP-1.4D). | R0 | T |
+| SUB-04 | A pair that left every demand stays subscribed for a hold (15 s by default) when its consumer asked for that at its registration, so that a view, a ticket or a list that comes back costs no subscription change and has its values without a wait for the broker. The feed holds such pairs for every consumer, at most a configured number (1,000 by default), the oldest going first, and never beyond the budget. Reworded 2026-12-03 (WP-1.4D; decided 2026-12-02): it was "a closed view keeps its subscriptions for a grace period before release", kept by the chain alone. | R1 | T |
 | SUB-05 | A chain view subscribes by expiration and strike window, never a whole chain of a large root. | R1 | T |
 | SUB-06 | Open interest is collected by a daily sweep and not held as a standing subscription. | R3 | T |
-| SUB-07 | The manager reports its use (per class and in total) to the app. | R0 | T |
+| SUB-07 | The manager reports its use (per class and in total) to the app, and the pairs it holds after a release beside it (added 2026-12-03, WP-1.4D). | R0 | T |
 
 To measure in R0: whether the cap counts symbols or symbol-event pairs. (Not measured, by
 decision of 2026-11-27: section 3, "The live measurements". The budget counts pairs.)
@@ -2163,6 +2273,13 @@ State on 2026-12-02: decided and not built, a demand that follows the need, with
 bounded pool of released pairs in the feed (section 3, "The subscription demand by need"). The
 grace period of SUB-04 becomes the feed's hold. The rows of this table get their wording with the
 package that builds it.
+
+State after WP-1.4D, part 1 (2026-12-03): SUB-04 is the feed's and is closed by tests on the fake
+broker (`tests/subs/test_released.py`, `tests/subs/test_feed_hold.py`, `tests/market/test_state.py`,
+`tests/analysis/test_chain_service.py`, `tests/analysis/test_surface_service.py`,
+`tests/api/test_chain.py`), with the decisions of section 3,
+"WP-1.4D, part 1". SUB-03 and SUB-07 have their new wording for the held pairs. SUB-05 and SUB-06
+get theirs with part 2. Not verified live.
 
 ### 4.4 Market state and instruments
 

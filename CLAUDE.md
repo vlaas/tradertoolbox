@@ -123,6 +123,9 @@ cd backend && uv run python tools/timings.py chain NAME --config ../config/s3t.t
 cd backend && uv run python tools/timings.py grid
 # the platform replica's simulation in the process pool, and POP: made-up inputs, no broker
 cd backend && uv run python tools/timings.py simulation
+# the market state's ingest of quotes with pairs among them that the feed holds after a release
+# (SUB-04): rows made up, no broker
+cd backend && uv run python tools/timings.py ingest
 
 # the application's payoff figures at expiry for structures with typed entry prices (the comparison
 # with OptionStrat, docs/acceptance/R1.md): no broker, no market; --markdown gives a table

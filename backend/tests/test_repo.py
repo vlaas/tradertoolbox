@@ -109,6 +109,28 @@ def test_only_the_subscription_manager_calls_subscribe() -> None:
     assert callers == set(SUBSCRIBE_CALLERS)
 
 
+def test_every_consumer_of_the_application_says_whether_its_pairs_are_held() -> None:
+    """SUB-04 (WP-1.4D): the feed holds the released pairs of a consumer that asks for it. A
+    consumer that says nothing is not held, which is right for a tool and for a test. In the
+    application every registration says it, so that none is left out by forgetting."""
+    silent, found = [], 0
+    for f in committable():
+        if not f.startswith("backend/src/s3t/") or not f.endswith(".py"):
+            continue
+        if f.startswith("backend/src/s3t/subs/") or not (REPO / f).is_file():
+            continue
+        for node in ast.walk(ast.parse((REPO / f).read_text())):
+            if (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Attribute)
+                and node.func.attr == "consumer"
+            ):
+                found += 1
+                if not any(keyword.arg == "hold" for keyword in node.keywords):
+                    silent.append(f"{f}:{node.lineno}")
+    assert silent == [] and found >= 3  # the chain, the surface, the quotes topic
+
+
 KEY = re.compile(r"[a-z0-9]+(-[a-z0-9]+)+")
 
 

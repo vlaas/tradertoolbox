@@ -237,6 +237,8 @@ async def open_backend(
             calendar=calendar,
             curve=rates.curve,
             sleep=clocks.sleep,
+            # As long as the feed holds the pairs that the surface lets go (WP-1.4D).
+            keep_s=config.subscriptions.hold_s if config.subscriptions.most_released else 0.0,
         )
         closing.push_async_callback(surface.aclose)
         # Closed before the surface, whose watches it holds (WP-1.2).

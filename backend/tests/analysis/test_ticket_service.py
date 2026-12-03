@@ -461,9 +461,14 @@ async def test_without_a_window_the_service_does_nothing(tmp_path: Path) -> None
         assert "chain" in feed._consumers  # type: ignore[attr-defined]
         view.close()
         assert rig.service.status().shown == 0
-        # The chain keeps the quotes for its grace period, then nothing is left.
-        await rig.surface.until(lambda: not backend.chain.status().underlyings, 120)
+        # The chain lets go at once (it had a grace period of its own until 2026-12-03). The feed
+        # holds the pairs for its hold, then nothing is left.
+        assert not backend.chain.status().underlyings
+        await rig.surface.api.pass_time(1)
         assert "chain" not in feed._consumers  # type: ignore[attr-defined]
+        assert feed.status().released.pairs > 0
+        await rig.surface.until(lambda: feed.status().sent == 0, 30)
+        assert feed.status().released.pairs == 0
 
 
 # ---------------------------------------------------------------------- the grid (PRC-09)

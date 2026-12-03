@@ -25,7 +25,6 @@ from s3t.analysis import chain as chain_module
 from s3t.analysis.chain import (
     BROKER,
     CONSUMER,
-    HELD,
     NONE,
     OWN,
     RECOMPUTE_S,
@@ -48,7 +47,7 @@ from .conftest import NY, SMALL, SurfaceRig, surfaces
 
 pytestmark = pytest.mark.anyio
 
-CHAIN = SMALL + "[chain]\ngrace_s = 20.0\nstale_after_s = 30.0\n"
+CHAIN = SMALL + "[chain]\nstale_after_s = 30.0\n"
 QUIET_AT = datetime(2026, 11, 20, 22, 0, tzinfo=UTC)
 """Friday 17:00 in New York: the synthetic market does not move outside the regular session."""
 
@@ -512,46 +511,98 @@ async def test_the_brokers_greeks_where_the_own_inversion_fails(tmp_path: Path) 
         assert (row.call.iv, row.call.delta, row.call.theta) == (fake.iv, fake.delta, fake.theta)
 
 
-# --- SUB-04: the grace period ---------------------------------------------------------------------
+# --- SUB-04: the feed holds what a closed view lets go --------------------------------------------
+#
+# Until 2026-12-03 the service had a grace period of its own (`[chain] grace_s`, the consumer
+# `chain-held`), which kept the underlying and its watch of the surface alive. Decided 2026-12-02:
+# the feed holds the released pairs of every consumer. The underlying goes with its last view.
 
 
-async def test_a_closed_view_keeps_its_subscriptions_for_the_grace_period(tmp_path: Path) -> None:
-    async with chains(tmp_path) as rig:
+ROOMY = "[subscriptions]\nmost_released = 2000\n"
+"""A bound that the pairs of one underlying fit under, where a test is not about the bound."""
+
+
+def _changes(rig: ChainRig) -> tuple[int, int]:
+    """The pairs that the server was asked to add and to remove, so far."""
+    messages = [m for m in rig.surface.api.fake.dxlink.received if m["type"] == "FEED_SUBSCRIPTION"]
+    added = sum(len(m.get("add", ())) for m in messages)
+    return added, sum(len(m.get("remove", ())) for m in messages)
+
+
+@pytest.mark.parametrize("away", [5, 12])
+async def test_a_closed_view_is_held_by_the_feed_and_comes_back_for_nothing(
+    tmp_path: Path, away: int
+) -> None:
+    """Back 5 s and 12 s after the close, inside the hold of 15 s. The late one is the case of
+    the surface: chosen again in steps, its wings would be asked for after the feed let them go."""
+    async with chains(tmp_path, ROOMY + CHAIN) as rig:
+        backend = rig.surface.api.backend
         key = await rig.key("SPY", 20)
         view = await rig.open("SPY", Window(key))
+        await rig.fitted(view, key)
+        await rig.surface.until(lambda: not rig.surface.status("SPY").filling)
         await rig.computed(view, 70)
-        quotes = {s for s in rig.subs(CONSUMER) if s.event == EventType.QUOTE}
-        assert len(quotes) == 80 + 1  # and the underlying's
-        view.close()
-        assert {s for s in rig.subs(HELD) if s.event == EventType.QUOTE} == {
-            s for s in quotes if s.symbol.startswith(".")
-        }
-        assert {s.symbol for s in rig.subs(CONSUMER)} == {"SPY"}  # the underlying's quote and trade
+        window, surface = rig.subs(CONSUMER), rig.subs("surface")
+        pairs = len({*window, *surface})
+        assert len(window) == 322 and len(surface) > 600
+        assert backend.feed.status().granted == pairs < 2000  # all of it fits under the bound
+        fit = backend.surface.status().watched[0].last_fit_at
+        before = _changes(rig)
 
-        # Opened again within the grace period: its values are there at once.
-        await rig.surface.api.pass_time(10)
+        view.close()
+        # The underlying goes at once, with its consumers and its watch. The feed holds the pairs.
+        assert rig.service._books == {} and rig.service.status().underlyings == ()
+        await rig.surface.api.pass_time(1)
+        assert rig.consumers() == [] and backend.surface.status().watched == ()
+        assert backend.surface.status().kept == ("SPY",)
+        status = backend.feed.status()
+        assert (status.granted, status.released.pairs, status.sent) == (0, pairs, pairs)
+        assert "chain" not in {t.name for t in backend.market._takers}  # type: ignore[attr-defined]
+
+        await rig.surface.api.pass_time(away - 1)
         again = await rig.open("SPY", Window(key))
+        # The quotes are there at once, and the forward of the fit that was kept: every contract
+        # of the window is computed in the snapshot.
         part = again.snapshot()
         assert sum(_own(r) for r in part.rows) == 80
+        assert info(part, key).forward_source == "parity"
+        assert rig.surface.status("SPY").last_fit_at == fit
+        # The surface states its whole set with the watch, not in steps.
+        assert (rig.subs(CONSUMER), rig.subs("surface")) == (window, surface)
+        await rig.surface.api.pass_time(20)  # past the hold, and past a fit
+        status = backend.feed.status()
+        assert (status.granted, status.released.pairs) == (pairs, 0)
+        assert status.released.taken_again == pairs
+        assert _changes(rig) == before  # no pair was removed, none was asked for again
+        fits = backend.surface.status().watched[0]
+        assert fits.last_fit_at is not None and fit is not None and fits.last_fit_at > fit
         again.close()
 
-        # The grace period of the second view ends 20 s after its close.
-        await rig.surface.api.pass_time(15)
-        assert rig.subs(HELD) != []
+
+async def test_after_the_hold_nothing_of_a_closed_view_is_left(tmp_path: Path) -> None:
+    async with chains(tmp_path) as rig:
+        backend = rig.surface.api.backend
+        view = await rig.open("SPY", Window(await rig.key("SPY", 20)))
+        await rig.computed(view, 70)
+        view.close()
+        await rig.surface.api.pass_time(14)
+        assert backend.feed.status().released.pairs > 0
         await rig.surface.api.pass_time(10)
-        assert CONSUMER not in rig.consumers() and HELD not in rig.consumers()
-        assert rig.service._books == {}
-        assert rig.surface.service.status().watched == ()
-        assert "chain" not in {t.name for t in rig.surface.api.backend.market._takers}  # type: ignore[attr-defined]
+        status = backend.feed.status()
+        assert (status.released.pairs, status.sent, status.granted) == (0, 0, 0)
+        assert rig.surface.api.fake.dxlink.subscriptions() == set()
+        assert backend.surface.status().kept == () and rig.consumers() == []
+        assert backend.market.status().aside == 0
 
 
-async def test_without_a_grace_period_a_closed_view_releases_at_once(tmp_path: Path) -> None:
-    async with chains(tmp_path, SMALL + "[chain]\ngrace_s = 0.0\n") as rig:
+async def test_without_a_hold_a_closed_view_releases_at_once(tmp_path: Path) -> None:
+    async with chains(tmp_path, "[subscriptions]\nhold_s = 0.0\n" + SMALL) as rig:
         view = await rig.open("AAPL", Window(await rig.key("AAPL", 10)))
         view.close()
-        await rig.surface.api.pass_time(1)
-        assert rig.consumers() == ["surface"] or rig.consumers() == []
-        assert rig.service._books == {}
+        await rig.surface.api.pass_time(2)
+        assert rig.consumers() == [] and rig.service._books == {}
+        assert rig.surface.api.backend.feed.status().sent == 0
+        assert rig.surface.api.backend.surface.status().kept == ()
 
 
 # --- SUB-05: windows ------------------------------------------------------------------------------
@@ -618,7 +669,7 @@ async def test_a_cut_by_the_budget_is_a_note(tmp_path: Path) -> None:
 async def test_the_views_come_before_the_surface_in_their_class(tmp_path: Path) -> None:
     async with chains(tmp_path) as rig:
         view = await rig.open("AAPL", Window(await rig.key("AAPL", 10)))
-        assert rig.consumers()[:3] == [CONSUMER, HELD, "surface"]
+        assert rig.consumers()[:2] == [CONSUMER, "surface"]
         view.close()
 
 
@@ -745,10 +796,10 @@ async def test_the_status_and_nothing_stays_after_the_end(tmp_path: Path) -> Non
         view = await rig.open("SPY", Window(await rig.key("SPY", 20)))
         await rig.computed(view, 70)
         status = rig.service.status()
-        assert status.grace_s == 20.0 and status.flushes > 0 and status.largest == 80
+        assert status.flushes > 0 and status.largest == 80
         assert status.compute_ms_max is not None and status.compute_ms_max > 0
         (spy,) = status.underlyings
-        assert (spy.underlying, spy.views, spy.held, spy.contracts) == ("SPY", 1, 0, 80)
+        assert (spy.underlying, spy.views, spy.contracts) == ("SPY", 1, 80)
         await rig.service.aclose()
         assert rig.service._books == {} and rig.service._tasks == set()
         assert CONSUMER not in rig.consumers()
@@ -791,8 +842,8 @@ def test_the_filter_is_on_the_solvers_logger_once() -> None:
 # The review of 2026-11-28: a fitted slice was `ok` whatever its distance to the quotes, and a
 # value read from it carried no mark.
 
-WIDE = SMALL + "max_rmse_share = 0.1\n[chain]\ngrace_s = 20.0\nstale_after_s = 30.0\n"
-LOOSE = SMALL + "max_rmse_share = 0.0025\n[chain]\ngrace_s = 20.0\nstale_after_s = 30.0\n"
+WIDE = SMALL + "max_rmse_share = 0.1\n[chain]\nstale_after_s = 30.0\n"
+LOOSE = SMALL + "max_rmse_share = 0.0025\n[chain]\nstale_after_s = 30.0\n"
 
 
 async def test_an_expiration_says_how_its_smile_ended(tmp_path: Path) -> None:

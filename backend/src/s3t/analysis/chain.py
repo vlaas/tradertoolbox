@@ -1,9 +1,9 @@
 """The option chain's views: quotes, own IV and Greeks by expiration and strike window (WP-1.2).
 
 Requirements: MKT-04 (own IV and Greeks per flush, one array call), MKT-05 (an index), MKT-06
-(stale quotes), PRC-13 (the broker's Greeks as a marked fallback), SUB-04 (the grace period),
-SUB-05 (windows, never a whole chain), REF-03 (earnings and ex-dividend dates), PRF-03. Proposed
-and decided 2026-11-28 (owner; requirements, section 3, "The chain package").
+(stale quotes), PRC-13 (the broker's Greeks as a marked fallback), SUB-05 (windows, never a
+whole chain), REF-03 (earnings and ex-dividend dates), PRF-03. Proposed and decided 2026-11-28
+(owner; requirements, section 3, "The chain package").
 
 **A view** is opened on an underlying with up to ``most_windows`` windows. A window is an
 expiration and a range of strikes, or the ``around_strikes`` strikes each side of the money when
@@ -35,13 +35,20 @@ share: delta as a fraction, gamma per dollar, theta in dollars a calendar day, v
 volatility point (requirements 4.6). Where the own inversion fails, the broker's Greeks are shown
 and marked as the broker's (PRC-13); they are taken to be in the same units, which WP-1.9 checks.
 
-**The subscriptions.** Two consumers of the feed: ``chain`` in the class of the views for the open
-views, ``chain-held`` in the background class for the views closed in the last ``grace_s``
-seconds (SUB-04). Per contract a quote, then the broker's Greeks, then the summary (open
-interest) and the trade (volume); the quotes of all windows first, from the money outwards, so a
-budget that is short cuts the extras of the far strikes first. The underlying's quote and trade
-come before everything. The consumer of the views is registered before the surface's, so the
-visible rows come first in their class.
+**The subscriptions.** One consumer of the feed, ``chain``, in the class of the views, for the
+open views. Per contract a quote, then the broker's Greeks, then the summary (open interest) and
+the trade (volume); the quotes of all windows first, from the money outwards, so a budget that is
+short cuts the extras of the far strikes first. The underlying's quote and trade come before
+everything. The consumer is registered before the surface's, so the visible rows come first in
+their class.
+
+**A closed view** lets its pairs go at once, and the feed holds them for its hold (SUB-04; decided
+2026-12-02, WP-1.4D): the consumer asks for it. With its last view an underlying goes, with its
+contracts and its watch of the surface. A view that comes back within the hold costs no
+subscription change and finds the quotes in the market state; the underlying is made again from
+the documents that the registry holds, and its values are computed in its first flush. Until
+2026-12-03 the service had a grace period of its own (``[chain] grace_s``, a second consumer
+``chain-held`` in the background class), which kept the underlying alive with it.
 
 **Stale** (MKT-06): a quote older than ``stale_after_s``. Its age runs from its own bid or ask
 time where the feed gives one and from its receipt otherwise. The quotes of SPXW options carry no
@@ -94,7 +101,7 @@ from s3t.refdata.dividends import Dividends
 from s3t.refdata.metrics import Metrics
 from s3t.subs.feed import Demand, Feed, Priority, Reader, Reduction
 
-CONSUMER, HELD = "chain", "chain-held"
+CONSUMER = "chain"
 RECOMPUTE_S = 30.0
 """A contract is computed again when its values are this old, so that time passes in them."""
 FORWARD_MOVE = 1e-4
@@ -370,8 +377,6 @@ class ExpirationPricing:
 class UnderlyingStatus:
     underlying: str
     views: int
-    held: int
-    """Views closed in the last grace period."""
     problem: str | None
     contracts: int
     expirations: int
@@ -381,7 +386,6 @@ class UnderlyingStatus:
 class ChainStatus:
     """For the health route (SEC-08)."""
 
-    grace_s: float
     underlyings: tuple[UnderlyingStatus, ...]
     flushes: int
     """Flushes that had contracts due."""
@@ -466,14 +470,6 @@ class _Resolved:
     """The stream symbols from the money outwards, call before put."""
 
 
-@dataclass(eq=False)
-class _Held:
-    """A closed view's subscriptions during the grace period."""
-
-    quotes: tuple[str, ...]
-    task: asyncio.Task[None] | None = None
-
-
 class _Book:
     """One underlying that views hold."""
 
@@ -492,7 +488,6 @@ class _Book:
         self.ready = asyncio.Event()
         self.watch: Watch | None = None
         self.views: list[ChainView] = []
-        self.held: list[_Held] = []
         self.cells: dict[str, _Cell] = {}
         self.task: asyncio.Task[None] | None = None
         self.spot, self.spot_source = math.nan, NONE
@@ -761,7 +756,7 @@ class ChainView:
                     self._at_row.setdefault(stream, []).append(n)
                 if symbol is not None:
                     self._symbol_row[symbol] = n
-        self._service._held_changed(book)
+        self._service._windows_changed(book)
 
     def _make_notes(self) -> tuple[ViewNote, ...]:
         book = self._book
@@ -810,7 +805,6 @@ class ChainService:
         self._books: dict[str, _Book] = {}
         self._views = 0
         self._demand: Demand | None = None
-        self._held_demand: Demand | None = None
         self._changes: Changes | None = None
         self._reader: Reader | None = None
         self._tasks: set[asyncio.Task[None]] = set()
@@ -847,8 +841,7 @@ class ChainService:
         if book is None:
             if not self._books:
                 # Before the surface's watch, so that the visible rows come first in the class.
-                self._demand = self._feed.consumer(CONSUMER, Priority.VIEWS)
-                self._held_demand = self._feed.consumer(HELD, Priority.BACKGROUND)
+                self._demand = self._feed.consumer(CONSUMER, Priority.VIEWS, hold=True)
                 self._changes = self._market.changes(CONSUMER)
                 self._start(self._take(self._changes), "chain-changes")
                 self._reader = self._feed.reader(f"{CONSUMER}-cuts", events=())
@@ -885,12 +878,10 @@ class ChainService:
     def status(self) -> ChainStatus:
         ms = [wall * 1000 for _, wall, _ in self.timings]
         return ChainStatus(
-            grace_s=self._config.grace_s,
             underlyings=tuple(
                 UnderlyingStatus(
                     underlying=b.symbol,
                     views=len(b.views),
-                    held=len(b.held),
                     problem=b.problem,
                     contracts=len(b.cells),
                     expirations=len(b.exps),
@@ -913,10 +904,6 @@ class ChainService:
                 view._closed = True
                 view._event.set()
             book.views.clear()
-            for held in book.held:
-                if held.task is not None:
-                    held.task.cancel()
-            book.held.clear()
             self._drop(book)
         await asyncio.gather(*self._tasks, return_exceptions=True)
 
@@ -945,26 +932,12 @@ class ChainService:
         book = view._book
         if view in book.views:
             book.views.remove(view)
-        quotes = view.quotes
-        grace = self._config.grace_s
-        if quotes and grace > 0 and not self._closed:
-            held = _Held(quotes)
-            book.held.append(held)
-            held.task = self._start(self._linger(book, held, grace), f"chain-held:{book.symbol}")
-        self._held_changed(book)
+        self._windows_changed(book)
 
-    async def _linger(self, book: _Book, held: _Held, grace: float) -> None:
-        try:
-            await self._sleep(grace)
-        finally:
-            if held in book.held:
-                book.held.remove(held)
-                if not self._closed:
-                    self._held_changed(book)
-
-    def _held_changed(self, book: _Book) -> None:
-        """The windows of a book changed: its contracts and the demand follow."""
-        if not book.views and not book.held:
+    def _windows_changed(self, book: _Book) -> None:
+        """The windows of a book changed: its contracts and the demand follow. Without a view
+        the book goes at once; the feed holds the pairs that it lets go (SUB-04)."""
+        if not book.views:
             self._drop(book)
             return
         self._cells(book)
@@ -982,10 +955,9 @@ class ChainService:
         if self._books:
             self._state_demand()
             return
-        for demand in (self._demand, self._held_demand):
-            if demand is not None:
-                demand.close()
-        self._demand = self._held_demand = None
+        if self._demand is not None:
+            self._demand.close()
+            self._demand = None
         if self._changes is not None:
             self._changes.close()  # its task ends with it
             self._changes = None
@@ -998,8 +970,6 @@ class ChainService:
         wanted: dict[str, None] = {}
         for view in book.views:
             wanted.update(dict.fromkeys(view.quotes))
-        for held in book.held:
-            wanted.update(dict.fromkeys(held.quotes))
         for stream in [s for s in book.cells if s not in wanted]:
             del book.cells[stream]
         if not wanted:
@@ -1020,7 +990,7 @@ class ChainService:
             book.cells[stream] = _Cell(stream, symbol, e.strikes[k], right == "call", exp)
 
     def _state_demand(self) -> None:
-        if self._demand is None or self._held_demand is None:
+        if self._demand is None:
             return
         books = list(self._books.values())
         spots = [
@@ -1030,9 +1000,7 @@ class ChainService:
             for event in (_QUOTE, _TRADE)
         ]
         live = [s for b in books for v in b.views for s in v.quotes]
-        held = [s for b in books for h in b.held for s in h.quotes]
         self._demand.set(spots + _pairs(live))
-        self._held_demand.set(_pairs(held))
 
     async def _watch(self, reader: Reader) -> None:
         """The cuts of the budget, as the feed states them when they change."""

@@ -101,6 +101,12 @@ def subscriptions(status: FeedStatus, *, refused_messages: int = 0) -> pb.Subscr
             for use in status.classes
         ],
         refused_messages=refused_messages,
+        released=pb.Released(
+            pairs=status.released.pairs,
+            bound=status.released.bound,
+            hold_s=status.released.hold_s,
+            taken_again=status.released.taken_again,
+        ),
     )
 
 

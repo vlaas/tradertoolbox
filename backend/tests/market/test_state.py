@@ -562,3 +562,64 @@ async def test_a_state_that_is_closed_stays_closed(rig: MarketRig) -> None:
     await state.aclose()
     state.start()
     assert state._tasks == []
+
+
+# ---------------------------------------------------------------------- a pair that the feed holds
+#
+# WP-1.4D, part 1 (decided 2026-12-02): a consumer that asked for the hold lets a pair go, and
+# the feed keeps it subscribed for 15 s. The value is the one kept aside above (WP-1.3R): the
+# pair is not granted, so it is not served, and the connection goes on delivering it.
+
+
+async def test_a_pair_asked_again_within_the_hold_has_its_value_at_once(rig: MarketRig) -> None:
+    await rig.up()
+    view = rig.feed.consumer("view", Priority.VIEWS, hold=True)
+    view.set([SPY, AAPL])
+    await rig.settled()
+    flushes = rig.collect(rig.state.changes("test"))
+    messages = len(rig.sent("FEED_SUBSCRIPTION"))
+
+    view.set([SPY])
+    await rig.clock.advance(PERIOD + 0.06)
+    # Let go: not served, and the taker is told. The feed holds it, and the value is aside.
+    assert rig.state.latest(QUOTE, "AAPL") is None and math.isnan(bid(rig, "AAPL"))
+    assert flushes[-1].changed == {QUOTE: frozenset({"AAPL"})}
+    assert rig.feed.status().released.pairs == 1 and rig.state.status().aside == 1
+    await rig.clock.advance(8)
+    await rig.publish(quotes(rig, AAPL=(199.0, 199.1)))  # the connection still delivers it
+    assert rig.state.latest(QUOTE, "AAPL") is None
+    await rig.clock.advance(2)
+
+    view.set([SPY, AAPL])  # 10 s after it was let go
+    await rig.clock.advance(0.06)  # the gathering time: no message, no wait for the broker
+    assert bid(rig, "AAPL") == 199.0  # the newest, not the one it had when it was let go
+    latest = rig.state.latest(QUOTE, "AAPL")
+    assert latest is not None and rig.state.is_live(latest.received_at)
+    await rig.clock.advance(PERIOD)
+    assert flushes[-1].changed == {QUOTE: frozenset({"AAPL"})}  # the taker is told
+    await rig.clock.advance(20)
+    assert len(rig.sent("FEED_SUBSCRIPTION")) == messages  # nothing was ever sent for it
+    assert rig.state.status().aside == 0 and rig.feed.status().released.taken_again == 1
+
+
+async def test_after_the_hold_the_value_is_gone_and_a_new_one_comes(rig: MarketRig) -> None:
+    await rig.up()
+    view = rig.feed.consumer("view", Priority.VIEWS, hold=True)
+    view.set([SPY, AAPL])
+    await rig.settled()
+    old = rig.state.latest(QUOTE, "AAPL")
+    view.set([SPY])
+    await rig.clock.advance(14)
+    assert rig.state.status().aside == 1
+    await rig.clock.advance(1 + 2 * PERIOD)  # the hold is over, the removal went out
+    assert rig.feed.status().released.pairs == 0 and rig.state.status().aside == 0
+    # An event that was still on its way is not kept.
+    await rig.publish(quotes(rig, AAPL=(199.0, 199.1)))
+    assert rig.state.status().aside == 0
+
+    rig.dxlink.fixed_quotes["AAPL"] = (1.0, 2.0)
+    view.set([SPY, AAPL])
+    await rig.settled()
+    new = rig.state.latest(QUOTE, "AAPL")
+    assert old is not None and new is not None and isinstance(new.record, Quote)
+    assert (new.record.bid, new.record.ask) == (1.0, 2.0) and new.received_at > old.received_at

@@ -24,6 +24,7 @@ from s3t.broker.interface import (
 )
 from s3t.secrets import REDACTOR
 from s3t.subs.feed import ClassUse, ConsumerUse, FeedStatus, Priority
+from s3t.subs.released import ReleasedUse
 from s3t.wire.v1 import status_pb2 as pb
 from s3t.wire.v1.channel_pb2 import ServerMessage
 
@@ -45,7 +46,11 @@ FEED = FeedStatus(
     stream=STREAM, resubscribing=True, granted=1, budget=2, candles=3, candle_budget=4, sent=5,
     pending=6, changes_last_minute=7, change_budget=8, rate_errors=9, lost=10,
     classes=(ClassUse(Priority.VIEWS, 11, 12, 13),),
-    consumers=(ConsumerUse("a view", Priority.VIEWS, 14, 15),),
+    consumers=(ConsumerUse("a view", Priority.VIEWS, 14, 15, True),),
+    released=ReleasedUse(
+        pairs=16, bound=17, hold_s=18.5, taken_again=19, aged=20, over_bound=21, for_budget=22,
+        dropped=23,
+    ),
 )  # fmt: skip
 BROKER = BrokerStatus(
     state="retrying", since=AT - timedelta(seconds=30), last_error="why", last_error_at=AT,
@@ -84,6 +89,9 @@ def test_every_field_of_the_records_reaches_the_message() -> None:
     assert feed - {"stream", "resubscribing", "consumers"} == on_wire
     use = {"demand_class" if f.name == "priority" else f.name for f in fields(ClassUse)}
     assert use == names(pb.ClassUse)
+    # Why a released pair went is in the health route (WP-1.4D).
+    released = {f.name for f in fields(ReleasedUse)}
+    assert released - {"aged", "over_bound", "for_budget", "dropped"} == names(pb.Released)
 
     # The broker's connection is the neutral record whole, its last error included (WP-1.3R,
     # part 2: until then the wire carried the state of Tastytrade's access token).
@@ -109,9 +117,11 @@ def test_the_values_of_the_records() -> None:
     assert wire.stream(replace(STREAM, loop_errors=3), resubscribing=True).loop_errors == 3
 
     use = wire.subscriptions(FEED, refused_messages=16)
-    for name in names(pb.Subscriptions) - {"classes", "refused_messages"}:
+    for name in names(pb.Subscriptions) - {"classes", "refused_messages", "released"}:
         assert getattr(use, name) == getattr(FEED, name), name
     assert use.refused_messages == 16
+    for name in names(pb.Released):
+        assert getattr(use.released, name) == getattr(FEED.released, name), name
     (views,) = use.classes
     assert views.demand_class == pb.DEMAND_CLASS_VIEWS
     assert (views.wanted, views.granted, views.counted) == (11, 12, 13)
@@ -251,7 +261,17 @@ async def test_the_use_per_class_follows_the_demand(rig: ApiRig) -> None:
     assert by_class[pb.DEMAND_CLASS_VIEWS] == (6, 6, 6)
     socket.unsubscribe(2)
     await rig.pass_time(1.5)
-    assert statuses(socket)[-1].subscriptions.granted == 0
+    use = statuses(socket)[-1].subscriptions
+    # Let go, and held by the feed for its hold (SUB-04): not granted, still sent.
+    assert (use.granted, use.sent) == (0, 6)
+    assert (use.released.pairs, use.released.bound, use.released.hold_s) == (6, 1000, 15.0)
+    socket.subscribe(quotes={"symbol": ["SPY"]})
+    await rig.pass_time(1.5)
+    use = statuses(socket)[-1].subscriptions
+    assert (use.granted, use.released.pairs, use.released.taken_again) == (3, 3, 3)
+    await rig.pass_time(15)
+    use = statuses(socket)[-1].subscriptions
+    assert (use.granted, use.sent, use.released.pairs) == (3, 3, 0)
 
 
 async def test_a_loss_is_published_and_the_way_back(rig: ApiRig) -> None:

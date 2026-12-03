@@ -121,19 +121,42 @@ async def test_notes_for_an_unknown_symbol_and_expiration(rig: ApiRig) -> None:
     await socket.close()
 
 
-async def test_a_closed_subscription_is_held_for_the_grace_period(rig: ApiRig) -> None:
-    """SUB-04: the default 60 s, at the lowest priority."""
+async def test_a_closed_subscription_is_held_by_the_feed(rig: ApiRig) -> None:
+    """SUB-04: the feed's hold, 15 s by default, and its bound of 1,000 pairs. No consumer asks
+    for the pairs in that time (until 2026-12-03 the chain's own `chain-held` did, for 60 s)."""
     await rig.log_in()
     socket = await rig.socket()
     number = socket.subscribe(chain={"underlying": "SPY", "window": [{"expiration": KEY}]})
     await rig.pass_time(5)
+    window = {(e, s) for e, s in rig.fake.dxlink.subscriptions() if s == "SPY" or e != "Quote"}
+    assert len(window) >= 2 + 3 * 80  # the underlying, and what only the window asks for
     socket.unsubscribe(number)
     await rig.pass_time(1)
-    consumers = {c.name: c for c in rig.backend.feed.status().consumers}
-    assert consumers["chain-held"].wanted == 4 * 80 and consumers["chain"].wanted == 2
-    await rig.pass_time(61)
-    names = {c.name for c in rig.backend.feed.status().consumers}
-    assert not names & {"chain", "chain-held", "surface"}
+    status = rig.backend.feed.status()
+    assert status.consumers == () and status.granted == 0
+    # All that the connection had been sent by then, the window and what the surface had so far.
+    assert len(window) < status.released.pairs == status.sent <= status.released.bound == 1000
+    assert window <= rig.fake.dxlink.subscriptions()
+    # Opened again within the hold: nothing is asked of the broker for the window, and its quotes
+    # are on the page within a second. They are not in the first message: the window is asked
+    # for when the documents are read, the grant follows 50 ms later, and the snapshot is taken
+    # in between. (With the chain's own grace period they were in it.)
+    sent = len(rig.fake.dxlink.received)
+    again = socket.subscribe(chain={"underlying": "SPY", "window": [{"expiration": KEY}]})
+    await rig.pass_time(1)
+    first = socket.of(again)[0]
+    assert first.snapshot and first.chain.head.spot > 0
+    page = held(socket, again)
+    assert sum(1 for bid, _, _ in page.values() if bid > 0) > 30
+    assert sum(1 for _, _, source in page.values() if source == GREEKS_SOURCE_OWN) > 30
+    changes = [m for m in rig.fake.dxlink.received[sent:] if m["type"] == "FEED_SUBSCRIPTION"]
+    touched = {(e["type"], e["symbol"]) for m in changes for e in m.get("add", ())}
+    assert not touched & window
+    socket.unsubscribe(again)
+    await rig.pass_time(25)
+    status = rig.backend.feed.status()
+    assert (status.released.pairs, status.sent) == (0, 0)
+    assert rig.fake.dxlink.subscriptions() == set()
     await socket.close()
 
 
@@ -213,6 +236,6 @@ async def test_the_health_route_has_the_chain(rig: ApiRig) -> None:
     socket.subscribe(chain={"underlying": "SPY", "window": [{"expiration": KEY}]})
     await rig.pass_time(10)
     chain = (await rig.http.get("/api/health")).json()["chain"]
-    assert chain["grace_s"] == 60.0 and chain["flushes"] > 0 and chain["largest"] > 0
+    assert "grace_s" not in chain and chain["flushes"] > 0 and chain["largest"] > 0
     assert [u["underlying"] for u in chain["underlyings"]] == ["SPY"]
     await socket.close()

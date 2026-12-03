@@ -95,6 +95,19 @@ message ClassUse {
   uint32 counted = 4;
 }
 
+// The pairs that nothing asks for and the connection still holds for a time (SUB-04; decided
+// 2026-12-02, built 2026-12-03). They are among `sent` and not among `granted`. Why a pair went
+// (its age, the bound, the budget) is in the health record.
+message Released {
+  uint32 pairs = 1;
+  uint32 bound = 2;
+  // Seconds a released pair is held.
+  double hold_s = 3;
+  // Pairs asked for again while they were held, since the start: each saved a removal and an
+  // addition.
+  uint32 taken_again = 4;
+}
+
 message Subscriptions {
   uint32 granted = 1;
   uint32 budget = 2;
@@ -113,6 +126,7 @@ message Subscriptions {
   // Subscription messages that the server refused or failed on. Not zero means a fault
   // (2026-11-28).
   uint32 refused_messages = 12;
+  Released released = 13;
 }
 
 // The broker's connection for requests, as every broker has it (GEN-09 as amended 2026-11-28).

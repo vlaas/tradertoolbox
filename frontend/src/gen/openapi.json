@@ -473,10 +473,6 @@
             "title": "Flushes",
             "type": "integer"
           },
-          "grace_s": {
-            "title": "Grace S",
-            "type": "number"
-          },
           "largest": {
             "title": "Largest",
             "type": "integer"
@@ -490,7 +486,6 @@
           }
         },
         "required": [
-          "grace_s",
           "underlyings",
           "flushes",
           "computed",
@@ -548,6 +543,10 @@
             "title": "Granted",
             "type": "integer"
           },
+          "hold": {
+            "title": "Hold",
+            "type": "boolean"
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -561,7 +560,8 @@
           "name",
           "demand_class",
           "wanted",
-          "granted"
+          "granted",
+          "hold"
         ],
         "title": "ConsumerReport",
         "type": "object"
@@ -1396,6 +1396,55 @@
         "title": "RatesStatus",
         "type": "object"
       },
+      "ReleasedReport": {
+        "description": "The pairs that nothing asks for and the connection still holds for a time (SUB-04). The\ncounts are since the start.",
+        "properties": {
+          "aged": {
+            "title": "Aged",
+            "type": "integer"
+          },
+          "bound": {
+            "title": "Bound",
+            "type": "integer"
+          },
+          "dropped": {
+            "title": "Dropped",
+            "type": "integer"
+          },
+          "for_budget": {
+            "title": "For Budget",
+            "type": "integer"
+          },
+          "hold_s": {
+            "title": "Hold S",
+            "type": "number"
+          },
+          "over_bound": {
+            "title": "Over Bound",
+            "type": "integer"
+          },
+          "pairs": {
+            "title": "Pairs",
+            "type": "integer"
+          },
+          "taken_again": {
+            "title": "Taken Again",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "pairs",
+          "bound",
+          "hold_s",
+          "taken_again",
+          "aged",
+          "over_bound",
+          "for_budget",
+          "dropped"
+        ],
+        "title": "ReleasedReport",
+        "type": "object"
+      },
       "ReplaceRequest": {
         "additionalProperties": false,
         "properties": {
@@ -1811,6 +1860,9 @@
             "title": "Refused Messages",
             "type": "integer"
           },
+          "released": {
+            "$ref": "#/components/schemas/ReleasedReport"
+          },
           "resubscribing": {
             "title": "Resubscribing",
             "type": "boolean"
@@ -1834,6 +1886,7 @@
           "lost",
           "classes",
           "consumers",
+          "released",
           "failures",
           "cap_refusals",
           "refused_messages"
@@ -1843,6 +1896,14 @@
       },
       "SurfaceStatus": {
         "properties": {
+          "kept": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Kept",
+            "type": "array"
+          },
           "refresh_s": {
             "title": "Refresh S",
             "type": "number"
@@ -2117,10 +2178,6 @@
             "title": "Expirations",
             "type": "integer"
           },
-          "held": {
-            "title": "Held",
-            "type": "integer"
-          },
           "problem": {
             "anyOf": [
               {
@@ -2144,7 +2201,6 @@
         "required": [
           "underlying",
           "views",
-          "held",
           "problem",
           "contracts",
           "expirations"

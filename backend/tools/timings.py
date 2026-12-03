@@ -10,6 +10,7 @@ PRF-01) and the replica's simulation (WP-1.4).
     uv run python tools/timings.py chain NAME --config PATH [--speeds 1,10,30]
     uv run python tools/timings.py grid [--runs 200] [--seconds 60] [--config PATH]
     uv run python tools/timings.py simulation [--runs 10] [--config PATH]
+    uv run python tools/timings.py ingest [--runs 200]
 
 Each prints the machine, then the median, the 95th percentile and the maximum, with the load
 average before and after, for ``docs/measurements.md``. Each timing has its CPU time beside its
@@ -48,6 +49,9 @@ A timing on a loaded machine is not a measurement: look at the load first.
   lag of a timer on the event loop beside it; and POP on the loop
   (``tools/replica_timings.py``). No broker, no market and no network. With ``--config``, its
   ``[numerics]`` and ``[replica]``.
+- ``ingest``: the market state's ingest of 1,000 quote rows when all their pairs are granted, and
+  when pairs that the feed holds after a release are among them (WP-1.4D;
+  ``tools/ingest_timings.py``). No broker, no feed and no network.
 """
 
 import argparse
@@ -62,6 +66,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 import chain_timings
+import ingest_timings
 import replica_timings
 import surface_timings
 import ticket_timings
@@ -298,7 +303,16 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=(__doc__ or "").split("\n\n")[0])
     parser.add_argument(
         "what",
-        choices=("calendar", "chains", "reader", "surface", "chain", "grid", "simulation"),
+        choices=(
+            "calendar",
+            "chains",
+            "reader",
+            "surface",
+            "chain",
+            "grid",
+            "simulation",
+            "ingest",
+        ),
     )
     parser.add_argument("name", nargs="?", help="the recording, for reader and chain")
     parser.add_argument("--runs", type=int, help="for calendar, chains, surface, chain and grid")
@@ -353,6 +367,13 @@ def main() -> int:
         print(f"load before: {load()}")
         try:
             return asyncio.run(replica_timings.simulation(own, args.runs or 10, show))
+        finally:
+            print(f"load after: {load()}")
+    if args.what == "ingest":
+        print_machine()
+        print(f"load before: {load()}")
+        try:
+            return ingest_timings.ingest(args.runs or 200, show)
         finally:
             print(f"load after: {load()}")
     config = load_config(args.config)

@@ -184,7 +184,8 @@ Consequences:
 - Open interest changes once a day, so it is collected by a daily sweep, not held.
 - Demand has priority classes: recorder, then open positions and alerts, then visible views,
   then background work (surface snapshots, scanners). A closed view keeps its subscriptions
-  for a grace period to avoid churn.
+  for a grace period to avoid churn. (Since 2026-12-03 the feed does that for every consumer
+  that asks for it, with a bound: requirements, section 3, "WP-1.4D, part 1".)
 
 **To measure:** whether the cap counts symbols or symbol-event pairs; REST rate limits;
 behaviour in regular hours.
