@@ -2308,6 +2308,14 @@ Found but not planned into a package yet.
       the first guess of which strikes to ask. Ways to look at: a price from a REST read of
       the broker; or a first ladder of one expiration, every n-th strike with both sides, and
       the strike where the call's mid and the put's cross. Not decided.
+    - **Parked on 2026-12-03 (owner).** A session of its own is to read the owner's capture of
+      the web platform's stream. What is known for it: the platform asks the candle as the
+      checks did, by the same symbol and type (`{"type":"Candle","symbol":"RUT{=d}"}` on its
+      candle channel, with a start two years back; the checks asked from today and from ten
+      days back). So the request is not the difference. To find there: the host and the
+      rights of the platform's session against the API's; where the page takes "XCBO" from,
+      which the owner saw on it beside RUT; and whether the platform reads a price of the
+      index from anything but that candle. No token of the capture goes into a file.
     - **A daily candle is a source of an index's price** where the feed carries it and sends
       no trade: it moves about once a second (SPX, counted). The market state keeps no candle
       today, so it is not wired.
