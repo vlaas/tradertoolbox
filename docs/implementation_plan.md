@@ -2288,6 +2288,29 @@ Found but not planned into a package yet.
       symbol was not tried.
     - So a previous close from the summary cannot place the strikes either. What is left: a
       price from a REST read of the broker, or the money from the options themselves.
+    - **The platform shows the index from its daily candle** (the owner's capture of the web
+      platform's own stream, 2026-12-03): `RUT{=d}`, today's bar, whose close is the value of
+      the index, and option quotes under the usual symbols. The symbol is right.
+    - **The API's session does not get that candle.** Two stated live checks the same day,
+      14:53 and 14:54 New York (read-only, one session of 60 seconds each): the daily candle
+      of `RUT` brought no event and no marker of a snapshot, from today and from ten days
+      back. The control in the second, the daily candle of SPX from ten days back, brought 68
+      events, 62 of today's bar: about one a second. So the difference is the session, not
+      the symbol and not the event type: what the account's API feed carries is not what the
+      platform's feed carries.
+    - **The options of RUT are quoted on the API's session.** A third stated check, 14:58 New
+      York (read-only, one session of 30 seconds): the calls and puts at the five strikes
+      nearest the money of the RUTW expiration of the next day, the money taken from the
+      owner's capture. All ten sent quotes with a bid and an ask, 13 to 17 events each, the
+      first 0.1 s after the subscription; SPX, the control, sent 31 trades.
+    - **So RUT can be opened once the application finds the money without a price of the
+      index.** Parity gives the forward from pairs of a call and a put; what is missing is
+      the first guess of which strikes to ask. Ways to look at: a price from a REST read of
+      the broker; or a first ladder of one expiration, every n-th strike with both sides, and
+      the strike where the call's mid and the put's cross. Not decided.
+    - **A daily candle is a source of an index's price** where the feed carries it and sends
+      no trade: it moves about once a second (SPX, counted). The market state keeps no candle
+      today, so it is not wired.
   - **Not covered by the study:** another index; a dividend date; a thin name. SPX has 6 looks
     after its set had filled: three quarters of its events came while it filled.
   - **SPXO** (AM-settled weeklies of SPX; in the chain since 2026-11-23 and handled as a root).
