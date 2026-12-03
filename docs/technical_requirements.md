@@ -2075,6 +2075,10 @@ said at each. Not built: WP-1.4D, part 2, and WP-1.5.
   widens when there is room makes a number depend on what else is open.
 - **A need counts when it has rested for a second,** a setting, so that a date control or a
   scroll that moves across many expirations asks for none of those it passes.
+  - *Proposed 2026-12-03, from WP-1.4D, part 1, for the plan of part 2:* a need that comes
+    back within the feed's hold does not rest. Its pairs cost no change, so the wait saves
+    nothing, and a second would be lost of the value that is there at once (plan, section 4,
+    WP-1.4D).
 - **A consumer says at its registration whether its pairs are held** on release. A sweep or a
   recording tool is not held: it would push everything else out of the pool. *Decided
   2026-12-03 with the plan of WP-1.4D, part 1, and built: below.*

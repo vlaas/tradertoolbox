@@ -685,6 +685,19 @@ with a commit offered at its end. Decided 2026-11-28, owner: no new package star
   view with the expected move from the broker's IV where their quotes are not asked; the chain
   topic takes the rows in view and a change of windows while it runs; a hidden page's views
   end after their time. `max_dte` goes.
+- *For the plan of part 2, from part 1 (added 2026-12-03; a proposal, not decided):*
+  **a need that comes back within the hold does not rest for a second first.** The rest keeps
+  a need that is only passed from costing subscription changes. A pair that the feed still
+  holds costs none, so the wait saves nothing there, and it would turn "its value at once"
+  (the gathering time of 50 ms, part 1) into "after a second". To settle in that plan:
+  - where the rest lives. The feed knows which pairs it holds; a service does not. A rest in
+    the services needs a way to ask, a rest in the feed does not;
+  - a need of which only a part is held (a set larger than the bound, or wings that went):
+    the held pairs at once and the others after the rest, or all of it after the rest;
+  - a test of it beside the cases of part 1: with the rest at its default, a pair asked again
+    within the hold is served within the gathering time, and no change is sent.
+  Also from part 1: what the surface keeps for the hold becomes the chosen strikes of each
+  expiration in use and the last fit (requirements, section 3, "WP-1.4D, part 1").
 - *The broker's Greeks on the chain's rows* (decision 10; decided 2026-12-03 after WP-1.4G):
   the rows ask none. A ticket leg asks its own, and a row whose own inversion fails asks its
   own. It stays one need behind a setting.
