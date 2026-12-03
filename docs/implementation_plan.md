@@ -671,6 +671,9 @@ with a commit offered at its end. Decided 2026-11-28, owner: no new package star
   `s3t.subs`, `s3t.analysis.surface`, `s3t.analysis.chain`, `s3t.analysis.tickets`.
 - *Decide in its plan:* each open proposal of that section (the list of needs, the rest of a
   need for a second, which consumers are held, the chain's book on a return, what is gated).
+  **All decided by 2026-12-03:** those of part 1 with its plan, the others by the owner the
+  same day as proposed (the list of needs with at most 6 helper expirations for the fallback,
+  `max_dte` gone, the rest of a second, the rows in view, the principle of the gates).
 - *Build, part 1:* the feed holds released pairs: the hold, the bounded pool, the order in
   which it gives pairs up, a consumer that says whether its pairs are held, the pool in the use
   report. The chain's own grace period goes (SUB-04 through the feed).
@@ -2275,6 +2278,16 @@ Found but not planned into a package yet.
     places a strike. To look at: whether RUT is missing from the account's data or has another
     stream symbol; and a place for the money without a price of the underlying (the pair of a
     call and a put whose mids are nearest, as parity already does without a model forward).
+    - **A stated live check on 2026-12-03, 14:41 New York** (decided by the owner the same
+      day; a one-off script, read-only): one session, 60 seconds, Quote, Trade, Summary and
+      Profile of `RUT` and the Trade of SPX as a control; one read of the instrument. The
+      instrument is an index with the stream symbol `RUT`. **No event of any of the four types
+      came for it;** SPX sent 61 trades from 1.8 s on. A symbol the feed knows sends its
+      profile and summary at once, so the feed does not carry `RUT` under this symbol for
+      this account. Which of the two it is, the data or the symbol, is still open: another
+      symbol was not tried.
+    - So a previous close from the summary cannot place the strikes either. What is left: a
+      price from a REST read of the broker, or the money from the options themselves.
   - **Not covered by the study:** another index; a dividend date; a thin name. SPX has 6 looks
     after its set had filled: three quarters of its events came while it filled.
   - **SPXO** (AM-settled weeklies of SPX; in the chain since 2026-11-23 and handled as a root).
@@ -2284,12 +2297,15 @@ Found but not planned into a package yet.
     - **The platform replica counts time to 16:00 New York on the expiration day,** and `tt`
       holds no capture of an AM-settled ticket. A platform number of an AM-settled expiration
       (SPXO, and the SPX monthlies already) follows a rule that nobody compared with the
-      platform, 6.5 hours past the settlement. The replica is not changed here. Proposed: a
-      mark on such a number (WP-1.6 shows it), and captures in `tt`, then a new port.
+      platform, 6.5 hours past the settlement. The replica is not changed here. **Decided
+      2026-12-03 (owner):** such a number is marked `unreliable`, with a note that its rule
+      of time was not compared with the platform for an AM-settled expiration (WP-1.6 shows
+      it). The captures in `tt` are the owner's; a new port follows them.
     - **Nothing reads the last trading time.** `stops_trading_at` is in the instrument records
       only. An expiring AM-settled option counts as open until 09:30 with quotes that stopped
-      the afternoon before. Proposed: the chain's expiration carries the broker's instant and
-      the row shows it (WP-1.5); a number of a ticket on quotes that no longer trade says so.
+      the afternoon before. **Decided 2026-12-03 (owner):** the chain's expiration carries
+      the broker's instant and the row shows it (WP-1.5); a number of a ticket on quotes that
+      no longer trade says so (WP-1.6).
       Read the field, state no rule: Cboe moves the time, and its post says 17:00 where the
       broker's document said 16:00 on 2026-11-23.
     - **An AM and a PM expiration of one day lie a session apart, and their smiles cross at
@@ -2298,13 +2314,17 @@ Found but not planned into a package yet.
       variance lay 0.4 to 0.5e-4 above the AM slice's on four and below it on two (2027-02-19
       and 2027-03-19), with the half spreads worth 0.1 to 0.9e-4. A date between two such
       slices gets the mark "the smiles cross" by noise. For the date of the payoff panel
-      (WP-1.4D, part 2; WP-1.7): mix across the pair, or take one of the two.
+      (WP-1.4D, part 2; WP-1.7): mix across the pair, or take one of the two. **Decided
+      2026-12-03 (owner): later,** after a recording of SPX with wings on such expirations;
+      the mark stays as it is until then.
     - **A row of the chain shows the root or AM and PM** (WP-1.5): SPXO and SPXW weeklies have
       the same kind and may have the same date. A text search found no such mark in the
-      mock-ups' source; the page was not looked at.
+      mock-ups' source; the page was not looked at. **Decided 2026-12-03 (owner):** an "AM"
+      mark on the rows of AM-settled expirations only, and the root in the row's details.
     - **An AM-settled option settles to the opening settlement price,** which is made from the
-      opening trades of the index's members and can differ from the index's first print. The
-      assumptions of a market-implied number can say so.
+      opening trades of the index's members and can differ from the index's first print.
+      **Decided 2026-12-03 (owner):** the assumptions of a market-implied number of an
+      AM-settled expiration say so (WP-1.6).
     - **More expirations of SPX are coming,** most of them in the first week. That is one more
       reason for the demand by need: under the set of 2026-12-01 each costs about 72 pairs.
 

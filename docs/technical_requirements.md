@@ -2042,9 +2042,10 @@ Decided 2026-12-02 (owner):
 11. **A function that is known to ask many pairs starts on the user's intent** (a button) and
     has a time limit, so that what is left open does not stay subscribed.
 
-Proposed, to be decided:
+Proposed on 2026-12-02; **decided 2026-12-03 (owner): every one as proposed,** with what is
+said at each. Not built: WP-1.4D, part 2, and WP-1.5.
 
-- **The needs, one by one** (the owner confirmed the principle of item 2, not this list):
+- **The needs, one by one:**
 
   | Need | Arises when | Asks | Pairs |
   |---|---|---|---|
@@ -2058,14 +2059,21 @@ Proposed, to be decided:
   | The fallback's shape | a smile in use has no own fit | wings of the neighbours, more until the shape fits | 100 to 400 |
 
   - An open window is no use of the smile: the wings come with the first leg. The first
-    market-implied number then waits for its quotes (expected 3 to 8 s; not measured).
+    market-implied number then waits for its quotes (expected 3 to 8 s; not measured). The
+    other way, wings with every open expiration, was weighed: numbers at once for about 72
+    pairs an open expiration.
   - No set of expirations stands for the fallback. On real quotes SPY needed it for no slice
-    and AMD for three expirations in one window.
-  - A ticket leg asks its own contract, not the call and the put of its strike.
+    and AMD for three expirations in one window. **At most 6 expirations are asked to help;**
+    a smile that has no shape then gives numbers marked `unreliable`.
+  - A ticket leg asks its own contract, not the call and the put of its strike. The core of
+    its expiration holds both sides for the forward.
+  - The rows of a window and the open interest and volume follow the page's rows in view and
+    its shown columns: the values of a column come a moment after it is shown.
+  - The broker's Greeks: item 10.
 - **`max_dte` is replaced by the needs** and does not follow the free budget: a set that
   widens when there is room makes a number depend on what else is open.
-- **A need counts when it has rested for about a second,** so that a date control or a scroll
-  that moves across many expirations asks for none of those it passes.
+- **A need counts when it has rested for a second,** a setting, so that a date control or a
+  scroll that moves across many expirations asks for none of those it passes.
 - **A consumer says at its registration whether its pairs are held** on release. A sweep or a
   recording tool is not held: it would push everything else out of the pool. *Decided
   2026-12-03 with the plan of WP-1.4D, part 1, and built: below.*
@@ -2074,13 +2082,14 @@ Proposed, to be decided:
   *Decided 2026-12-03, the same: made again, and the surface keeps its set and its last fit.*
 - **What is gated** (item 11): a view of the whole surface (VOL-04), with a lapse after some
   minutes unless renewed; the daily snapshot and the open interest (VOL-09, SUB-06) as sweeps
-  in bounded batches, never standing.
+  in bounded batches, never standing. The principle is decided; the times and the sizes come
+  with R3.
 - **The page tells the backend which rows are in view,** and a view's windows can change while
   it runs. Today a changed window is a new subscription of the topic ("The chain package",
   item 4). This belongs to the plan of WP-1.5.
 - **The pool's size is in the use report** (SUB-07). *Built 2026-12-03: below.*
 - **When it is built:** as a package of its own before WP-1.5, since the grid needs the rows in
-  view. The rows of 4.3 get their wording then.
+  view. The rows of 4.3 get their wording then. *It is WP-1.4D (plan, section 4).*
 
 What it would cost, computed from the counts above and rough: a ticket on one expiration of
 SPY with one chain window about 500 pairs, where today it is about 2,650. The surface alone,
