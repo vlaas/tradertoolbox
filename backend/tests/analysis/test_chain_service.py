@@ -28,9 +28,11 @@ from s3t.analysis.chain import (
     NONE,
     OWN,
     RECOMPUTE_S,
+    Asked,
     ChainService,
     ChainUnavailable,
     ChainView,
+    Contract,
     Part,
     RepeatLimit,
     Row,
@@ -41,13 +43,16 @@ from s3t.analysis.chain import (
 )
 from s3t.broker.fake.ticks import RATE
 from s3t.broker.interface import EventType, Greeks, Sub
-from s3t.pricing.moves import METHOD, expected_move
+from s3t.pricing.moves import METHOD, METHOD_IV, expected_move
 
 from .conftest import NY, SMALL, SurfaceRig, surfaces
 
 pytestmark = pytest.mark.anyio
 
 CHAIN = SMALL + "[chain]\nstale_after_s = 30.0\n"
+ROWS = CHAIN + 'broker_greeks = "rows"\n'
+"""Every row in view asks the broker's Greeks, as all did until 2026-12-03 (decision 10): where a
+test reads them beside the own values."""
 QUIET_AT = datetime(2026, 11, 20, 22, 0, tzinfo=UTC)
 """Friday 17:00 in New York: the synthetic market does not move outside the regular session."""
 
@@ -74,8 +79,9 @@ class ChainRig:
         )
         return f"{e.root}:{e.expiration_date.isoformat()}"
 
-    async def open(self, symbol: str, *windows: Window) -> ChainView:
-        view = self.service.open(symbol, windows)
+    async def open(self, symbol: str, *windows: Window, **more: Any) -> ChainView:
+        """A view of these windows; ``more`` is what else it asks (:class:`Asked`)."""
+        view = self.service.open(symbol, Asked(windows=windows, **more))
         task = asyncio.ensure_future(view.ready())
         await self.surface.until(task.done)
         task.result()
@@ -279,7 +285,7 @@ async def test_the_brokers_iv_figures_reach_an_open_view_as_the_broker_renews_th
 async def test_a_side_keeps_the_brokers_iv_beside_its_own(tmp_path: Path) -> None:
     """The review of 2026-11-28: a side had one IV, the own one where the inversion worked, and
     the broker's was dropped. The platform's simulation values a leg at the broker's."""
-    async with chains(tmp_path) as rig:
+    async with chains(tmp_path, ROWS) as rig:
         key = await rig.key("SPY", 20)
         view = await rig.open("SPY", Window(key))
         await rig.fitted(view, key)
@@ -309,7 +315,7 @@ async def test_own_values_agree_with_the_synthetic_market(
 ) -> None:
     """IV, delta, gamma and vega against the market's own, theta with the carry between them
     (the module docstring): the units are trader units per share (requirements 4.6)."""
-    async with chains(tmp_path) as rig:
+    async with chains(tmp_path, ROWS) as rig:
         key = await rig.key(symbol, 20)
         view = await rig.open(symbol, Window(key))
         await rig.fitted(view, key)
@@ -413,8 +419,10 @@ async def test_an_index_takes_its_price_from_trades_and_its_forward_from_parity(
 
 
 async def test_an_index_has_no_forward_before_the_first_fit(tmp_path: Path) -> None:
-    """Its rows show the broker's Greeks until then, marked (PRC-13)."""
-    async with chains(tmp_path) as rig:
+    """Its rows show the broker's Greeks until then, marked (PRC-13), where the rows ask them.
+    By default they do not (decision 10): a row without a forward has not failed its inversion,
+    and the broker's Greeks of every row would be asked at each opening of an index."""
+    async with chains(tmp_path, ROWS) as rig:
         key = await rig.key("SPX", 20, "SPXW")
         rig.surface.pool.error = RuntimeError("no fit")  # the surface never has one
         view = await rig.open("SPX", Window(key))
@@ -538,13 +546,22 @@ async def test_a_closed_view_is_held_by_the_feed_and_comes_back_for_nothing(
     async with chains(tmp_path, ROOMY + CHAIN) as rig:
         backend = rig.surface.api.backend
         key = await rig.key("SPY", 20)
-        view = await rig.open("SPY", Window(key))
+        # A window of 40 strikes by their range, as a page states the rows it has in view (a
+        # window around the money would follow the money while the view is away). And the
+        # expiration in use, as a ticket on it would have it: the surface asks its core and
+        # its wings.
+        chain = await rig.call(backend.instruments.chain("SPY"))
+        e = chain.find("SPY", date.fromisoformat(key.split(":")[1]))
+        assert e is not None
+        at = min(range(len(e.strikes)), key=lambda i: abs(e.strikes[i] - 600.0))
+        shown = Window(key, e.strikes[at - 20], e.strikes[at + 19])
+        view = await rig.open("SPY", shown, smiles=(key,))
         await rig.fitted(view, key)
-        await rig.surface.until(lambda: not rig.surface.status("SPY").filling)
+        await rig.surface.until(lambda: view.pricing(key).smile is not None)  # type: ignore[union-attr]
         await rig.computed(view, 70)
         window, surface = rig.subs(CONSUMER), rig.subs("surface")
         pairs = len({*window, *surface})
-        assert len(window) == 322 and len(surface) > 600
+        assert len(window) == 2 + 80 and 2 + 24 + 8 < len(surface) <= 2 + 24 + 16
         assert backend.feed.status().granted == pairs < 2000  # all of it fits under the bound
         fit = backend.surface.status().watched[0].last_fit_at
         before = _changes(rig)
@@ -560,15 +577,17 @@ async def test_a_closed_view_is_held_by_the_feed_and_comes_back_for_nothing(
         assert "chain" not in {t.name for t in backend.market._takers}  # type: ignore[attr-defined]
 
         await rig.surface.api.pass_time(away - 1)
-        again = await rig.open("SPY", Window(key))
+        again = await rig.open("SPY", shown, smiles=(key,))
         # The quotes are there at once, and the forward of the fit that was kept: every contract
         # of the window is computed in the snapshot.
         part = again.snapshot()
         assert sum(_own(r) for r in part.rows) == 80
         assert info(part, key).forward_source == "parity"
-        assert rig.surface.status("SPY").last_fit_at == fit
+        fitted = rig.surface.status("SPY").last_fit_at
+        assert fitted is not None and fit is not None and fitted >= fit
         # The surface states its whole set with the watch, not in steps.
-        assert (rig.subs(CONSUMER), rig.subs("surface")) == (window, surface)
+        # (The order of the window's pairs is from the money outwards, and the money has moved.)
+        assert set(rig.subs(CONSUMER)) == set(window) and rig.subs("surface") == surface
         await rig.surface.api.pass_time(20)  # past the hold, and past a fit
         status = backend.feed.status()
         assert (status.granted, status.released.pairs) == (pairs, 0)
@@ -619,7 +638,7 @@ async def test_a_view_holds_its_windows_and_never_a_whole_chain(tmp_path: Path) 
         part = view.snapshot()
         assert [r.strike for r in part.rows] == list(e.strikes[100:130])  # once, though asked twice
         subs = rig.subs(CONSUMER)
-        assert len(subs) == 2 + 4 * 60  # the index's quote and trade; four pairs a contract
+        assert len(subs) == 2 + 60  # the index's quote and trade; the quote of each contract
         assert [s.event for s in subs[2:62]] == [EventType.QUOTE] * 60
         # From the money outwards: the window lies below the money, so its highest strike first.
         assert subs[2].symbol == e.call_streams[129]
@@ -707,13 +726,16 @@ async def test_earnings_and_ex_dividend_dates_by_expiration(tmp_path: Path) -> N
 async def test_the_expected_move_and_the_ivs_of_an_expiration(tmp_path: Path) -> None:
     async with chains(tmp_path, start=QUIET_AT) as rig:
         key = await rig.key("SPY", 20)
-        view = await rig.open("SPY", Window(key))
-        # Every open expiration gets one once the surface's cores, which hold the quotes around the
-        # money, are there. Today's are over at 17:00.
+        keys = tuple(await rig.surface.keys("SPY"))
+        view = await rig.open("SPY", Window(key), listed=keys)
+        # Every expiration whose row is in view gets one once the quotes of its five strikes
+        # around the money are there. Today's are over at 17:00.
         part = await rig.holds(
             view,
             lambda p: all(
-                math.isfinite(e.expected_move) == (e.note is None) for _, e in p.expirations
+                (math.isfinite(e.expected_move) and e.expected_move_method == METHOD)
+                == (e.note is None)
+                for _, e in p.expirations
             ),
         )
         assert sum(e.note is None for _, e in part.expirations) > 20
@@ -849,18 +871,23 @@ LOOSE = SMALL + "max_rmse_share = 0.0025\n[chain]\nstale_after_s = 30.0\n"
 async def test_an_expiration_says_how_its_smile_ended(tmp_path: Path) -> None:
     async with chains(tmp_path, LOOSE) as rig:
         key = await rig.key("SPY", 20)
-        view = await rig.open("SPY", Window(key))
+        keys = tuple(await rig.surface.keys("SPY"))
+        # Every expiration in use: a smile is said of those only.
+        view = await rig.open("SPY", Window(key), smiles=keys)
         # Once the wings are there, the expiration has a smile of its own.
-        part = await rig.holds(view, lambda p: info(p, key).smile_model == "svi", 90)
-        fit = rig.service._books["SPY"].watch.latest  # type: ignore[union-attr]
+        part = await rig.holds(
+            view, lambda p: sum(e.smile_model == "svi" for _, e in p.expirations) > 20, 90
+        )
+        fit = rig.service._books["SPY"].fit  # the one the chain made its figures from
         assert fit is not None
         seen = 0
         for _, e in part.expirations:
             s = fit.surface.slice(e.key)
-            if s is None or s.model is None or e.note is not None:
-                assert (e.smile_model, e.smile_loose, e.smile_note) == (None, False, None)
+            if e.smile_model is None:  # no smile, or its quotes were not whole at that fit
+                assert (e.smile_loose, e.smile_note) == (False, None)
                 assert math.isnan(e.smile_rmse)
                 continue
+            assert s is not None and s.model is not None and e.note is None
             seen += 1
             assert (e.smile_model, e.smile_at_limit) == (s.model, s.at_limit)
             assert e.smile_rmse == s.rmse and e.smile_loose == (s.rmse > 0.0025 * s.atm_iv)
@@ -876,7 +903,7 @@ async def test_an_expiration_says_how_its_smile_ended(tmp_path: Path) -> None:
         assert seen > 20
         marked = [e for _, e in part.expirations if e.smile_loose]
         assert marked and all(e.note is None for e in marked)  # `note` keeps its meaning
-        assert {e.smile_model for _, e in part.expirations} >= {"svi", "ssvi"}
+        assert {e.smile_model for _, e in part.expirations} >= {"svi"}
         assert not info(part, key).smile_loose  # 0.006 points: the smile of this expiration
         view.close()
 
@@ -892,7 +919,7 @@ async def test_the_fallback_of_a_failed_slice_reaches_the_chain(
     # The bound is wide here: this test is about the fallback's own note.
     async with chains(tmp_path, WIDE) as rig:
         key = await rig.key("SPY", 20)
-        view = await rig.open("SPY", Window(key))
+        view = await rig.open("SPY", Window(key), smiles=(key,))
         # Once the wings are there, the expiration has a smile of its own.
         before = info(await rig.holds(view, lambda p: info(p, key).smile_model == "svi", 90), key)
         assert before.smile_note is None
@@ -919,4 +946,272 @@ async def test_the_fallback_of_a_failed_slice_reaches_the_chain(
         assert after.atm_iv != before.atm_iv and 0 < after.smile_rmse < 0.01
         assert after.forward == pytest.approx(before.forward, rel=1e-3)
         assert rig.surface.status("SPY").slices["fail"] == 1
+        view.close()
+
+
+# --- the demand follows the need (WP-1.4D, part 2) ------------------------------------------------
+#
+# A view says what it asks: the rows in view, the rows of the list in view, whether open interest
+# and volume are shown, a ticket's own contracts, the expirations in use. What it asks can change
+# while it runs.
+
+Q, G, S, T = EventType.QUOTE, EventType.GREEKS, EventType.SUMMARY, EventType.TRADE
+
+
+def events(subs: list[Sub]) -> dict[EventType, int]:
+    found: dict[EventType, int] = {}
+    for sub in subs[2:]:  # behind the underlying's quote and trade
+        found[sub.event] = found.get(sub.event, 0) + 1
+    return found
+
+
+async def strikes_of(rig: ChainRig, symbol: str, key: str) -> tuple[float, ...]:
+    chain = await rig.call(rig.surface.api.backend.instruments.chain(symbol))
+    root, day = key.split(":")
+    e = chain.find(root, date.fromisoformat(day))
+    assert e is not None
+    return tuple(e.strikes)
+
+
+async def test_the_rows_in_view_ask_their_quotes_and_what_is_shown_beside(tmp_path: Path) -> None:
+    async with chains(tmp_path) as rig:
+        feed = rig.surface.api.backend.feed
+        key = await rig.key("SPY", 20)
+        strikes = await strikes_of(rig, "SPY", key)
+        shown = Window(key, strikes[100], strikes[119])
+        view = await rig.open("SPY", shown)
+        # The quote of the call and the put of each row, and nothing else of the row.
+        assert events(rig.subs(CONSUMER)) == {Q: 40}
+        # They follow a scroll: they rest for a second before the broker is asked.
+        assert len(feed._consumers[CONSUMER].since) == 40  # type: ignore[attr-defined]
+        assert feed.status().resting >= 40
+        await rig.surface.api.pass_time(1.2)
+        assert feed.status().resting == 0
+        # Of the surface: the price, and the five strikes of the open expiration.
+        await rig.surface.until(lambda: len(rig.subs("surface")) > 2, 5)
+        assert len(rig.subs("surface")) == 2 + 10
+
+        # Open interest and volume, while their columns are shown.
+        view.change(Asked(windows=(shown,), extras=True))
+        assert events(rig.subs(CONSUMER)) == {Q: 40, S: 40, T: 40}
+        await rig.surface.api.pass_time(0.5)
+        assert feed.status().resting == 80  # the quotes stand; what came with the columns rests
+        view.change(Asked(windows=(shown,)))
+        assert events(rig.subs(CONSUMER)) == {Q: 40}
+        view.close()
+
+
+async def test_the_windows_of_a_view_change_while_it_runs(tmp_path: Path) -> None:
+    """A window is the rows in view: it moves with a scroll. The rows that came in are sent as
+    changed rows, not as a snapshot, and the view keeps its number of the book. (No Greeks
+    here: far from the money the own inversion fails, and such a row asks the broker's.)"""
+    async with chains(tmp_path, CHAIN + 'broker_greeks = "none"\n') as rig:
+        feed = rig.surface.api.backend.feed
+        key, other = await rig.key("SPY", 20), await rig.key("SPY", 40)
+        strikes = await strikes_of(rig, "SPY", key)
+        view = await rig.open("SPY", Window(key, strikes[100], strikes[109]))
+        first = view.snapshot()
+        assert [r.strike for r in first.rows] == list(strikes[100:110])
+        await rig.surface.api.pass_time(2)
+        await rig.next(view, 1)
+        before = _changes(rig)
+
+        # A scroll by five rows: five went, five came.
+        view.change(Asked(windows=(Window(key, strikes[105], strikes[114]),)))
+        part = await rig.next(view, 1)
+        assert part is not None and not part.snapshot
+        assert {r.strike for r in part.rows} >= set(strikes[110:115])
+        assert {r.strike for r in view.snapshot().rows} == set(strikes[105:115])
+        await rig.surface.api.pass_time(2)
+        added, removed = _changes(rig)
+        assert (added - before[0], removed - before[1]) == (10, 0)  # the five that went are held
+        assert feed.status().released.pairs == 10
+
+        # What a scroll passes is never asked of the broker.
+        before = _changes(rig)
+        last = len(strikes) - 10
+        for n in range(120, last + 1, 10):
+            view.change(Asked(windows=(Window(key, strikes[n], strikes[n + 9]),)))
+            await rig.surface.api.pass_time(0.2)
+        view.change(Asked(windows=(Window(key, strikes[last], strikes[last + 9]),)))
+        await rig.surface.api.pass_time(2)
+        added, removed = _changes(rig)
+        assert added - before[0] == 20  # where it stayed
+
+        # Another expiration opens beside it: its rows, and its five strikes for the forward.
+        view.change(
+            Asked(
+                windows=(
+                    Window(key, strikes[last], strikes[last + 9]),
+                    Window(other, strikes[100], strikes[104]),
+                )
+            )
+        )
+        assert events(rig.subs(CONSUMER)) == {Q: 30}
+        assert len(rig.subs("surface")) == 2 + 20
+
+        # A change that is refused leaves the view as it was.
+        with pytest.raises(WindowRefused, match="holds 120 at most"):
+            view.change(Asked(windows=(Window(key, strikes[0], strikes[150]),)))
+        with pytest.raises(WindowRefused, match="a view holds 8"):
+            view.change(Asked(windows=(Window(key),) * 9))
+        assert events(rig.subs(CONSUMER)) == {Q: 30}
+        assert len(view.snapshot().rows) == 15
+        view.close()
+
+
+async def test_the_rows_of_the_list_ask_five_strikes_by_view(tmp_path: Path) -> None:
+    """A row in view has the straddle blend of its own quotes. One that is not asked shows the
+    expected move from the broker's IV of the expiration, named so."""
+    async with chains(tmp_path) as rig:
+        keys = await rig.surface.keys("SPY")
+        listed = tuple(keys[2:8])
+        view = await rig.open("SPY", listed=listed)
+        assert len(rig.subs(CONSUMER)) == 2  # the price: the list has no rows of its own
+        part = await rig.holds(
+            view, lambda p: all(info(p, k).expected_move_method == METHOD for k in listed)
+        )
+        assert len(rig.subs("surface")) == 2 + 6 * 10
+        book = rig.service._books["SPY"]
+        now = rig.surface.api.backend.market.now()
+        for _, e in part.expirations:
+            if e.key in listed:
+                assert e.forward_source == "parity" and math.isfinite(e.atm_iv)
+                assert math.isfinite(e.expected_move) and e.smile_model is None
+            elif e.note is None:
+                # Not asked: the model forward of an ETF, no at-the-money IV, and the other rule.
+                assert e.forward_source == "model" and math.isnan(e.atm_iv)
+                assert e.expected_move_method == METHOD_IV
+                x = book.by_key[e.key]
+                assert x.settles is not None
+                tau = (x.settles - now).total_seconds() / (365 * 86400)
+                expected = book.spot * e.broker_iv * math.sqrt(tau)
+                assert e.expected_move == pytest.approx(expected, rel=2e-3)
+
+        with pytest.raises(WindowRefused, match="41 rows of the list; a view holds 40"):
+            view.change(Asked(listed=("x",) * 41))
+        view.close()
+
+
+async def test_by_setting_only_the_open_expirations_ask_their_five_strikes(
+    tmp_path: Path,
+) -> None:
+    async with chains(tmp_path, CHAIN + 'list_quotes = "open"\n') as rig:
+        keys = await rig.surface.keys("SPY")
+        view = await rig.open("SPY", Window(keys[5]), listed=tuple(keys[2:8]))
+        await rig.fitted(view, keys[5])
+        assert len(rig.subs("surface")) == 2 + 10
+        view.close()
+
+
+async def test_a_tickets_contract_asks_its_own_quote_and_the_brokers_greeks(
+    tmp_path: Path,
+) -> None:
+    """Not the call and the put of its strike with their summary and trade, as a window of one
+    strike did until 2026-12-03. Its pairs do not rest: the click is the intent."""
+    async with chains(tmp_path) as rig:
+        feed = rig.surface.api.backend.feed
+        key = await rig.key("SPY", 20)
+        strikes = await strikes_of(rig, "SPY", key)
+        legs = (Contract(key, strikes[100], "put"), Contract(key, strikes[120], "call"))
+        view = await rig.open("SPY", legs=legs, leg_greeks=True, smiles=(key,))
+        subs = rig.subs(CONSUMER)
+        assert events(subs) == {Q: 2, G: 2}
+        assert feed.status().resting == 0
+        part = await rig.holds(view, lambda p: sum(_own(r) for r in p.rows) >= 2)
+        rows = {r.strike: r for r in part.rows}
+        assert set(rows) == {strikes[100], strikes[120]}
+        put, call = rows[strikes[100]].put, rows[strikes[120]].call
+        assert put is not None and call is not None
+        assert (put.source, call.source) == (OWN, OWN)
+        # The other side of each strike is not asked: it has no values.
+        other = rows[strikes[100]].call
+        assert other is not None and math.isnan(other.bid) and other.source == "none"
+        # Without the replica nobody reads the broker's IV of a leg.
+        view.change(Asked(legs=legs, smiles=(key,)))
+        assert events(rig.subs(CONSUMER)) == {Q: 2}
+        view.close()
+
+
+async def test_a_row_whose_own_inversion_fails_asks_the_brokers_greeks(tmp_path: Path) -> None:
+    """Decision 10 (taken 2026-12-03): the rows ask none, but for one whose own inversion fails,
+    while it stays in view. `none` asks none at all."""
+    for mode, expected in (("failed", 1), ("none", 0)):
+        directory = tmp_path / mode
+        directory.mkdir()
+        async with chains(directory, CHAIN + f'broker_greeks = "{mode}"\n') as rig:
+            key = await rig.key("SPY", 20)
+            strikes = await strikes_of(rig, "SPY", key)
+            shown = Window(key, strikes[100], strikes[119])
+            view = await rig.open("SPY", shown)
+            part = await rig.computed(view, 30)
+            assert events(rig.subs(CONSUMER)) == {Q: 40}
+            side = near(part.rows, part.head.spot, 1)[0].call  # type: ignore[union-attr]
+            assert side is not None
+            rig.surface.api.fake.dxlink.no_bid.add(rig.stream_of("SPY", side))
+            await rig.surface.api.pass_time(5)
+            greeks = [s for s in rig.subs(CONSUMER) if s.event is G]
+            assert len(greeks) == expected
+            if expected:
+                assert greeks[0].symbol == rig.stream_of("SPY", side)
+                # It goes with the row.
+                view.change(Asked(windows=(Window(key, strikes[130], strikes[139]),)))
+                assert events(rig.subs(CONSUMER)) == {Q: 20}
+            view.close()
+
+
+async def test_a_smile_is_given_to_a_view_of_an_expiration_in_use_only(tmp_path: Path) -> None:
+    async with chains(tmp_path) as rig:
+        key = await rig.key("SPY", 20)
+        view = await rig.open("SPY", Window(key))
+        await rig.fitted(view, key)
+        pricing = view.pricing(key)
+        assert pricing is not None and pricing.smile is None
+        assert pricing.smile_why == f"{key} is not in use: the quotes of its smile are not asked"
+        assert info(view.snapshot(), key).smile_model is None
+
+        view.change(Asked(windows=(Window(key),), smiles=(key,)))
+        pricing = view.pricing(key)
+        assert pricing is not None and pricing.smile is None
+        assert "are still coming" in (pricing.smile_why or "")
+        await rig.surface.until(lambda: view.pricing(key).smile is not None, 10)  # type: ignore[union-attr]
+        pricing = view.pricing(key)
+        assert pricing is not None and pricing.smile_why is None
+        assert pricing.smile is not None and pricing.smile.model == "svi"
+        part = await rig.holds(view, lambda p: info(p, key).smile_model == "svi", 10)
+        assert info(part, key).smile_rmse == pricing.smile.rmse
+        view.close()
+
+
+async def test_a_date_reads_the_two_expirations_around_it_and_no_other(tmp_path: Path) -> None:
+    """PRB-15. Until 2026-12-03 a date was mixed from the two nearest slices that had a smile:
+    with the demand by need those would be whichever expirations something else uses."""
+    async with chains(tmp_path) as rig:
+        keys = [k for k in await rig.surface.keys("SPY") if k.split(":")[1] > "2026-11-20"]
+        far = keys[9]
+        view = await rig.open("SPY", smiles=(keys[0], far))
+        await rig.surface.until(lambda: view.pricing(far).smile is not None, 30)  # type: ignore[union-attr]
+        book = rig.service._books["SPY"]
+        a, b = book.by_key[keys[4]], book.by_key[keys[5]]
+        assert a.settles is not None and b.settles is not None
+        when = a.settles + (b.settles - a.settles) / 2
+        assert view.around(when) == (keys[4], keys[5])
+        first = next(x for x in book.exps if x.settles is not None and not x.over)
+        soon = rig.surface.api.backend.market.now() + timedelta(seconds=1)
+        assert view.around(soon) == (first.key,)
+        assert view.around(book.exps[-1].settles + timedelta(days=1)) == ()  # type: ignore[operator]
+        # Smiles lie on both sides of the date, and it is not mixed from them.
+        why = view.dated(when)
+        assert why == f"{keys[4]} is not in use: the quotes of its smile are not asked"
+
+        view.change(Asked(smiles=(keys[0], far), dated=view.around(when)))
+        assert isinstance(view.dated(when), str)
+        await rig.surface.until(lambda: not isinstance(view.dated(when), str), 30)
+        facts = view.dated(when)
+        assert facts is not None and not isinstance(facts, str)
+        assert [s.key for s in facts.surface.slices] == [keys[4], keys[5]]
+        assert facts.forward == pytest.approx((a.forward + b.forward) / 2, rel=2e-3)
+        # They follow a date control: their pairs rested, which a leg's do not.
+        needs = book.needs
+        assert needs is not None and needs[2] == frozenset({keys[4], keys[5]})
         view.close()

@@ -2340,6 +2340,138 @@ Found and not done:
 - **Not verified:** nothing live; the hold and the bound on real use (WP-1.5); the Status screen
   was built and its tests pass, the page was not looked at.
 
+**WP-1.4D, part 2 (2026-12-03 and 04): the needs in the services. Half built: the services ask
+by need; the wire, the app, the tools and the measurement after are not done.** On the fake
+broker and the virtual clock; no live call. The plan of the part was approved by the owner on
+2026-12-03. The signatures are in `s3t.subs.feed`, `s3t.subs.local`, `s3t.analysis.surface`,
+`s3t.pricing.surface` (`fit_slices`), `s3t.analysis.chain` (`Asked`, `Contract`,
+`ChainView.change`), `s3t.analysis.tickets` and `s3t.pricing.moves`.
+
+**Decided 2026-12-03 (owner, with the plan):**
+
+1. **The broker's Greeks: decision 10 as recorded.** `[chain] broker_greeks = "failed"`: a
+   ticket's leg asks its own, and a row in view whose own inversion fails. `"rows"` asks them
+   for every row in view, as until now; `"none"` for no row. The brief of the part still said
+   "as today"; it was written before the decision.
+2. **The rest: the service marks, the feed keeps the clock.** A service marks the pairs that
+   follow a control that moves: the rows of a window, the rows of the list, open interest and
+   volume, the date. The feed grants a marked pair when it has stood in that demand for
+   `[subscriptions] rest_s = 1.0` without a break, and at once when it costs no change (the
+   connection holds it, held after a release or granted to anyone). Pair by pair, so of a need
+   that is half held that half comes at once. Not marked: the spot, a leg's contract, the
+   smile of a leg's expiration, the helpers. This settles the proposal of part 1 (a need that
+   comes back within the hold does not rest).
+3. **The date: the request states it.** A `below` request about a date before the expiration
+   puts the two listed expirations around that date in use for the ticket, in place of those
+   of the date before, until the question has not come again for `[ticket] dated_s = 15`.
+   Nothing in R1 starts on a button; the gated functions of R3 take the same lapse.
+4. **A hidden page: the page tells the backend, and the backend ends the views** after its
+   time. Not built yet.
+
+**Built, and how** (each has its tests: `tests/subs/test_feed_rest.py`,
+`tests/analysis/test_surface_service.py`, `test_chain_service.py`, `test_ticket_needs.py`):
+
+- **The feed:** `Demand.set(subs, resting=...)`. A resting pair is left out of what the budget
+  sees: it is in no class, nobody is cut for it, no `Reduction` is told. `FeedStatus.resting`,
+  and `FeedStatus.changing` while a demand is stated and its grant not computed. `settled()`
+  waits for what rests.
+- **The surface:** a watch says what it needs, `Watch.ask(rows=, smiles=, resting=)`. A row
+  asks 5 strikes around the money, calls and puts: the parity forward, the IV of the quote
+  nearest the money, the quotes of the expected move; no smile. A smile asks the core of 12
+  and the wings. An expiration in neither asks nothing. The demand's order: spots, cores of
+  the smiles, rows, wings. `[surface] max_dte` is gone: a file that sets it is refused.
+- **A number does not depend on what else is open.** Three things did, and each is cut:
+  - the fallback's shape was pooled over every slice with an own fit. Now every expiration is
+    fitted by itself (`fit_slices`), and one without an own fit at the shape of its own
+    helpers only: its nearest listed neighbours in time, two at first, two more while fewer
+    than two of them have an own fit, `[surface] most_helpers = 6` at most. `fit_surface` is
+    unchanged and stays for the tools;
+  - the reach of the wings took the at-the-money IV of the nearest slice where the
+    expiration had none. Now its own only;
+  - a date between two expirations was mixed from the two nearest slices that had a smile,
+    and the basis ran over all slices. Now `ChainView.dated` reads the two listed neighbours
+    (`ChainView.around`) and no other, or says why not.
+- **A smile is read when it is whole** (`Watch.why`; `ExpirationPricing.smile_why`): the
+  expiration is in use, its wings are chosen, every pair of its set has a value, or the feed
+  has sent all it was asked for and three looks brought none, and the budget cuts none of its
+  pairs. Until then a market-implied number has no value and the reason in words: "the quotes
+  of the smile of KEY are still coming (n of m)", "the subscription budget cuts its quotes".
+  Never a value from a smile without wings.
+- **The chain:** a view says what it asks, `Asked(windows, listed, extras, legs, leg_greeks,
+  smiles, dated)`, and changes it while it runs, `ChainView.change`. A window is the rows in
+  view: quote of call and put. `extras`: summary and trade of those rows. `listed`: the keys
+  of the rows of the list in view, at most `[chain] most_listed = 40`; `[chain] list_quotes =
+  "view"` or `"open"`. The rows that came in with a change are sent as changed rows.
+- **The expected move** of a row whose five strikes have no quotes is the underlying's price
+  times the broker's IV of the expiration times the root of the time to the settlement,
+  method `"broker iv"` (`s3t.pricing.moves.from_iv`).
+- **A ticket** holds one chain view with its own contracts (one quote each, and the Greeks
+  event while the replica is configured) and the smiles of its legs' expirations. The windows
+  of one strike a leg are gone.
+
+**What each number of "WP-1.4, part 2" reads now:**
+
+| Number | Reads | While its quotes come |
+|---|---|---|
+| POP, expected P/L, CVaR | the first expiration's own smile, fitted alone, its parity forward scaled by the spot | no value, the reason |
+| `below`, `touch` of a short strike | the smile of the strike's own expiration | the same |
+| `below`, `touch` of a breakeven | the first expiration's smile | the same |
+| P(below) at an expiration | that expiration's smile | no values, the reason |
+| P(below) at an earlier date | the two listed expirations around it, both whole | no values, the reason; always at the first question |
+| A number from a fallback smile | the expiration's quotes at the shape of its helpers; `unreliable` | no value until a helper is whole |
+| The platform model's numbers | the broker's figures only, as before; the leg's Greeks event comes with the leg | "the broker states no IV of ..." |
+| A row's own IV and Greeks | the forward from 5 strikes; from 12 when in use | the model forward of a stock or ETF; none of an index |
+
+**Changed or added while building. Proposals, not confirmed:**
+
+- **A row without a forward or without a quote has not failed its inversion.** Otherwise
+  every row asked the broker's Greeks at each opening. So under the default an index shows no
+  Greeks on its rows in the seconds before its first forward; `"rows"` shows the broker's.
+- **A smile that was whole at a fit stays whole when the money moves** and it gets other
+  strikes. It is read on from the strikes it has, and does not go for the seconds its new
+  quotes take.
+- **The surface looks every 0.25 s while something asked waits** for strikes or values, and
+  fits at once when a set has got its values. Otherwise every 2 s while a set fills.
+- **`BelowRequest.shown`** names the column whose date is shown (WB-16). The request's dates
+  are evenly spaced, so the selected date needs an index. Without it: the first date after now.
+- **`list_quotes` has no value "none"** (decision 5 names three): an open window needs the
+  forward of its expiration. And one default, not one per broker: there is one broker.
+- **The strikes of an expiration that went out of use are kept for the hold,** each by itself,
+  not only those of an underlying that was left.
+- `most_listed = 40`, the helpers' steps of two, and `[server] hidden_s` (no `[api]` section).
+
+**Counted on the fake broker before any change, 2026-12-03** (real clock, real pool, default
+settings, load 1.4 to 1.9; pairs granted and subscription changes as the fake server got them):
+
+| Case | Pairs | Changes |
+|---|---|---|
+| A ticket of four legs of SPY with one chain window | 2,273 (chain 322, surface 1,991) | 2,273 |
+| The surface of SPY alone, 28 expirations | 1,990 | 1,990 |
+| A closed list of SPX, 43 rows | 3,160 | 3,160 |
+| The first market-implied POP after the first leg, a window open and settled | 0.01 to 0.02 s, three runs | 0 |
+| The same with nothing open | 4.5 s, three runs | 1,996 once settled |
+
+The 4.5 s were a number from a smile on its core, before its wings had come. The counts after
+are not measured yet. In the tests, on the virtual clock and with 8 wing strikes a side: a
+ticket of four legs asks at most 46 pairs, a window of 20 rows 40 and 10 of the surface.
+
+**Not done, for the session that finishes the part** (plan, section 4, WP-1.4D):
+
+- the wire (`Change`, `Page`, `listed` and `extras` on the chain topic, the refusal `HIDDEN`),
+  `make gen`, the channel and the topics, the hidden page, the app's connection module;
+- the tools' `--max-dte` (`surface_record`, `surface_windows`, `surface_study`,
+  `greeks_study`), and `tools/timings.py demand`;
+- the test that a number is the same with and without another window, another ticket and
+  1,000 held pairs; tests of `fit_slices` in `tests/pricing`;
+- 17 tests that fail for the above (`tests/api/test_chain.py`, `test_health.py`,
+  `test_status.py`, `test_ticket.py`, the three tool tests); `make check` does not pass;
+- the measurement after, the wording of SUB-03 to SUB-07, `docs/measurements.md`.
+
+**Not verified:** nothing live. Whether the broker sends a Greeks event at once on a
+subscription (the platform numbers of a new leg wait for it). The expected move from the
+broker's IV against the platform's row (WP-1.9). The parity forward on 5 strikes against 12:
+near an ex-date the in-the-money calls are dropped, and a row may fall to the model forward.
+
 ## 4. Requirements
 
 ### 4.1 General

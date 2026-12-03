@@ -25,6 +25,14 @@ Everything outside ``s3t.subs`` and ``s3t.broker`` reaches the stream through a
   is not. A held pair stays subscribed for the hold; it is not granted, so its value is not
   served, and asked for again it costs no change and has its value at once
   (``s3t.subs.released``). The chain's own grace period went with it.
+- **A pair can rest before it counts** (decided 2026-12-02 and 2026-12-03, built with WP-1.4D,
+  part 2). A consumer marks the pairs of its demand that follow a control that moves: the rows
+  in view, a date. A marked pair is left out of the grant until it has stood in that demand
+  for the rest (``[subscriptions] rest_s``) without a break, so a scroll or a date control
+  asks for none of what it passes. The consumer knows which need follows a control; the feed
+  knows what it holds, and keeps the clock: a marked pair that the connection holds, held
+  after a release or granted to anyone, costs no change and is granted at once. A resting
+  pair is no demand yet: it is in no class, and it is not cut.
 - **One queueing rule.** Each reader has a bounded queue. A full queue loses the newest
   batch, counts it and tells the reader with a :class:`Lost` item. States, gaps, notices
   and the feed's own items are never lost.
@@ -108,9 +116,11 @@ class Demand(Protocol):
         """Whether the feed holds its pairs for a time after it let them go (SUB-04)."""
         ...
 
-    def set(self, subs: Sequence[Sub]) -> None:
+    def set(self, subs: Sequence[Sub], resting: Collection[Sub] = ()) -> None:
         """State the full wanted set, the most important pair first. It replaces what was
-        stated before. Returns at once."""
+        stated before. Returns at once. ``resting`` names the pairs among them that follow a
+        control that moves: each is granted once it has stood in this demand for the rest
+        without a break, or at once when the connection holds it."""
         ...
 
     def close(self) -> None:
@@ -178,6 +188,12 @@ class FeedStatus:
     released: ReleasedUse
     """The pairs that nothing asks for and the connection still holds for a time (SUB-04). They
     are among ``sent`` and not among ``granted``."""
+    resting: int = 0
+    """Pairs that are asked for and do not count yet: they have not stood in their demand for
+    the rest. Not among ``granted``, and in no class."""
+    changing: bool = False
+    """A demand was stated and the grant is not computed from it yet: the gathering time has
+    not passed. ``granted``, ``pending`` and the uses are those of the grant before."""
 
 
 class Feed(Protocol):

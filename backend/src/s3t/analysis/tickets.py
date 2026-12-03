@@ -42,21 +42,23 @@ import time
 from collections import deque
 from collections.abc import Callable, Coroutine, Sequence
 from dataclasses import dataclass, replace
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
 from s3t.analysis import replica_task
 from s3t.analysis.chain import (
+    Asked,
     ChainService,
     ChainView,
+    Contract,
     ExpirationInfo,
     Head,
     Part,
     Row,
-    Window,
     WindowRefused,
 )
+from s3t.analysis.implied import MODEL as IMPLIED_MODEL
 from s3t.analysis.probability import Probability
 from s3t.analysis.replica import (
     MODEL,
@@ -92,9 +94,11 @@ from s3t.analysis.ticket import (
     check_below,
     check_grid,
     evaluate,
+    expiration_date,
     from_json,
     generated_name,
     grid,
+    shown_date,
     snapshot,
     to_json,
 )
@@ -236,7 +240,13 @@ class _Shown:
     def __init__(self, ticket: Ticket) -> None:
         self.ticket = ticket
         self.following: list[_Following] = []
-        self.windows: frozenset[tuple[str, float]] | None = None
+        self.asked: Asked | None = None
+        """What its chain view asks: its own contracts and the expirations in use."""
+        self.dated: tuple[str, ...] = ()
+        """The expirations around the date that a question was about last (PRB-15)."""
+        self.dated_until: datetime | None = None
+        """Until when they stay in use, unless the question comes again."""
+        self.lapse: asyncio.Task[None] | None = None
         self.security: Security | None = None
         self.evaluation: Evaluation | None = None
         self.context: Context | None = None
@@ -335,7 +345,6 @@ class TicketService:
         chain: ChainService,
         market: MarketState,
         instruments: Instruments,
-        most_windows: int,
         now: Callable[[], datetime] = lambda: datetime.now(UTC),
         sleep: Sleep = asyncio.sleep,
         pool: Pool | None = None,
@@ -356,7 +365,7 @@ class TicketService:
         self._simulations_dropped = 0
         self._last_run: tuple[float, float, float, datetime] | None = None
         """Of the last run: worker wall and CPU seconds, seconds there and back, its time."""
-        self._market, self._instruments, self._most_windows = market, instruments, most_windows
+        self._market, self._instruments = market, instruments
         self._now, self._sleep = now, sleep
         self._margin = MarginConfig.from_broker(config.margin)
         self._shown: dict[str, _Shown] = {}
@@ -597,7 +606,12 @@ class TicketService:
             def dated(when: datetime) -> Any:
                 return None if chain is None else chain.dated(when)
 
-            found = below(shown.ticket, self._context(shown), request, dated, self._rules)
+            context = self._context(shown)
+            if request.model == IMPLIED_MODEL:
+                key = request.expiration or min(context.expiries, key=expiration_date, default=None)
+                expiry = None if key is None else context.expiries.get(key)
+                self._date(shown, shown_date(context, expiry, request))
+            found = below(shown.ticket, context, request, dated, self._rules)
             took, cpu = time.perf_counter() - started, time.thread_time() - used
         finally:
             view.close()
@@ -721,6 +735,9 @@ class TicketService:
         shown.following = []
         for task in shown.tasks:
             task.cancel()
+        lapse, shown.lapse = shown.lapse, None
+        if lapse is not None and lapse is not asyncio.current_task():
+            lapse.cancel()
 
     def _unfollow(self, following: _Following) -> None:
         if following.task is not None:
@@ -728,33 +745,78 @@ class TicketService:
         following.view.close()
 
     def _follow(self, shown: _Shown) -> None:
-        """Hold the chain views of the ticket's option legs: a window of one strike each."""
+        """Hold the chain view of the ticket's option legs, and say what it needs (WP-1.4D,
+        part 2): the ticket's own contracts, one quote each and the broker's Greeks where the
+        replica of the platform is configured, which reads the broker's IV of a leg; a smile of
+        the expirations its legs are in; and a smile of the expirations around the date that a
+        question was about. Until 2026-12-03 it held a window of one strike a leg, which asked
+        the call and the put with their summary and trade, and any view brought the whole
+        surface."""
         ticket = shown.ticket
-        wanted = frozenset(
-            (leg.expiration, leg.strike)
-            for leg in ticket.body.legs
-            if leg.expiration is not None and leg.strike is not None
+        options = [
+            leg for leg in ticket.body.legs if leg.expiration is not None and leg.strike is not None
+        ]
+        contracts = {
+            Contract(leg.expiration or "", leg.strike or 0.0, leg.right or "call")
+            for leg in options
+        }
+        legs = sorted(contracts, key=lambda c: (c.expiration, c.strike, c.right))
+        asked = Asked(
+            legs=tuple(legs),
+            leg_greeks=self._rules is not None,
+            smiles=tuple(sorted({c.expiration for c in legs})),
+            dated=shown.dated,
         )
-        if wanted == shown.windows:
+        if asked == shown.asked:
             return
-        shown.windows = wanted
-        windows = [Window(key, strike, strike) for key, strike in sorted(wanted)]
-        size = self._most_windows
-        chunks = [windows[i : i + size] for i in range(0, len(windows), size)] or [[]]
-        before = shown.following
-        # The new views first, so that the chain keeps what both want.
-        shown.following = []
-        for chunk in chunks:
+        shown.asked = asked
+        if shown.following:
+            following = shown.following[0]
             try:
-                view = self._chain.open(ticket.underlying, chunk)
-            except WindowRefused as e:  # not with windows of one strike
+                following.view.change(asked)
+            except (RuntimeError, WindowRefused) as e:  # not with the contracts of a ticket
                 LOG.warning("ticket: a chain view was refused: %s", e)
-                continue
-            following = _Following(view)
-            following.task = self._start(self._take(shown, following), f"ticket-chain:{ticket.id}")
-            shown.following.append(following)
-        for following in before:
-            self._unfollow(following)
+                return
+            wanted = {(c.expiration, c.strike) for c in legs}
+            following.rows = {k: row for k, row in following.rows.items() if k in wanted}
+            shown.changed.set()
+            return
+        try:
+            view = self._chain.open(ticket.underlying, asked)
+        except WindowRefused as e:  # not with the contracts of a ticket
+            LOG.warning("ticket: a chain view was refused: %s", e)
+            return
+        following = _Following(view)
+        following.task = self._start(self._take(shown, following), f"ticket-chain:{ticket.id}")
+        shown.following.append(following)
+
+    def _date(self, shown: _Shown, when: datetime | None) -> None:
+        """A question was about this date before the expiration: the expirations around it are
+        in use from now on, in place of those of the date before, until the question has not
+        come again for ``[ticket] dated_s``. The ticket stays shown that long."""
+        if when is None or not shown.following:
+            return
+        shown.dated = shown.following[0].view.around(when)
+        shown.dated_until = self._now() + timedelta(seconds=self._config.dated_s)
+        self._follow(shown)
+        if shown.lapse is None:
+            shown.users += 1
+            shown.lapse = self._start(self._lapse(shown), f"ticket-date:{shown.ticket.id}")
+
+    async def _lapse(self, shown: _Shown) -> None:
+        try:
+            while shown.dated_until is not None:
+                left = (shown.dated_until - self._now()).total_seconds()
+                if left <= 0:
+                    break
+                await self._sleep(left)
+            shown.dated, shown.dated_until, shown.lapse = (), None, None
+            if not shown.gone and self._shown.get(shown.ticket.id) is shown:
+                self._follow(shown)
+        finally:
+            if shown.lapse is asyncio.current_task():
+                shown.lapse = None
+            self._release(shown)
 
     async def _take(self, shown: _Shown, following: _Following) -> None:
         view = following.view
@@ -966,6 +1028,7 @@ class TicketService:
                 expected_move=info.expected_move,
                 smile=pricing.smile,
                 smile_at=pricing.smile_at,
+                smile_why=pricing.smile_why,
                 ex_dividends=ahead,
             )
         spot = math.nan if head is None else head.spot

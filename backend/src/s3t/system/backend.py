@@ -237,6 +237,7 @@ async def open_backend(
             calendar=calendar,
             curve=rates.curve,
             sleep=clocks.sleep,
+            clock=clocks.clock,
             # As long as the feed holds the pairs that the surface lets go (WP-1.4D).
             keep_s=config.subscriptions.hold_s if config.subscriptions.most_released else 0.0,
         )
@@ -263,7 +264,6 @@ async def open_backend(
             chain=chain,
             market=market,
             instruments=instruments,
-            most_windows=config.chain.most_windows,
             now=clocks.now,
             sleep=clocks.sleep,
             pool=fits or pool,

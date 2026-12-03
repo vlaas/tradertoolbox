@@ -214,6 +214,11 @@ class SubscriptionsConfig(_Section):
     """Released pairs held at most; beyond it the oldest go at once (decided 2026-12-02). An
     estimate: twice what one underlying asks under the rules of that day. They have no claim on
     the budget: the grant takes their room first. 0: nothing is held."""
+    rest_s: float = Field(default=1.0, ge=0, le=60)
+    """Seconds a pair has to stand in a demand before it counts, where its consumer marked it
+    as following a control that moves: the rows in view, a date (decided 2026-12-02; WP-1.4D,
+    part 2). A scroll or a date control then asks for none of what it passes. A marked pair
+    that the connection still holds is granted at once. 0: nothing rests."""
 
     @model_validator(mode="after")
     def _reserves_fit(self) -> "SubscriptionsConfig":
@@ -345,23 +350,26 @@ class NumericsConfig(_Section):
 
 
 class SurfaceConfig(_Section):
-    """The surface fit of the underlyings in view (PRC-06). Decided 2026-11-27 (owner, WP-1.1)."""
+    """The surface fit of the underlyings in view (PRC-06). Decided 2026-11-27 (owner, WP-1.1).
+
+    Which expirations are asked is no setting any more: a view says which rows it shows and which
+    expirations are in use (decided 2026-12-02, owner; WP-1.4D). ``max_dte``, which gave every
+    expiration within so many days its wings, went with it on 2026-12-03."""
 
     refresh_s: float = Field(default=30.0, ge=5, le=3600)
     """Seconds from one fit of an underlying to the next, while a view watches it. A fit is
     skipped when no quote of its set has changed."""
-    max_dte: int = Field(default=1100, ge=1, le=1100)
-    """Expirations up to this many days ahead get their wings subscribed. Later ones keep the
-    strikes around the money: a forward, and the fallback smile. The default is the bound, so
-    that every expiration gets its wings (decided 2026-12-01, owner, WP-1.4: until then 90; a
-    slice on its strikes around the money was 1 to 4 points of probability off). A lower value
-    saves about 48 quote pairs for each expiration beyond it."""
     core_strikes: int = Field(default=6, ge=3, le=50)
-    """Strikes each side of the money, calls and puts, of every expiration: for the forward."""
+    """Strikes each side of the money, calls and puts, of an expiration in use: for the
+    forward."""
     wing_strikes: int = Field(default=30, ge=5, le=200)
-    """At most this many out-of-the-money strikes each side of an expiration within `max_dte`."""
+    """At most this many out-of-the-money strikes each side of an expiration in use."""
     wing_deviations: float = Field(default=3.0, ge=1, le=8)
     """How far the wings reach, in at-the-money standard deviations to the expiration."""
+    most_helpers: int = Field(default=6, ge=0, le=20)
+    """At most this many neighbouring expirations are asked, with their wings, to give a smile
+    in use that has no own fit its shape (decided 2026-12-03, owner). 0: none, and such a smile
+    is not shown."""
     max_rmse_share: float = Field(default=0.025, gt=0, le=0.5)
     """A smile whose RMS distance to its fitted quotes is above this share of its
     at-the-money IV is marked as loose. Decided 2026-12-01 (owner, WP-1.4) from the fits of SPY
@@ -383,6 +391,21 @@ class ChainConfig(_Section):
     """Strikes of one window at most: a view never subscribes a whole chain (SUB-05)."""
     most_windows: int = Field(default=8, ge=1, le=32)
     """Windows of one view at most."""
+    most_listed: int = Field(default=40, ge=0, le=500)
+    """Rows of the expiration list that one view may name as in view (decided 2026-12-02: a
+    bound on the number of rows; the figure is a proposal of 2026-12-03). Each asks the quotes
+    of five strikes, 10 pairs."""
+    list_quotes: Literal["view", "open"] = "view"
+    """Which rows of the expiration list ask the quotes of their five strikes, for the forward,
+    the at-the-money IV and the expected move of the straddle blend (decided 2026-12-02, owner):
+    ``view``, the rows that the page has in view; ``open``, only the expirations that have a
+    window. A row that asks none shows the expected move from the broker's IV, named so. An
+    open expiration always asks them: the own IV of its rows needs the forward."""
+    broker_greeks: Literal["failed", "rows", "none"] = "failed"
+    """Which rows in view ask the broker's Greeks (decision 10 of 2026-12-02, taken 2026-12-03
+    after the comparison of WP-1.4G): ``failed``, a row whose own inversion fails; ``rows``,
+    every row in view, as until 2026-12-03; ``none``. A ticket's leg asks its own whatever
+    this says, while the replica of the platform is configured."""
 
 
 class TicketConfig(_Section):
@@ -399,6 +422,11 @@ class TicketConfig(_Section):
     on the event loop, and this bound keeps it below the 50 ms of PRF-05."""
     margin: Literal["tastytrade", "ibkr"] = "tastytrade"
     """The broker whose Reg-T rules the buying-power estimate follows (PRC-11)."""
+    dated_s: float = Field(default=15.0, ge=1, le=3600)
+    """Seconds for which the expirations around a date stay in use after the last question
+    about that date (PRB-15; decided 2026-12-03, owner; WP-1.4D): a question of the probability
+    below a price on a date before the expiration puts the two expirations around it in use,
+    about 190 pairs. A panel that shows the date asks again within this time."""
 
 
 class ReplicaConfig(_Section):

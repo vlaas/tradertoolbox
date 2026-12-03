@@ -1,53 +1,79 @@
 """The volatility surface of the underlyings that a view watches (PRC-05 to PRC-07 in use; PRF-05).
 
-A view takes a :class:`Watch` on an underlying and releases it. While an underlying is watched the
-service subscribes the quotes a fit needs, fits them in the process pool on a timer and on demand,
-and keeps the latest result. Without a watch it does nothing: no consumer of the feed, no taker of
-the market state, no task, and no task for the pool, which starts its processes with the first
-fit. Decided 2026-11-27 (owner, WP-1.1; requirements, section 3, "The surface package", part 2).
+A view takes a :class:`Watch` on an underlying, says which expirations it needs, and releases
+it. While an underlying is watched the service subscribes the quotes those expirations need,
+fits them in the process pool on a timer and on demand, and keeps the latest result. Without a
+watch it does nothing: no consumer of the feed, no taker of the market state, no task, and no
+task for the pool, which starts its processes with the first fit. Decided 2026-11-27 (owner,
+WP-1.1; requirements, section 3, "The surface package", part 2).
+
+**The demand follows the need** (decided 2026-12-02 and 2026-12-03, owner; WP-1.4D, part 2;
+requirements, section 3, "The subscription demand by need"). Until then every open expiration
+had its core and its wings, whoever watched. Now a watch states two sets of expirations
+(:meth:`Watch.ask`), and an expiration that is in neither asks nothing:
+
+- **rows**: the expirations whose row somebody looks at. Each asks ``ROW_STRIKES`` strikes
+  around the money, calls and puts: they give the parity forward, an at-the-money IV and the
+  quotes of the expected move. No smile is read from them.
+- **smiles**: the expirations in use, of which a number is read: a ticket's leg, a date
+  between two of them. Each asks ``core_strikes`` strikes each side of the money, calls and
+  puts, and the out-of-the-money strikes out to ``wing_deviations`` at-the-money standard
+  deviations, at most ``wing_strikes`` a side.
 
 **Which underlyings.** Stocks, ETFs and indexes. A futures product is not fitted yet; a watch on
 one has a problem and no surface.
 
-**Which expirations.** Every open one of a standard option root. An adjusted root (after a
-split, a special dividend, a merger) delivers something else than the underlying, so put-call
-parity on the underlying's price does not hold for it: it is left out, and the status counts what
-was left out.
+**Which expirations can be asked.** Every open one of a standard option root. An adjusted root
+(after a split, a special dividend, a merger) delivers something else than the underlying, so
+put-call parity on the underlying's price does not hold for it: it is left out, and the status
+counts what was left out.
 
 **The subscriptions.** One consumer of the feed, ``surface``, in the class of the views, for all
-watched underlyings. Of each option only the quote. Per underlying:
-
-- its own quote and trade, for the spot: the quote's mid of a stock or an ETF, else the last trade;
-  the last trade of an index, whose quote is too wide to be a price;
-- of every open expiration ``core_strikes`` strikes each side of the money, calls and puts: they
-  give the parity forward and an at-the-money IV;
-- of the expirations within ``max_dte`` days also the out-of-the-money strikes out to
-  ``wing_deviations`` at-the-money standard deviations, at most ``wing_strikes`` a side.
-
-The demand is stated in the order spots, cores, wings, each from the nearest expiration on, so a
-budget that is short cuts the farthest wings first (SUB-03). A slice that lost its wings is
-``sparse`` and takes the SSVI smile.
+watched underlyings. Of each option only the quote; of the underlying its quote and trade, for
+the spot: the quote's mid of a stock or an ETF, else the last trade; the last trade of an index,
+whose quote is too wide to be a price. The demand is stated in the order spots, cores of the
+smiles, rows, wings, each from the nearest expiration on, so a budget that is short cuts the
+farthest wings first (SUB-03). The pairs of an expiration that a watch marks as resting are
+marked so for the feed, until their first values are there (``s3t.subs.feed``).
 
 **The set is chosen in steps,** because each step needs what the one before brings: the spot
-first, then the cores around it, then the wings, whose reach needs the at-the-money IV of a first
-fit. The wings are thinned on a fixed lattice of the listed strikes (every n-th strike by its
-index), and an expiration is chosen anew only when the money has moved by ``RECENTRE`` strikes, or
-the money or the reach by the share ``KEEP`` of the reach. Otherwise every fit would change
-subscriptions.
+first, then the strikes around it, then the wings, whose reach needs the at-the-money IV of the
+expiration itself. An expiration whose row was shown has one, and gets its wings at once. The
+wings are thinned on a fixed lattice of the listed strikes (every n-th strike by its index), and
+an expiration is chosen anew only when the money has moved by ``RECENTRE`` strikes, or the money
+or the reach by the share ``KEEP`` of the reach. Otherwise every fit would change
+subscriptions. A row follows the strike nearest the money.
 
-**An underlying that was left** keeps its chosen set and its last fit for the feed's hold
-(``keep_s``; 2026-12-03, WP-1.4D), as data: no demand, no taker, no task. The feed holds its
-pairs for that time (SUB-04), and a return costs no subscription change only when all of them are
-asked for at once; chosen again in steps, the wings would be asked for seconds later, when the
-feed may have let them go. So a watch taken within the hold states the whole set at once, has the
-last fit from the start, with its own time of the data, and fits warm at its first look.
+**A number does not depend on what else is open.** Every expiration is fitted by itself
+(``s3t.pricing.surface.fit_slices``), and the reach of its wings comes from its own
+at-the-money IV, never from a neighbour's. So the smile of an expiration is the same whichever
+other expirations a window or another ticket has put in use.
+
+**A smile is served when it is whole** (:meth:`Watch.why`): the expiration is in use, its wings
+are chosen, and every pair of its set has a value, or the feed has sent all it was asked for and
+``FILL_LOOKS`` looks brought no new one. Until then there is no smile and a reason, not a smile
+without wings (2026-12-03: such a smile was off by 1.0 to 3.7 points of P(below) on real
+quotes, requirements, section 3, "WP-1.4, part 2", item 4). A smile whose pairs the budget
+cuts is not whole.
+
+**Helpers.** A smile in use that is whole and has no own fit (too few quotes that can be fitted,
+or no solution free of arbitrage) takes the SSVI shape of its nearest listed neighbours in
+time, which are then asked as smiles too: two at first, two more when fewer than two of them
+have an own fit, ``most_helpers`` at most. The shape is pooled over the helpers of that
+expiration alone. A number read from such a smile is marked ``unreliable`` by its reader.
+
+**What was left is kept for the feed's hold** (``keep_s``; 2026-12-03, WP-1.4D): the chosen
+strikes of an expiration that went out of use, and of an underlying that was left also its last
+fit, as data: no demand, no taker, no task. The feed holds the pairs for that time (SUB-04), and
+a return costs no subscription change only when all of them are asked for at once; chosen again
+in steps, the wings would be asked for later, when the feed may have let them go.
 
 **When it fits.** Every ``refresh_s`` seconds, and not when no quote of the set changed since the
-fit before. While the set fills (after a watch began or pairs were added) it looks every
-``FILL_S`` seconds instead. The set has filled when the feed has sent all it was asked for and
-``FILL_LOOKS`` looks in a row brought no new value. A fit on demand runs at once, whatever
-changed; before the first values are there it waits for them. The fits of one underlying run one
-after the other, each warm from the one before.
+fit before. While a set fills it looks every ``FILL_S`` seconds instead, and every ``SOON_S``
+while a smile in use is not whole, so that a number waits for its quotes and not for a timer;
+such a look fits only when a set has got its values. A fit on demand runs at once, whatever
+changed; before the first values are there it waits for them. The fits of one underlying run
+one after the other, each warm from the one before.
 
 **Which quotes a fit uses.** The stored values, live or not: the result carries the time of the
 data and the count of the values that the current session has not confirmed. An expiration is
@@ -66,7 +92,7 @@ import asyncio
 import logging
 import math
 import time
-from collections.abc import Callable, Coroutine, Mapping, Sequence
+from collections.abc import Callable, Collection, Coroutine, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from typing import Any
@@ -92,7 +118,7 @@ from s3t.market.settlement import settles_at
 from s3t.market.state import Changes, MarketState
 from s3t.pricing import Dividend, model_forward, parity, pv_dividends, tau_cal
 from s3t.pricing.rates import RateCurve
-from s3t.pricing.surface import Settings, SliceInput, Surface, Warm
+from s3t.pricing.surface import OK, Settings, SliceInput, Surface, Warm
 from s3t.refdata.calendar import ExchangeCalendar
 from s3t.refdata.dividends import Dividends
 from s3t.subs.feed import Demand, Feed, Priority
@@ -101,8 +127,17 @@ from s3t.system.pool import Pool
 CONSUMER = "surface"
 FILL_S = 2.0
 """Seconds between looks while the set of an underlying fills."""
+SOON_S = 0.25
+"""Seconds between looks while a smile in use is not whole."""
 FILL_LOOKS = 3
-"""Looks in a row without a new value after which the set counts as filled."""
+"""Looks in a row, ``FILL_S`` apart, without a new value after which a set counts as filled."""
+ROW_STRIKES = 5
+"""The strikes of an expiration whose row is shown: the one nearest the money and two each side,
+which is what the expected move reads (``s3t.pricing.moves``)."""
+HELPERS_STEP = 2
+"""So many neighbours are asked to help at a time."""
+HELPERS_FIT = 2
+"""No more are asked once so many of them have an own fit."""
 RETRY_S = 30.0
 """Seconds until the broker is asked again after it could not be."""
 RECENTRE = 2
@@ -164,6 +199,9 @@ class SurfaceFit:
     """Seconds on the event loop to take the quotes and make the inputs (PRF-05)."""
     select_s: float
     """Seconds on the event loop to choose the set again from the result."""
+    whole: frozenset[str] = frozenset()
+    """The keys of the expirations whose set was whole when the quotes were taken: only of
+    these may a smile be read (:meth:`Watch.why`)."""
 
 
 @dataclass(frozen=True)
@@ -177,7 +215,7 @@ class WatchedStatus:
     filling: bool
     """The set of pairs is still being chosen or its first values are still coming."""
     expirations: int
-    """Expirations in the set."""
+    """Expirations in the set: the rows and the smiles."""
     left_out: int
     """Open expirations that the broker lists and the set does not hold: of a root that is not
     standard (an adjusted contract), or without a settlement instant."""
@@ -203,6 +241,14 @@ class WatchedStatus:
     loop_ms_max: float
     """The longest step of this underlying on the event loop so far, in milliseconds
     (PRF-05)."""
+    rows: int = 0
+    """Of the expirations, those of which only the row is asked."""
+    smiles: int = 0
+    """Those in use: asked with their wings by a watch."""
+    helpers: int = 0
+    """Those asked with their wings only to give a smile without an own fit its shape."""
+    whole: int = 0
+    """Of the smiles and the helpers, those whose set has its values."""
 
 
 @dataclass(frozen=True)
@@ -210,7 +256,7 @@ class SurfaceStatus:
     refresh_s: float
     watched: tuple[WatchedStatus, ...]
     kept: tuple[str, ...] = ()
-    """Underlyings that nobody watches and whose set and last fit are kept for the hold."""
+    """Underlyings that nobody watches and whose last fit is kept for the hold."""
 
 
 def spot_of(market: MarketState, security: Security) -> tuple[float, str]:
@@ -236,7 +282,8 @@ class Choice:
     """The strikes of one expiration, as indexes into its listed strikes."""
 
     centre: int
-    """The index of the first strike at or above the money when the core was placed."""
+    """The index of the first strike at or above the money when the core was placed; of a row,
+    the index of the strike nearest the money."""
     core: tuple[int, int]
     """The core: the indexes from the first up to, not including, the second."""
     wing_money: float
@@ -249,6 +296,8 @@ class Choice:
     puts: tuple[int, ...]
     """The put wing, from the money outwards."""
     calls: tuple[int, ...]
+    row: bool = False
+    """Only the strikes of a row: no smile is read from them."""
 
     @property
     def pairs(self) -> int:
@@ -295,6 +344,15 @@ def choose(
     return Choice(centre, (lo, hi), wing_money, wing_reach, put_step, call_step, puts, calls)
 
 
+def choose_row(strikes: np.ndarray, money: float) -> Choice:
+    """The strikes of a row: the one nearest ``money`` and ``ROW_STRIKES // 2`` each side. It
+    follows the money strike by strike, as the expected move does that reads them."""
+    n, side = len(strikes), ROW_STRIKES // 2
+    centre = int(np.argmin(np.abs(strikes - money)))
+    lo, hi = max(0, centre - side), min(n, centre + side + 1)
+    return Choice(centre, (lo, hi), 0.0, 0.0, 1, 1, (), (), row=True)
+
+
 # ---------------------------------------------------------------------- the state of an underlying
 
 
@@ -323,14 +381,40 @@ class _Rows:
     """Stream symbols; empty where that side is not asked for or not listed."""
     puts: tuple[str, ...]
     core: tuple[Sub, ...]
+    """The cores of the smiles."""
+    rows: tuple[Sub, ...]
+    """The strikes of the expirations of which only the row is asked."""
     wings: tuple[Sub, ...]
     symbols: frozenset[str]
+    by_key: Mapping[str, tuple[Sub, ...]]
+    """The pairs of each expiration."""
+
+
+@dataclass(frozen=True)
+class _Ask:
+    """What one watch needs of its underlying."""
+
+    rows: frozenset[str] = frozenset()
+    smiles: frozenset[str] = frozenset()
+    resting: frozenset[str] = frozenset()
+
+
+_NOTHING = _Ask()
 
 
 class _Underlying:
     def __init__(self, symbol: str) -> None:
         self.symbol = symbol
         self.watchers = 0
+        self.asks: dict[int, _Ask] = {}
+        """What each watch needs, by the watch's number."""
+        self.want_rows: frozenset[str] = frozenset()
+        self.want_smiles: frozenset[str] = frozenset()
+        self.rest: frozenset[str] = frozenset()
+        """The expirations whose pairs follow a control that moves, for every watch that asks
+        for them."""
+        self.families: dict[str, tuple[str, ...]] = {}
+        """The helpers of each smile in use that has no own fit."""
         self.task: asyncio.Task[None] | None = None
         self.closed = False
         self.security: Security | None = None
@@ -341,6 +425,8 @@ class _Underlying:
         self.exps: tuple[_Exp, ...] = ()
         self.left_out = 0
         self.choices: dict[str, Choice] = {}
+        self.kept: dict[str, tuple[Choice, datetime]] = {}
+        """The choice of an expiration that went out of the set, with the time it went."""
         self.rows: _Rows | None = None
         self.reread = False
         """The documents were read again: the rows are of the ones before."""
@@ -361,10 +447,33 @@ class _Underlying:
         self.latest: SurfaceFit | None = None
         self.warm: Warm | None = None
         self.filling = True
-        self.present = 0
-        """Values of the set in the market state at the last look."""
+        self.present: dict[str, int] = {}
+        """Per expiration the values of its set in the market state at the last look."""
         self.quiet = 0
-        """Looks in a row that brought no new value."""
+        """Looks in a row, ``FILL_S`` apart, that brought no new value."""
+        self.looked: float | None = None
+        """When the last of those looks was, on the service's clock."""
+        self.settled: set[str] = set()
+        """The expirations whose set has its values."""
+        self.rested: set[str] = set()
+        """The expirations whose set has had its values once since they were asked: their pairs
+        are not marked as resting any more, so that the strikes a row or a core gets when the
+        money moves are asked at once."""
+        self.fit_whole: frozenset[str] = frozenset()
+        """The expirations that were whole at the last fit that was begun."""
+        self.short: dict[str, tuple[int, int]] = {}
+        """Per expiration whose pairs the feed does not grant: how many it grants, of how
+        many."""
+        self.due = False
+        """A set has got its values since the last fit: fit at the next look."""
+        self.fitted_at: float | None = None
+        """When the last fit began, or was skipped because no quote had changed, on the
+        service's clock."""
+        self.once: set[str] = set()
+        """The expirations that were whole at a fit since they were asked with their wings.
+        Such a one stays whole when the money moves and it gets other strikes: its smile is
+        read on, from the strikes it has, and does not go away for the seconds its new quotes
+        take."""
         self.fits = self.skipped = self.failures = 0
         self.problem: str | None = None
         self.final = False
@@ -379,12 +488,29 @@ class _Underlying:
         """Note how long a step on the event loop took."""
         self.loop_s = max(self.loop_s, time.perf_counter() - started)
 
+    def helping(self) -> frozenset[str]:
+        """The expirations asked only to help another."""
+        found = {h for helpers in self.families.values() for h in helpers}
+        return frozenset(found - self.want_smiles)
+
+    def whole(self, key: str) -> bool:
+        """Whether a smile may be fitted of this expiration and read: it is asked with its
+        wings, they are chosen, its values are there, and the budget cuts none of its pairs."""
+        choice = self.choices.get(key)
+        return (
+            choice is not None
+            and not choice.row
+            and choice.wing_reach > 0
+            and (key in self.settled or key in self.once)
+            and key not in self.short
+        )
+
 
 class Watch:
     """A view's hold on the surface of one underlying. Release it when the view closes."""
 
-    def __init__(self, service: "SurfaceService", state: _Underlying) -> None:
-        self._service, self._state = service, state
+    def __init__(self, service: "SurfaceService", state: _Underlying, number: int) -> None:
+        self._service, self._state, self._number = service, state, number
         self._released = False
 
     @property
@@ -400,6 +526,29 @@ class Watch:
     def problem(self) -> str | None:
         """Why there is no surface, or why the last fit failed; None when all is well."""
         return self._state.problem
+
+    def ask(
+        self,
+        *,
+        rows: Collection[str] = (),
+        smiles: Collection[str] = (),
+        resting: Collection[str] = (),
+    ) -> None:
+        """State what this watch needs, by the keys of the expirations: those whose row is
+        shown, and those in use, of which a smile is read. It replaces what was stated before.
+        ``resting`` names those of both that follow a control that moves: their pairs rest
+        before they count (``s3t.subs.feed``), unless another watch asks for them plainly. A
+        key that the underlying does not list, or of a root that is left out, asks nothing."""
+        if self._released:
+            return
+        ask = _Ask(frozenset(rows), frozenset(smiles), frozenset(resting))
+        self._service._asked(self._state, self._number, ask)
+
+    def why(self, key: str) -> str | None:
+        """Why no smile of this expiration may be read from the latest fit; None when one may.
+        A smile is read only of an expiration that is in use and whose set was whole when the
+        fit took its quotes."""
+        return self._service._why(self._state, key)
 
     async def next(self, after: int | None = None) -> SurfaceFit:
         """The first fit with a number above ``after``; without it, the first one from now on.
@@ -436,7 +585,7 @@ class Watch:
     def release(self) -> None:
         if not self._released:
             self._released = True
-            self._service._release(self._state)
+            self._service._release(self._state, self._number)
 
 
 class SurfaceService:
@@ -452,14 +601,15 @@ class SurfaceService:
         calendar: ExchangeCalendar,
         curve: Callable[[datetime], RateCurve],
         sleep: Sleep = asyncio.sleep,
+        clock: Callable[[], float] = time.monotonic,
         keep_s: float = 0.0,
     ) -> None:
         self._config, self._pool, self._feed, self._market = config, pool, feed, market
         self._instruments, self._dividends, self._calendar = instruments, dividends, calendar
-        self._curve, self._sleep = curve, sleep
+        self._curve, self._sleep, self._clock = curve, sleep, clock
         self._keep = timedelta(seconds=keep_s)
-        """How long the set and the last fit of an underlying are kept after its last watch:
-        the feed's hold, on the time of the data."""
+        """How long the chosen strikes of an expiration that went out of use, and the last fit
+        of an underlying that was left, are kept: the feed's hold, on the time of the data."""
         self._kept: dict[str, tuple[_Underlying, datetime]] = {}
         # What of the configuration the fit itself reads: the bound on a smile's distance to
         # its quotes. Until 2026-11-28 nothing of [surface] reached the fit.
@@ -469,6 +619,7 @@ class SurfaceService:
         self._demand: Demand | None = None
         self._changes: Changes | None = None
         self._tasks: set[asyncio.Task[None]] = set()
+        self._watches = 0
         self._closed = False
 
     def __repr__(self) -> str:
@@ -477,8 +628,8 @@ class SurfaceService:
     # ------------------------------------------------------------------ for the views
 
     def watch(self, underlying: str) -> Watch:
-        """Take a watch on an underlying. Returns at once; the first fit comes when its quotes
-        are there."""
+        """Take a watch on an underlying. Returns at once. It asks the price of the underlying
+        and nothing else until the watch says what it needs (:meth:`Watch.ask`)."""
         if self._closed:
             raise RuntimeError("the surface service is closed")
         u = self._watched.get(underlying)
@@ -490,7 +641,8 @@ class SurfaceService:
                 self._start(self._take(self._changes), "surface-changes")
             u.task = self._start(self._run(u), f"surface:{underlying}")
         u.watchers += 1
-        return Watch(self, u)
+        self._watches += 1
+        return Watch(self, u, self._watches)
 
     def status(self) -> SurfaceStatus:
         self._forget()
@@ -516,14 +668,43 @@ class SurfaceService:
         task.add_done_callback(self._tasks.discard)
         return task
 
-    def _release(self, u: _Underlying) -> None:
+    def _release(self, u: _Underlying, number: int) -> None:
         u.watchers -= 1
         if u.watchers <= 0:
+            u.asks.pop(number, None)
             self._drop(u)
+        else:
+            self._asked(u, number, None)
+
+    def _asked(self, u: _Underlying, number: int, ask: _Ask | None) -> None:
+        """A watch said what it needs, or went: the union of the watches, and the set follows
+        at once, so that pairs the feed still holds are asked for before it lets them go."""
+        before = u.asks.get(number, _NOTHING)
+        if ask is None:
+            u.asks.pop(number, None)
+        else:
+            u.asks[number] = ask
+        if (ask or _NOTHING) == before:
+            return
+        asks = u.asks.values()
+        u.want_rows = frozenset(k for a in asks for k in a.rows)
+        u.want_smiles = frozenset(k for a in asks for k in a.smiles)
+        # A key rests when every watch that asks for it says so.
+        plain = {k for a in asks for k in (a.rows | a.smiles) - a.resting}
+        u.rest = frozenset((u.want_rows | u.want_smiles) - plain)
+        u.families = {k: h for k, h in u.families.items() if k in u.want_smiles}
+        if u.closed or u.security is None or not u.exps:
+            return  # the documents are not read yet: the set is chosen when they are
+        started = time.perf_counter()
+        surface = None if u.latest is None else u.latest.surface
+        if self._select(u, self._now(), surface):
+            self._news(u)
+        u.wake.set()
+        u.step(started)
 
     def _drop(self, u: _Underlying) -> None:
-        """Nobody watches it any more: its demand and its task go at once. Its set and its last
-        fit are kept for the hold, when it has them."""
+        """Nobody watches it any more: its demand and its task go at once. Its chosen strikes
+        and its last fit are kept for the hold, when it has them."""
         if self._watched.get(u.symbol) is u:
             del self._watched[u.symbol]
         u.closed = True
@@ -532,7 +713,7 @@ class SurfaceService:
             u.task = None
         u.tell()
         self._forget()
-        kept = u.latest is not None and u.rows is not None and not u.final
+        kept = u.latest is not None and not u.final
         if kept and self._keep > _NO_TIME and not self._closed:
             self._kept[u.symbol] = (u, self._now())
         if self._watched:
@@ -553,16 +734,24 @@ class SurfaceService:
             del self._kept[symbol]
 
     def _back(self, underlying: str) -> _Underlying | None:
-        """An underlying that was left within the hold, as it was: its set, which is stated
-        whole with its documents, and its last fit. It looks and fits as one that is new."""
+        """An underlying that was left within the hold, as it was: its documents, the strikes
+        that were chosen, which a watch that asks for the same expirations gets whole and at
+        once, and its last fit. It looks and fits as one that is new."""
         self._forget()
         kept = self._kept.pop(underlying, None)
         if kept is None:
             return None
-        u = kept[0]
+        u, at = kept
         u.closed, u.watchers = False, 0
+        u.asks = {}
+        u.want_rows = u.want_smiles = u.rest = frozenset()
+        u.families = {}
+        u.kept.update({key: (choice, at) for key, choice in u.choices.items()})
+        u.choices, u.rows = {}, None
         u.wanted = u.ended = u.runs
-        u.filling, u.quiet, u.present = True, 0, 0
+        u.filling, u.quiet, u.looked, u.present = True, 0, None, {}
+        u.settled, u.short, u.due = set(), {}, False
+        u.rested, u.fit_whole, u.once = set(), frozenset(), set()
         u.changed = True  # what moved while nobody watched is not known
         u.wake = asyncio.Event()
         return u
@@ -578,7 +767,10 @@ class SurfaceService:
         slices: dict[str, int] = {}
         for s in fit.surface.slices if fit is not None else ():
             slices[s.status] = slices.get(s.status, 0) + 1
-        pairs = len(u.spot_subs) + (0 if rows is None else len(rows.core) + len(rows.wings))
+        pairs = len(u.spot_subs)
+        if rows is not None:
+            pairs += len(rows.core) + len(rows.rows) + len(rows.wings)
+        choices, helping = u.choices, u.helping()
         return WatchedStatus(
             underlying=u.symbol,
             watchers=u.watchers,
@@ -598,7 +790,48 @@ class SurfaceService:
             loose=0 if fit is None else sum(s.loose for s in fit.surface.slices),
             at_limit=0 if fit is None else sum(s.at_limit for s in fit.surface.slices),
             loop_ms_max=round(u.loop_s * 1000, 2),
+            rows=sum(c.row for c in choices.values()),
+            smiles=sum(not c.row and k not in helping for k, c in choices.items()),
+            helpers=sum(k in helping for k in choices),
+            whole=sum(u.whole(k) for k in choices),
         )
+
+    def _why(self, u: _Underlying, key: str) -> str | None:
+        if key not in u.want_smiles and key not in u.helping():
+            return f"{key} is not in use: the quotes of its smile are not asked"
+        choice = u.choices.get(key)
+        if choice is None or choice.row:
+            if not any(x.key == key for x in u.exps):
+                return f"no smile of {key}: it is not an open expiration of a standard root"
+            return f"the quotes of the smile of {key} are still coming: its strikes are not chosen"
+        asked = choice.pairs
+        if key in u.short:
+            granted, of = u.short[key]
+            return (
+                f"no smile of {key}: the subscription budget cuts its quotes "
+                f"({granted} of {of} are granted)"
+            )
+        if not choice.wing_reach > 0:
+            return (
+                f"the quotes of the smile of {key} are still coming: its wings wait for its "
+                "at-the-money IV"
+            )
+        if key not in u.settled and key not in u.once:
+            have = u.present.get(key, 0)
+            return f"the quotes of the smile of {key} are still coming ({have} of {asked})"
+        fit = u.latest
+        if fit is None or key not in fit.whole:
+            return f"the smile of {key} is being fitted: its quotes have come"
+        s = fit.surface.slice(key)
+        if s is None or s.model is None:
+            helpers = u.families.get(key, ())
+            if not helpers:
+                return f"no smile of {key}: too few of its quotes can be fitted"
+            return (
+                f"no smile of {key}: too few of its quotes can be fitted, and its "
+                f"{len(helpers)} neighbours have given no shape yet"
+            )
+        return None
 
     # ------------------------------------------------------------------ what changed
 
@@ -620,7 +853,7 @@ class SurfaceService:
                 return
             await self._sleep(RETRY_S)
         while True:
-            await self._wait(u, FILL_S if u.filling else self._config.refresh_s)
+            await self._wait(u, self._pause(u))
             try:
                 await self._look(u)
             except Exception as e:
@@ -631,9 +864,26 @@ class SurfaceService:
             if u.final:
                 return
 
+    def _pause(self, u: _Underlying) -> float:
+        """How long until the next look: short while something that is asked waits for its
+        strikes or its values, so that a row or a number waits for its quotes and not for a
+        timer."""
+        if not u.filling:
+            return self._config.refresh_s
+        if u.due or (u.rows is None and (u.want_rows or u.want_smiles)):
+            return SOON_S
+        waiting = any(
+            k not in u.short and (k not in u.settled or not (c.row or c.wing_reach > 0))
+            for k, c in u.choices.items()
+        )
+        return SOON_S if waiting else FILL_S
+
     async def _wait(self, u: _Underlying, seconds: float) -> None:
-        """Until the time is over, or a fit on demand is asked for and can be made."""
-        u.wake.clear()
+        """Until the time is over, or the loop is woken: a fit on demand is asked for, or a
+        watch has changed what it needs."""
+        if u.wake.is_set():
+            u.wake.clear()
+            return
         if u.wanted > u.runs and self._can_fit(u):
             return
         timer = asyncio.ensure_future(self._sleep(seconds))
@@ -644,12 +894,13 @@ class SurfaceService:
             for task in (timer, woken):
                 task.cancel()
             await asyncio.gather(timer, woken, return_exceptions=True)
+        u.wake.clear()
 
     @staticmethod
     def _can_fit(u: _Underlying) -> bool:
         """Whether a fit has something to work on: the set is chosen and a value of it is
         there, or none came while it filled."""
-        return u.rows is not None and (u.present > 0 or not u.filling)
+        return u.rows is not None and (any(u.present.values()) or not u.filling)
 
     def _failed(self, u: _Underlying, problem: str, *, unexpected: bool = False) -> None:
         u.failures += 1
@@ -705,7 +956,8 @@ class SurfaceService:
         exps.sort(key=lambda x: x.settles)
         u.security, u.day, u.exps, u.left_out = security, today, tuple(exps), left_out
         u.chain = chain
-        u.choices = {x.key: u.choices[x.key] for x in exps if x.key in u.choices}
+        listed = {x.key for x in exps}
+        u.choices = {key: choice for key, choice in u.choices.items() if key in listed}
         u.reread = u.rows is not None
         stream = security.stream_symbol
         u.spot_subs = (Sub(stream, _QUOTE), Sub(stream, _TRADE))
@@ -716,7 +968,9 @@ class SurfaceService:
             return False
         u.problem = None
         started = time.perf_counter()
-        self._state_demand()
+        surface = None if u.latest is None else u.latest.surface
+        if not self._select(u, at, surface):
+            self._state_demand()  # the price of the underlying, at the least
         u.step(started)
         return True
 
@@ -736,47 +990,105 @@ class SurfaceService:
         changed or a fit is asked for."""
         if self._now().astimezone(_NY).date() != u.day or await self._relisted(u):
             # The documents of the day before stay when it fails for now.
-            if await self._read(u):
-                surface = None if u.latest is None else u.latest.surface
-                self._select(u, self._now(), surface)
-            elif u.final:
+            if not await self._read(u) and u.final:
                 u.tell()
                 return
         at = self._now()
+        surface = None if u.latest is None else u.latest.surface
+        if self._select(u, at, surface):
+            self._news(u)
         if u.rows is None:
-            self._select(u, at, None)
-            self._filled(u, added=u.rows is not None)
             return
         if u.filling:
-            self._filled(u, added=False)
+            self._filled(u)
         if not self._can_fit(u):
             return
-        if u.wanted <= u.runs and not u.changed:
+        if any(k not in u.fit_whole and u.whole(k) for k in u.choices):
+            u.due = True  # a smile has become whole since the last fit: it is fitted at once
+        now = self._clock()
+        since = math.inf if u.fitted_at is None else now - u.fitted_at
+        if u.wanted > u.runs or u.due:
+            pass  # asked for, or a set has got its values: at once
+        elif since < (FILL_S if u.filling else self._config.refresh_s) - SOON_S / 2:
+            return  # a short look between two turns
+        elif not u.changed:
             u.skipped += 1
+            u.fitted_at = now
             return
         await self._fit(u, at)
 
-    def _filled(self, u: _Underlying, *, added: bool) -> None:
-        """Whether the set still fills: pairs were added, the feed has not sent all it was asked
-        for, or a value came that was not there. The feed sends in the order of the demand and
-        at its own pace, so the pairs of one underlying can wait for those of another."""
+    def _news(self, u: _Underlying) -> None:
+        """Pairs were added: the set fills again."""
+        u.filling, u.quiet, u.looked = True, 0, None
+
+    def _filled(self, u: _Underlying) -> None:
+        """Which expirations have their values, and whether the set still fills: the feed has
+        not sent all it was asked for, or a value came that was not there. The feed sends in
+        the order of the demand and at its own pace, so the pairs of one underlying can wait
+        for those of another.
+
+        An expiration has its values when every pair of its set has one, and also when the feed
+        has nothing left to send and ``FILL_LOOKS`` looks, ``FILL_S`` apart, brought nothing
+        new: a contract without a market sends nothing."""
         rows = u.rows
-        present = 0
-        if rows is not None:
-            received = self._market.received(_QUOTE, rows.calls + rows.puts)
-            present = sum(r is not None for r in received)
+        if rows is None:
+            return
+        received = self._market.received(_QUOTE, rows.calls + rows.puts)
+        n = len(rows.calls)
+        present: dict[str, int] = {}
+        for x, a, b in rows.spans:
+            present[x.key] = sum(r is not None for r in received[a:b]) + sum(
+                r is not None for r in received[n + a : n + b]
+            )
         feed = self._feed.status()
-        sending = feed.pending > 0 or feed.stream.phase != "connected"
-        u.quiet = 0 if added or sending or present > u.present else u.quiet + 1
+        sending = (
+            feed.pending > 0
+            or feed.resting > 0
+            or feed.changing
+            or feed.stream.phase != "connected"
+        )
+        more = any(present[k] > u.present.get(k, 0) for k in present)
+        now = self._clock()
+        if sending or more:
+            u.quiet, u.looked = 0, now
+        elif u.looked is None or now - u.looked >= FILL_S - SOON_S / 2:
+            u.quiet, u.looked = u.quiet + 1, now
         u.present = present
-        u.filling = u.quiet < FILL_LOOKS
+        asked = {key: len(subs) for key, subs in rows.by_key.items()}
+        done = u.quiet >= FILL_LOOKS
+        short: dict[str, tuple[int, int]] = {}
+        use = next((c for c in feed.consumers if c.name == CONSUMER), None)
+        if not feed.changing and use is not None and use.granted < use.wanted:
+            # The feed says that the budget cuts this consumer: which expirations it hits.
+            granted = frozenset(self._feed.granted())
+            for key, subs in rows.by_key.items():
+                have = sum(sub in granted for sub in subs)
+                if have < len(subs):
+                    short[key] = (have, len(subs))
+        settled = {k for k in present if k not in short and (present[k] >= asked[k] or done)}
+        # A set that has got its values is fitted at once: a core or a row, whose fit gives
+        # the forward and the at-the-money IV that the wings wait for. A smile that became
+        # whole is seen by the look.
+        if any(present[k] >= asked[k] for k in settled - u.settled):
+            u.due = True
+        u.settled, u.short = settled, short
+        u.rested |= settled
+        u.filling = sending or bool(short) or any(k not in settled for k in present)
 
     async def _fit(self, u: _Underlying, at: datetime) -> None:
         started = time.perf_counter()
-        u.changed = False
+        u.changed, u.due = False, False
+        u.fitted_at = self._clock()
         u.runs += 1
         number = u.runs
         inputs, expiries, spot, values, not_live = self._gather(u, at)
+        whole = u.fit_whole = frozenset(k for k in u.choices if u.whole(k))
+        u.once |= whole
+        families = {
+            key: tuple(h for h in helpers if h in whole)
+            for key, helpers in u.families.items()
+            if key in whole
+        }
         gather_s = time.perf_counter() - started
         u.step(started)
         if not inputs:
@@ -785,13 +1097,16 @@ class SurfaceService:
             return
         handed = time.perf_counter()
         try:
-            fitted = await self._pool.run(surface_task.fit, inputs, u.warm, self._settings)
+            fitted = await self._pool.run(
+                surface_task.fit, inputs, u.warm, self._settings, families
+            )
         except Exception as e:
             u.ended, u.failed_run = number, number
             self._failed(u, f"the fit failed ({type(e).__name__})", unexpected=True)
             return
         took = time.perf_counter() - handed
         started = time.perf_counter()
+        self._help(u, fitted.surface, whole)
         added = self._select(u, self._now(), fitted.surface)
         u.latest = SurfaceFit(
             underlying=u.symbol,
@@ -799,6 +1114,7 @@ class SurfaceService:
             at=at,
             surface=fitted.surface,
             expirations=expiries,
+            whole=whole,
             spot=spot,
             values=values,
             not_live=not_live,
@@ -813,9 +1129,39 @@ class SurfaceService:
         u.ended = number
         u.problem = None
         if added:
-            self._filled(u, added=True)
+            self._news(u)
+        elif any(k not in whole and u.whole(k) for k in u.choices):
+            # Its wings were chosen and brought no strike: it is whole, and fitted as such.
+            self._news(u)
+            u.due = True
         u.step(started)
         u.tell()
+
+    def _help(self, u: _Underlying, surface: Surface, whole: frozenset[str]) -> None:
+        """The helpers of the smiles in use that are whole and have no own fit: the nearest
+        listed neighbours in time, ``HELPERS_STEP`` more whenever those asked so far are whole
+        and fewer than ``HELPERS_FIT`` of them have an own fit, ``most_helpers`` at most. They
+        stay while the expiration is in use: a fit that fails now and then would otherwise ask
+        and release them in turns."""
+        slices = {s.key: s for s in surface.slices}
+        listed = {x.key: x for x in u.exps}
+        most = self._config.most_helpers
+        for key in u.want_smiles:
+            x, own = listed.get(key), slices.get(key)
+            if x is None or key not in whole or own is None or own.status == OK:
+                continue
+            helpers = u.families.get(key, ())
+            fitted = sum(h in whole and h in slices and slices[h].status == OK for h in helpers)
+            if fitted >= HELPERS_FIT or len(helpers) >= most:
+                continue
+            if any(h in listed and h not in whole for h in helpers):
+                continue  # those asked so far are still coming
+            centre = x.settles
+            near = sorted(
+                (y for y in u.exps if y.key != key),
+                key=lambda y: (abs((y.settles - centre).total_seconds()), y.settles),
+            )
+            u.families[key] = tuple(y.key for y in near[: min(len(helpers) + HELPERS_STEP, most)])
 
     # ------------------------------------------------------------------ the inputs of a fit
 
@@ -886,68 +1232,102 @@ class SurfaceService:
     # ------------------------------------------------------------------ the set of pairs
 
     def _select(self, u: _Underlying, at: datetime, surface: Surface | None) -> bool:
-        """Choose the strikes of every open expiration from what is known now, and state the
-        demand when the set changed. Whether pairs were added."""
+        """Choose the strikes of the expirations that are asked from what is known now, and
+        state the demand when the set changed. Whether pairs were added."""
         started = time.perf_counter()
         config = self._config
         spot = self._spot(u)
         curve = self._curve(at)
         today = at.astimezone(_NY).date()
         slices = {} if surface is None else {s.key: s for s in surface.slices}
-        known = sorted(
-            (s.tau, s.atm_iv) for s in slices.values() if s.atm_iv > 0 and math.isfinite(s.atm_iv)
-        )
+        smiles = u.want_smiles | u.helping()
+        for key in [k for k, (_, since) in u.kept.items() if at - since >= self._keep]:
+            del u.kept[key]
         choices: dict[str, Choice] = {}
         for x in u.exps:
-            if x.settles <= at:
+            key = x.key
+            smile = key in smiles
+            if x.settles <= at or not (smile or key in u.want_rows):
                 continue
-            before = u.choices.get(x.key)
+            before = u.choices.get(key)
+            if before is None and key in u.kept:
+                before = u.kept[key][0]
             tau, _, _, model = self._carry(x, spot, at, today, curve)
-            fitted = slices.get(x.key)
+            fitted = slices.get(key)
             money = fitted.forward if fitted is not None else math.nan
             if not (math.isfinite(money) and money > 0):
                 money = model
             if not (math.isfinite(money) and money > 0):
-                if before is not None:
-                    choices[x.key] = before
+                if before is not None and before.row != smile:
+                    choices[key] = before
                 continue
+            if not smile:
+                choices[key] = choose_row(x.strikes, money)
+                continue
+            # The reach of the wings from the expiration's own at-the-money IV, and from no
+            # other's: a neighbour's would make the strikes, and so the smile, depend on which
+            # other expirations happen to be asked (2026-12-03, WP-1.4D).
+            vol = fitted.atm_iv if fitted is not None else math.nan
             reach = None
-            if (x.expiration.expiration_date - today).days <= config.max_dte and known:
-                vol = fitted.atm_iv if fitted is not None else math.nan
-                if not (math.isfinite(vol) and vol > 0):
-                    vol = min(known, key=lambda k: abs(k[0] - tau))[1]
+            if math.isfinite(vol) and vol > 0:
                 reach = config.wing_deviations * vol * math.sqrt(tau)
-            choices[x.key] = choose(
+            choices[key] = choose(
                 x.strikes,
                 money,
                 reach,
                 core=config.core_strikes,
                 wing=config.wing_strikes,
-                before=before,
+                before=None if before is None or before.row else before,
             )
         if choices == u.choices and u.rows is not None and not u.reread:
             u.step(started)
             return False
+        for key, choice in u.choices.items():
+            if key not in choices:
+                u.kept[key] = (choice, at)
+        for key in choices:
+            u.kept.pop(key, None)
         u.choices, u.reread = choices, False
         rows = _rows([x for x in u.exps if x.key in choices], choices) if choices else None
         old = u.rows.symbols if u.rows is not None else frozenset()
         new = rows.symbols if rows is not None else frozenset()
         assert u.security is not None
         u.rows, u.symbols = rows, new | {u.security.stream_symbol}
-        if new != old:
-            self._state_demand()
+        u.settled &= set(choices)
+        u.rested &= set(choices)
+        u.once = {k for k in u.once if k in choices and not choices[k].row}
+        u.present = {k: v for k, v in u.present.items() if k in choices}
+        u.short = {k: v for k, v in u.short.items() if k in choices}
+        if rows is not None:
+            # An expiration that got strikes waits for their values again.
+            for key, subs in rows.by_key.items():
+                if key in u.settled and any(sub.symbol not in old for sub in subs):
+                    u.settled.discard(key)
+        self._state_demand()
         u.step(started)
         return bool(new - old)
 
     def _state_demand(self) -> None:
-        """The demand of all watched underlyings: spots, then cores, then wings."""
+        """The demand of all watched underlyings: spots, then the cores of the smiles, then
+        the rows, then the wings. The pairs of an expiration that follows a control that moves
+        are marked as resting until its values have come once: the strikes it gets later, when
+        the money has moved, are asked at once."""
         if self._demand is None:
             return
         watched = list(self._watched.values())
         subs = [sub for u in watched for sub in u.spot_subs]
         subs += [sub for u in watched if u.rows is not None for sub in u.rows.core]
+        subs += [sub for u in watched if u.rows is not None for sub in u.rows.rows]
         subs += [sub for u in watched if u.rows is not None for sub in u.rows.wings]
-        self._demand.set(subs)
+        resting = [
+            sub
+            for u in watched
+            if u.rows is not None
+            for key in u.rest
+            if key not in u.rested
+            for sub in u.rows.by_key.get(key, ())
+        ]
+        self._demand.set(subs, resting)
 
 
 def _rows(exps: Sequence[_Exp], choices: Mapping[str, Choice]) -> _Rows:
@@ -956,7 +1336,9 @@ def _rows(exps: Sequence[_Exp], choices: Mapping[str, Choice]) -> _Rows:
     calls: list[str] = []
     puts: list[str] = []
     core: list[Sub] = []
+    rows: list[Sub] = []
     wings: list[Sub] = []
+    by_key: dict[str, tuple[Sub, ...]] = {}
     for x in exps:
         choice, e = choices[x.key], x.expiration
         lo, hi = choice.core
@@ -975,8 +1357,9 @@ def _rows(exps: Sequence[_Exp], choices: Mapping[str, Choice]) -> _Rows:
             puts.append("")
         spans.append((x, first, len(strike)))
         # From the money outwards, so that a cut takes the far strikes.
-        middle = sorted(range(lo, hi), key=lambda i: abs(i - choice.centre + 0.5))
-        core += [Sub(s, _QUOTE) for s in e.streams(tuple(middle))]
+        nearest = choice.centre if choice.row else choice.centre - 0.5
+        middle = sorted(range(lo, hi), key=lambda i: abs(i - nearest))
+        inner = [Sub(s, _QUOTE) for s in e.streams(tuple(middle))]
         outwards = [
             stream
             for pair in zip_longest_pairs(
@@ -985,7 +1368,10 @@ def _rows(exps: Sequence[_Exp], choices: Mapping[str, Choice]) -> _Rows:
             for stream in pair
             if stream
         ]
-        wings += [Sub(s, _QUOTE) for s in outwards]
+        outer = [Sub(s, _QUOTE) for s in outwards]
+        (rows if choice.row else core).extend(inner)
+        wings += outer
+        by_key[x.key] = (*inner, *outer)
     symbols = frozenset(s for s in calls if s) | frozenset(s for s in puts if s)
     return _Rows(
         tuple(spans),
@@ -993,8 +1379,10 @@ def _rows(exps: Sequence[_Exp], choices: Mapping[str, Choice]) -> _Rows:
         tuple(calls),
         tuple(puts),
         tuple(core),
+        tuple(rows),
         tuple(wings),
         symbols,
+        by_key,
     )
 
 

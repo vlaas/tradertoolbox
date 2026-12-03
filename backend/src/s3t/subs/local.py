@@ -45,6 +45,13 @@ on 2026-11-23 (requirements, section 3):
   grant, so that leaving one underlying does not put its removals in front of the next one's
   quotes. As many of them as the additions need of room go first. Every other removal goes
   first, as before.
+- **A marked pair rests before it counts** (decided 2026-12-02 and 2026-12-03, WP-1.4D, part 2).
+  A consumer marks the pairs that follow a control that moves. Such a pair enters the grant
+  when it has stood in that consumer's demand for ``rest_s`` seconds without a break, or at
+  once when it costs no change: the connection holds it for certain (a released pair among
+  them) or it is granted already. Until then it is not part of the demand that the budget
+  sees, so nobody is cut for it and nothing is told. The worker computes the grant again when
+  the first of them is due.
 - **It says where it is** (BRK-06): :class:`FillState` ``resubscribing`` when a session
   opens and something is granted, ``resubscribed`` when all of it was sent.
 - **It reports its use** (SUB-07): :meth:`LocalFeed.status`.
@@ -103,6 +110,8 @@ RETRY_AFTER_FAILURE_S = 5.0
 LOG_FIRST = 5
 """Refused messages that are logged; every one is counted."""
 _EVENT_ORDER = {event: n for n, event in enumerate(EventType)}
+_ALWAYS = float("-inf")
+"""Since when a pair stands in a demand that held it before it was marked."""
 
 LOG = logging.getLogger(__name__)
 
@@ -114,6 +123,8 @@ class _Demand:
     def __init__(self, feed: "LocalFeed", name: str, priority: Priority, hold: bool) -> None:
         self._feed, self._name, self._priority, self._hold = feed, name, priority, hold
         self.subs: tuple[Sub, ...] = ()
+        self.since: dict[Sub, float] = {}
+        """The marked pairs, each with the time since which it stands in the demand."""
         self.closed = False
 
     @property
@@ -128,9 +139,21 @@ class _Demand:
     def hold(self) -> bool:
         return self._hold
 
-    def set(self, subs: Sequence[Sub]) -> None:
+    def set(self, subs: Sequence[Sub], resting: Collection[Sub] = ()) -> None:
         if self.closed:
             raise RuntimeError(f"the consumer {self._name} is closed")
+        if resting:
+            # A pair that stood here before, marked or not, keeps its time: only a pair that
+            # is new to the demand begins its rest.
+            before, since, now = frozenset(self.subs), self.since, self._feed._clock()
+            wanted = frozenset(subs)
+            self.since = {
+                sub: since.get(sub, _ALWAYS if sub in before else now)
+                for sub in resting
+                if sub in wanted
+            }
+        else:
+            self.since = {}
         self.subs = tuple(subs)
         self._feed._demand_changed()
 
@@ -138,6 +161,7 @@ class _Demand:
         if not self.closed:
             self.closed = True
             self.subs = ()
+            self.since = {}
             self._feed._forget(self)
 
 
@@ -241,6 +265,10 @@ class LocalFeed:
         """Pairs of a change that may not have counted. Held or not: not known."""
         self._released = Released(config.hold_s, config.most_released)
         """The pairs that nothing asks for and the connection holds for a time (SUB-04)."""
+        self._rest = config.rest_s
+        self._rest_due: float | None = None
+        """When the first of the pairs that rest has rested; None when none rests."""
+        self._resting = 0
         self._holding: Collection[Sub] = frozenset()
         """What the consumers that asked for the hold wanted at the last grant."""
         self._late: dict[Sub, None] = {}
@@ -316,6 +344,8 @@ class LocalFeed:
             classes=grant.classes,
             consumers=grant.consumers,
             released=self._released.use(),
+            resting=self._resting,
+            changing=self._dirty,
         )
 
     async def aclose(self) -> None:
@@ -344,7 +374,10 @@ class LocalFeed:
 
     def _regrant(self) -> None:
         """Compute the grant from the demand as it stands, and tell who is reduced."""
-        wanted = [Wanted(d.name, d.priority, d.subs, d.hold) for d in self._consumers.values()]
+        self._rest_due, self._resting = None, 0
+        wanted = [
+            Wanted(d.name, d.priority, self._counting(d), d.hold) for d in self._consumers.values()
+        ]
         at = self._now()
         before = self._grant.subs
         grant = self._grant = allocate(wanted, self._limits, at)
@@ -361,6 +394,28 @@ class LocalFeed:
         self._blocked = False
         self._release(before, cuts.values())
         self._replan()
+
+    def _counting(self, demand: _Demand) -> tuple[Sub, ...]:
+        """The pairs of a demand that count now: all but the marked ones that still rest. A
+        marked pair counts when it has stood for the rest, and at once when it costs no change:
+        the connection holds it for certain, or it is granted already. Called for every demand
+        in turn by :meth:`_regrant`, which sets the two figures to nothing first."""
+        since = demand.since
+        if not since:
+            return demand.subs
+        now, rest, sent, granted = self._clock(), self._rest, self._sent, self._granted
+        waiting: set[Sub] = set()
+        for sub, at in since.items():
+            due = at + rest
+            if due <= now or sub in sent or sub in granted:
+                continue
+            waiting.add(sub)
+            if self._rest_due is None or due < self._rest_due:
+                self._rest_due = due
+        if not waiting:
+            return demand.subs
+        self._resting += len(waiting)
+        return tuple(sub for sub in demand.subs if sub not in waiting)
 
     def _release(self, before: Sequence[Sub], cuts: Collection[Reduction]) -> None:
         """What left the grant is held for a time (SUB-04) when a consumer that asked for the
@@ -564,8 +619,13 @@ class LocalFeed:
                 self._dirty = False
                 self._regrant()
                 continue
+            rested = self._rest_due
+            if rested is not None and rested <= self._clock():
+                self._settled.clear()
+                self._regrant()  # a pair has rested: it counts from now on
+                continue
             if not self._connected or self._blocked:
-                await self._wake.wait()
+                await self._until(rested)
                 continue
             due = self._released.due()
             if due is not None and due <= self._clock() and self._trim():
@@ -576,15 +636,13 @@ class LocalFeed:
                 if self._filling:
                     self._filling = False
                     self._publish(FillState(self._now(), "resubscribed", len(self._granted), 0))
-                self._settled.set()
-                if due is None:
-                    await self._wake.wait()
-                else:
-                    await self._first(self._sleep(max(due - self._clock(), 0.0)))
+                if rested is None:
+                    self._settled.set()  # a pair that rests is asked for and not sent yet
+                await self._until(min((t for t in (due, rested) if t is not None), default=None))
                 continue
             version = self._version
             kind, event, subs = chunk = self._plan[0]
-            if not await self._turn(len(subs)):
+            if not await self._turn(len(subs), rested):
                 continue  # something changed during the wait: decide again
             if version != self._version or self._dirty:
                 continue  # the demand or the connection changed during the wait
@@ -612,32 +670,43 @@ class LocalFeed:
             while self._recent and now - self._recent[0][0] > RESEND_WINDOW_S:
                 self._recent.popleft()
 
-    async def _turn(self, count: int) -> bool:
+    async def _until(self, at: float | None) -> None:
+        """Wait until the worker is woken, or until a time of its clock when one is given."""
+        if at is None:
+            await self._wake.wait()
+        else:
+            await self._first(self._sleep(max(at - self._clock(), 0.0)))
+
+    async def _turn(self, count: int, until: float | None = None) -> bool:
         """Wait for the pacer to let ``count`` changes through. The wait ends when something
         changes: the demand, the session, or a notice of the server (2026-11-28, WP-1.3R). It
         used to run to its end, up to a minute at the cap of changes, and until then the grant
         was the old one: a reduction was not told, and the market state served by it.
 
         False: the wait was ended and nothing was counted. The pacer counts the changes only
-        when it returns, so a wait that is cancelled costs none."""
-        return await self._first(self._pacer.acquire(count))
+        when it returns, so a wait that is cancelled costs none. It ends at ``until`` too: a
+        pair has rested then, and the grant is to be computed again."""
+        return await self._first(self._pacer.acquire(count), until)
 
-    async def _first(self, work: Awaitable[None]) -> bool:
-        """Wait for ``work`` or for the worker to be woken, whichever is first. True: the work
-        is done; an error of it is the worker's. False: woken, and the work is cancelled."""
+    async def _first(self, work: Awaitable[None], until: float | None = None) -> bool:
+        """Wait for ``work``, for the worker to be woken, or for the time ``until`` of the
+        worker's clock, whichever is first. True: the work is done; an error of it is the
+        worker's. False: woken or over, and the work is cancelled."""
         turn = asyncio.ensure_future(work)
-        woken = asyncio.ensure_future(self._wake.wait())
+        waits = {turn, asyncio.ensure_future(self._wake.wait())}
+        if until is not None:
+            waits.add(asyncio.ensure_future(self._sleep(max(until - self._clock(), 0.0))))
         try:
-            await asyncio.wait({turn, woken}, return_when=asyncio.FIRST_COMPLETED)
+            await asyncio.wait(waits, return_when=asyncio.FIRST_COMPLETED)
             if turn.done():
                 turn.result()
                 return True
             return False
         finally:
-            for task in (turn, woken):
+            for task in waits:
                 if not task.done():
                     task.cancel()
-            await asyncio.gather(turn, woken, return_exceptions=True)
+            await asyncio.gather(*waits, return_exceptions=True)
 
     def _not_held(self, subs: Collection[Sub]) -> None:
         for sub in subs:

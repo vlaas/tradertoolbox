@@ -199,7 +199,6 @@ async def test_a_ticket_of_another_source_is_refused_with_the_reason(tmp_path: P
             chain=backend.chain,
             market=backend.market,
             instruments=backend.instruments,
-            most_windows=8,
         )
         real = await live.create("SPY", Body((Leg(100),)))
         synthetic = await rig.service.create("SPY", Body((Leg(100),)))
@@ -617,7 +616,6 @@ async def test_the_selection_is_shared_and_kept(tmp_path: Path) -> None:
             chain=backend.chain,
             market=backend.market,
             instruments=backend.instruments,
-            most_windows=8,
         )
         assert await fresh.selection() == Selection("SPY", made.id)
         await fresh.aclose()

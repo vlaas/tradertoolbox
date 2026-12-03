@@ -5,10 +5,18 @@ Requirements: MKT-04 (own IV and Greeks per flush, one array call), MKT-05 (an i
 whole chain), REF-03 (earnings and ex-dividend dates), PRF-03. Proposed and decided 2026-11-28
 (owner; requirements, section 3, "The chain package").
 
-**A view** is opened on an underlying with up to ``most_windows`` windows. A window is an
-expiration and a range of strikes, or the ``around_strikes`` strikes each side of the money when
-it names no range; it holds ``most_strikes`` at most. A view gives a snapshot and then the parts
-that changed: the head (the underlying), the expirations, the rows, the notes.
+**A view** is opened on an underlying and says what it asks (:class:`Asked`): up to
+``most_windows`` windows, the rows of the expiration list that are in view, and, for a ticket,
+its own contracts and the expirations in use. A window is an expiration and a range of strikes,
+or the ``around_strikes`` strikes each side of the money when it names no range; it holds
+``most_strikes`` at most. A view gives a snapshot and then the parts that changed: the head (the
+underlying), the expirations, the rows, the notes.
+
+**What a view asks can change while it runs** (:meth:`ChainView.change`; decided 2026-12-02 and
+2026-12-03, owner; WP-1.4D, part 2). A window is the rows that the page has in view, so it
+moves with a scroll; until then a changed window was a new view. The rows that came in are sent
+as changed rows. The demand follows the need (requirements, section 3, "The subscription demand
+by need"): nothing is asked of an expiration that no view shows or uses.
 
 **One service for all views.** It holds the union of the views' contracts, one taker of the market
 state and one call of the pricing core per flush (s3t.pricing.chain.contract_values), over every
@@ -27,8 +35,15 @@ status (PRF-03, PRF-05).
 that fit. Without one, a stock or an ETF takes the model forward from its spot, its dividend
 schedule and the rate curve; an index has none until the first fit, which comes a few seconds
 after the watch (MKT-05: its price is its last trade, its forward from parity). The service takes
-a watch on the surface of every underlying it holds (``s3t.analysis.surface``). An adjusted root
-is not in the surface and has no forward of its own.
+a watch on the surface of every underlying it holds (``s3t.analysis.surface``) and tells it what
+its views need: the row of every expiration that has a window or whose row of the list is in
+view (five strikes: the forward, an at-the-money IV, the expected move), and a smile of every
+expiration in use. An expiration that is not asked has the model forward or none. An adjusted
+root is not in the surface and has no forward of its own.
+
+**The expected move** of an expiration is the straddle blend of its five strikes where their
+quotes are there, and else the underlying's price times the broker's IV of the expiration times
+the root of the time: another rule, named so on every row (``s3t.pricing.moves``).
 
 **Greeks** are spot Greeks in trader units with a multiplier and a quantity of 1, that is per
 share: delta as a fraction, gamma per dollar, theta in dollars a calendar day, vega in dollars a
@@ -36,11 +51,15 @@ volatility point (requirements 4.6). Where the own inversion fails, the broker's
 and marked as the broker's (PRC-13); they are taken to be in the same units, which WP-1.9 checks.
 
 **The subscriptions.** One consumer of the feed, ``chain``, in the class of the views, for the
-open views. Per contract a quote, then the broker's Greeks, then the summary (open interest) and
-the trade (volume); the quotes of all windows first, from the money outwards, so a budget that is
-short cuts the extras of the far strikes first. The underlying's quote and trade come before
-everything. The consumer is registered before the surface's, so the visible rows come first in
-their class.
+open views. The underlying's quote and trade come before everything. Then the quotes: of a
+ticket's own contracts, one each, and of the rows of the windows, call and put, from the money
+outwards. Then the broker's Greeks: of a ticket's contracts when the ticket asks for them (the
+replica of the platform reads the broker's IV of a leg), and of the rows by ``broker_greeks``,
+by default those whose own inversion failed (decision 10 of 2026-12-02, taken 2026-12-03). Then
+the summary (open interest) and the trade (volume) of the rows of the views that show those
+columns. A budget that is short cuts from the end. The pairs of the windows follow a scroll and
+are marked as resting for the feed (``s3t.subs.feed``); those of a ticket are not. The consumer
+is registered before the surface's, so the visible rows come first in their class.
 
 **A closed view** lets its pairs go at once, and the feed holds them for its hold (SUB-04; decided
 2026-12-02, WP-1.4D): the consumer asks for it. With its last view an underlying goes, with its
@@ -93,7 +112,7 @@ from s3t.market.state import Changes, MarketState
 from s3t.pricing import Dividend, model_forward, pv_dividends, pv_dividends_dr, tau_cal
 from s3t.pricing.black76 import FAIL_NAMES, FAIL_OK
 from s3t.pricing.chain import contract_values
-from s3t.pricing.moves import METHOD, expected_move, mids
+from s3t.pricing.moves import METHOD, METHOD_IV, expected_move, from_iv, mids
 from s3t.pricing.rates import RateCurve
 from s3t.pricing.surface import FAIL, SSVI, Slice, Surface
 from s3t.refdata.calendar import ExchangeCalendar
@@ -193,6 +212,40 @@ class Window:
     low: float | None = None
     high: float | None = None
     """The strikes from ``low`` to ``high``, both included. Neither: around the money."""
+
+
+@dataclass(frozen=True)
+class Contract:
+    """One option, as a ticket's leg names it."""
+
+    expiration: str
+    strike: float
+    right: Literal["call", "put"]
+
+
+@dataclass(frozen=True)
+class Asked:
+    """What a view asks of its underlying (WP-1.4D, part 2). Everything it does not name is not
+    asked of the broker for it."""
+
+    windows: tuple[Window, ...] = ()
+    """The rows in view of the open expirations: their quotes."""
+    listed: tuple[str, ...] = ()
+    """The keys of the expirations whose row of the list is in view: five strikes each, for the
+    forward, the at-the-money IV and the expected move (``[chain] list_quotes``)."""
+    extras: bool = False
+    """The columns of open interest and volume are shown: the summary and the trade of the
+    rows."""
+    legs: tuple[Contract, ...] = ()
+    """A ticket's own contracts: the quote of each, not of the call and the put of its strike."""
+    leg_greeks: bool = False
+    """The broker's Greeks of those contracts are asked: the replica of the platform reads the
+    broker's IV of a leg."""
+    smiles: tuple[str, ...] = ()
+    """The keys of the expirations in use: a number is read from their smile."""
+    dated: tuple[str, ...] = ()
+    """The keys of the expirations around a date that is shown: in use too, and following a
+    control that moves, so that their pairs rest before they count."""
 
 
 @dataclass(frozen=True)
@@ -368,9 +421,14 @@ class ExpirationPricing:
     settled: bool
     dividends: tuple[Dividend, ...]
     smile: Slice | None
-    """The expiration's slice of the surface fit that the forwards were made from."""
+    """The expiration's slice of the surface fit that the forwards were made from, when a smile
+    may be read from it: the expiration is in use and its quotes were whole at that fit
+    (``s3t.analysis.surface``). None otherwise, and ``smile_why`` says why."""
     smile_at: datetime | None = None
     """UTC, the time of the data of that fit; None without one."""
+    smile_why: str | None = None
+    """Why there is no smile to read: the expiration is not in use, its quotes are still
+    coming, the budget cuts them."""
 
 
 @dataclass(frozen=True)
@@ -497,6 +555,11 @@ class _Book:
         self.fit_spot = math.nan
         self.fit: SurfaceFit | None = None
         """The surface fit that the forwards were made from: the one of ``slices``."""
+        self.failed: set[str] = set()
+        """The contracts of the windows whose own inversion failed while they were in view:
+        their Greeks are asked of the broker (``broker_greeks = "failed"``)."""
+        self.needs: tuple[frozenset[str], frozenset[str], frozenset[str]] | None = None
+        """What the watch of the surface was told last: rows, smiles, resting."""
 
 
 # ---------------------------------------------------------------------- the view
@@ -505,12 +568,12 @@ class _Book:
 class ChainView:
     """One view of one underlying. Close it when the view closes."""
 
-    def __init__(
-        self, service: "ChainService", book: _Book, windows: Sequence[Window], number: int
-    ) -> None:
-        self._service, self._book, self.windows = service, book, tuple(windows)
+    def __init__(self, service: "ChainService", book: _Book, asked: Asked, number: int) -> None:
+        self._service, self._book, self.asked = service, book, asked
         self.number = number
         self._resolved: list[_Resolved] = []
+        self._legs: tuple[str, ...] = ()
+        """The stream symbols of the ticket's own contracts."""
         self._rows: list[tuple[_Exp, int]] = []
         self._at_row: dict[str, list[int]] = {}
         self._window_notes: list[ViewNote] = []
@@ -526,6 +589,8 @@ class ChainView:
         self._sent: dict[str, tuple[datetime | None, bool]] = {}
         """Per contract the time of the quote last sent and its stale mark."""
         self._symbol_row: dict[str, int] = {}
+        self._rows_key: list[tuple[str, float]] = []
+        """The rows by the key of their expiration and their strike."""
         self._closed = False
 
     @property
@@ -533,9 +598,48 @@ class ChainView:
         return self._book.symbol
 
     @property
+    def windows(self) -> tuple[Window, ...]:
+        return self.asked.windows
+
+    @property
     def quotes(self) -> tuple[str, ...]:
-        """The stream symbols of its contracts, from the money outwards, window by window."""
+        """The stream symbols of its contracts: a ticket's own first, then the rows of the
+        windows from the money outwards, window by window."""
+        return tuple(dict.fromkeys((*self._legs, *self.rows_quotes)))
+
+    @property
+    def rows_quotes(self) -> tuple[str, ...]:
+        """The stream symbols of the rows of its windows, from the money outwards."""
         return tuple(dict.fromkeys(s for r in self._resolved for s in r.order))
+
+    @property
+    def leg_quotes(self) -> tuple[str, ...]:
+        return self._legs
+
+    def change(self, asked: Asked) -> None:
+        """Ask for something else from now on: other windows, other rows of the list, other
+        contracts. The rows that came in are in the next part, each whole; a row that went is
+        not told. Raises :class:`WindowRefused` as :meth:`ChainService.open` does, and the
+        view then asks what it asked before."""
+        if self._closed:
+            raise RuntimeError("the view is closed")
+        if asked == self.asked:
+            return
+        self._service._check(asked)
+        before, rows = self.asked, set(self._rows_key)
+        self.asked = asked
+        try:
+            self._resolve(again=True)
+        except WindowRefused:
+            self.asked = before
+            self._resolve(again=True)
+            raise
+        fresh = [n for n, key in enumerate(self._rows_key) if key not in rows]
+        if fresh:
+            self._rows_changed.update(fresh)
+        self._notes_changed = True  # the notes of the windows are of the windows
+        self._notes = self._make_notes()
+        self._event.set()
 
     async def ready(self) -> None:
         """Wait until the documents of the underlying were read, or could not be. Raises
@@ -551,6 +655,7 @@ class ChainView:
         if x is None:
             return None
         valued = not x.over and x.expiration.standard and math.isfinite(x.forward)
+        why = self._service._smile_why(book, key)
         return ExpirationPricing(
             key=key,
             forward=x.forward,
@@ -561,29 +666,64 @@ class ChainView:
             proportional=x.proportional,
             settled=x.over and x.settles is not None,
             dividends=x.dividends,
-            smile=book.slices.get(key),
+            smile=book.slices.get(key) if why is None else None,
             smile_at=None if book.fit is None else book.fit.at,
+            smile_why=why,
         )
 
-    def dated(self, when: datetime) -> DateFacts | None:
+    def around(self, when: datetime) -> tuple[str, ...]:
+        """The keys of the expirations whose smiles a date ahead is read from (PRB-15): the
+        last listed one that settles before it and the first that settles at or after it; the
+        first alone for a date before every one. Empty behind the last. Those of a standard
+        root only: an adjusted root has no smile."""
+        open_ = [
+            x
+            for x in self._book.exps
+            if x.settles is not None and not x.over and x.expiration.standard
+        ]
+        after = [x for x in open_ if x.settles is not None and x.settles >= when]
+        if not after:
+            return ()
+        hi = min(after, key=lambda x: x.settles or when)
+        before = [x for x in open_ if x.settles is not None and x.settles < when]
+        if not before:
+            return (hi.key,)
+        lo = max(before, key=lambda x: x.settles or when)
+        return (lo.key, hi.key)
+
+    def dated(self, when: datetime) -> DateFacts | str | None:
         """The facts of a date ahead that is no expiration; None while there is no surface or
-        no price, and for a date that is not after now or lies behind the last expiration."""
+        no price, and for a date that is not after now or lies behind the last expiration; the
+        reason in words while a smile around the date may not be read.
+
+        The smiles are those of the two listed expirations around the date and of no other,
+        whatever else has a smile (2026-12-03, WP-1.4D): a date between two expirations that
+        are not in use would otherwise be mixed from whichever further ones are, and the
+        number would depend on what else is open."""
         book, service = self._book, self._service
         fit, at = book.fit, service._now()
         spot = book.spot
         if fit is None or when <= at or not (math.isfinite(spot) and spot > 0):
             return None
-        after = [x for x in book.exps if x.settles is not None and x.settles >= when]
-        if not after:
+        keys = self.around(when)
+        if not keys:
             return None
-        nearest = min(after, key=lambda x: x.settles or when)
+        for key in keys:
+            why = service._smile_why(book, key)
+            if why is not None:
+                return why
+        found = [book.slices[key] for key in keys if key in book.slices]
+        if len(found) != len(keys):
+            return f"no smile of {' and '.join(keys)} yet: the surface has no fit of it"
+        around = Surface(tuple(sorted(found, key=lambda s: s.tau)), None)
+        nearest = book.by_key[keys[-1]]
         today, day = at.astimezone(_NY).date(), when.astimezone(_NY).date()
         tau = tau_cal(at, when)
         rate = float(service._curve(at).rate(tau))
         ahead = tuple(d for d in nearest.dividends if d.ex_date <= day)
         pv = pv_dividends(ahead, today, rate) if ahead else 0.0
         tau_fit = tau_cal(fit.at, when)
-        forward = float(model_forward(spot, rate, tau, pv)) * fit.surface.basis_at(tau_fit)
+        forward = float(model_forward(spot, rate, tau, pv)) * around.basis_at(tau_fit)
         # A report between the two expirations around the date: its variance belongs to one
         # day, and the mix of the two smiles spreads it over all the days between them.
         report = service._earnings(book, at)
@@ -594,7 +734,7 @@ class ChainView:
             before = max((s for s in settled if s < when), default=at)
             if max(before, at) < out <= (nearest.settles or when):
                 earnings = report[0]
-        return DateFacts(when, tau, tau_fit, forward, fit.surface, fit.at, earnings)
+        return DateFacts(when, tau, tau_fit, forward, around, fit.at, earnings)
 
     def snapshot(self) -> Part:
         self._resolve()
@@ -703,16 +843,19 @@ class ChainView:
         if self._exps_changed:
             self._event.set()
 
-    def _resolve(self) -> None:
-        """The windows as rows of the expirations that the documents now list."""
+    def _resolve(self, *, again: bool = False) -> None:
+        """The windows and the ticket's contracts as rows of the expirations that the documents
+        now list. ``again``: what the view asks has changed."""
         book = self._book
-        if self._version == book.version:
+        if self._version == book.version and not again:
             return
+        if not book.ready.is_set():
+            return  # the documents are not read yet: resolved when they are
         self._version = book.version
         config = self._service._config
         resolved: list[_Resolved] = []
         notes: list[ViewNote] = []
-        for w in self.windows:
+        for w in self.asked.windows:
             exp = book.by_key.get(w.expiration)
             if exp is None:
                 if book.exps:
@@ -729,6 +872,7 @@ class ChainView:
                 lo = int(np.searchsorted(strikes, w.low, "left"))
                 hi = int(np.searchsorted(strikes, w.high, "right"))
                 if hi - lo > config.most_strikes:
+                    self._version = -1  # not resolved: asked again, it is refused again
                     raise WindowRefused(
                         f"{w.expiration}: {hi - lo} strikes from {w.low:g} to {w.high:g}; "
                         f"a window holds {config.most_strikes} at most"
@@ -741,13 +885,28 @@ class ChainView:
                 s for i in outwards for s in (e.call_streams[i], e.put_streams[i]) if s is not None
             )
             resolved.append(_Resolved(w, exp, rows, order))
-        self._resolved, self._window_notes = resolved, notes
+        legs: dict[str, None] = {}
         seen: dict[tuple[int, int], None] = {}
+        for leg in self.asked.legs:
+            exp = book.by_key.get(leg.expiration)
+            if exp is None:
+                continue  # the ticket says that the expiration is not open
+            k = int(np.searchsorted(exp.strikes, leg.strike))
+            if k >= len(exp.strikes) or exp.strikes[k] != leg.strike:
+                continue  # not listed: the ticket says so
+            e = exp.expiration
+            stream = (e.call_streams if leg.right == "call" else e.put_streams)[k]
+            seen.setdefault((exp.index, k), None)
+            if stream is not None:
+                legs.setdefault(stream, None)
+        self._legs = tuple(legs)
+        self._resolved, self._window_notes = resolved, notes
         for r in resolved:
             for k in r.rows:
                 seen.setdefault((r.exp.index, k), None)
         by_index = {x.index: x for x in book.exps}
         self._rows = [(by_index[i], k) for i, k in seen]
+        self._rows_key = [(exp.key, float(exp.strikes[k])) for exp, k in self._rows]
         self._at_row, self._symbol_row = {}, {}
         for n, (exp, k) in enumerate(self._rows):
             e = exp.expiration
@@ -823,20 +982,15 @@ class ChainService:
 
     # ------------------------------------------------------------------ for the topic and routes
 
-    def open(self, underlying: str, windows: Sequence[Window]) -> ChainView:
+    def open(self, underlying: str, asked: Asked | Sequence[Window]) -> ChainView:
         """A view of an underlying. Returns at once; ``await view.ready()`` before its
-        snapshot. Raises :class:`WindowRefused` for more windows than a view may hold or a
-        range that is not one."""
+        snapshot. Windows alone can be given as a sequence. Raises :class:`WindowRefused` for
+        more windows or rows of the list than a view may hold, or a range that is not one."""
         if self._closed:
             raise RuntimeError("the chain service is closed")
-        config = self._config
-        if len(windows) > config.most_windows:
-            raise WindowRefused(f"{len(windows)} windows; a view holds {config.most_windows}")
-        for w in windows:
-            if (w.low is None) != (w.high is None):
-                raise WindowRefused(f"{w.expiration}: a range needs both ends, or neither")
-            if w.low is not None and w.high is not None and not w.low <= w.high:
-                raise WindowRefused(f"{w.expiration}: the range from {w.low} to {w.high}")
+        if not isinstance(asked, Asked):
+            asked = Asked(windows=tuple(asked))
+        self._check(asked)
         book = self._books.get(underlying)
         if book is None:
             if not self._books:
@@ -850,9 +1004,27 @@ class ChainService:
             book.watch = self._surface.watch(underlying)
             book.task = self._start(self._run(book), f"chain:{underlying}")
         self._views += 1
-        view = ChainView(self, book, windows, self._views)
+        view = ChainView(self, book, asked, self._views)
         book.views.insert(0, view)  # the newest first in the demand
+        # At once, before the documents are read again: what the feed and the surface still
+        # hold of a view that comes back is asked for before they let it go.
+        self._needs(book)
         return view
+
+    def _check(self, asked: Asked) -> None:
+        config = self._config
+        windows = asked.windows
+        if len(windows) > config.most_windows:
+            raise WindowRefused(f"{len(windows)} windows; a view holds {config.most_windows}")
+        for w in windows:
+            if (w.low is None) != (w.high is None):
+                raise WindowRefused(f"{w.expiration}: a range needs both ends, or neither")
+            if w.low is not None and w.high is not None and not w.low <= w.high:
+                raise WindowRefused(f"{w.expiration}: the range from {w.low} to {w.high}")
+        if len(asked.listed) > config.most_listed:
+            raise WindowRefused(
+                f"{len(asked.listed)} rows of the list; a view holds {config.most_listed}"
+            )
 
     async def expiration(self, underlying: str, key: str) -> ExpirationSnapshot:
         """Every listed strike of one expiration, with the values the backend holds (API-06).
@@ -935,12 +1107,14 @@ class ChainService:
         self._windows_changed(book)
 
     def _windows_changed(self, book: _Book) -> None:
-        """The windows of a book changed: its contracts and the demand follow. Without a view
-        the book goes at once; the feed holds the pairs that it lets go (SUB-04)."""
+        """What the views of a book ask has changed: its contracts, the demand and what the
+        surface is asked follow. Without a view the book goes at once; the feed holds the pairs
+        that it lets go (SUB-04)."""
         if not book.views:
             self._drop(book)
             return
         self._cells(book)
+        self._needs(book)
         self._state_demand()
 
     def _drop(self, book: _Book) -> None:
@@ -952,6 +1126,7 @@ class ChainService:
             book.watch.release()
             book.watch = None
         book.cells.clear()
+        book.failed.clear()
         if self._books:
             self._state_demand()
             return
@@ -966,12 +1141,40 @@ class ChainService:
             self._reader = None
         self._cut = frozenset()
 
+    def _needs(self, book: _Book) -> None:
+        """Tell the surface what the views of a book need: the row of every expiration that has
+        a window or whose row of the list is in view, and a smile of every expiration in use.
+        What follows a scroll or a date control rests; what a ticket's leg uses does not."""
+        watch = book.watch
+        if watch is None:
+            return
+        views = book.views
+        listed = self._config.list_quotes == "view"
+        rows = {w.expiration for v in views for w in v.asked.windows}
+        if listed:
+            rows |= {key for v in views for key in v.asked.listed}
+        used = {key for v in views for key in v.asked.smiles}
+        dated = {key for v in views for key in v.asked.dated}
+        needs = (frozenset(rows), frozenset(used | dated), frozenset((rows | dated) - used))
+        if needs != book.needs:
+            book.needs = needs
+            watch.ask(rows=needs[0], smiles=needs[1], resting=needs[2])
+
+    def _smile_why(self, book: _Book, key: str) -> str | None:
+        """Why no smile of an expiration may be read; None when one may."""
+        watch = book.watch
+        if watch is None:
+            return f"no smile of {key}: the surface is not watched"
+        return watch.why(key)
+
     def _cells(self, book: _Book) -> None:
         wanted: dict[str, None] = {}
         for view in book.views:
             wanted.update(dict.fromkeys(view.quotes))
         for stream in [s for s in book.cells if s not in wanted]:
             del book.cells[stream]
+        in_rows = {s for view in book.views for s in view.rows_quotes}
+        book.failed &= in_rows
         if not wanted:
             return
         found = {
@@ -990,6 +1193,11 @@ class ChainService:
             book.cells[stream] = _Cell(stream, symbol, e.strikes[k], right == "call", exp)
 
     def _state_demand(self) -> None:
+        """The demand of all open views, the most important first: the underlyings' prices;
+        the quotes of the tickets' own contracts and of the rows in view; the broker's Greeks of
+        the tickets' contracts that ask for them, and of the rows by ``broker_greeks``; the
+        summary and the trade of the rows of the views that show open interest and volume.
+        What belongs to the rows follows a scroll: it is marked as resting."""
         if self._demand is None:
             return
         books = list(self._books.values())
@@ -999,8 +1207,30 @@ class ChainService:
             if b.security is not None
             for event in (_QUOTE, _TRADE)
         ]
-        live = [s for b in books for v in b.views for s in v.quotes]
-        self._demand.set(spots + _pairs(live))
+        views = [v for b in books for v in b.views]
+        legs = list(dict.fromkeys(s for v in views for s in v.leg_quotes))
+        rows = list(dict.fromkeys(s for v in views for s in v.rows_quotes))
+        leg_greeks = list(
+            dict.fromkeys(s for v in views if v.asked.leg_greeks for s in v.leg_quotes)
+        )
+        mode = self._config.broker_greeks
+        if mode == "rows":
+            row_greeks = rows
+        elif mode == "failed":
+            failed = {s for b in books for s in b.failed}
+            row_greeks = [s for s in rows if s in failed]
+        else:
+            row_greeks = []
+        extras = list(dict.fromkeys(s for v in views if v.asked.extras for s in v.rows_quotes))
+        subs = spots + [Sub(s, _QUOTE) for s in dict.fromkeys((*legs, *rows))]
+        subs += [Sub(s, _GREEKS) for s in dict.fromkeys((*leg_greeks, *row_greeks))]
+        subs += [Sub(s, event) for s in extras for event in (_SUMMARY, _TRADE)]
+        mine, greeks = set(legs), set(leg_greeks)
+        resting = [Sub(s, _QUOTE) for s in rows if s not in mine]
+        if mode == "rows":
+            resting += [Sub(s, _GREEKS) for s in rows if s not in greeks]
+        resting += [Sub(s, event) for s in extras for event in (_SUMMARY, _TRADE)]
+        self._demand.set(subs, resting)
 
     async def _watch(self, reader: Reader) -> None:
         """The cuts of the budget, as the feed states them when they change."""
@@ -1033,7 +1263,11 @@ class ChainService:
         self._infos(book, self._now())
         book.version += 1
         book.ready.set()
-        for view in book.views:
+        for view in list(book.views):
+            try:
+                view._resolve()  # its rows, so that the demand has them before it is read
+            except WindowRefused:
+                pass  # its own `ready` says so
             view._event.set()
         while True:
             await self._sleep(HEAD_S)
@@ -1204,8 +1438,16 @@ class ChainService:
             elif x.over:
                 note = "settled: the quotes have no IV"
             elif not math.isfinite(x.forward):
-                note = "no forward yet: it comes with the first surface fit"
+                asked = book.needs is not None and x.key in (book.needs[0] | book.needs[1])
+                note = (
+                    "no forward yet: it comes with the first surface fit"
+                    if asked
+                    else "no forward: the quotes of this expiration are not asked"
+                )
             smile = s if s is not None and s.model is not None and not x.over else None
+            if smile is not None and self._smile_why(book, x.key) is not None:
+                smile = None  # not in use, or its quotes are not whole: no smile is read
+            move, method = self._expected_move(book, x, at)
             infos.append(
                 ExpirationInfo(
                     key=x.key,
@@ -1220,8 +1462,8 @@ class ChainService:
                     forward=x.forward,
                     forward_source=x.forward_source,
                     atm_iv=s.atm_iv if s is not None and not x.over else math.nan,
-                    expected_move=self._expected_move(book, x),
-                    expected_move_method=METHOD,
+                    expected_move=move,
+                    expected_move_method=method,
                     broker_iv=x.broker_iv,
                     ex_dividends=x.dividends,
                     earnings_before=(
@@ -1269,27 +1511,35 @@ class ChainService:
             return None  # the report before
         return m.earnings.report_date, m.earnings.time_of_day, m.earnings.estimated
 
-    def _expected_move(self, book: _Book, x: _Exp) -> float:
-        """From the quotes of the five strikes around the money, which the surface's core holds
-        while it is watched. The money is the forward where there is one, else the spot: a
-        long expiration's core lies around its forward."""
+    def _expected_move(self, book: _Book, x: _Exp, at: datetime) -> tuple[float, str]:
+        """The expected move of an expiration and the name of its rule. From the quotes of the
+        five strikes around the money, which the surface asks for the expirations whose row is
+        shown or that are in use; the money is the forward where there is one, else the spot.
+        Where those quotes are not there, from the broker's IV of the expiration, the figure on
+        its row: the underlying's price times that IV times the root of the time to the
+        settlement. NaN where neither is there (decided 2026-12-02, owner; WP-1.4D)."""
+        if x.over or not len(x.strikes):
+            return math.nan, METHOD
         money = x.forward if math.isfinite(x.forward) else book.spot
-        if x.over or not math.isfinite(money) or not len(x.strikes):
-            return math.nan
-        e = x.expiration
-        i = int(np.argmin(np.abs(x.strikes - money)))
-        lo, hi = max(0, i - 2), min(len(x.strikes), i + 3)
-        calls = [e.call_streams[k] or "" for k in range(lo, hi)]
-        puts = [e.put_streams[k] or "" for k in range(lo, hi)]
-        column = self._market.column
-        return expected_move(
-            x.strikes[lo:hi],
-            column(_QUOTE, "bid", calls),
-            column(_QUOTE, "ask", calls),
-            column(_QUOTE, "bid", puts),
-            column(_QUOTE, "ask", puts),
-            money,
-        )
+        found = math.nan
+        if math.isfinite(money):
+            e = x.expiration
+            i = int(np.argmin(np.abs(x.strikes - money)))
+            lo, hi = max(0, i - 2), min(len(x.strikes), i + 3)
+            calls = [e.call_streams[k] or "" for k in range(lo, hi)]
+            puts = [e.put_streams[k] or "" for k in range(lo, hi)]
+            column = self._market.column
+            found = expected_move(
+                x.strikes[lo:hi],
+                column(_QUOTE, "bid", calls),
+                column(_QUOTE, "ask", calls),
+                column(_QUOTE, "bid", puts),
+                column(_QUOTE, "ask", puts),
+                money,
+            )
+        if math.isfinite(found) or x.settles is None:
+            return found, METHOD
+        return from_iv(book.spot, x.broker_iv, tau_cal(at, x.settles)), METHOD_IV
 
     def _head(self, book: _Book) -> Head:
         at = self._now()
@@ -1368,6 +1618,8 @@ class ChainService:
         if due:
             fails = self._compute(due, at)
             self._failed.update(int(f) for f in fails[fails != FAIL_OK])
+            if self._config.broker_greeks == "failed" and self._note_failed(held, due):
+                self._state_demand()
             took, used = time.perf_counter() - started, time.thread_time() - cpu
             self.timings.append((len(due), took, used))
             self._flushes += 1
@@ -1382,6 +1634,30 @@ class ChainService:
                 view._mark(touched)
                 if head:
                     view._mark_head()
+
+    def _note_failed(self, books: Sequence[_Book], cells: Sequence[_Cell]) -> bool:
+        """The contracts of the rows in view whose own inversion has failed: their Greeks are
+        asked of the broker from now on, while the row stays in view (decision 10). Whether
+        there is a new one. A ticket's own contract is not among them: it asks by itself."""
+        # Not one whose quote or whose forward has not come yet: that is no failure of the
+        # inversion, and the broker's Greeks of every row would be asked at each opening.
+        failed = {
+            c.stream
+            for c in cells
+            if c.fail != FAIL_OK
+            and math.isfinite(c.forward)
+            and (math.isfinite(c.bid) or math.isfinite(c.ask))
+        }
+        if not failed:
+            return False
+        new = False
+        for book in books:
+            rows = {s for view in book.views for s in view.rows_quotes}
+            fresh = (failed & rows) - book.failed
+            if fresh:
+                book.failed |= fresh
+                new = True
+        return new
 
     def _compute(self, cells: Sequence[_Cell], at: datetime) -> np.ndarray:
         """One call of the pricing core for these contracts (MKT-04). Returns the reason codes
@@ -1524,15 +1800,6 @@ class ChainService:
 # ---------------------------------------------------------------------- helpers
 
 
-def _pairs(quotes: Sequence[str]) -> list[Sub]:
-    """The pairs of these contracts: all quotes first, then the Greeks, then the rest."""
-    ordered = list(dict.fromkeys(quotes))
-    subs = [Sub(s, _QUOTE) for s in ordered]
-    subs += [Sub(s, _GREEKS) for s in ordered]
-    subs += [Sub(s, event) for s in ordered for event in (_SUMMARY, _TRADE)]
-    return subs
-
-
 def _expiration_ivs(metrics: MarketMetrics | None) -> dict[tuple[date, str], float | None]:
     """The broker's IV of each expiration, by date and settlement."""
     if metrics is None:
@@ -1576,10 +1843,12 @@ __all__ = (
     "BROKER",
     "NONE",
     "OWN",
+    "Asked",
     "ChainService",
     "ChainStatus",
     "ChainUnavailable",
     "ChainView",
+    "Contract",
     "ExpirationInfo",
     "ExpirationPricing",
     "ExpirationSnapshot",

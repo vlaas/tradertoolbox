@@ -32,6 +32,8 @@ import numpy as np
 METHOD = "straddle 0.6/0.3/0.1"
 """The name of the rule, for every result that shows it (GEN-06)."""
 WEIGHTS = (0.6, 0.3, 0.1)
+METHOD_IV = "broker iv"
+"""The name of the other rule (`from_iv`): not the straddle blend, and of the broker's figure."""
 
 
 def mids(bid, ask) -> np.ndarray:
@@ -40,6 +42,19 @@ def mids(bid, ask) -> np.ndarray:
     with np.errstate(invalid="ignore"):
         good = (bid > 0) & (ask >= bid)
     return np.where(good, (bid + ask) / 2.0, np.nan)
+
+
+def from_iv(price: float, iv: float, tau: float) -> float:
+    """The expected move from an IV of the expiration: one standard deviation of the price to
+    the expiration, price x IV x sqrt(tau), tau in years. NaN without one of them.
+
+    New on 2026-12-03 (WP-1.4D; decided 2026-12-02, owner): the row of an expiration whose
+    quotes are not subscribed shows it from the broker's IV of the expiration. It is another
+    rule than the straddle blend and is named so (`METHOD_IV`). Whether that IV is the figure on
+    the platform's row, and how far this lies from the blend, is not measured (WP-1.9)."""
+    if not (math.isfinite(price) and price > 0 and math.isfinite(iv) and iv > 0 and tau > 0):
+        return math.nan
+    return price * iv * math.sqrt(tau)
 
 
 def expected_move(strike, call_bid, call_ask, put_bid, put_ask, money: float) -> float:

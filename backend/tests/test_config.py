@@ -197,6 +197,8 @@ def test_stream_and_subscription_sections(tmp_path: Path) -> None:
     assert (subs.budget, subs.candle_budget, subs.change_budget) == (10_000, 95, 8_000)
     # The hold of a released pair and the bound on such pairs (SUB-04; decided 2026-12-02).
     assert (subs.hold_s, subs.most_released) == (15.0, 1_000)
+    # The rest of a pair that follows a control that moves (decided 2026-12-02; WP-1.4D).
+    assert subs.rest_s == 1.0
     assert config.paths.recordings_dir == tmp_path / "data" / "recordings"
 
     file.write_text(
@@ -340,25 +342,31 @@ def test_the_sections_of_the_surface_package(tmp_path: Path) -> None:
     plain = load_config(write(tmp_path, VALID.format(address="127.0.0.1")))
     assert (plain.dividends.default_frequency, plain.dividends.frequency) == (4, {})
     assert plain.numerics.workers == 2
-    assert (plain.surface.refresh_s, plain.surface.max_dte) == (30.0, 1100)
+    assert (plain.surface.refresh_s, plain.surface.most_helpers) == (30.0, 6)
     assert plain.surface.max_rmse_share == 0.025
     more = (
         "[dividends]\ndefault_frequency = 2\nfrequency = { O = 12, SCHD = 4 }\n"
         "[numerics]\nworkers = 4\n"
-        "[surface]\nrefresh_s = 60.0\nmax_dte = 45\ncore_strikes = 8\nwing_strikes = 40\n"
-        "wing_deviations = 2.5\nmax_rmse_share = 0.05\n"
+        "[surface]\nrefresh_s = 60.0\ncore_strikes = 8\nwing_strikes = 40\n"
+        "wing_deviations = 2.5\nmost_helpers = 2\nmax_rmse_share = 0.05\n"
     )
     config = load_config(write(tmp_path, VALID.format(address="127.0.0.1") + more))
     assert config.dividends.frequency == {"O": 12, "SCHD": 4}
     assert config.dividends.default_frequency == 2 and config.numerics.workers == 4
     assert config.surface.model_dump() == {
         "refresh_s": 60.0,
-        "max_dte": 45,
         "core_strikes": 8,
         "wing_strikes": 40,
         "wing_deviations": 2.5,
+        "most_helpers": 2,
         "max_rmse_share": 0.05,
     }
+    # `max_dte` went on 2026-12-03 (WP-1.4D): a view says which expirations it needs. A file
+    # that still sets it is refused, and not read as if it still meant something.
+    with pytest.raises(ConfigError, match="max_dte"):
+        load_config(
+            write(tmp_path, VALID.format(address="127.0.0.1") + "[surface]\nmax_dte = 90\n")
+        )
 
 
 def test_the_section_of_the_chain(tmp_path: Path) -> None:
@@ -369,6 +377,9 @@ def test_the_section_of_the_chain(tmp_path: Path) -> None:
         "around_strikes": 20,
         "most_strikes": 120,
         "most_windows": 8,
+        "most_listed": 40,
+        "list_quotes": "view",
+        "broker_greeks": "failed",
     }
     more = "[chain]\nstale_after_s = 30.0\nmost_strikes = 60\n"
     config = load_config(write(tmp_path, VALID.format(address="127.0.0.1") + more))
@@ -394,6 +405,7 @@ def test_the_section_of_the_tickets(tmp_path: Path) -> None:
         "grid_dates": 100,
         "grid_values": 120_000,
         "margin": "tastytrade",
+        "dated_s": 15.0,
     }
     more = '[ticket]\nmost_legs = 8\nmargin = "ibkr"\n'
     config = load_config(write(tmp_path, VALID.format(address="127.0.0.1") + more))
@@ -415,7 +427,7 @@ def test_the_section_of_the_tickets(tmp_path: Path) -> None:
         ("[numerics]\nworkers = 0", "numerics"),
         ("[numerics]\nworkers = 64", "numerics"),
         ("[surface]\nrefresh_s = 1.0", "surface"),
-        ("[surface]\nmax_dte = 0", "surface"),
+        ("[surface]\nmost_helpers = -1", "surface"),
         ("[surface]\ncore_strikes = 2", "surface"),
         ("[surface]\nwing_deviations = 12.0", "surface"),
         ("[surface]\nmax_rmse_share = 0.0", "surface"),

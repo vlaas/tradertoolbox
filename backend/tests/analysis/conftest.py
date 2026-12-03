@@ -24,7 +24,7 @@ NY = ZoneInfo("America/New_York")
 QUIET = "[stream]\nstall_after = 3600.0\n"
 """The fake stream may fall silent in a test without the session being given up for it."""
 REFRESH = 5.0
-SMALL_SURFACE = QUIET + f"[surface]\nmax_dte = 30\nwing_strikes = 8\nrefresh_s = {REFRESH}\n"
+SMALL_SURFACE = QUIET + f"[surface]\nwing_strikes = 8\nrefresh_s = {REFRESH}\n"
 SMALL = "[replica]\npaths = 2000\n" + SMALL_SURFACE
 """Fewer pairs than the defaults ask for and a short timer, where a test is not about them; and
 few paths for the replica's simulation, which a test runs in place of the pool. The section of
@@ -62,6 +62,33 @@ class SurfaceRig:
         """The use of the service's consumer of the feed; None when it has none."""
         consumers = self.api.backend.feed.status().consumers
         return next((c for c in consumers if c.name == "surface"), None)
+
+    async def keys(self, underlying: str, days: int | None = None) -> list[str]:
+        """The keys of the expirations that the broker lists, within so many days of the day of
+        the data; all of them without."""
+        import asyncio
+
+        backend = self.api.backend
+        # The read waits for the request limiter, which sleeps on the virtual clock.
+        read = asyncio.create_task(backend.instruments.chain(underlying))
+        while not read.done():
+            await self.api.pass_time(0.1)
+        chain = read.result()
+        today = backend.market.now().astimezone(NY).date()
+        return [
+            f"{e.root}:{e.expiration_date.isoformat()}"
+            for e in chain.expirations
+            if days is None or (e.expiration_date - today).days <= days
+        ]
+
+    async def asking(self, underlying: str, days: int | None = None) -> Watch:
+        """A watch that uses every expiration within so many days, all of them without, and
+        shows the rows of the others. A watch asked that by itself until 2026-12-03 (WP-1.4D):
+        wings within ``max_dte`` days, and the strikes around the money beyond."""
+        watch = self.service.watch(underlying)
+        every, near = await self.keys(underlying), set(await self.keys(underlying, days))
+        watch.ask(smiles=near, rows=[key for key in every if key not in near])
+        return watch
 
     async def until(self, done: Callable[[], bool], seconds: float = 90) -> None:
         """Let time pass until something holds."""

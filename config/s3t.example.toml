@@ -93,6 +93,10 @@ state_file = "../data/state.sqlite"
 # Such pairs held at most; beyond it the oldest go at once. They have no claim on the budget:
 # what is asked for takes their room first. 0: none is held.
 # most_released = 1000
+# Seconds a pair has to stand in a demand before it counts, where it follows a control that
+# moves: the rows in view, a date. A scroll then asks for none of what it passes. A pair that
+# is still held is granted at once. 0: nothing rests.
+# rest_s = 1.0
 
 [calendar]
 # Optional. Days on which the exchanges are closed and the installed calendar package does not
@@ -167,16 +171,18 @@ state_file = "../data/state.sqlite"
 # Optional. The surface fit of an underlying that a view watches (PRC-06).
 # Seconds from one fit to the next. A fit is skipped when no quote of its set has changed.
 # refresh_s = 30.0
-# Expirations up to this many days ahead get their wings subscribed; later ones keep the strikes
-# around the money, which give a forward and the fallback smile. The default is the bound: every
-# expiration gets its wings. A lower value saves about 48 quote pairs for each expiration beyond.
-# max_dte = 1100
-# Strikes each side of the money, calls and puts, of every expiration: for the forward.
+# Which expirations are asked is no setting: a view says which rows it shows (five strikes
+# each) and which expirations are in use (the strikes below). max_dte is gone: a file that
+# still sets it is refused.
+# Strikes each side of the money, calls and puts, of an expiration in use: for the forward.
 # core_strikes = 6
-# At most this many out-of-the-money strikes each side of an expiration within max_dte.
+# At most this many out-of-the-money strikes each side of an expiration in use.
 # wing_strikes = 30
 # How far the wings reach, in at-the-money standard deviations to the expiration.
 # wing_deviations = 3.0
+# At most this many neighbouring expirations are asked, with their wings, to give a smile in use
+# that has no own fit its shape. 0: none, and such a smile is not shown.
+# most_helpers = 6
 # A smile whose RMS distance to its fitted quotes is above this share of its at-the-money IV is
 # marked as loose. From the fits of SPY and AMD on real quotes, which lie at 0.007 at the median.
 # max_rmse_share = 0.025
@@ -192,6 +198,15 @@ state_file = "../data/state.sqlite"
 # most_strikes = 120
 # Windows of one view at most.
 # most_windows = 8
+# Rows of the expiration list that one view may name as in view. Each asks 10 pairs.
+# most_listed = 40
+# Which rows of the expiration list ask the quotes of their five strikes: "view", the rows in
+# view; "open", only the expirations that have a window. A row that asks none shows the expected
+# move from the broker's IV, named so.
+# list_quotes = "view"
+# Which rows in view ask the broker's Greeks: "failed", a row whose own inversion fails; "rows",
+# every row in view; "none". A ticket's leg asks its own whatever this says.
+# broker_greeks = "failed"
 
 [ticket]
 # Optional. The tickets.
@@ -204,6 +219,9 @@ state_file = "../data/state.sqlite"
 # grid_values = 120000
 # The broker whose Reg-T rules the buying-power estimate follows: "tastytrade" or "ibkr".
 # margin = "tastytrade"
+# Seconds for which the expirations around a date stay in use after the last question of the
+# probability below a price on that date (about 190 pairs).
+# dated_s = 15.0
 
 [replica]
 # Optional. The platform mode: the replica of Tastytrade's POP, P50 and CVaR (PRC-12), computed

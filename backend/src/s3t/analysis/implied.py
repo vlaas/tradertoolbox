@@ -233,7 +233,8 @@ def _smile(expiry: "Expiry | None") -> tuple[_Smile | None, str | None]:
         return None, f"{expiry.key} has settled"
     smile = expiry.smile
     if smile is None or smile.model is None:
-        return None, f"no smile of {expiry.key} yet: the surface has no fit of it"
+        why = expiry.smile_why
+        return None, why or f"no smile of {expiry.key} yet: the surface has no fit of it"
     usable = (
         math.isfinite(expiry.tau)
         and expiry.tau > 0
@@ -295,9 +296,12 @@ def expiration_column(at: datetime, prices: Sequence[float], expiry: "Expiry | N
     return column(at, prices, found, False)
 
 
-def date_column(at: datetime, prices: Sequence[float], facts: "DateFacts | None") -> Column:
+def date_column(at: datetime, prices: Sequence[float], facts: "DateFacts | str | None") -> Column:
+    """``facts`` in words: why no smile around the date may be read (``ChainView.dated``)."""
     if facts is None:
         return no_column(at, "no surface or no price of the underlying yet")
+    if isinstance(facts, str):
+        return no_column(at, facts)
     found, reason = at_date(facts)
     if found is None:
         return no_column(at, reason or "no smile")

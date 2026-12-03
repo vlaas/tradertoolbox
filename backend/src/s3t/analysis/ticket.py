@@ -322,6 +322,9 @@ class Expiry:
     read it (WP-1.4, part 2); the replica of the platform does not."""
     smile_at: datetime | None = None
     """UTC, the time of the data of that fit."""
+    smile_why: str | None = None
+    """Why there is no smile to read, where there is none: the expiration's quotes are still
+    coming, or the subscription budget cuts them (WP-1.4D)."""
     ex_dividends: tuple[tuple[date, float, bool], ...] = ()
     """The ex-dates up to the expiration, each with its cash a share and whether it is
     projected from the last payment: for the assignment flag."""
@@ -1098,6 +1101,11 @@ class BelowRequest:
     model: str = market.MODEL
     """``market_implied`` or ``tastytrade_replica``. The replica answers at the expiration
     only: it has no rule for an earlier date."""
+    shown: int | None = None
+    """The column whose date the asker shows, counted from 0, the column of now (WB-16: the
+    selected date of the payoff panel). The expirations around that date are put in use for
+    it, and only around that one: a date between two expirations that nothing uses has no
+    value and says why (WP-1.4D). None: the first date after now."""
 
 
 @dataclass(frozen=True)
@@ -1122,8 +1130,34 @@ def check_below(request: BelowRequest, most_prices: int, most_dates: int) -> Non
         raise TicketInvalid(f"2 to {most_prices} prices")
     if not 1 <= request.dates <= most_dates:
         raise TicketInvalid(f"1 to {most_dates} dates")
+    if request.shown is not None and not 0 <= request.shown < request.dates:
+        raise TicketInvalid("the column that is shown is one of the dates")
     if request.model not in (market.MODEL, platform.MODEL):
         raise TicketInvalid(f"the models are {market.MODEL} and {platform.MODEL}")
+
+
+def below_instants(
+    context: Context, expiry: Expiry | None, request: BelowRequest
+) -> tuple[list[datetime], datetime]:
+    """The instants of the columns before the expiration's, the first of them now, and the
+    instant of the expiration's own column."""
+    at = context.at
+    settles = None if expiry is None else expiry.settles_at
+    last = settles if settles is not None and settles > at else at
+    steps = request.dates
+    if steps <= 1:
+        return [], last
+    return [at + (last - at) * (i / (steps - 1)) for i in range(steps - 1)], last
+
+
+def shown_date(context: Context, expiry: Expiry | None, request: BelowRequest) -> datetime | None:
+    """The date before the expiration that a question is about: the column it names, or the
+    first after now. None where it asks at now or at the expiration only."""
+    instants, _ = below_instants(context, expiry, request)
+    index = request.shown if request.shown is not None else 1
+    if not 0 < index < len(instants):
+        return None
+    return instants[index]
 
 
 def below(
@@ -1148,10 +1182,7 @@ def below(
     expiry = context.expiries.get(key)
     prices = np.linspace(request.low, request.high, request.prices).tolist()
     at = context.at
-    settles = None if expiry is None else expiry.settles_at
-    last = settles if settles is not None and settles > at else at
-    steps = request.dates
-    instants = [at + (last - at) * (i / (steps - 1)) for i in range(steps - 1)] if steps > 1 else []
+    instants, last = below_instants(context, expiry, request)
     columns: list[market.Column] = []
     replica_model = request.model == platform.MODEL
     for when in instants:

@@ -42,6 +42,13 @@ New here:
 - `Surface.basis_at`: the ratio of the fitted forward to the model forward, between and before
   the slices, for the forward at a date that is no expiration.
 
+- `fit_slices` (2026-12-03, WP-1.4D): every expiration fitted by itself, and a slice without
+  an own fit at the shape of its own helpers only. The application asks the quotes of the
+  expirations that are in use, so a fit of them together would make what is read from one
+  smile depend on which others happen to be open: the shape of `fit_surface` is pooled over
+  every slice with an own fit. The rules of a slice are the same; `fit_surface` is unchanged
+  and fits a whole surface, as the source does.
+
 Everything here is a plain value that can be pickled: the result crosses a process boundary.
 """
 
@@ -104,6 +111,8 @@ class Warm(NamedTuple):
 
     x: Mapping[str, tuple[float, ...]]  # annualized SVI parameters by key
     shape: tuple[float, ...] | None  # the SSVI shape
+    shapes: Mapping[str, tuple[float, ...]] | None = None  # the shape of each slice that took
+    # one from its helpers, by its key (`fit_slices`)
 
 
 def masses(k, w, wp) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
@@ -270,7 +279,8 @@ class Surface:
         return next((s for s in self.slices if s.key == key), None)
 
     def warm(self) -> Warm:
-        return Warm({s.key: s.x for s in self.slices if s.x is not None}, self.shape)
+        shapes = {s.key: s.shape for s in self.slices if s.model == SSVI and s.shape is not None}
+        return Warm({s.key: s.x for s in self.slices if s.x is not None}, self.shape, shapes)
 
     def basis_at(self, tau: float) -> float:
         """Fitted forward over model forward at a time to a date: 1 at tau 0, log-linear between
@@ -335,6 +345,17 @@ class _Work:
 
     def theta_svi(self) -> float:
         return float(self.tau * svi.w_derivs(self.x, 0.0)[0])
+
+    def again(self) -> "_Work":
+        """A copy that the fit of a shape may write into: that fit sets the theta and the
+        shape of every slice it is given, and the residuals of one without an own fit."""
+        other = _Work(self.inp, self.forward, self.source, self.parity)
+        other.k, other.iv, other.wt, other.absd = self.k, self.iv, self.wt, self.absd
+        other.fit_ok, other.outlier = self.fit_ok, self.outlier
+        other.used, other.e = self.used.copy(), self.e.copy()
+        other.status, other.x = self.status, self.x
+        other.rmse, other.at_limit = self.rmse, self.at_limit
+        return other
 
 
 def _prepare(inp: SliceInput, st: Settings) -> _Work:
@@ -525,3 +546,35 @@ def fit_surface(
         _fit_svi(f, warm, st)
     shape = _fit_ssvi(works, warm)
     return Surface(tuple(_calendar([_slice(f, st) for f in works])), _tuple(shape))
+
+
+def fit_slices(
+    inputs: Sequence[SliceInput],
+    warm: Warm | None = None,
+    settings: Settings | None = None,
+    families: Mapping[str, Sequence[str]] | None = None,
+) -> Surface:
+    """Fit every expiration by itself. A slice with its own fit has its SVI smile, as in
+    `fit_surface`. A slice without one has no smile, unless `families` names its helpers:
+    then it takes the SSVI shape of those helpers that have an own fit, pooled over them alone,
+    and its theta from its own points, held between theirs. So a slice is the same whichever
+    other slices are fitted beside it. The surface has no shape of its own, and no calendar
+    flag: that would say something of whichever neighbour is there."""
+    st = settings or Settings()
+    warm = warm or Warm({}, None)
+    works = {inp.key: _prepare(inp, st) for inp in inputs}
+    for f in works.values():
+        _fit_svi(f, warm, st)
+    slices = {key: _slice(f, st) for key, f in works.items()}
+    shapes = warm.shapes or {}
+    for key, helpers in (families or {}).items():
+        f = works.get(key)
+        if f is None or f.status == OK:
+            continue
+        # Copies: the fit of a shape writes into a slice, and a helper helps several.
+        own = f.again()
+        group = [works[h].again() for h in helpers if h in works and works[h].status == OK]
+        group = sorted([own, *group], key=lambda g: g.tau)
+        if _fit_ssvi(group, Warm(warm.x, shapes.get(key))) is not None:
+            slices[key] = _slice(own, st)
+    return Surface(tuple(sorted(slices.values(), key=lambda s: s.tau)), None)
