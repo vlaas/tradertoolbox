@@ -66,7 +66,7 @@ names its split point.
 | WP-1.3R | Fixes from the review of 2026-11-28 | L | done 2026-11-29, all three parts: part 1 (the backend's robustness) done 2026-11-28, on the fake broker only, every detail of it decided by the owner the same day (requirements, section 3, "WP-1.3R, part 1"). Part 2 (the ticket, the surface, the broker interface) done 2026-11-29, every item, on the fake broker only: not verified live or on real quotes (requirements, section 3, "WP-1.3R, part 2"); carried from it: the fake broker as its own implementation, the RMSE bound on real quotes (WP-1.4), and a frontend test of the Arrow table (WP-1.5); the two changes from the plan of the part were decided by the owner the same day (section 8). Part 3 (the app's foundation): items 1 to 8 done 2026-11-29, every one, on the fake broker and in three browsers, the plan of the part decided by the owner the same day (requirements, section 3, "WP-1.3R, part 3"); the browser suite passed ten times of ten; three details changed while building and were decided by the owner the same day, as built (section 8). Item 9, the first comparison with OptionStrat, done the same day: the maximum profit, the maximum loss and the breakevens at expiry of eight structures agree (`docs/acceptance/R1.md`). Not verified live or on real quotes; no page of the app was looked at |
 | WP-1.4 | Probabilities, stage a | L | part 1 (the platform mode on the replica) done 2026-11-29, with the recording tool that came before it: the replica's rules ported under version 0.1 and pinned, the broker's IV figures typed and renewed, POP on the event loop, P50 and CVaR by a seeded simulation in the process pool, the numbers on the wire as a list. The plan of the part was decided by the owner the same day (requirements, section 3, "WP-1.4, part 1"); five details changed while building are proposals (section 8). On the fake broker and against `tt`'s stored captures only: not verified live, no renewal of the broker's figures was seen, and no page shows the numbers yet. Part 2 (the fit on real quotes, and the market-implied numbers) done 2026-12-01: the study of the fit on the three recordings of 2026-11-30 first, its nine decisions by the owner the same day (requirements, section 3, "WP-1.4, part 2"), then the model `market_implied` (POP, expected P/L and CVaR as exact sums, below and touch per short strike and breakeven), the probability below a price at an expiration and before it from either model, the assignment flag, and the two open proposals of part 1. Five details changed while building are proposals (section 8). On the synthetic market, on given marks and on recorded quotes: not verified live, a real surface was not timed on an idle machine, and no page shows the numbers yet |
 | WP-1.4D | Subscription demand by need | L | part 1 (the feed holds released pairs) done 2026-12-03: the hold of 15 s and the bound of 1,000 pairs in the feed, for every consumer that asks for it; the order in which the held pairs go; additions before their removals; the chain's own grace period gone; the surface keeps its set and its last fit for the hold; the held pairs in the health record, the status message and the Status screen. The plan of the part, with its six proposals, was decided by the owner the same day (requirements, section 3, "WP-1.4D, part 1"); six details changed while building are proposals (section 8). No need was changed: part 2 does that. On the fake broker only: not verified live, and the Status screen was not looked at. Part 2 (the needs in the services) not started. Proposed as a package on 2026-12-03; its rules were decided on 2026-12-02 (requirements, section 3, "The subscription demand by need") |
-| WP-1.4G | Own Greeks against the broker's: recording and study | S | the tool is there (`tools/greeks_study.py`, 2026-12-03) and a first look at one small recording; waits for a recording with Greeks events of every expiration, which the owner makes on a trading day. Proposed as a package on 2026-12-03 |
+| WP-1.4G | Own Greeks against the broker's: recording and study | S | done 2026-12-03: the tool (`tools/greeks_study.py`), four recordings made by the owner the same day (SPY, AMD, SPX; RUT gave no data) and their comparison (requirements, section 3, "The subscription demand by need", "Measured on 2026-12-03"). Decision 10 taken by the owner the same day: own values on the rows, the broker's Greeks for ticket legs and for rows whose own inversion fails. Not covered: another index, a dividend date, a thin name |
 | WP-1.5 | Option chain grid | L | not started; part 1 can start, part 2 after WP-1.4D |
 | WP-1.6 | Ticket and probability panels | M | not started |
 | WP-1.7 | Payoff panel | M | not started; after WP-1.4D |
@@ -682,9 +682,9 @@ with a commit offered at its end. Decided 2026-11-28, owner: no new package star
   view with the expected move from the broker's IV where their quotes are not asked; the chain
   topic takes the rows in view and a change of windows while it runs; a hidden page's views
   end after their time. `max_dte` goes.
-- *The broker's Greeks on the chain's rows* (decision 10) wait for WP-1.4G. Until then they are
-  one need behind a setting, asked for the rows in view as today, so that the answer of the
-  study is a change of a default.
+- *The broker's Greeks on the chain's rows* (decision 10; decided 2026-12-03 after WP-1.4G):
+  the rows ask none. A ticket leg asks its own, and a row whose own inversion fails asks its
+  own. It stays one need behind a setting.
 - *Measure:* the pairs of the cases counted on 2026-12-02 again (a ticket with one window, the
   surface with one and with eight expirations in use, a closed list), and the wait for the
   first market-implied number after the first leg.
@@ -700,6 +700,9 @@ with a commit offered at its end. Decided 2026-11-28, owner: no new package star
   on the rows, or the broker's for the rows in view. Counts and statistics only in the
   repository.
 - *Closes:* decision 10 of 2026-12-02; a share of WP-1.9's comparison of the Greek units.
+  **Done 2026-12-03.** The windows were 15 minutes; SPX was recorded with `--max-dte 7`, since
+  its 60 expirations with wings and Greeks would have asked 8,400 to 9,700 pairs (computed).
+  The results and what is carried are in the requirements and in section 8.
 
 **WP-1.5 Option chain grid** (L; split after the static grid)
 - *Read first:* product definition, 6.3; the workbench mock-up; code audit, section 3
@@ -794,8 +797,8 @@ Order: WP-1.1 and WP-1.5 part 1 can start at once. WP-1.2 needs WP-1.1. WP-1.3 n
 the pricing core. WP-1.3R comes before every package below it (decided 2026-11-28). WP-1.4 needs
 WP-1.1, WP-1.3 and WP-1.3R. WP-1.5 part 2 needs WP-1.2 and WP-1.4D
 (the rows in view; proposed 2026-12-03); WP-1.7 and WP-1.8 follow WP-1.4D too (the date of the
-payoff panel and a hidden page are needs). WP-1.4G needs a recording and blocks only the default of
-one need in WP-1.4D and the Greeks columns' source in WP-1.5 part 2. WP-1.6 needs
+payoff panel and a hidden page are needs). WP-1.4G is done (2026-12-03) and
+blocks nothing. WP-1.6 needs
 WP-1.3 and WP-1.4. WP-1.7 needs WP-1.3. WP-1.8 is independent. WP-1.9 closes the release.
 
 ## 5. Later releases
@@ -2254,6 +2257,56 @@ Found but not planned into a package yet.
     seen on the fake only for the kept value. The hold of 15 s and the bound of 1,000 are the
     decision's figures, to be judged on real use (WP-1.5). The row of the Status screen is
     built and type-checked and the browser suite passes; the page was not looked at.
+
+- From WP-1.4G and a look at SPXO (2026-12-03):
+  - **Decision 10 is taken** (owner, 2026-12-03): own IV and Greeks on the chain's rows; the
+    broker's Greeks for a ticket leg and for a row whose own inversion fails (requirements,
+    section 3, "The subscription demand by need", item 10 and "Measured on 2026-12-03").
+  - **What the study found, in short.** The units are the same for IV, delta, gamma, theta and
+    vega. On SPX the two agree at every expiration (0.03 volatility points at the median). On
+    SPY and AMD they agree up to 30 days and are 2 to 5 points apart beyond 90: the broker's
+    values of a stock or ETF option do not keep put-call parity there. The broker's Greeks
+    events are 9 to 83 s old at their receipt, by underlying.
+  - **For WP-1.9:** beyond 90 days the application's IV and delta of a stock or ETF option
+    differ from the platform's screen by a few points, and that is expected. The Greek units
+    need no conversion.
+  - **An index whose price the stream does not send cannot be opened** (RUT, 2026-12-03: no
+    quote and no trade of the index in 15 minutes). The surface waits for a price before it
+    places a strike. To look at: whether RUT is missing from the account's data or has another
+    stream symbol; and a place for the money without a price of the underlying (the pair of a
+    call and a put whose mids are nearest, as parity already does without a model forward).
+  - **Not covered by the study:** another index; a dividend date; a thin name. SPX has 6 looks
+    after its set had filled: three quarters of its events came while it filled.
+  - **SPXO** (AM-settled weeklies of SPX; in the chain since 2026-11-23 and handled as a root).
+    Cboe's post of 2026-11-09 says: two expirations now, five consecutive daily ones and then
+    an AM and a PM expiration on each day later (no dates); trading stops the day before the
+    expiration, and is to go on until 09:25 of the expiration day later. What follows here:
+    - **The platform replica counts time to 16:00 New York on the expiration day,** and `tt`
+      holds no capture of an AM-settled ticket. A platform number of an AM-settled expiration
+      (SPXO, and the SPX monthlies already) follows a rule that nobody compared with the
+      platform, 6.5 hours past the settlement. The replica is not changed here. Proposed: a
+      mark on such a number (WP-1.6 shows it), and captures in `tt`, then a new port.
+    - **Nothing reads the last trading time.** `stops_trading_at` is in the instrument records
+      only. An expiring AM-settled option counts as open until 09:30 with quotes that stopped
+      the afternoon before. Proposed: the chain's expiration carries the broker's instant and
+      the row shows it (WP-1.5); a number of a ticket on quotes that no longer trade says so.
+      Read the field, state no rule: Cboe moves the time, and its post says 17:00 where the
+      broker's document said 16:00 on 2026-11-23.
+    - **An AM and a PM expiration of one day lie a session apart, and their smiles cross at
+      the money within the noise.** Measured on the SPX recording of 2026-12-03, own values,
+      strikes around the money only, 3 looks: on 6 days with both, the PM slice's total
+      variance lay 0.4 to 0.5e-4 above the AM slice's on four and below it on two (2027-02-19
+      and 2027-03-19), with the half spreads worth 0.1 to 0.9e-4. A date between two such
+      slices gets the mark "the smiles cross" by noise. For the date of the payoff panel
+      (WP-1.4D, part 2; WP-1.7): mix across the pair, or take one of the two.
+    - **A row of the chain shows the root or AM and PM** (WP-1.5): SPXO and SPXW weeklies have
+      the same kind and may have the same date. A text search found no such mark in the
+      mock-ups' source; the page was not looked at.
+    - **An AM-settled option settles to the opening settlement price,** which is made from the
+      opening trades of the index's members and can differ from the index's first print. The
+      assumptions of a market-implied number can say so.
+    - **More expirations of SPX are coming,** most of them in the first week. That is one more
+      reason for the demand by need: under the set of 2026-12-01 each costs about 72 pairs.
 
 ## 9. Starting a package in a fresh session
 

@@ -2028,10 +2028,17 @@ Decided 2026-12-02 (owner):
    than the hold, when the pool is over its bound, or first of all when the budget is short.
    The chain's own grace period (`chain-held`, `[chain] grace_s`) goes; SUB-04 holds through
    the feed, for every consumer.
-10. **The broker's Greeks on the chain's rows depend on a measurement** that is not made: how
-    well the own Greeks and the broker's agree. With no error that matters, the rows show own
-    Greeks only and ask no Greeks event. With a poor match the Greeks are asked for the rows
-    in view at least.
+10. **The chain's rows show own IV and Greeks and ask no Greeks event. The broker's Greeks are
+    asked for a ticket leg (the replica reads the broker's IV of a leg) and for a row whose own
+    inversion fails** (decided 2026-12-03, owner, on the measurement below: "Measured on
+    2026-12-03"). On 2026-12-02 this waited for that measurement: own only with no error that
+    matters, the broker's for the rows in view with a poor match.
+    - The match is close where the broker uses the market's forward (SPX at every expiration,
+      SPY and AMD up to 30 days) and poor for the far expirations of SPY and AMD, where the
+      broker's own values do not keep put-call parity. So the poor match is no reason to show
+      the broker's values there.
+    - Beyond 90 days the application's IV and delta of a stock or ETF option differ from the
+      platform's screen by a few points. WP-1.9 expects it.
 11. **A function that is known to ask many pairs starts on the user's intent** (a button) and
     has a time limit, so that what is left open does not stay subscribed.
 
@@ -2082,13 +2089,12 @@ SPY 670 with one in use and 1,030 with eight, AMD 570 and 910. With the rows by 
 demand is bounded by the screen and not by the chain: a closed list of 35 rows about 350
 pairs, whichever the underlying.
 
-Not measured:
+Measured on 2026-12-03 (WP-1.4G):
 
-- The own Greeks against the broker's (item 10). It needs a recording with Greeks events of
-  every expiration: `tools/surface_record.py --greeks`, one underlying a window, since the
-  Greeks double the pairs (SPY about 4,680). `tools/greeks_study.py` (2026-12-03) makes the
-  comparison: it replays the recording and compares each Greeks event with the own values at
-  the event's own time.
+- The own Greeks against the broker's (item 10), on recordings with Greeks events made by
+  `tools/surface_record.py --greeks`, one underlying a window, since the Greeks double the
+  pairs (SPY about 4,680). `tools/greeks_study.py` makes the comparison: it replays the
+  recording and compares each Greeks event with the own values at the event's own time.
   - **A first look, not an answer** (2026-12-03, load 2.5): the recording `rh-20261127`, 160
     options of SPY and SPX that expired that day, 10 minutes of a half day, 310 events compared
     at 11 looks after the surface's set had filled.
@@ -2103,13 +2109,85 @@ Not measured:
     the broker's at the median, and the delta within one delta point for 70 % of SPX's events
     and 74 % of SPY's. A different time to the expiration would do that; it is not looked into.
     A day of expiration is the hardest case and the smallest part of a chain.
+  - **SPY over all expirations** (2026-12-03, load 1.6 before and 1.1 after): the recording
+    `surface-20261203-1200`, 12:00 to 12:15 New York with `--greeks`, 2,404 contracts, 22,094
+    events compared. AMD follows below.
+    - **The units are the same** for all five: own over the broker's 1.007 (IV), 0.998
+      (delta), 0.997 (gamma), 0.972 (theta, so per calendar day) and 0.996 (vega) at the
+      median, around the money.
+    - **The broker's Greeks come in rounds about 40 s apart and are old:** an event's own time
+      lay 74 s before its receipt at the median, 131 s at most. Its price is the mid of that
+      time (0.07 half spreads away, median size).
+    - **Up to 30 days the two are close:** the own IV lies 0.1 to 0.5 volatility points from
+      the broker's (median size by time to expiry) and within half a point for 51 to 85 % of
+      the events; the delta within one delta point for 75 to 88 %.
+    - **Beyond 90 days they are apart:** 1.9 points of IV from 91 to 365 days and 3.3 beyond a
+      year (median size), and 2.4 and 2.8 delta points. Calls lie below the broker's and puts
+      above. The difference is the same when the own model inverts the broker's own price, so
+      it is the model's and not the time's.
+    - **The broker's values do not keep put-call parity; the own do.** At one strike and
+      expiration the broker's IV of the call lies above that of the put by 1.1 points at 2 to
+      7 days, 2.4 at 31 to 90, 5.8 at 91 to 365 and 10.5 beyond a year (median; 2,779 pairs),
+      where the two half spreads together are 0.1 to 0.3. The own IVs of such a pair differ
+      by 0.03 at most at the median. The broker's forward is lower than the one the quotes
+      imply, as it would be without a carry (not verified what it assumes).
+    - **The own inversion gave no IV for 1.2 % of the events** (6.5 to 8.2 % up to 7 days),
+      nearly all as unidentifiable; the broker states an IV for every one.
+  - **AMD over all expirations** (2026-12-03, load 1.5 before and 1.8 after): the recording
+    `surface-20261203-1306`, 13:06 to 13:21 New York with `--greeks`, 1,747 contracts, 16,892
+    events compared. The same picture, larger: AMD pays no dividend and its IV is higher.
+    - **The units are the same:** 0.986 (IV), 1.009, 1.013, 1.018 and 0.997.
+    - **The rounds are 60 s apart and the events younger:** 9 s before the receipt at the
+      median, 29 s at most. So the age differs by underlying.
+    - **Up to 7 days the two are close:** 0.4 to 0.6 points of IV (median size), inside the
+      half spread of the quote for 88 to 96 % of the events, and the delta within one delta
+      point for 99 %. From 8 to 30 days 1.1 points and 88 %.
+    - **Beyond 30 days they are apart:** 1.6 points at 31 to 90 days, 2.7 at 91 to 365, 4.6
+      beyond a year, and 0.4, 0.8 and 1.7 delta points (median sizes).
+    - **Parity again:** the broker's IV of the call lies above that of the put at the same
+      strike by 2.8 points at 8 to 30 days, 5.1 at 31 to 90, 8.8 at 91 to 365 and 15.9 beyond
+      a year (median; 2,761 pairs); the own differ by 0.1 at most at the median, where the
+      two half spreads together are 2 to 3.5. With no dividend the carry is the rate alone:
+      the size is that of a rate of zero (computed, rough; not verified).
+    - **The own inversion gave no IV for 0.6 % of the events,** all without a usable quote.
+  - **SPX, an index** (2026-12-03, load 1.7 before and 1.3 after): the recording
+    `surface-20261203-1330`, 13:30 to 13:46 New York with `--greeks --max-dte 7`: the core of
+    12 strikes on all 60 expirations of SPXW, SPX and SPXO, wings up to 7 days; 1,887
+    contracts. 4,682 events compared at 6 looks; 12,609 more came while the set was filling
+    and are left out.
+    - **The units are the same:** 0.999 (IV), 1.001, 1.002, 1.004 and 1.001.
+    - **The two agree at every expiration:** 0.03 volatility points of IV at the median and
+      within half a point for 96.7 % of the events; the delta within one delta point for
+      97.4 %. Beyond a year 0.18 points and 78 %; on the day of expiration 0.14 and 96 %.
+    - **The broker keeps parity on the index:** its IV of a call and of a put at one strike
+      are the same (0.00 at the median and at the 10th and 90th percentile, 2,002 pairs), for
+      the AM-settled and the PM-settled expirations alike.
+    - **So the difference on SPY and AMD is the broker's forward of a stock or ETF option,**
+      not the own computation. The own values keep parity by construction (the forward is
+      fitted to it), so parity alone did not show that. The index does: where the broker
+      takes the market's forward, the two computations give the same values.
+    - **By settlement:** 0.07 points of IV (median size) for the AM-settled expirations and
+      0.02 for the PM-settled; 0.19 and 0.04 delta points.
+    - **The broker's events were 46 s old** at their receipt (median), 58 s at most.
+  - **RUT gave nothing.** The recording `surface-20261203-1351` (13:51 to 14:06 New York)
+    holds 31 lines and no event: the stream sent neither a quote nor a trade of the index
+    `RUT` in 15 minutes (the session stalled every 60 s, as built). Without a price of the
+    underlying the surface places no strike, so nothing else was asked. The chain document
+    was read: 33 expirations, RUTW (PM, 24) and RUT (AM, 9). Whether the index is not in the
+    account's data or has another stream symbol is not known.
+
+Not measured:
+
+- The own Greeks against the broker's on an index other than SPX, around a dividend date and
+  on a thin name.
 - The parity forward on 5 strikes against 12. The kept fits of 2026-11-30 can answer it for
   SPY and AMD.
 - The wait for the first market-implied number after the first leg.
 - Whether the broker's IV of an expiration is the IVX on the platform's row, and how far an
   expected move from it lies from the straddle blend (WP-1.9).
 - The hold, the hidden page's time and the pool's bound on real use (WP-1.5).
-- An index on real quotes.
+- The surface's fit of an index on real quotes. SPX is recorded with wings up to 7 days only
+  (above); an index whose price the stream does not send cannot be opened at all (RUT).
 
 **WP-1.4D, part 1 (2026-12-03): the feed holds released pairs.** Built on the fake broker and
 the virtual clock; no live call. **Decided 2026-12-03 (owner, with the plan of the part): items 1
