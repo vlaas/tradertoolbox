@@ -1296,7 +1296,8 @@ with the rule for `make properties`, item 2 after its effect was explained, the 
    granted is kept aside while the connection still holds the pair, takes its events, and
    comes back when the pair is granted again in that time. Keeping costs no subscription
    change. Asking again would cost two changes a pair and rest on the server sending a value
-   after a remove and an add, which is not measured. For it the feed interface has `held()`:
+   after a remove and an add, which is not measured (seen for one pair on 2026-12-03: "WP-1.4D,
+   part 1", the live check). For it the feed interface has `held()`:
    the pairs the connection holds for certain, each with the number of the send that added it,
    so that a value kept under one holding is never served under the next. A removal that a
    rate error followed is in doubt: its pairs are not held, the removal is repeated, and a
@@ -2249,10 +2250,11 @@ What a pair that comes back has, exactly: the grant follows the demand after the
 of 50 ms, as every grant does, and from then on the market state serves the value, the newest one
 received while the pair was held (the rule of "WP-1.3R, part 1", item 7). No message is sent.
 
-**Changed or added while building; proposals until the owner says so:**
+**Changed or added while building. Decided 2026-12-03 (owner), one by one: every one as
+built,** the second with a live check. What was said at each is at its place:
 
 - The bound's setting is `most_released`, like `most_strikes` and `most_windows` (the plan said
-  `released`).
+  `released`). **Decided 2026-12-03 (owner): `most_released`.**
 - **An addition that a rate error or a refusal followed is in doubt, like a removal.** Found
   while building, in the rule of "WP-1.3R, part 1", item 7: such an addition was taken as not
   held and no more. Let go before it was sent again, it was never removed, and where the server
@@ -2260,12 +2262,41 @@ received while the pair was held (the rule of "WP-1.3R, part 1", item 7). No mes
   a consumer that is not held, then fixed: its pairs are in doubt, so one that is wanted is added
   again and one that is not is removed again. A held pair needs it: it sits at the server with
   no removal planned.
+  - **Decided 2026-12-03 (owner): as built, with a live check.** The rule rests on one thing:
+    that the server does not mind a removal of a pair it does not hold. The repeated removal of
+    "WP-1.3R, part 1" rests on the same.
+  - **Checked live the same day, 15:15 New York** (a one-off script, read-only; one session of
+    48 s, seven subscription messages, at most two pairs held; the trade of SPX as the control;
+    counts only). Removed: a quote that was never added, on a channel that held nothing; a
+    trade that was never added, on the channel that held the control; a quote a second time,
+    7 s after its removal; a quote together with one that was never added, in one message.
+    **The server sent no notice for any of them,** the session stayed connected without a
+    reconnect, and the control went on at about one trade a second through every step. No event
+    came for a pair that was never added.
+  - **A pair that is added after its removal gets a value at once:** the first quote came
+    0.13 s after the addition, the first time and after two removals alike. The removed quote
+    sent nothing in the 7 s after its removal. That is the "not measured" of "WP-1.3R, part 1",
+    item 7, for one pair on one afternoon.
+  - Not checked: a message of 100 pairs; a candle; a removal on a session that is at its rate
+    limit, which is where the rule acts.
 - The surface keeps its set by the time of the data, and forgets it when the service is next
-  asked something; it has no timer.
+  asked something; it has no timer. **Decided 2026-12-03 (owner): as built.**
+  - The time of the data is the feed's clock on the live broker. In a replay faster than its
+    pace the surface forgets sooner than the feed lets go; a return then finds its pairs and
+    chooses its set in steps again.
+  - A watch that comes back is served a fit up to the hold and one refresh old (45 s with the
+    defaults), under its own time of the data; a new fit follows at the first look.
+  - For part 2: what is kept becomes the chosen strikes of each expiration in use, and the
+    last fit. The rule stays.
 - `Wanted` and `ConsumerUse` carry the consumer's `hold`, so the budget's module changed by one
-  field (the plan said it would not change). The grant does not depend on it.
-- The status message carries the hold beside the three figures of the plan.
-- `tools/timings.py ingest` is new (the timing below).
+  field (the plan said it would not change). The grant does not depend on it. **Decided
+  2026-12-03 (owner): as built.**
+- The status message carries the hold beside the three figures of the plan. **Decided
+  2026-12-03 (owner): it stays.** The row of the Status screen reads it; it is a setting, as
+  the bound and the budgets in the same message are.
+- `tools/timings.py ingest` is new (its timing is in `docs/measurements.md`). **Decided
+  2026-12-03 (owner): it stays, without a test of its own,** like the other timing tools. It
+  calls the market state's ingest directly, with a stand-in for the feed.
 
 Counted on the fake broker, 2026-12-03 (pairs and subscription changes as the fake server got
 them; the tests assert them, `tests/subs/test_feed_hold.py` and

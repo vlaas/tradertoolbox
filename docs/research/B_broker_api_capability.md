@@ -791,3 +791,23 @@ The times are the starts of the first and last bars.
 All of this is what the calendar of the application says (requirements, section 3, "Sessions by
 class"). Its "not verified" for the late session on an early close, and for the futures on a
 holiday and an early close, is closed for these two days.
+
+## Addendum 2026-12-03 (WP-1.4D): a removal of a pair that the session does not hold
+
+A stated live check, read-only, 15:15 New York: one session of 48 seconds, seven subscription
+messages, at most two pairs held, the trade of SPX as the control. Asked by the rule for a
+subscription change that a rate error followed (requirements, section 3, "WP-1.4D, part 1").
+
+- **The server says nothing to a removal of a pair it does not hold.** Four forms, no notice on
+  any channel and no close: a quote that was never added, on a channel that held nothing; a trade
+  that was never added, on the channel that held the control; a quote removed a second time, 7 s
+  after the first; a quote removed in one message with a quote that was never added.
+- **The other subscriptions are not disturbed:** the control sent 5 to 7 trades in every step of
+  5 to 7 seconds. No event came for a pair that was never added.
+- **A pair added after its removal gets its current value at once:** the first quote of AAPL came
+  0.13 s after the addition, the first time and again after two removals.
+- **A removed pair stops:** no quote in the 7 s after the removal, as in the addenda of WP-0.4 and
+  WP-0.9 above.
+
+Single observations of one afternoon. Not checked: a message of 100 pairs, a candle, and a
+session that is at its rate limit.
