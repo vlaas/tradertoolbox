@@ -2533,6 +2533,8 @@ Found but not planned into a package yet.
       rights of the platform's session against the API's; where the page takes "XCBO" from,
       which the owner saw on it beside RUT; and whether the platform reads a price of the
       index from anything but that candle. No token of the capture goes into a file.
+      **It is WP-1.4F** (2026-12-04). What led to it is gathered in note B, the addendum of
+      2026-12-04: the checks, the owner's four messages and the other leads of the day.
     - **A daily candle is a source of an index's price** where the feed carries it and sends
       no trade: it moves about once a second (SPX, counted). The market state keeps no candle
       today, so it is not wired.

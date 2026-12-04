@@ -811,3 +811,100 @@ subscription change that a rate error followed (requirements, section 3, "WP-1.4
 
 Single observations of one afternoon. Not checked: a message of 100 pairs, a candle, and a
 session that is at its rate limit.
+
+## Addendum 2026-12-04 (WP-1.4F, before the study): what led to the study of the platform's stream
+
+The start of WP-1.4F: what was found on 2026-12-03 that the API's session alone does not explain.
+The sources, each named where it is used:
+
+- **Three stated live checks** on the API's session, read-only, by one-off scripts that are not in
+  the repository. Each printed counts and seconds, no value.
+- **The recordings of the day** and their comparison (requirements, section 3, "The subscription
+  demand by need", "Measured on 2026-12-03").
+- **The owner's capture of the web platform's own stream.** The owner gave four of its messages:
+  two events and two subscriptions. Nothing of the capture is in the repository. What is said of
+  it here is read from those four messages and is no more than that.
+- **The owner's observations of the platform's page.** They are marked as such.
+
+### The index RUT: silent on the API's session, shown by the platform
+
+The API's session, measured on 2026-12-03 (New York times):
+
+| Check | Asked | Came |
+|---|---|---|
+| The recording `surface-20261203-1351`, 13:51, 15 minutes | Quote and Trade of `RUT` | nothing; the session stalled every 60 s |
+| 14:41, one session of 60 s | Quote, Trade, Summary and Profile of `RUT` | nothing |
+| the same | Trade of SPX, the control | 61 events, the first after 1.8 s |
+| 14:53, one session of 60 s | the daily candle of `RUT` from the day's midnight UTC | nothing, no marker of a snapshot |
+| 14:54, one session of 60 s | the daily candle of `RUT` from ten days back | nothing, no marker |
+| the same | the daily candle of SPX from ten days back, the control | 68 events, 62 of the day's bar: about one a second |
+| 14:58, one session of 30 s | Quote of ten options of RUTW, the next day's expiration, five strikes around the money | all ten, each with a bid and an ask, 13 to 17 events, the first after 0.1 s |
+
+- The instrument document names `RUT` an index with the stream symbol `RUT`. The chain was read:
+  33 expirations, 24 of RUTW (PM-settled) and 9 of RUT (AM-settled).
+- A symbol the session knows sends its current value at once (the addendum of 2026-11-23 above).
+  `RUT` sent none of five event types. So the API's session does not carry the index, while it
+  carries the options on it.
+
+The platform's stream, from the owner's four messages:
+
+- **It asks the daily candle of the index as the checks did:** a subscription of the type
+  `Candle` for the symbol `RUT{=d}` on its candle channel, with a start two years back. The
+  request is not the difference.
+- **It holds one such candle for the open underlying:** one message removes the candle of SPX and
+  adds that of RUT.
+- **A candle event of `RUT{=d}` came:** the bar of the day (its time is the day's midnight UTC),
+  with four prices, the last between the low and the high, a count in the thousands, and no
+  volume. The page showed a price of RUT; the close of that bar is the likely source. The order
+  of the fields is read from the values: the capture's own field list was not given.
+- **Quotes came compact with five values each:** the symbol, two prices and two sizes. The
+  application asks twelve fields of a quote, the times among them.
+- **One quote message held 25 options of 15 expirations of RUT and RUTW,** calls and puts near
+  the money, one or two an expiration. That is what a list of expirations needs for a number
+  per row. Whether the platform asks them for that, the subscription messages say; they were
+  not given.
+
+Not explained:
+
+- **Why the two sessions differ.** The host of the platform's stream, what it authenticates
+  with, and its rights are not known here.
+- **"XCBO",** which the owner saw on the page beside RUT. It is in none of the four messages.
+
+### Other leads of the same day
+
+- **The broker's Greeks events are old when they come** (measured, the recordings): in rounds
+  40 to 60 s apart, with an own time 9 s (AMD), 46 s (SPX) and 74 s (SPY) before the receipt at
+  the median, 131 s at most. The price of an event is the mid of that time. For the study:
+  whether the page shows these values as they come.
+- **The broker's IV and delta of a stock or ETF option do not keep put-call parity** beyond 30
+  days; those of an SPX option do (measured). The application shows own values, so its far
+  expirations of a stock or ETF differ from the page (decision 10 of 2026-12-03).
+- **A daily candle moves about once a second** where the session carries it (SPX, the check of
+  14:54). It is a source of an index's price that the application does not use: the market
+  state keeps no candle.
+- **The IV of each expiration** comes to the application from the market metrics, renewed about
+  every 30 minutes (the addenda of 2026-11-28 and 2026-11-30). The page shows an IV for every
+  expiration (the owner's observation). Whether the two are the same figure, and whether the
+  page reads its own from the stream, is not known.
+- **The page seems to ask the rows in view and to let go of the others after a delay** (the
+  owner's observation). The application does so since WP-1.4D, with a hold of 15 s and 10 s for
+  a hidden page, both set without a measurement. The capture can say what the platform's
+  delays are.
+
+### What the study is asked
+
+The brief is in the plan, section 4, WP-1.4F, with its rules: the capture stays outside the
+repository; no token, account number or price goes into a file or a reply; the application makes
+no connection to the platform's host. Its questions, with what the above adds:
+
+- The host, the set-up and the rights of the platform's session against the API's. The capture's
+  first messages hold them: the set-up of the channels and the field lists it accepts.
+- Which events and fields the page asks for each thing it shows. Leads: five values a quote; one
+  daily candle for the open underlying; options near the money of every expiration.
+- For each, whether the API's session carries it. Known silent: every event of the index RUT.
+  Never tried: an index other than SPX and RUT.
+- Where "XCBO" comes from, and whether an index has another source of its price than the candle.
+
+What the application does about an index without a price is not the study's to decide. Two ways
+are noted in the plan, section 8: a price from a REST read of the broker, or the money from the
+options themselves.
