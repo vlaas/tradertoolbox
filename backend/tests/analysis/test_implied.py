@@ -565,6 +565,15 @@ def test_a_date_between_two_expirations_and_what_marks_it() -> None:
     low = facts(between, later=smile(LATER, sigma=0.08))
     crossed = implied.date_column(between, prices, low)
     assert crossed.unreliable and any("cross inside the fitted strikes" in n for n in crossed.notes)
+    # Not within what the two fits' own distance to their quotes explains (decided 2026-12-04):
+    # the later smile half a percent of the variance below, with fits 0.4 % of the IV off or more.
+    near = SIGMA * math.sqrt(0.995 * smile(KEY).tau / smile(LATER).tau)
+    close = implied.date_column(between, prices, facts(between, later=smile(LATER, sigma=near)))
+    assert not any("cross" in n for n in close.notes)
+    # With fits that lie on their quotes the same half percent is a crossing.
+    exact = Surface((smile(KEY, rmse=0.0), smile(LATER, sigma=near, rmse=0.0)), None)
+    sharp = implied.date_column(between, prices, replace(facts(between), surface=exact))
+    assert any("cross inside the fitted strikes" in n for n in sharp.notes)
 
     # A mix that breaks the butterfly condition where both fits saw quotes is marked; one that
     # breaks it beyond them only is not (decided 2026-12-04).

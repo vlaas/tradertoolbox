@@ -348,7 +348,7 @@ def test_the_sections_of_the_surface_package(tmp_path: Path) -> None:
         "[dividends]\ndefault_frequency = 2\nfrequency = { O = 12, SCHD = 4 }\n"
         "[numerics]\nworkers = 4\n"
         "[surface]\nrefresh_s = 60.0\ncore_strikes = 8\nwing_strikes = 40\n"
-        "wing_deviations = 2.5\nmost_helpers = 2\nmax_rmse_share = 0.05\n"
+        "wing_deviations = 2.5\nput_deviations = 4.0\nmost_helpers = 2\nmax_rmse_share = 0.05\n"
     )
     config = load_config(write(tmp_path, VALID.format(address="127.0.0.1") + more))
     assert config.dividends.frequency == {"O": 12, "SCHD": 4}
@@ -358,6 +358,7 @@ def test_the_sections_of_the_surface_package(tmp_path: Path) -> None:
         "core_strikes": 8,
         "wing_strikes": 40,
         "wing_deviations": 2.5,
+        "put_deviations": 4.0,
         "most_helpers": 2,
         "max_rmse_share": 0.05,
     }
@@ -430,6 +431,7 @@ def test_the_section_of_the_tickets(tmp_path: Path) -> None:
         ("[surface]\nmost_helpers = -1", "surface"),
         ("[surface]\ncore_strikes = 2", "surface"),
         ("[surface]\nwing_deviations = 12.0", "surface"),
+        ("[surface]\nput_deviations = 0.5", "surface"),
         ("[surface]\nmax_rmse_share = 0.0", "surface"),
     ],
 )

@@ -53,10 +53,11 @@ async def test_a_ticket_asks_its_own_contracts_and_the_smile_of_its_expiration(
         # Of the surface: the price, and the core and the wings of the one expiration in use.
         status = rig.surface.status("SPY")
         assert (status.smiles, status.rows, status.helpers, status.whole) == (1, 0, 0, 1)
-        assert status.pairs == len(stated(rig, "surface")) <= 2 + 24 + 16
+        assert status.pairs == len(stated(rig, "surface")) <= 2 + 24 + 8 + 13
         # Nothing of it follows a control: none of it rested.
         assert feed.status().resting == 0
-        assert feed.status().granted <= 2 + 8 + 24 + 16 - 4  # the legs are strikes of the smile
+        # The legs are strikes of the smile; its wings are 8 calls and 13 puts at most.
+        assert feed.status().granted <= 2 + 8 + 24 + 8 + 13 - 4
         found = view.snapshot()
         assert number(found).reason is None and not number(found).unreliable
         view.close()

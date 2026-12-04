@@ -182,10 +182,13 @@ state_file = "../data/state.sqlite"
 # still sets it is refused.
 # Strikes each side of the money, calls and puts, of an expiration in use: for the forward.
 # core_strikes = 6
-# At most this many out-of-the-money strikes each side of an expiration in use.
+# At most this many out-of-the-money calls of an expiration in use. The puts, which reach
+# further, are thinned to the same density: 50 at the defaults.
 # wing_strikes = 30
-# How far the wings reach, in at-the-money standard deviations to the expiration.
+# How far the call side reaches, in at-the-money standard deviations to the expiration.
 # wing_deviations = 3.0
+# How far the put side reaches, in the same deviations. The fit reads the puts further out.
+# put_deviations = 5.0
 # At most this many neighbouring expirations are asked, with their wings, to give a smile in use
 # that has no own fit its shape. 0: none, and such a smile is not shown.
 # most_helpers = 6

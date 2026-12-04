@@ -561,7 +561,8 @@ async def test_a_closed_view_is_held_by_the_feed_and_comes_back_for_nothing(
         await rig.computed(view, 70)
         window, surface = rig.subs(CONSUMER), rig.subs("surface")
         pairs = len({*window, *surface})
-        assert len(window) == 2 + 80 and 2 + 24 + 8 < len(surface) <= 2 + 24 + 16
+        # The wings: at most 8 calls and, further out at the same density, 13 puts.
+        assert len(window) == 2 + 80 and 2 + 24 + 8 < len(surface) <= 2 + 24 + 8 + 13
         assert backend.feed.status().granted == pairs < 2000  # all of it fits under the bound
         fit = backend.surface.status().watched[0].last_fit_at
         before = _changes(rig)

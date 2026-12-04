@@ -1999,6 +1999,27 @@ since WP-1.4D. Decided the same day, on what the part found on real quotes (plan
 - **The reach of the fit** (it sees about 95 % of the probability) **is studied after a new
   recording** with a wider put side, made on the day SPX is recorded with wings. Wings stand
   for the expirations in use only, so a wider side costs little.
+  - **Decided 2026-12-04 (owner), after that recording, and built:** the put side reaches
+    `[surface] put_deviations = 5` at-the-money deviations and the call side stays at
+    `wing_deviations = 3`. The puts are thinned to the density of the calls, so
+    `wing_strikes = 30` calls mean 50 puts at most. The delta cut of the fit stays at 0.02.
+  - Measured the same day on SPY and AMD recorded with 5 deviations a side, the same quotes
+    fitted as recorded and cut to 3 deviations (plan, section 8, "From WP-1.4, part 2", with
+    the table): on SPY the probability below the fitted strikes falls from 3.45 to 1.34 % at
+    the median, for 9 option quotes more a slice and 24 failed fits of 408 where 15 failed;
+    on AMD nothing changes, since the delta cut ends the fit before 3 deviations. A lower
+    delta cut helps AMD and triples SPY's failed fits, so it is not taken.
+  - Carried: a cut by the probability beyond a strike in place of the delta. For AMD beyond a
+    year a delta of 0.02 leaves 9.6 % of the probability below the fitted strikes. Not tried;
+    the fit's rule is the ported one.
+- **Two smiles are said to cross only beyond what their fits' own noise explains** (decided
+  2026-12-04, owner, and built): a later smile more than twice the sum of the two RMSE
+  shares of the at-the-money IV below the earlier one, where both fits saw quotes, and 0.1 %
+  at the least as before (`s3t.analysis.implied`). It answers the morning and the afternoon
+  expiration of one day, which lie a session apart: on SPX recorded with wings on 2026-12-04
+  the three pairs within 45 days never crossed, and the three beyond 75 days crossed in 25
+  of 148 fits, by 0.8 % of the variance at most, where the bound is 1.3 to 2.0 % (plan,
+  section 8, "From WP-1.4G and a look at SPXO", with the table). None of the 25 is marked now.
 
 **The subscription demand by need (2026-12-02): decided, not built.** The owner asked for a look
 at the subscription budget on 2026-12-01 (plan, section 8, "From WP-1.4, part 2"). This is what

@@ -66,7 +66,8 @@ NEGATIVE = 1e-4
 """A piece of probability further below zero than this (a hundredth of a point) is said."""
 BROKER = "broker"
 CROSSING = 1e-3
-"""A later smile may lie this share below the earlier one before the two are said to cross."""
+"""A later smile may lie this share below the earlier one before the two are said to cross, at
+the least: ``_crossing`` allows what the two fits' own noise explains."""
 
 NO_EDGE = (
     "not an edge: under this distribution a ticket entered at the smile's own value has an "
@@ -187,6 +188,17 @@ def _at_expiration(expiry: "Expiry", smile: Slice) -> _Smile:
     )
 
 
+def _crossing(parts: Sequence[Slice]) -> float:
+    """The share by which a later smile may lie below an earlier one before the two are said
+    to cross: what their fits' own distance to the quotes explains, twice the sum of their RMSE
+    as shares of the at-the-money IV (an error of the IV counts twice in the variance), and
+    ``CROSSING`` at least. Decided 2026-12-04: a morning and an afternoon expiration of one
+    day lie a session apart, 0.1 to 0.5 % of the variance a hundred days out, and crossed by up
+    to 0.8 % in a quarter of the fits of real SPX quotes, where this bound was 1.3 to 2.0 %."""
+    noise = sum(p.rmse / p.atm_iv for p in parts if p.atm_iv > 0 and math.isfinite(p.rmse))
+    return max(CROSSING, 2 * noise)
+
+
 def at_date(facts: "DateFacts") -> tuple[_Smile | None, str | None]:
     """The distribution at a date that is no expiration (PRB-15), or why there is none: total
     variance linear in time between the smiles of the two expirations around it, at the same
@@ -208,7 +220,7 @@ def at_date(facts: "DateFacts") -> tuple[_Smile | None, str | None]:
         # (set on half the slices of real chains): here it is asked where both fits saw quotes.
         kk = [k_min + (k_max - k_min) * i / 20 for i in range(21)]
         earlier, later = parts[0].w(kk)[0], parts[1].w(kk)[0]
-        if bool((later < earlier * (1 - CROSSING)).any()):
+        if bool((later < earlier * (1 - _crossing(parts))).any()):
             weak.append(
                 f"the smiles of {names} cross inside the fitted strikes: the variance "
                 "between them is below zero somewhere"

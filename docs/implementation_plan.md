@@ -2237,8 +2237,51 @@ Found but not planned into a package yet.
     a lower delta cut, with a new recording to study them. Not proposed now: the lower cut
     doubled AMD's failed fits. **Decided 2026-12-04:** studied after a new recording with a
     wider put side, which the owner makes on the day SPX is recorded with wings (that
-    recording also answers the AM and the PM slices of one day, below). To check before:
-    whether the recording tool still asks wings on every expiration since WP-1.4D.
+    recording also answers the AM and the PM slices of one day, below). The recording tool
+    still asks the smile of every expiration up to `--max-dte` days, with its wings, and the
+    row of a later one (read in `tools/surface_record.py`, 2026-12-04). The wider side is a
+    setting of the configuration it is given: `[surface] wing_deviations` and `wing_strikes`,
+    for both sides. Recorded by the owner on 2026-12-04, 15 minutes each, quotes only, nothing
+    lost: SPX with the usual set at 10:00 New York (`surface-20261204-1000`; the last fit took
+    4,193 option quotes), and SPY at 11:10 and AMD at 11:35 with 5 deviations and 50 strikes a
+    side (`wide-spy-20261204-1110`, 3,360 quotes; `wide-amd-20261204-1135`, 2,420).
+    - **The reach, measured 2026-12-04** (load 1.4; the kept fits after the sets had filled,
+      12 surfaces each, fitted again by a one-off script: as recorded, with the strikes cut to
+      3 deviations a side as the application asks, and with a lower delta cut). Medians over
+      the slices with an own fit:
+
+      | | SPY, 3 dev. | SPY, 5 dev. | SPY, 5 dev., cut 0.01 | AMD, 3 dev. | AMD, 5 dev. | AMD, 5 dev., cut 0.01 |
+      |---|---|---|---|---|---|---|
+      | Lowest fitted strike, deviations | -2.91 | -4.11 | -4.92 | -2.25 | -2.30 | -2.78 |
+      | P below the fitted strikes, % | 3.45 | 1.34 | 1.17 | 3.73 | 3.71 | 1.96 |
+      | P above them, % | 1.64 | 1.75 | 0.63 | 1.16 | 1.18 | 0.74 |
+      | Failed fits, of 408 and of 312 | 15 | 24 | 63 | 17 | 19 | 11 |
+      | RMSE, volatility points | 0.13 | 0.21 | 0.24 | 0.60 | 0.60 | 0.67 |
+      | Option quotes a slice | 73 | 82 | 82 | 73 | 78 | 78 |
+
+      - **A wider put side helps SPY:** the probability the fit does not see below falls
+        from 3.45 to 1.34 %, for 9 quotes more a slice and 9 more failed fits of 408 (six of
+        them at 2 to 7 days, where 14 of 60 fail on the narrow set too that day). On the call
+        side nothing changes: the delta cut ends the fit at 1.6 deviations.
+      - **It does nothing for AMD:** there the delta cut ends the fit before 3 deviations.
+      - **A lower delta cut helps AMD and hurts SPY:** at 0.01 AMD's unseen probability
+        halves and its failed fits fall from 19 to 11; SPY's rise from 24 to 63. At 0.005
+        both are worse (76 and 28 failed).
+      - **A cut in delta is not a cut in probability.** For AMD beyond a year a delta of 0.02
+        is reached at 1.8 deviations, where 9.6 % of the probability lie below (and 4.1 %
+        above the last fitted call). A cut by the probability beyond a strike was not tried:
+        the fit's rule is the ported one. Carried.
+      - **Decided 2026-12-04 (owner) and built:** the put side reaches 5 deviations
+        (`[surface] put_deviations`), the call side stays at 3, the puts thinned to the
+        calls' density; the delta cut stays. The synthetic SPY with every expiration in use
+        asks about 2,385 pairs where it asked about 1,990 (the tests' bounds follow).
+    - **The fit of an index, the same day** (SPX, 5 surfaces after the set had filled, 305
+      slice fits): every one of the 58 expirations within 1,100 days had its own smile in
+      every fit, none failed, no butterfly check failed. RMSE 0.09 volatility points at the
+      median; loose by the bound of 2.5 % are 5.5 % of the smiles, 4 of the 5 of the day's
+      own expiration and 20 % at 2 to 7 days. Parity used 11 of 12 pairs with a residual of
+      0.4 basis points. A fit of the 61 slices took 0.35 s in the worker at the median, at ten
+      times the pace and a load of 1.4: no timing run.
   - **Found on real quotes, not done:**
     - The parity forward of a far expiration is biased (SPY beyond a year -17 bp to the model
       forward, AMD -70 bp; a slope of the per-strike forwards against the strike), which
@@ -2612,6 +2655,28 @@ Found but not planned into a package yet.
       (WP-1.4D, part 2; WP-1.7): mix across the pair, or take one of the two. **Decided
       2026-12-03 (owner): later,** after a recording of SPX with wings on such expirations;
       the mark stays as it is until then.
+      - **With wings, measured 2026-12-04** (`surface-20261204-1000`, all 77 fits, the pairs
+        where both slices had an own smile; the date mix's own rule, a later smile more than
+        0.1 % below the earlier one where both fits saw quotes):
+
+        | Day | Fits | Cross | Lowest of PM over AM variance less one: median, lowest | Twice the two RMSE shares |
+        |---|---|---|---|---|
+        | 2026-12-16 (SPXO and SPXW) | 64 | 0 | +4.9 %, +3.2 % | 2.7 % |
+        | 2026-12-18 (SPX and SPXW) | 64 | 0 | +2.4 %, +1.9 % | 2.5 % |
+        | 2027-01-15 | 55 | 0 | +1.1 %, +0.5 % | 1.4 % |
+        | 2027-02-19 | 51 | 1 | +0.5 %, -0.2 % | 1.3 % |
+        | 2027-03-19 | 50 | 14 | +0.1 %, -0.8 % | 1.6 % |
+        | 2027-04-16 | 47 | 10 | +0.0 %, -0.6 % | 2.0 % |
+
+      - So the near pairs never cross, and the pairs beyond 100 days cross in a fifth to a
+        quarter of the fits, never by 1 % of the variance. A session is 0.1 to 0.5 % of the
+        variance out there; the two fits' own distance to their quotes is worth 1.3 to 2.0 %.
+        The at-the-money look of 2026-12-03 without wings overstated it for the near pairs.
+      - **Decided 2026-12-04 (owner) and built:** the date mix says "the smiles cross" only
+        beyond what the two fits' own noise explains: a later smile more than twice the sum
+        of the two RMSE shares below the earlier one (never less than the 0.1 % of before).
+        On this recording that marks none of the 25. Tested on made-up smiles; not run on
+        the recording through the application.
     - **A row of the chain shows the root or AM and PM** (WP-1.5): SPXO and SPXW weeklies have
       the same kind and may have the same date. A text search found no such mark in the
       mock-ups' source; the page was not looked at. **Decided 2026-12-03 (owner):** an "AM"

@@ -366,9 +366,14 @@ class SurfaceConfig(_Section):
     """Strikes each side of the money, calls and puts, of an expiration in use: for the
     forward."""
     wing_strikes: int = Field(default=30, ge=5, le=200)
-    """At most this many out-of-the-money strikes each side of an expiration in use."""
+    """At most this many out-of-the-money calls of an expiration in use. The puts, which reach
+    further, are thinned to the same density: 50 at the defaults."""
     wing_deviations: float = Field(default=3.0, ge=1, le=8)
-    """How far the wings reach, in at-the-money standard deviations to the expiration."""
+    """How far the call side reaches, in at-the-money standard deviations to the expiration."""
+    put_deviations: float = Field(default=5.0, ge=1, le=8)
+    """How far the put side reaches, in the same deviations (decided 2026-12-04, owner). On
+    real quotes of SPY the fit saw all but 1.3 % of the probability below with 5, against 3.5 %
+    with 3; on AMD nothing changed, since the fit's delta cut ends it before."""
     most_helpers: int = Field(default=6, ge=0, le=20)
     """At most this many neighbouring expirations are asked, with their wings, to give a smile
     in use that has no own fit its shape (decided 2026-12-03, owner). 0: none, and such a smile

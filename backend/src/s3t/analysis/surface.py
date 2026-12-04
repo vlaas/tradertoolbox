@@ -17,8 +17,11 @@ had its core and its wings, whoever watched. Now a watch states two sets of expi
   quotes of the expected move. No smile is read from them.
 - **smiles**: the expirations in use, of which a number is read: a ticket's leg, a date
   between two of them. Each asks ``core_strikes`` strikes each side of the money, calls and
-  puts, and the out-of-the-money strikes out to ``wing_deviations`` at-the-money standard
-  deviations, at most ``wing_strikes`` a side.
+  puts, and the out-of-the-money strikes: the calls out to ``wing_deviations`` at-the-money
+  standard deviations, at most ``wing_strikes`` of them, and the puts out to
+  ``put_deviations``, thinned to the same density. The put side reaches further because the
+  fit reads it further: its delta cut ends the calls at about 1.6 deviations (measured on SPY
+  and AMD, 2026-12-04).
 
 **Which underlyings.** Stocks, ETFs and indexes. A futures product is not fitted yet; a watch on
 one has a problem and no surface.
@@ -311,10 +314,13 @@ def choose(
     *,
     core: int,
     wing: int,
+    put: float = 1.0,
     before: Choice | None = None,
 ) -> Choice:
-    """The strikes of an expiration around ``money``. ``reach`` is how far the wings go, in
-    log-moneyness; None when it is not known, and then the wings of ``before`` stay."""
+    """The strikes of an expiration around ``money``. ``reach`` is how far the call side goes,
+    in log-moneyness; None when it is not known, and then the wings of ``before`` stay. The
+    put side goes ``put`` times as far, with as many times ``wing`` strikes at most, so that it
+    is thinned to the same density (decided 2026-12-04)."""
     n = len(strikes)
     centre = int(np.searchsorted(strikes, money))
     if before is not None and abs(centre - before.centre) < RECENTRE:
@@ -334,12 +340,13 @@ def choose(
         wing_money, wing_reach = money, reach
     if not wing_reach > 0:
         return Choice(centre, (lo, hi), 0.0, 0.0, 1, 1, (), ())
-    low = int(np.searchsorted(strikes, wing_money * math.exp(-wing_reach), "left"))
+    low = int(np.searchsorted(strikes, wing_money * math.exp(-wing_reach * put), "left"))
     high = int(np.searchsorted(strikes, wing_money * math.exp(wing_reach), "right"))
+    most_puts = max(1, round(wing * put))
     if not kept:
-        put_step = max(1, math.ceil(max(lo - low, 0) / wing))
+        put_step = max(1, math.ceil(max(lo - low, 0) / most_puts))
         call_step = max(1, math.ceil(max(high - hi, 0) / wing))
-    puts = tuple(i for i in range(lo - 1, low - 1, -1) if i % put_step == 0)[:wing]
+    puts = tuple(i for i in range(lo - 1, low - 1, -1) if i % put_step == 0)[:most_puts]
     calls = tuple(i for i in range(hi, high) if i % call_step == 0)[:wing]
     return Choice(centre, (lo, hi), wing_money, wing_reach, put_step, call_step, puts, calls)
 
@@ -1277,6 +1284,7 @@ class SurfaceService:
                 reach,
                 core=config.core_strikes,
                 wing=config.wing_strikes,
+                put=config.put_deviations / config.wing_deviations,
                 before=None if before is None or before.row else before,
             )
         if choices == u.choices and u.rows is not None and not u.reread:

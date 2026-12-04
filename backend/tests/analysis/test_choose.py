@@ -27,6 +27,26 @@ def test_the_core_is_so_many_strikes_each_side_of_the_money() -> None:
     assert pick(600.0, None).core == (194, 206)  # a strike at the money counts as above it
 
 
+def test_the_put_side_reaches_further_at_the_same_density() -> None:
+    """Decided 2026-12-04: the fit reads the puts further out than the calls."""
+    even = pick(600.4, 0.12)
+    wide = choose(STRIKES, 600.4, 0.12, core=6, wing=30, put=5 / 3)
+    assert wide.calls == even.calls and wide.core == even.core
+    assert (wide.wing_reach, wide.call_step) == (even.wing_reach, even.call_step)
+    # 0.12 reaches 62 strikes down: of 30 at most, every third one. 0.2 reaches 103: of 50 at
+    # most, every third one too. So the same density, further out.
+    assert even.put_step == wide.put_step == 3
+    assert len(even.puts) < len(wide.puts) <= 50
+    assert strikes(wide.puts)[: len(even.puts)] == strikes(even.puts)
+    assert 600.4 * math.exp(-0.2) <= min(strikes(wide.puts)) < min(strikes(even.puts))
+    # Where the reach leaves the listing the put side is cut at its own bound, 50 for 30 calls.
+    far = choose(STRIKES, 600.4, 0.3, core=6, wing=30, put=5 / 3)
+    assert len(far.calls) <= 30 < len(far.puts) <= 50
+    # A choice that is kept keeps its wider put side.
+    kept = choose(STRIKES, 600.6, 0.121, core=6, wing=30, put=5 / 3, before=wide)
+    assert kept.puts == wide.puts and kept.calls == wide.calls
+
+
 def test_the_core_stops_at_the_ends_of_the_listing() -> None:
     assert pick(401.5, None).core == (0, 8)
     assert pick(799.5, None).core == (394, 401)

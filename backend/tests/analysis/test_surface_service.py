@@ -51,14 +51,15 @@ async def test_with_every_expiration_in_use_each_has_its_wings_and_its_own_smile
     tmp_path: Path,
 ) -> None:
     """What every watch asked from 2026-12-01 to 2026-12-03 (``max_dte = 1100``), and what a
-    recording tool asks now."""
+    recording tool asks now, with the put side that reaches further since 2026-12-04 (1,980 to
+    2,000 pairs before it)."""
     async with surfaces(tmp_path, QUIET) as rig:
         watch = await rig.asking("SPY")
         fit = await rig.filled(watch)
         status = rig.status("SPY")
         assert status.expirations == 28 and status.slices == {OK: 28}
         assert (status.rows, status.smiles, status.helpers, status.whole) == (0, 28, 0, 28)
-        assert 1980 <= status.pairs <= 2000 and fit.values == status.pairs - 2
+        assert 2370 <= status.pairs <= 2400 and fit.values == status.pairs - 2
         assert all((s.status, s.model) == (OK, SVI) for s in fit.surface.slices)
         assert fit.whole == frozenset(fit.expirations)
 
@@ -88,7 +89,7 @@ async def test_spy_the_set_is_chosen_in_steps_and_the_surface_is_the_markets(
         status = rig.status("SPY")
         # Of the synthetic chain, which lists 10% each way densely. (The count of the wing
         # strikes hangs on the price at the moment they are chosen: a few either way.)
-        assert 1290 <= status.pairs <= 1320 and status.pairs > 2 + 17 * 24 + 11 * ROW
+        assert 1480 <= status.pairs <= 1510 and status.pairs > 2 + 17 * 24 + 11 * ROW
         assert fit.values == status.pairs - 2 and fit.not_live == 0
         assert rig.use().granted == status.pairs  # type: ignore[union-attr]
         assert status.slices == {OK: 17, SPARSE: 11} and status.problem is None
@@ -135,7 +136,7 @@ async def test_spx_an_index_has_no_dividends_and_a_slice_per_root(tmp_path: Path
         watch = await rig.asking("SPX", 90)
         fit = await rig.filled(watch)
         status = rig.status("SPX")
-        assert status.expirations == 41 and 1610 <= status.pairs <= 1650
+        assert status.expirations == 41 and 1885 <= status.pairs <= 1925
         assert status.slices == {OK: 19, SPARSE: 22}
         assert abs(fit.spot - rig.api.fake.dxlink.ticks.price("SPX", fit.at)) < 0.02  # type: ignore[operator]
 
@@ -167,7 +168,7 @@ async def test_aapl_a_dividend_inside_the_nearest_expirations(tmp_path: Path) ->
         watch = await rig.asking("AAPL", 90)
         fit = await rig.filled(watch)
         status = rig.status("AAPL")
-        assert status.expirations == 21 and 430 <= status.pairs <= 442
+        assert status.expirations == 21 and 444 <= status.pairs <= 458
         ex_date = TODAY + timedelta(days=11)  # the last one 80 days ago, and 91 days on
         amount = 1.04 / 4
         for s in fit.surface.slices:
