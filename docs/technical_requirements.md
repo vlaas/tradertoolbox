@@ -2622,6 +2622,117 @@ makes the page say that it is hidden and sends the browser's own `visibilitychan
 engines, and the quotes end and come back on the same connection; no engine there can put a tab
 in the background. No page shows a chain yet, so a change in place was sent by tests only.
 
+**The order of the priority classes (2026-12-04): decided, not built.** The owner looked at the
+proposed wording of SUB-03 and changed the order of its classes.
+
+Decided 2026-12-04 (owner):
+
+1. **The order, the most important first: open positions and alerts, visible views, the
+   recorder, background work.** Until now the recorder came first.
+2. **When the budget is tight the classes give way from the end.** Background work is delayed
+   first, "to some sensible amount"; then the recorder is reduced; then the views; open
+   positions and alerts last.
+3. **A day on which the recorder was reduced is marked in that day's metadata.**
+
+The owner's reasons:
+
+- Background work has no tight time budget, so it can be delayed. It can likely not be delayed
+  without end.
+- What the recorder misses can be bought from a data vendor. The recorder is a way to have
+  the history of the options that expire the same day without paying for it; an incomplete day
+  is no great worry as long as it is known.
+- Alerts and open positions matter more than views. It may be sensible to let the user decide
+  otherwise and put the interactive views first.
+
+What it means, read in the code and the documents (2026-12-04):
+
+- **Nothing a user sees changes today.** Every consumer of the application is in the class of
+  the views (`chain`, `surface`, the quotes topic). No recorder, no positions, no alerts and no
+  background work exist yet.
+- **It decides who gives way once the recorder is a module of the backend.** The recorder takes
+  about 7,800 subscriptions (product definition, section 9) of a budget of 10,000. With the
+  recorder first, a view found 2,200 pairs. With the views first, the recorder is reduced by
+  what the views ask, which is some hundred pairs now that the demand follows the need
+  (counted on the fake broker: 126 for a ticket with a window, 338 to 815 for a list).
+- **In the code the order is the order of `s3t.subs.feed.Priority`,** recorder first. Three
+  tools register in that class on a feed of their own (`capture.py`, `timings.py reader`,
+  `recording_size.py`), where the class decides nothing. The tests of the budget state the
+  order.
+
+Proposed for what the decision leaves open, not confirmed:
+
+- **The order is built as a small change of its own,** before the next package that adds a
+  class: `Priority`, the budget's tests, the health record and the Status screen, which list
+  the classes in their order. The numbers of `DemandClass` on the wire stay: they are names.
+- **The bound on the delay of background work.** A piece of background work states how long it
+  may wait; a default of 15 minutes is a guess. When that time is over it is granted ahead of
+  the recorder, and of the recorder alone: it never takes pairs from a view or from positions
+  and alerts. Built with the first background function (R3: the daily snapshot, the sweeps of
+  SUB-06), which are bounded batches already.
+- **The mark of a reduced recorder.** The day's metadata lists every time span in which the
+  recorder had fewer pairs than it asked for, with the pairs asked and granted. Built with the
+  Recorder release, as a requirement of its own beside REC-01 and REC-02. The reduction is told
+  to the consumer today (`Reduction`), so the recorder has what it needs for it.
+- **Views before positions and alerts: one setting,** `[subscriptions] first = "positions"` or
+  `"views"`, positions by default. Built with the first consumer of positions (R5): until then
+  there is nothing to put in order. The owner named this as something to consider, not as
+  decided.
+
+**Open interest once a day (2026-12-04): decided, not built.** The owner looked at the proposed
+wording of SUB-06 and decided how the open interest is collected.
+
+Decided 2026-12-04 (owner):
+
+1. **Open interest does not change during the day, so it is enough to catch it once a day.**
+   A value that was collected is kept and used for the whole day.
+2. **When it is collected: if open interest is shown in a view, right when an expiration is
+   opened for the first time that day,** by a quick sweep or together with other data.
+3. **Named as maybe nice for the use of the screens, not as decided:** to collect the open
+   interest of all expirations by itself for the underlyings that are marked for it "in the
+   whitelist", as a kind of background work that sweeps over the symbols at a sensible rate and
+   builds the cache.
+
+What it changes against what is built (WP-1.4D, part 2):
+
+- **Today a view that shows the columns asks the summary and the trade of its rows in view,**
+  4 pairs a row, for as long as the columns are shown (`Asked.extras`). The summary carries the
+  open interest, the trade the day's volume.
+- **With the decision the summary is no standing need.** The open interest of a row comes from
+  what was collected that day. The volume changes all day and stays a need of the rows in
+  view: 2 pairs a row instead of 4.
+- **A scroll then shows the open interest at once,** where it now comes a second after the row.
+
+Proposed for what the decision leaves open, not confirmed:
+
+- **The sweep of an opened expiration:** the summary of every contract of the expiration, both
+  sides, in batches of at most 200 pairs; a contract is let go when its event has come, or
+  after 5 s without one. It runs in the class of the views, behind every quote, and is not
+  held after its release, as no sweep is (decision of 2026-12-03). An expiration of SPX has
+  about 500 contracts on average (estimated: 31,158 contracts, product definition, section 9,
+  over the 60 expirations counted on 2026-12-03), so about three batches. Not counted by
+  expiration and not timed.
+- **Only when the column is shown.** An expiration that is opened with the columns hidden is
+  swept when they are first shown.
+- **The day is the New York trading day of the data.** When the feed's summary turns to the
+  new day's open interest is not known: a search of note B for it found no measurement. Until
+  it is measured,
+  a value collected before 09:30 New York is collected again at the first opening after it.
+- **Where it is kept:** in the backend's memory and in the state file, by contract and day, so
+  that a restart does not sweep again. The values of the day before are dropped.
+- **The wire:** `extras` stays one switch for both columns. The row's open interest is filled
+  from what was collected; the topic sends it with the row.
+- **The marked underlyings.** The documents know watchlists, and no whitelist. Proposed: a
+  mark "collect open interest" on a symbol of a watchlist (WP-1.8 builds the watchlists). The
+  sweep over all expirations of the marked symbols is background work: the last class, at a
+  bounded rate, delayed first when the budget is tight ("The order of the priority classes").
+- **When it is built:** the collection for an opened expiration with WP-1.5, part 2, which
+  shows the columns (WB-02); the marked underlyings with R3, beside the daily snapshot
+  (VOL-09). Until then the columns are served as built.
+
+Not verified: that the open interest of the feed's summary stands still during the session,
+which the decision rests on. It is what the exchanges publish (one figure a day, before the
+open); the feed was not watched for it.
+
 ## 4. Requirements
 
 ### 4.1 General
@@ -2661,10 +2772,10 @@ in the background. No page shows a chain yet, so a change in place was sent by t
 | SUB-01 | The rest of the backend reaches the stream only through the feed interface: declarative demand (the full wanted set with a priority), data as plain batches, connection state in the stream. | R0 | R, T |
 | SUB-02 | The subscription manager is the only caller of subscribe and unsubscribe. It keeps the session inside the configured subscription limit (10,000 granted and a hard cap of 11,000 by default, decided 2026-11-23; 25,000 are published), 100 candle subscriptions and the change-rate limit, with a configured reserve. | R0 | T |
 | SUB-03 | Demand has priority classes: recorder, open positions and alerts, visible views, background work. When the budget is short, lower classes are reduced first and the consumer is told. Pairs that the feed holds after a release (SUB-04) are no class: they give way before any consumer is reduced (reworded 2026-12-03, WP-1.4D). | R0 | T |
-| SUB-04 | A pair that left every demand stays subscribed for a hold (15 s by default) when its consumer asked for that at its registration, so that a view, a ticket or a list that comes back costs no subscription change and has its values without a wait for the broker. The feed holds such pairs for every consumer, at most a configured number (1,000 by default), the oldest going first, and never beyond the budget. Reworded 2026-12-03 (WP-1.4D; decided 2026-12-02): it was "a closed view keeps its subscriptions for a grace period before release", kept by the chain alone. | R1 | T |
-| SUB-05 | A chain view subscribes by expiration and strike window, never a whole chain of a large root. | R1 | T |
+| SUB-04 | A pair that left every demand stays subscribed for a hold (15 s by default) when its consumer asked for that at its registration, so that a view, a ticket or a list that comes back costs no subscription change and has its values without a wait for the broker. The feed holds such pairs for every consumer, at most a configured number (1,000 by default), the oldest going first, and never beyond the budget. A page that stays hidden for a configured time (10 s by default) gives up what it shows: its quotes, chain and ticket subscriptions end, their pairs go into the hold, and they are asked again when the page is shown. Reworded 2026-12-04 (WP-1.4D; owner): the hidden page added. | R1 | T |
+| SUB-05 | A pair is subscribed when something shown or computed now needs it, and released when the need is over. A chain view asks the quotes of the rows in view of its open expirations; five strikes of each expiration whose row of the list is in view; open interest and volume of the rows while those columns are shown; the broker's Greeks of a row only where the own inversion fails. It states this again when it changes, on the same subscription. A ticket asks its own contracts, and the smile (a core of 12 strikes and the wings) of each expiration that a leg is in and of the two expirations around a date that is shown. Nothing is asked of an expiration that nothing shows or uses, and never a whole chain of a large root. A number is the same whatever else is open. The figures here and the times of SUB-03 and SUB-04 are where the work starts: they are settings, to be tuned when the screens are used. Reworded 2026-12-04 (WP-1.4D; owner); it was "a chain view subscribes by expiration and strike window, never a whole chain of a large root". | R1 | T |
 | SUB-06 | Open interest is collected by a daily sweep and not held as a standing subscription. | R3 | T |
-| SUB-07 | The manager reports its use (per class and in total) to the app, and the pairs it holds after a release beside it (added 2026-12-03, WP-1.4D). | R0 | T |
+| SUB-07 | The manager reports its use (per class and in total) to the app, and the pairs it holds after a release beside it. The health record has the same per consumer, with the consumer's hold, why released pairs went, and the pairs that rest. Reworded 2026-12-04 (WP-1.4D; owner): the health record's part added. | R0 | T |
 
 To measure in R0: whether the cap counts symbols or symbol-event pairs. (Not measured, by
 decision of 2026-11-27: section 3, "The live measurements". The budget counts pairs.)
@@ -2687,25 +2798,48 @@ get theirs with part 2. Not verified live.
 
 State after WP-1.4D, part 2 (2026-12-04): the demand follows the need (section 3, "WP-1.4D,
 part 2"), and the owner decided the details of both sessions of the part on 2026-12-04, as built.
-The table above still has the wording of 2026-12-03: the wording below was not named in that
-decision. **Proposed wording, not confirmed by the owner:**
+
+**The wording, looked at by the owner on 2026-12-04, one requirement after the other:**
+
+- **SUB-04, SUB-05 and SUB-07: agreed as proposed.** They are in the table above with that date.
+  For SUB-05 the owner said that how the demand and the release work will likely need tuning
+  when the screens are used, and that the figures are good to start with.
+- **SUB-03: the order of its classes was changed and decided** (section 3, "The order of the
+  priority classes"). Its wording below is a proposal; four details of it are open, and the
+  order is not built.
+- **SUB-06: decided in its substance, and other than proposed** (section 3, "Open interest once
+  a day"). Its wording below is written from that decision and is not confirmed; nothing of it
+  is built.
+
+**Proposed wording, not confirmed by the owner:**
 
 | ID | Proposed (2026-12-04, WP-1.4D) | Release | Verify |
 |---|---|---|---|
-| SUB-03 | Demand has priority classes: recorder, open positions and alerts, visible views, background work. When the budget is short, lower classes are reduced first and the consumer is told. Two kinds of pair are in no class and nobody is reduced for them: pairs that the feed holds after a release (SUB-04), which give way first, and pairs that rest. A pair rests when its consumer marked it as following a control that moves (a scroll, a date) and it has stood in the demand for less than a configured time (1 s by default); it is granted at once when the connection holds it already. A number whose quotes the budget cuts has no value and says so. | R0 | T |
-| SUB-04 | A pair that left every demand stays subscribed for a hold (15 s by default) when its consumer asked for that at its registration, so that a view, a ticket or a list that comes back costs no subscription change and has its values without a wait for the broker. The feed holds such pairs for every consumer, at most a configured number (1,000 by default), the oldest going first, and never beyond the budget. A page that stays hidden for a configured time (10 s by default) gives up what it shows: its quotes, chain and ticket subscriptions end, their pairs go into the hold, and they are asked again when the page is shown. | R1 | T |
-| SUB-05 | A pair is subscribed when something shown or computed now needs it, and released when the need is over. A chain view asks the quotes of the rows in view of its open expirations; five strikes of each expiration whose row of the list is in view; open interest and volume of the rows while those columns are shown; the broker's Greeks of a row only where the own inversion fails. It states this again when it changes, on the same subscription. A ticket asks its own contracts, and the smile (a core of 12 strikes and the wings) of each expiration that a leg is in and of the two expirations around a date that is shown. Nothing is asked of an expiration that nothing shows or uses, and never a whole chain of a large root. A number is the same whatever else is open. | R1 | T |
-| SUB-06 | A function that is known to ask many pairs starts on the user's intent or on a schedule, runs with a time limit or in bounded batches, and leaves nothing subscribed: the view of a whole surface, the daily snapshot, the sweep of the open interest. Open interest is collected by such a daily sweep and not held as a standing subscription; that of the rows in view is asked while its column is shown (SUB-05). | R3 | T |
-| SUB-07 | The manager reports its use (per class and in total) to the app, and the pairs it holds after a release beside it. The health record has the same per consumer, with the consumer's hold, why released pairs went, and the pairs that rest. | R0 | T |
+| SUB-03 | Demand has priority classes, the most important first: open positions and alerts, visible views, the recorder, background work (order decided 2026-12-04; it was recorder, positions and alerts, views, background). When the budget is short the classes give way from the end: background work is delayed first, for a bounded time; then the recorder is reduced; then the views; open positions and alerts last. The consumer is told. A day on which the recorder was reduced says so in its metadata, with the times: its data can be bought again, as long as the gap is known. Whether the views come before the positions and alerts is a setting; they do not by default. Two kinds of pair are in no class and nobody is reduced for them: pairs that the feed holds after a release (SUB-04), which give way first, and pairs that rest. A pair rests when its consumer marked it as following a control that moves (a scroll, a date) and it has stood in the demand for less than a configured time (1 s by default); it is granted at once when the connection holds it already. A number whose quotes the budget cuts has no value and says so. | R0; the recorder's mark with the Recorder release, the bound of the delay with R3, the setting with R5 | T |
+| SUB-06 | Open interest does not change during a day, so it is collected once a day and kept: a value that was collected serves every view for the rest of that day, and is never held as a standing subscription. It is collected for an expiration when that expiration is opened for the first time that day in a view that shows open interest, by a quick sweep of its contracts or together with other data that is read then. For the underlyings that the user marked for it, the open interest of every expiration is collected by background work that sweeps at a bounded rate. A function that is known to ask many pairs (such a sweep, the view of a whole surface, the daily snapshot) runs with a time limit or in bounded batches and leaves nothing subscribed. | R1 for an opened expiration; R3 for the marked underlyings and the other functions | T |
 
-What closes them, if confirmed: SUB-03, SUB-04 and SUB-07 by `tests/subs/test_feed_rest.py`,
-`test_feed_hold.py`, `tests/api/test_page.py`, `test_channel.py`, `test_health.py` and
-`tests/analysis/test_independence.py` (the short budget). SUB-05 by
-`tests/analysis/test_chain_service.py`, `test_ticket_needs.py`, `test_surface_service.py`,
-`test_independence.py` and `tests/api/test_chain.py`; its sentence on the rows in view is met by
-the backend and the connection module, and by a page with WP-1.5. SUB-06 stays open for R3: the
-principle is decided (item 11 of 2026-12-02), nothing of it is built, and nothing in R1 starts on
-a button. All on the fake broker: not verified live.
+SUB-03 as proposed here has the order of the classes that the owner decided on 2026-12-04, while
+this wording was looked at (section 3, "The order of the priority classes"). The code still has
+the order of the table above; so SUB-03 is not closed by its tests until the order is built.
+
+**Closed 2026-12-04, on the fake broker, not verified live:**
+
+- **SUB-04** by `tests/subs/test_released.py`, `test_feed_hold.py`, `tests/api/test_page.py` and
+  `test_channel.py`, and in three browsers by `frontend/e2e/live.spec.ts` (a page that says it is
+  hidden).
+- **SUB-05** by `tests/analysis/test_chain_service.py`, `test_ticket_needs.py`,
+  `test_surface_service.py`, `test_independence.py` and `tests/api/test_chain.py`. Two notes:
+  - The page that states its rows in view comes with WP-1.5. Until then the backend and the
+    app's connection module meet the requirement, and tests state the rows.
+  - **Tuning may be needed later, for how the screens feel** (owner, 2026-12-04): the rest of
+    1 s, the hold of 15 s, the hidden time of 10 s, the bound of 1,000 held pairs, the five
+    strikes of a row, the core and the wings of a smile, the 40 rows of the list. All are
+    settings but the five strikes, which is a constant of `s3t.analysis.surface`.
+  - Its words on open interest say what is built: asked with the volume while the columns are
+    shown. SUB-06 as decided the same day replaces that for the open interest, once built.
+- **SUB-07** by `tests/api/test_health.py` and `test_status.py`.
+
+Open: SUB-03 (the order is not built; four details are proposals) and SUB-06 (not built).
 
 ### 4.4 Market state and instruments
 

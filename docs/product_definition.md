@@ -494,6 +494,18 @@ of a ticket is the same whatever else is open, which is tested. The details that
 building were decided by the owner on 2026-12-04, as built (requirements, section 3, "WP-1.4D,
 part 2").
 
+Decided on 2026-12-04: when subscriptions are short, the order of importance is open positions
+and alerts, the visible views, the recorder, background work. The recorder came first until then.
+Background work is delayed first, then the recorder is reduced, and a day on which that happened
+is marked in its metadata: what the recorder misses can be bought from a data vendor, as long as
+the gap is known (requirements, section 3, "The order of the priority classes"). Not built yet.
+
+Decided on 2026-12-04: open interest does not change during the day, so it is caught once a day
+and the kept value serves the whole day. It is collected when an expiration is opened for the first
+time that day in a view that shows it. To collect it by itself for underlyings that the user marks
+was named as maybe nice, not decided (requirements, section 3, "Open interest once a day"). Not
+built yet: a view asks it for its rows while the column is shown.
+
 Decided on 2026-11-28 (WP-1.3): a ticket is a working ticket in the backend, which every window
 follows, with saved copies beside it: Save writes a copy under its name with the context of that
 moment, Load puts a copy back, and an edit never changes a copy. Every stored ticket carries the
