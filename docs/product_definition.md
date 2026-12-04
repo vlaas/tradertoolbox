@@ -505,9 +505,9 @@ with the recorder, the first background function and the first positions.
 
 Decided on 2026-12-04: open interest does not change during the day, so it is caught once a day
 and the kept value serves the whole day. It is collected when an expiration is opened for the first
-time that day in a view that shows it. To collect it by itself for underlyings that are marked in a
-watchlist was named as maybe nice, not decided (requirements, section 3, "Open interest once a day"). Not
-built yet: a view asks it for its rows while the column is shown.
+time that day in a view that shows it, and by itself, as background work, for the underlyings that
+are marked for it in a watchlist (requirements, section 3, "Open interest once a day", and SUB-06).
+Not built yet: a view asks it for its rows while the column is shown.
 
 Decided on 2026-11-28 (WP-1.3): a ticket is a working ticket in the backend, which every window
 follows, with saved copies beside it: Save writes a copy under its name with the context of that

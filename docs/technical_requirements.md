@@ -2684,7 +2684,8 @@ Decided 2026-12-04 (owner), the four details that the order left open, each as p
    to them. The held pairs follow the budget's order.
 
 **Open interest once a day (2026-12-04): decided, not built.** The owner looked at the proposed
-wording of SUB-06 and decided how the open interest is collected.
+wording of SUB-06 and decided how the open interest is collected; the wording written from it
+and the details below were agreed the same day.
 
 Decided 2026-12-04 (owner):
 
@@ -2692,10 +2693,11 @@ Decided 2026-12-04 (owner):
    A value that was collected is kept and used for the whole day.
 2. **When it is collected: if open interest is shown in a view, right when an expiration is
    opened for the first time that day,** by a quick sweep or together with other data.
-3. **Named as maybe nice for the use of the screens, not as decided:** to collect the open
+3. **Named at first as maybe nice for the use of the screens:** to collect the open
    interest of all expirations by itself for the underlyings that are marked for it in a
    watchlist, as a kind of background work that sweeps over the symbols at a sensible rate and
-   builds the cache. (The owner wrote "whitelist" and corrected it the same day.)
+   builds the cache. (The owner wrote "whitelist" and corrected it the same day.) It is a
+   sentence of SUB-06 as agreed, for R3.
 
 What it changes against what is built (WP-1.4D, part 2):
 
@@ -2707,7 +2709,7 @@ What it changes against what is built (WP-1.4D, part 2):
   view: 2 pairs a row instead of 4.
 - **A scroll then shows the open interest at once,** where it now comes a second after the row.
 
-Proposed for what the decision leaves open, not confirmed:
+Decided 2026-12-04 (owner), what the decision left open, each as proposed:
 
 - **The sweep of an opened expiration:** the summary of every contract of the expiration, both
   sides, in batches of at most 200 pairs; a contract is let go when its event has come, or
@@ -2779,7 +2781,7 @@ open); the feed was not watched for it.
 | SUB-03 | Demand has priority classes, the most important first: open positions and alerts, visible views, the recorder, background work. When the budget is short the classes give way from the end: background work is delayed first; then the recorder is reduced; then the views; open positions and alerts last. The consumer is told. Background work is not delayed without end: a piece of it that has waited for its time (15 minutes by default) is granted ahead of the recorder, and of the recorder alone. A day on which the recorder was reduced says so in its metadata: every time span in which it had fewer pairs than it asked for, with the pairs asked and granted. Its data can be bought again, as long as the gap is known. Whether the views come before the positions and alerts is a setting; they do not by default. Two kinds of pair are in no class and nobody is reduced for them: pairs that the feed holds after a release (SUB-04), which give way first, and pairs that rest. A pair rests when its consumer marked it as following a control that moves (a scroll, a date) and it has stood in the demand for less than a configured time (1 s by default); it is granted at once when the connection holds it already. A number whose quotes the budget cuts has no value and says so. Reworded 2026-12-04 (owner): the order of the classes, which was recorder, positions and alerts, views, background; the rest; the bound of the delay; the recorder's mark; the setting. | R0; the bound of the delay with R3, the setting with R5, the recorder's mark with the Recorder release | T |
 | SUB-04 | A pair that left every demand stays subscribed for a hold (15 s by default) when its consumer asked for that at its registration, so that a view, a ticket or a list that comes back costs no subscription change and has its values without a wait for the broker. The feed holds such pairs for every consumer, at most a configured number (1,000 by default), the oldest going first, and never beyond the budget. A page that stays hidden for a configured time (10 s by default) gives up what it shows: its quotes, chain and ticket subscriptions end, their pairs go into the hold, and they are asked again when the page is shown. Reworded 2026-12-04 (WP-1.4D; owner): the hidden page added. | R1 | T |
 | SUB-05 | A pair is subscribed when something shown or computed now needs it, and released when the need is over. A chain view asks the quotes of the rows in view of its open expirations; five strikes of each expiration whose row of the list is in view; open interest and volume of the rows while those columns are shown; the broker's Greeks of a row only where the own inversion fails. It states this again when it changes, on the same subscription. A ticket asks its own contracts, and the smile (a core of 12 strikes and the wings) of each expiration that a leg is in and of the two expirations around a date that is shown. Nothing is asked of an expiration that nothing shows or uses, and never a whole chain of a large root. A number is the same whatever else is open. The figures here and the times of SUB-03 and SUB-04 are where the work starts: they are settings, to be tuned when the screens are used. Reworded 2026-12-04 (WP-1.4D; owner); it was "a chain view subscribes by expiration and strike window, never a whole chain of a large root". | R1 | T |
-| SUB-06 | Open interest is collected by a daily sweep and not held as a standing subscription. | R3 | T |
+| SUB-06 | Open interest does not change during a day, so it is collected once a day and kept: a value that was collected serves every view for the rest of that day, and is never held as a standing subscription. It is collected for an expiration when that expiration is opened for the first time that day in a view that shows open interest, by a quick sweep of its contracts or together with other data that is read then. For the underlyings that are marked for it in a watchlist, the open interest of every expiration is collected by background work that sweeps at a bounded rate. A function that is known to ask many pairs (such a sweep, the view of a whole surface, the daily snapshot) runs with a time limit or in bounded batches and leaves nothing subscribed. Reworded 2026-12-04 (owner); it was "open interest is collected by a daily sweep and not held as a standing subscription". | R1 for an opened expiration; R3 for the marked underlyings and the other functions | T |
 | SUB-07 | The manager reports its use (per class and in total) to the app, and the pairs it holds after a release beside it. The health record has the same per consumer, with the consumer's hold, why released pairs went, and the pairs that rest. Reworded 2026-12-04 (WP-1.4D; owner): the health record's part added. | R0 | T |
 
 To measure in R0: whether the cap counts symbols or symbol-event pairs. (Not measured, by
@@ -2813,14 +2815,8 @@ part 2"), and the owner decided the details of both sessions of the part on 2026
   (section 3, "The order of the priority classes"). It is in the table above with that date,
   and the order is built.
 - **SUB-06: decided in its substance, and other than proposed** (section 3, "Open interest once
-  a day"). Its wording below is written from that decision and is not confirmed; nothing of it
-  is built.
-
-**Proposed wording, not confirmed by the owner:**
-
-| ID | Proposed (2026-12-04, WP-1.4D) | Release | Verify |
-|---|---|---|---|
-| SUB-06 | Open interest does not change during a day, so it is collected once a day and kept: a value that was collected serves every view for the rest of that day, and is never held as a standing subscription. It is collected for an expiration when that expiration is opened for the first time that day in a view that shows open interest, by a quick sweep of its contracts or together with other data that is read then. For the underlyings that are marked for it in a watchlist, the open interest of every expiration is collected by background work that sweeps at a bounded rate. A function that is known to ask many pairs (such a sweep, the view of a whole surface, the daily snapshot) runs with a time limit or in bounded batches and leaves nothing subscribed. | R1 for an opened expiration; R3 for the marked underlyings and the other functions | T |
+  a day"). The wording written from that decision, and its details, were agreed by the owner the
+  same day; it is in the table above. Nothing of it is built.
 
 **Closed 2026-12-04, on the fake broker, not verified live:**
 
@@ -2845,7 +2841,9 @@ part 2"), and the owner decided the details of both sessions of the part on 2026
   and are not built: the bound on the delay of background work (R3), the setting that puts the
   views first (R5), the recorder's mark (the Recorder release).
 
-Open: SUB-06 (decided in its substance, its wording a proposal, not built).
+Open: SUB-06. It is decided and not built: the collection for an opened expiration comes with
+WP-1.5, part 2, the marked underlyings with R3. Until then a view asks the open interest of its
+rows while the column is shown, as SUB-05 says.
 
 ### 4.4 Market state and instruments
 
