@@ -32,27 +32,10 @@ class Excepted:
     reason: str
 
 
-_CHECKER_ONLY = (
-    "only inside license-checker-rseidelsohn 5.0.1 (through @npmcli/arborist), a development "
-    "tool run over our own node_modules with its own patterns; not in the built app"
-)
-
-# Decided 2026-11-22. Revisit when license-checker-rseidelsohn 6 is stable (plan, section 8).
-EXCEPTIONS: dict[str, dict[str, Excepted]] = {
-    "python": {},
-    "npm": {
-        "GHSA-3g3m-2fjr-6pw4": Excepted(
-            "glob",
-            "a walk may continue after its abort signal; nothing here relies on that signal; "
-            + _CHECKER_ONLY,
-        ),
-        "GHSA-g3hv-75wg-m249": Excepted(
-            "minimatch",
-            "denial of service by crafted glob patterns; no outside pattern reaches it; "
-            + _CHECKER_ONLY,
-        ),
-    },
-}
+# None since 2026-12-04 (owner): the two advisories that were excepted on 2026-11-22, and the 22
+# that `make audit` found on 2026-12-04, were all inside license-checker-rseidelsohn, which is no
+# longer a dependency (tools/licences.py reads the lock file).
+EXCEPTIONS: dict[str, dict[str, Excepted]] = {"python": {}, "npm": {}}
 
 
 def python_audit() -> int:

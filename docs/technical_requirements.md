@@ -65,7 +65,7 @@ policy is under QA-07).
 | Other charts | ECharts: payoff, skew, term structure, histograms | Architecture note, section 7 |
 | Chain grid | Written new, on a virtual-row library: `@tanstack/virtual-core` 3.19.11 with an own binding in runes, `lib/virtual.svelte.ts` (decided 2026-12-04, WP-1.5) | Same |
 | Backend tools | ruff (lint and format), pyright, pytest, hypothesis, pip-licenses, pip-audit; mpmath for the pricing cross-check (decided 2026-11-22, WP-0.2) | Architecture note, section 8 |
-| Frontend tools | vitest, Playwright (Chromium, Firefox, WebKit), openapi-typescript, svelte-check, license-checker-rseidelsohn; Prettier with `prettier-plugin-svelte` (WP-0.8) | Same; the prototype |
+| Frontend tools | vitest, Playwright (Chromium, Firefox, WebKit), openapi-typescript, svelte-check; Prettier with `prettier-plugin-svelte` (WP-0.8). No licence tool since 2026-12-04: `backend/tools/licences.py` reads the lock file (it was license-checker-rseidelsohn) | Same; the prototype |
 
 Not chosen yet: the library for GARCH fitting (stage b of the probabilities), and the reverse
 proxy for TLS at the phone step.
@@ -98,6 +98,18 @@ Set-up (WP-0.1). Decided 2026-11-22:
   advisories, both inside the licence checker only, a development tool: GHSA-3g3m-2fjr-6pw4
   (glob) and GHSA-g3hv-75wg-m249 (minimatch). They are named exceptions. Their fixes need
   major versions that the checker does not accept yet.
+  **Decided 2026-12-04 (owner): the licence checker is dropped, and with it every exception.**
+  The audit failed that day on 22 advisories that the list did not name: 20 in `tar`, one in
+  `glob`, one in `minimatch`, all inside license-checker-rseidelsohn 5.0.1. Newer versions did
+  not cure them: the packages that bring `tar` and `minimatch` there (npm's own `pacote`,
+  `node-gyp` and `@npmcli/arborist`, also in their newest releases) do not take the fixed
+  major versions, and the fixed `tar` 8 was under 14 days old. The checker never ran that code:
+  it reads the installed tree and extracts no archive. It brought 129 of the 268 locked
+  packages. Now `backend/tools/licences.py` reads the licences from
+  `frontend/package-lock.json` (QA-07, below). The lock has 139 packages, `npm audit` finds
+  nothing in it, and the list of exceptions is empty. Weighed and not taken: 22 named
+  exceptions (the next advisory fails the audit again), and npm `overrides` that force major
+  versions under packages that do not declare them.
 - **Linting.**
   - Python: `ruff check` with the families E, F, I, UP, B and ASYNC, and `ruff format
     --check`. ASYNC had no findings when it was added; it guards the stream reader of WP-0.4.
@@ -3400,13 +3412,23 @@ Licence policy of QA-07, implemented in `backend/tools/licences.py`:
 - The check evaluates the SPDX expression of each package. With AND, every part must be
   allowed; with OR, one part is enough. The collecting tools are not trusted with this: the
   npm checker passes `MIT AND CC-BY-3.0` because one part is allowed.
+- **Where the licences come from.** The backend's: pip-licenses over its environment. The
+  frontend's, since 2026-12-04 (owner; "Vulnerability audit" in section 3): the lock file,
+  which states the licence of every package it locks. That is every package of every platform,
+  139 on that day, where the checker saw the 115 installed on the machine. A package without
+  a licence in the lock is unknown and fails. Where a package is installed, its own
+  `package.json` must state the same licence as the lock, or the check fails. Compared on
+  2026-12-04: the lock and license-checker-rseidelsohn gave the same licence for all 238
+  packages then installed. Not the same as before: the checker also read licence files where
+  a package stated no licence; no package needed that.
 - Allowed, decided 2026-11-22: MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, 0BSD, Zlib and
   PSF-2.0, with the metadata spellings Python packages use for them. Also decided 2026-11-22,
   found at set-up:
   - Python-2.0, the PSF licence under another identifier. Used by `argparse`, a
     development package.
   - BlueOak-1.0.0, a permissive, OSI-approved licence with a patent grant. Used by 11 npm
-    development packages: glob, minimatch, tar and their relatives.
+    development packages: glob, minimatch, tar and their relatives. They all came with the
+    licence checker; since 2026-12-04 no package has this licence. It stays allowed.
   - CC0-1.0, a public-domain dedication. It grants no patent rights. numpy, a runtime
     dependency, needs it: its expression is `BSD-3-Clause AND 0BSD AND MIT AND Zlib AND
     CC0-1.0`.
@@ -3416,8 +3438,8 @@ Licence policy of QA-07, implemented in `backend/tools/licences.py`:
 | Package | Licence | Reason | Status |
 |---|---|---|---|
 | hypothesis | MPL-2.0 | Development only, used unmodified | Decided 2026-11-22 |
-| lightningcss and its platform binaries | MPL-2.0 | A build tool of Vite, used unmodified, and not part of the built app | Decided 2026-11-22 |
-| spdx-exceptions, spdx-ranges | CC-BY-3.0 | Licence-list data inside the licence checker itself; development only; not redistributed | Decided 2026-11-22 |
+| lightningcss and its platform binaries | MPL-2.0 | A build tool of Vite, used unmodified, and not part of the built app | Decided 2026-11-22. Since 2026-12-04 the list names all eleven binaries of the lock, not only the six of macOS and Linux: the check reads every platform's packages now |
+| spdx-exceptions, spdx-ranges | CC-BY-3.0 | Licence-list data inside the licence checker itself; development only; not redistributed | Decided 2026-11-22. Ended 2026-12-04: the packages went with the checker |
 | certifi | MPL-2.0 (reported as `Mozilla Public License 2.0 (MPL 2.0)`) | The CA certificate bundle of httpx, data used unmodified; a runtime dependency | Decided 2026-11-22 (WP-0.3) |
 | cffi | MIT-0 | The binding of argon2-cffi to its C code, used unmodified; a runtime dependency. MIT-0 is MIT without the duty to name the author | Decided 2026-11-26 (WP-0.7) |
 | @axe-core/playwright, axe-core | MPL-2.0 | The accessibility checks of the browser suite (plan 3.5), as the backtester viewer has them; development only, used unmodified, not part of the built app | Decided 2026-11-27 (owner, WP-0.8 review) |

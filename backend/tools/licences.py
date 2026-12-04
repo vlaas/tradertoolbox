@@ -3,12 +3,19 @@ development, carries an allowed licence or is a named exception.
 
     uv run python tools/licences.py
 
-The licences are collected by pip-licenses (the backend environment, with its system
-packages) and license-checker-rseidelsohn (all of frontend/node_modules). The policy is
-applied here, not by those tools: an SPDX expression is evaluated properly, so
-``MIT AND CC-BY-3.0`` needs both parts allowed and ``MIT OR CC0-1.0`` needs one.
+The licences of the backend are collected by pip-licenses (its environment, with its system
+packages). Those of the frontend are read from ``frontend/package-lock.json``, which states
+the licence of every package it locks: the packages of every platform, also those that are not
+installed on this machine. Where a package is installed, its own ``package.json`` must say the
+same as the lock. The policy is applied here, not by a tool: an SPDX expression is evaluated
+properly, so ``MIT AND CC-BY-3.0`` needs both parts allowed and ``MIT OR CC0-1.0`` needs one.
 
 Decided 2026-11-22. The lists below are also given under QA-07 in the technical requirements.
+
+Decided 2026-12-04 (owner): the frontend's licences come from the lock, not from
+license-checker-rseidelsohn. That tool brought 129 of the 268 locked packages, npm's own
+internals among them, and every advisory that ``make audit`` found; newer versions did not
+cure them. The lock's licences were the tool's for all 238 installed packages on that day.
 """
 
 import json
@@ -55,7 +62,6 @@ class Exception_:
 _MPL_LIGHTNINGCSS = Exception_(
     "MPL-2.0", "build tool of Vite, used unmodified, not part of the built app"
 )
-_CC_BY_DATA = "licence-list data inside the licence checker itself; development only"
 _MPL_AXE = "accessibility checks of the browser suite; development only, used unmodified"
 
 EXCEPTIONS: dict[str, dict[str, Exception_]] = {
@@ -72,20 +78,24 @@ EXCEPTIONS: dict[str, dict[str, Exception_]] = {
     },
     "npm": {
         "lightningcss": _MPL_LIGHTNINGCSS,
-        # Its platform binaries; only the one for the running machine is installed.
+        # Its platform binaries, every one the lock names; only the one for the running
+        # machine is installed.
         **{
             f"lightningcss-{platform}": _MPL_LIGHTNINGCSS
             for platform in (
+                "android-arm64",
                 "darwin-x64",
                 "darwin-arm64",
+                "freebsd-x64",
+                "linux-arm-gnueabihf",
                 "linux-x64-gnu",
                 "linux-x64-musl",
                 "linux-arm64-gnu",
                 "linux-arm64-musl",
+                "win32-arm64-msvc",
+                "win32-x64-msvc",
             )
         },
-        "spdx-exceptions": Exception_("CC-BY-3.0", _CC_BY_DATA),
-        "spdx-ranges": Exception_("(MIT AND CC-BY-3.0)", _CC_BY_DATA),
         # Decided 2026-11-27 (owner, WP-0.8 review): the accessibility checks of the browser suite
         # (plan 3.5), as the backtester viewer has them.
         "@axe-core/playwright": Exception_("MPL-2.0", _MPL_AXE),
@@ -193,30 +203,60 @@ def python_packages() -> list[Package]:
     return [(p["Name"], p["Version"], p["License"]) for p in json.loads(out)]
 
 
-def npm_packages() -> list[Package]:
-    checker = REPO / "frontend" / "node_modules" / ".bin" / "license-checker-rseidelsohn"
-    if not checker.exists():
-        sys.exit("licences: frontend/node_modules is missing; run `make setup` first")
-    out = subprocess.run(
-        [str(checker), "--json", "--start", str(REPO / "frontend")],
-        check=True,
-        capture_output=True,
-        text=True,
-    ).stdout
+def lock_packages(lock: dict) -> list[Package]:
+    """The packages of an npm lock file with the licence it states for each. The project itself
+    is left out. A package without a licence in the lock is UNKNOWN, which nothing allows."""
     packages = []
-    for key, info in json.loads(out).items():
-        name, _, version = key.rpartition("@")
-        licence = info.get("licenses", "UNKNOWN")
-        # Several licence fields: all of them apply, so all must be allowed.
+    for path, entry in lock.get("packages", {}).items():
+        if path == "" or entry.get("link"):
+            continue
+        licence = entry.get("license")
         packages.append(
-            (name, version, licence if isinstance(licence, str) else " AND ".join(licence))
+            (
+                path.rpartition("node_modules/")[2],
+                str(entry.get("version", "")),
+                licence if isinstance(licence, str) and licence else "UNKNOWN",
+            )
         )
     return packages
 
 
+def installed_differences(lock: dict, root: Path) -> list[str]:
+    """Where an installed package states another licence than the lock does. The lock has the
+    licence from the registry's record of the package; what is installed is the package itself.
+    A package that is not installed here (another platform's) is not looked at."""
+    found = []
+    for path, entry in sorted(lock.get("packages", {}).items()):
+        manifest = root / path / "package.json"
+        if path == "" or not manifest.is_file():
+            continue
+        try:
+            installed = json.loads(manifest.read_text(encoding="utf-8")).get("license")
+        except ValueError:
+            installed = None
+        locked = entry.get("license")
+        if isinstance(installed, str) and installed != locked:
+            name = path.rpartition("node_modules/")[2]
+            found.append(
+                f"npm: {name} {entry.get('version', '')}: the lock says {locked!r}, "
+                f"the installed package says {installed!r}"
+            )
+    return found
+
+
+def read_lock() -> dict:
+    lock = REPO / "frontend" / "package-lock.json"
+    return dict(json.loads(lock.read_text(encoding="utf-8")))
+
+
 def main() -> int:
-    python, npm = python_packages(), npm_packages()
-    problems = violations("python", python) + violations("npm", npm)
+    lock = read_lock()
+    python, npm = python_packages(), lock_packages(lock)
+    problems = (
+        violations("python", python)
+        + violations("npm", npm)
+        + installed_differences(lock, REPO / "frontend")
+    )
     if problems:
         print("licences: not allowed and not a named exception (tools/licences.py):")
         for line in problems:

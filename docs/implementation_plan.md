@@ -987,6 +987,9 @@ Found but not planned into a package yet.
     `backend/tools/licences.py` read the licence fields from `frontend/node_modules` itself.
     It already applies the policy and uses the checker only to collect. Packages that state
     their licence only in a LICENSE file then fail, and each needs a named exception.
+    **Taken 2026-12-04 (owner):** 22 more advisories had piled up. The checker is dropped and
+    both exceptions with it; the tool reads the lock file and compares it with what is
+    installed (below, "From WP-1.5, part 1"; requirements, section 3, "Vulnerability audit").
   - Move to TypeScript 7 when svelte-check and openapi-typescript support it.
   - Upgrade Playwright together with the chart prototype and the backtester viewer.
   - In TypeScript, int64 fields arrive as `bigint`. `protobuf-es` 2.17 cannot turn that off: it
@@ -2668,10 +2671,20 @@ Found but not planned into a package yet.
     - **`make audit` fails, and failed before this part:** 22 advisories in `tar`, `glob` and
       `minimatch`, all inside `license-checker-rseidelsohn`, a development tool, that the list
       of exceptions does not name (the audit passed on 2026-11-28, WP-1.2); and the exception
-      GHSA-3g3m-2fjr-6pw4 is no longer needed.
-      The two new libraries add none (the audit of the lock before and after gives the same 14
-      packages). `backend/tools/audit.py` was left alone: new named exceptions, or a newer
-      checker, are the owner's to decide.
+      GHSA-3g3m-2fjr-6pw4 is no longer needed. The two new libraries add none (the audit of the
+      lock before and after gives the same 14 packages).
+      **Done 2026-12-04, the same session, after the part's commit (owner: drop the checker).**
+      Newer versions did not cure it: npm's own packages inside the checker do not take the
+      fixed `tar` 8 and `minimatch` 11, in their newest releases either, and `tar` 8 was
+      under 14 days old. `backend/tools/licences.py` reads the licences from
+      `frontend/package-lock.json` and holds each installed package's own `package.json` to
+      it; `license-checker-rseidelsohn` left `package.json`. The lock went from 268 to 139
+      packages and nothing else in it changed. `make audit` finds nothing and has no
+      exception left; `make licences` passes with 139 npm packages, those of every platform.
+      Before the change the lock and the checker gave the same licence for all 238 installed
+      packages. Ended with it: the licence exceptions of `spdx-exceptions` and `spdx-ranges`.
+      Added: the five platform binaries of `lightningcss` that the old check never saw, under
+      the exception decided on 2026-11-22.
     - **The first script of the app grew from 205 to 282 kB** (measured,
       `docs/measurements.md`), and every screen loads it. The screens are not split; splitting
       them is a small change of `screens/registry.ts`.
