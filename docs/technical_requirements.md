@@ -1959,6 +1959,35 @@ Changed or added while building, each a proposal:
 - **`tools/surface_study.py` is a tool of the repository** with its test (two recordings of the
   fake broker; the backend suite takes about 30 s more than after part 1).
 
+**Decided 2026-12-04 (owner): the five as built.** The first is overtaken: `max_dte` is gone
+since WP-1.4D. Decided the same day, on what the part found on real quotes (plan, section 8,
+"From WP-1.4, part 2"):
+
+- **A butterfly failure beyond the fitted strikes marks no number.** Items 5 and 15 said that a
+  smile that fails its butterfly check makes every number `unreliable`. The check of a slice
+  looks eight deviations out, into both extrapolations: 50 of the 4,856 slice fits of
+  2026-11-30 failed it, none between the strikes the fit saw. Now a number is `unreliable`
+  for it only where the smile breaks the condition between those strikes (a total variance at
+  or below zero, or g below the fit's tolerance, on a grid of that range). The same for the
+  smile mixed for a date, on the range both fits saw. Without such a range the mark stays.
+  A level beyond the fitted strikes is `estimated` as before, and a piece of probability below
+  zero is said by its own rule. Built the same day (`s3t.analysis.implied`), on made-up
+  smiles; not run again on the recordings.
+- **The assumptions of a market-implied number of a stock or ETF expiration beyond a year say
+  that its forward is biased low:** parity on American quotes, 17 basis points on SPY and 70
+  on AMD in the study, 0.3 to 0.4 points of P(below). With WP-1.6. No American pricer now
+  (PRC-10 stands).
+- **The dividend flag and the calendar flag of a slice stay diagnostics.** Nothing shows them
+  and no number reads them; the study tool counts them.
+- **The band of parity stays as ported,** also where it holds 4 pairs (AMD's far
+  expirations). The row says when a forward is the model's.
+- **PRF-05 on real quotes is taken again with WP-1.9,** on an idle machine and on what the
+  application fits since WP-1.4D. A whole surface with wings on every expiration is no case
+  of the application any more.
+- **The reach of the fit** (it sees about 95 % of the probability) **is studied after a new
+  recording** with a wider put side, made on the day SPX is recorded with wings. Wings stand
+  for the expirations in use only, so a wider side costs little.
+
 **The subscription demand by need (2026-12-02): decided, not built.** The owner asked for a look
 at the subscription budget on 2026-12-01 (plan, section 8, "From WP-1.4, part 2"). This is what
 the look found and what was decided in it. No code was changed: the application still asks as

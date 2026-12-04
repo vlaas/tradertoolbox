@@ -51,6 +51,8 @@ from s3t.pricing.surface import OK, SPARSE, SSVI, SVI, Slice, Surface
 
 SIGMA = 0.2
 FORWARD = 501.0
+KINKED = (0.01, 0.9, 0.0, 0.05, 0.002)
+"""A raw SVI smile with a kink too sharp for a density: g is below zero from 0.057 to 0.135."""
 SRC = Path(__file__).resolve().parents[2] / "src" / "s3t"
 
 
@@ -281,7 +283,8 @@ def test_a_ticket_of_stock_alone_has_no_expiration_to_take_a_distribution_from()
         ({"loose": True, "rmse": 0.012}, "misses its quotes by 1.2 volatility points"),
         ({"model": SSVI, "status": SPARSE, "x": None, "theta": 0.0016, "shape": (-0.5, 1.0, 0.3)},
          "the surface's shape and not a fit of its own"),
-        ({"butterfly": svi.Butterfly(False, -0.004, 0.2, 0.1)}, "fails its butterfly check"),
+        ({"x": KINKED, "butterfly": svi.Butterfly(False, -0.26, 0.09, 0.1)},
+         "fails its butterfly check"),
     ],
 )  # fmt: skip
 def test_a_weak_smile_marks_every_number_as_unreliable(change, words) -> None:
@@ -292,6 +295,31 @@ def test_a_weak_smile_marks_every_number_as_unreliable(change, words) -> None:
         assert p.value is not None and p.unreliable
         assert any(words in n for n in p.notes), (p.kind, p.notes)
     assert not any(p.unreliable for p in numbers(own()) if p.kind != "cvar")
+
+
+def test_a_butterfly_failure_beyond_the_fitted_strikes_marks_no_number() -> None:
+    """The check of a slice looks eight deviations out. The kinked smile breaks the condition
+    from 0.057 to 0.135 in log-moneyness; the fit of the usual smile saw up to 0.078, so it
+    fails inside. With a fit that saw up to 0.05 it fails beyond only (decided 2026-12-04)."""
+    failed = svi.Butterfly(False, -0.26, 0.09, 0.1)
+    kinked = smile(x=KINKED, butterfly=failed)
+    k = [i / 1000 for i in range(-78, 79)]
+    g = svi.g(k, *kinked.w(k))
+    bad = [a for a, b in zip(k, g, strict=True) if b < svi.G_TOL]
+    assert 0.05 < min(bad) < kinked.k_max  # the made-up smile is as the test says
+
+    def notes(made: Slice) -> list[str]:
+        where = market(PUT_QUOTE, expiries={KEY: expiry(smile=made)})
+        return [n for p in numbers(own(where=where)) for n in p.notes]
+
+    assert any("fails its butterfly check" in n for n in notes(kinked))
+    beyond = smile(x=KINKED, butterfly=failed, k_max=0.05)
+    assert not any("butterfly" in n for n in notes(beyond))
+    # Without a fitted range nobody knows where it fails: the mark stays.
+    blind = smile(x=KINKED, butterfly=failed, k_min=math.nan, k_max=math.nan)
+    assert any("fails its butterfly check" in n for n in notes(blind))
+    # A smile whose check passed is not looked at again.
+    assert not any("butterfly" in n for n in notes(smile()))
 
 
 def test_a_level_beyond_the_fitted_strikes_is_marked_and_says_how_much_lies_there() -> None:
@@ -537,6 +565,16 @@ def test_a_date_between_two_expirations_and_what_marks_it() -> None:
     low = facts(between, later=smile(LATER, sigma=0.08))
     crossed = implied.date_column(between, prices, low)
     assert crossed.unreliable and any("cross inside the fitted strikes" in n for n in crossed.notes)
+
+    # A mix that breaks the butterfly condition where both fits saw quotes is marked; one that
+    # breaks it beyond them only is not (decided 2026-12-04).
+    def kinked(**more: Any) -> list[str]:
+        pair = (smile(KEY, x=KINKED, **more), smile(LATER, x=KINKED, **more))
+        mixed = replace(facts(between), surface=Surface(pair, None))
+        return list(implied.date_column(between, prices, mixed).notes)
+
+    assert any("mixed for this date fails its butterfly check" in n for n in kinked())
+    assert not any("butterfly" in n for n in kinked(k_max=0.05))
     # Behind the last expiration, and without a surface, there is nothing.
     late = implied.date_column(between, prices, facts(between + timedelta(days=400)))
     assert late.values is None and "behind the last fitted expiration" in (late.reason or "")

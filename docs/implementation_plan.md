@@ -2181,7 +2181,10 @@ Found but not planned into a package yet.
     changed or were added while building and are proposals** (the end of that list): a test
     that counts the 90-day set names it; the chain's note on a loose smile says the share; a
     later leg at the broker's IV shows no market-implied number; a failed read does not use a
-    slot up; the study tool is a tool of the repository.
+    slot up; the study tool is a tool of the repository. **Decided 2026-12-04 (owner): as
+    built;** the first is overtaken, `max_dte` is gone. What follows in this item was looked
+    at the same day; each decision is said at its place and in the requirements, section 3,
+    "WP-1.4, part 2", at its end.
   - **The study is of two underlyings and one day** (SPY and AMD, 2026-11-30). Not looked at:
     an index (two roots, and expirations that may lie beyond the 1,100 days of `max_dte`), a
     day with an event, a thin name, a wider set than 3 deviations.
@@ -2190,37 +2193,52 @@ Found but not planned into a package yet.
     10 ms timer late by 40.4 ms at most, against the 50 ms of PRF-05. Take it again:
     `tools/surface_study.py replay surface-20261130-0945 --speed 1 --refresh 30 --minutes 10`.
     AMD costs 79 ms a slice against SPY's 19: its fits end at the limit more often.
+    **Decided 2026-12-04:** not taken again as worded. The application fits wings for the
+    expirations in use only since WP-1.4D; PRF-05 on real quotes is timed on that, on an idle
+    machine, with WP-1.9.
   - **Every expiration has wings now** (`max_dte` 1100). A surface costs 45 to 50 % more
     pairs: SPY 2,338, AMD 1,728 (counted), the synthetic SPX 3,155. Four to five underlyings
     of that size fit the 10,000 granted pairs (computed); how the pairs of the chain views
     overlap with the surface's was not measured, nor how many changes the wider set makes
-    when the money moves (the change budget, SUB-02).
+    when the money moves (the change budget, SUB-02). **Overtaken:** the wings on every
+    expiration were taken back on 2026-12-02 and `max_dte` went with WP-1.4D.
   - **The fit sees about 95 % of the probability.** It drops quotes below 0.02 delta and the
     set ends at 3 deviations, so 2 to 3 % lie beyond each end, more for the far slices of
     AMD. A 5 % CVaR of a loss that is not flat there rests on the extrapolated smile and is
     marked so (the median share of the tail beyond the fitted strikes was 67 % for a put
     struck where 16 % lie below). To see more: `wing_deviations` above 3 on the put side and
     a lower delta cut, with a new recording to study them. Not proposed now: the lower cut
-    doubled AMD's failed fits.
+    doubled AMD's failed fits. **Decided 2026-12-04:** studied after a new recording with a
+    wider put side, which the owner makes on the day SPX is recorded with wings (that
+    recording also answers the AM and the PM slices of one day, below). To check before:
+    whether the recording tool still asks wings on every expiration since WP-1.4D.
   - **Found on real quotes, not done:**
     - The parity forward of a far expiration is biased (SPY beyond a year -17 bp to the model
       forward, AMD -70 bp; a slope of the per-strike forwards against the strike), which
       fits the early exercise of American puts (above, "Not handled"). About 0.3 to 0.4
-      points of P(below the forward), computed.
+      points of P(below the forward), computed. **Decided 2026-12-04:** no pricer now; the
+      assumptions of a number of a stock or ETF expiration beyond a year say it (WP-1.6).
     - AMD's far expirations give parity 4 pairs inside its band, one above the minimum.
+      **Decided 2026-12-04:** the ported rule stays.
     - SPY's dividend flag is set on 56 % of the slice fits with a dividend ahead: the implied
-      dividend is more than 10 % off the schedule (the last payment repeated).
+      dividend is more than 10 % off the schedule (the last payment repeated). **Decided
+      2026-12-04:** the flag stays a diagnostic; nothing shows it.
     - The calendar flag of a slice looks 6 deviations out and is set on half the slices. A
       check inside the fitted ranges is in `s3t.analysis.implied` for a date between two
       expirations; the slice's own flag is as it was, and nothing reads it for a number.
+      **Decided 2026-12-04:** it stays a diagnostic too.
     - 50 `ok` slice fits failed the butterfly check of the surface, none inside the fitted
-      range: the fit accepts on its own grid, the slice is checked on another.
+      range: the fit accepts on its own grid, the slice is checked on another. **Decided
+      and built 2026-12-04:** such a failure marks a number `unreliable` only between the
+      strikes the fit saw. Not run again on the recordings.
     - Three expirations of AMD had no own smile through a window: one failed in 16 of 80
-      fits, two were sparse (too few strikes beyond 0.25 delta on a side).
+      fits, two were sparse (too few strikes beyond 0.25 delta on a side). **Closed
+      2026-12-04:** the fallback asks its helpers by need since WP-1.4D.
   - **The numbers cost more than expected on the loop:** 1.8 ms for a condor, about 15 ms for
     16 legs and for a calendar, whose line has some 700 points (measured, load 1.9). Under
     50 ms, so they stay on the loop. If a ticket is evaluated more often than once a second
     it is worth a look: the CVaR's threshold search sums over the whole line a dozen times.
+    **Decided 2026-12-04:** left as it is.
   - **Not verified:** anything live; a page; a ticket's market-implied numbers beside
     OptionStrat's or the platform's (WP-1.9); the platform model's P(below) against anything
     the platform shows (it is the distribution behind its POP, by the replica's own rule);

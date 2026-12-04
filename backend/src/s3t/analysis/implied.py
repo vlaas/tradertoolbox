@@ -31,7 +31,8 @@ on real quotes, requirements, section 3, "WP-1.4, part 2", item 5):
 
 - no value, with the reason: no smile, a settled expiration, no forward, a ticket without an
   option leg (the distribution is an expiration's), a later leg valued at the broker's IV;
-- ``unreliable``: the smile is loose, is the surface's fallback, fails its butterfly check or
+- ``unreliable``: the smile is loose, is the surface's fallback, fails its butterfly check
+  between the strikes its fit saw (a failure beyond them marks nothing, 2026-12-04) or
   gives a piece of probability below zero; and a CVaR whose tail reaches beyond the fitted
   strikes where the loss still changes with the price;
 - ``estimated``: a leg of the ticket is valued by the pricing model; legs of a later
@@ -43,13 +44,16 @@ No percentage chance of early assignment, no Kelly fraction and no edge exist as
 """
 
 import math
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
+
+import numpy as np
 
 from s3t.analysis.probability import Kind, LevelOf, Probability
 from s3t.pricing import implied as model
+from s3t.pricing import svi
 from s3t.pricing.payoff import Line
 from s3t.pricing.surface import SSVI, Marginal, Slice
 
@@ -76,6 +80,19 @@ def _percent(share: float) -> str:
     return f"{100 * share:.1f} %"
 
 
+def _fails_inside(w: Callable[[Any], Any], k_min: float, k_max: float) -> bool | None:
+    """Whether a smile breaks the butterfly condition between the strikes its fit saw: a total
+    variance at or below zero there, or g below the fit's own tolerance. None without such a
+    range. The check of a slice looks eight deviations out, into both extrapolations; a failure
+    out there marks no number (decided 2026-12-04): a level beyond the fitted strikes is
+    ``estimated`` already, and a piece of probability below zero is said by its own rule."""
+    if not (math.isfinite(k_min) and math.isfinite(k_max) and k_max > k_min):
+        return None
+    k = np.linspace(k_min, k_max, svi.N_GRID)
+    total, first, second = w(k)
+    return bool(total.min() <= 0 or svi.g(k, total, first, second).min() < svi.G_TOL)
+
+
 def _weak(smile: Slice) -> list[str]:
     """What makes a number read from this smile unreliable."""
     weak: list[str] = []
@@ -91,10 +108,11 @@ def _weak(smile: Slice) -> list[str]:
             f"volatility points (RMS), {smile.rmse / smile.atm_iv * 100:.1f} % of its "
             "at-the-money IV"
         )
-    if smile.butterfly is not None and not smile.butterfly.ok:
+    failed = smile.butterfly is not None and not smile.butterfly.ok
+    if failed and _fails_inside(smile.w, smile.k_min, smile.k_max) is not False:
         weak.append(
             f"the smile of {smile.key} fails its butterfly check: its density is below "
-            "zero somewhere"
+            "zero between the strikes its fit saw"
         )
     return weak
 
@@ -195,7 +213,7 @@ def at_date(facts: "DateFacts") -> tuple[_Smile | None, str | None]:
                 f"the smiles of {names} cross inside the fitted strikes: the variance "
                 "between them is below zero somewhere"
             )
-    if not marginal.butterfly().ok:
+    if not marginal.butterfly().ok and _fails_inside(marginal.w, k_min, k_max) is not False:
         weak.append("the smile mixed for this date fails its butterfly check")
     if facts.earnings is not None:
         weak.append(
