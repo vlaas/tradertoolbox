@@ -275,8 +275,9 @@ async def test_removals_go_first_and_the_highest_class_first(
     await rig.clock.advance(1)
     await rig.settled()
     symbols = [s.symbol for s in subs]
-    # One message per class and event type: recorder, views (quotes, then Greeks), background.
-    assert rig.adds() == [symbols[8:12], symbols[4:8], symbols[4:5], symbols[0:4]]
+    # One message per class and event type: views (quotes, then Greeks), recorder, background
+    # (the order of the classes of 2026-12-04).
+    assert rig.adds() == [symbols[4:8], symbols[4:5], symbols[8:12], symbols[0:4]]
 
     before = len(rig.sent("FEED_SUBSCRIPTION"))
     chain.set(subs[6:8])

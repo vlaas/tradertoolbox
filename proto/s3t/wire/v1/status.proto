@@ -78,6 +78,9 @@ message Gap {
   string reason = 3;
 }
 
+// The numbers are names and say nothing of the order. The order of importance is the order of
+// `Subscriptions.classes`, the most important first: positions and alerts, views, recorder,
+// background (decided 2026-12-04).
 enum DemandClass {
   DEMAND_CLASS_UNSPECIFIED = 0;
   DEMAND_CLASS_RECORDER = 1;

@@ -53,15 +53,24 @@ from s3t.subs.released import ReleasedUse
 
 class Priority(IntEnum):
     """The priority classes of demand (SUB-03), the highest first. When the budget is short
-    the lowest class is reduced first."""
+    the classes give way from the end: background work first, then the recorder, then the
+    views, open positions and alerts last.
 
-    RECORDER = 0
-    POSITIONS = 1
+    The order was decided on 2026-12-04 (owner). Until then the recorder came first. Its
+    reasons: what the recorder misses can be bought from a data vendor, as long as the gap is
+    known, and a person waits for a view. The value of a member is its place in the order and
+    nothing else; the names of the classes on the wire and in the reports do not depend on
+    it."""
+
+    POSITIONS = 0
     """Open positions and alerts."""
-    VIEWS = 2
+    VIEWS = 1
     """Visible views."""
+    RECORDER = 2
+    """The recorder of the day's options. A day on which it was reduced is to say so in its
+    metadata (decided 2026-12-04; with the recorder module)."""
     BACKGROUND = 3
-    """Background work: surface snapshots, scanners."""
+    """Background work: surface snapshots, scanners, sweeps. Delayed first."""
 
 
 @dataclass(frozen=True, slots=True)

@@ -36,9 +36,9 @@ if TYPE_CHECKING:
 type ClassName = Literal["recorder", "positions", "views", "background"]
 
 CLASS_NAMES: dict[Priority, ClassName] = {
-    Priority.RECORDER: "recorder",
     Priority.POSITIONS: "positions",
     Priority.VIEWS: "views",
+    Priority.RECORDER: "recorder",
     Priority.BACKGROUND: "background",
 }
 

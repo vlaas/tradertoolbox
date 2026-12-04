@@ -46,23 +46,51 @@ def test_everything_is_granted_inside_the_budget() -> None:
 
 
 def test_the_lowest_class_is_reduced_first() -> None:
+    """The order decided on 2026-12-04: open positions and alerts, the views, the recorder,
+    background work. They give way from the end."""
+    assert list(Priority) == [
+        Priority.POSITIONS,
+        Priority.VIEWS,
+        Priority.RECORDER,
+        Priority.BACKGROUND,
+    ]
     wanted = [
         Wanted("scan", Priority.BACKGROUND, quotes("B", 4)),
-        Wanted("chain", Priority.VIEWS, quotes("V", 4)),
         Wanted("recorder", Priority.RECORDER, quotes("R", 4)),
+        Wanted("chain", Priority.VIEWS, quotes("V", 4)),
         Wanted("positions", Priority.POSITIONS, quotes("P", 4)),
     ]
     grant = allocate(wanted, Limits(total=10, candles=0), AT)
-    assert grant.subs == quotes("R", 4) + quotes("P", 4) + quotes("V", 2)
+    assert grant.subs == quotes("P", 4) + quotes("V", 4) + quotes("R", 2)
     by_name = {r.consumer: r for r in grant.reductions}
-    assert set(by_name) == {"chain", "scan"}
-    chain, scan = by_name["chain"], by_name["scan"]
-    # Cut from the end of the consumer's own order, and the reduction says by how much.
-    assert (chain.wanted, chain.granted, chain.cut) == (4, 2, quotes("V", 4)[2:])
+    assert set(by_name) == {"recorder", "scan"}  # background work first, then the recorder
+    recorder, scan = by_name["recorder"], by_name["scan"]
+    # Cut from the end of the consumer's own order, and the reduction says by how much: what
+    # the recorder writes into its day's metadata.
+    assert (recorder.wanted, recorder.granted, recorder.cut) == (4, 2, quotes("R", 4)[2:])
     assert (scan.wanted, scan.granted, scan.cut) == (4, 0, quotes("B", 4))
-    assert chain.at == AT and chain.priority is Priority.VIEWS
+    assert recorder.at == AT and recorder.priority is Priority.RECORDER
+    assert [c.priority for c in grant.classes] == list(Priority)
     assert [c.counted for c in grant.classes] == [4, 4, 2, 0]
     assert sum(c.counted for c in grant.classes) == len(grant.subs) == 10
+
+    # Tighter still: the views give way only when the recorder has nothing left, and open
+    # positions and alerts last.
+    grant = allocate(wanted, Limits(total=6, candles=0), AT)
+    assert grant.subs == quotes("P", 4) + quotes("V", 2)
+    assert {r.consumer: r.granted for r in grant.reductions} == {
+        "chain": 2,
+        "recorder": 0,
+        "scan": 0,
+    }
+    grant = allocate(wanted, Limits(total=3, candles=0), AT)
+    assert grant.subs == quotes("P", 3)
+    assert {r.consumer: r.granted for r in grant.reductions} == {
+        "positions": 3,
+        "chain": 0,
+        "recorder": 0,
+        "scan": 0,
+    }
 
 
 def test_inside_a_class_the_first_registered_keeps_its_pairs() -> None:

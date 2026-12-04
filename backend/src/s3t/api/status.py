@@ -36,9 +36,9 @@ BROKER: Mapping[BrokerState, pb.BrokerPhase] = {
     "refused": pb.BROKER_PHASE_REFUSED,
 }
 CLASSES: Mapping[Priority, pb.DemandClass] = {
-    Priority.RECORDER: pb.DEMAND_CLASS_RECORDER,
     Priority.POSITIONS: pb.DEMAND_CLASS_POSITIONS,
     Priority.VIEWS: pb.DEMAND_CLASS_VIEWS,
+    Priority.RECORDER: pb.DEMAND_CLASS_RECORDER,
     Priority.BACKGROUND: pb.DEMAND_CLASS_BACKGROUND,
 }
 

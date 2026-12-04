@@ -498,12 +498,15 @@ Decided on 2026-12-04: when subscriptions are short, the order of importance is 
 and alerts, the visible views, the recorder, background work. The recorder came first until then.
 Background work is delayed first, then the recorder is reduced, and a day on which that happened
 is marked in its metadata: what the recorder misses can be bought from a data vendor, as long as
-the gap is known (requirements, section 3, "The order of the priority classes"). Not built yet.
+the gap is known (requirements, section 3, "The order of the priority classes"). Decided with
+it: background work waits 15 minutes at most by default, and whether the views come before the
+positions and alerts is a setting. The order is built; the mark, the bound and the setting come
+with the recorder, the first background function and the first positions.
 
 Decided on 2026-12-04: open interest does not change during the day, so it is caught once a day
 and the kept value serves the whole day. It is collected when an expiration is opened for the first
-time that day in a view that shows it. To collect it by itself for underlyings that the user marks
-was named as maybe nice, not decided (requirements, section 3, "Open interest once a day"). Not
+time that day in a view that shows it. To collect it by itself for underlyings that are marked in a
+watchlist was named as maybe nice, not decided (requirements, section 3, "Open interest once a day"). Not
 built yet: a view asks it for its rows while the column is shown.
 
 Decided on 2026-11-28 (WP-1.3): a ticket is a working ticket in the backend, which every window

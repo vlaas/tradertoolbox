@@ -563,6 +563,10 @@ export const StreamPhaseSchema: GenEnum<StreamPhase> = /*@__PURE__*/
   enumDesc(file_s3t_wire_v1_status, 1);
 
 /**
+ * The numbers are names and say nothing of the order. The order of importance is the order of
+ * `Subscriptions.classes`, the most important first: positions and alerts, views, recorder,
+ * background (decided 2026-12-04).
+ *
  * @generated from enum s3t.wire.v1.DemandClass
  */
 export enum DemandClass {
