@@ -3084,7 +3084,12 @@ before.
 - **Settings:** `[interest] batch = 200`, `wait_s = 5.0`, `retry_s = 600.0`; `[chain]
   margin_views = 1.0`, `stops_within_days = 7`.
 
-**Changed or added while building the backend: proposals, not decided.**
+**Changed or added while building the backend. Decided 2026-12-05 (owner): every one as built.**
+The owner was shown each with what else it could be. Two were named as having a cost, and are
+kept as built with it: item 1 (a consumer that registers while a sweep runs stands behind the
+sweep for those seconds; a rank in the budget would have closed that) and item 7 (a ticket's own
+view does not wait for the grant, so a ticket that comes back within the hold can still have its
+legs' quotes in its second message).
 
 1. **The sweep's consumer is registered when a sweep starts and closed when it ends.** The plan
    had a rank in the budget. Registered so, it stands behind the chain's and the surface's
