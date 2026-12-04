@@ -369,9 +369,23 @@ async def test_the_grid_route(rig: ApiRig) -> None:
 # ---------------------------------------------------------------------- below a price (PRB-15)
 
 
+async def asked_until(rig: ApiRig, path: str, query: dict[str, Any], column: int) -> dict:
+    """Ask every second until a column has values: each question keeps its date in use."""
+    said: Any = None
+    for _ in range(40):
+        answer = await call(rig, rig.http.post(path, json=query))
+        assert answer.status_code == 200, answer.text
+        said = answer.json()["columns"][column]
+        if said["values"] is not None:
+            return answer.json()
+        await rig.pass_time(1)
+    raise AssertionError(f"no values in time: {said}")
+
+
 async def test_the_route_of_the_probability_below_a_price(rig: ApiRig) -> None:
-    """At the expiration, at dates before it from the surface between its smiles, and from the
-    platform model at the expiration. The ticket's own numbers are of the same distribution."""
+    """At the expiration, at the date before it that is shown from the smiles of the two
+    expirations around it, and from the platform model at the expiration. The ticket's own
+    numbers are of the same distribution."""
     await rig.log_in()
     key, legs = await condor(rig)
     ticket = await create(rig, "SPY", legs)
@@ -396,14 +410,29 @@ async def test_the_route_of_the_probability_below_a_price(rig: ApiRig) -> None:
     assert asked["prices"] == [strike.level - 5, strike.level, strike.level + 5]
     now, *between, last_one = asked["columns"]
     assert set(now["values"]) <= {0.0, 100.0} and not now["interpolated"]
-    assert len(between) == 3 and all(c["interpolated"] and c["values"] for c in between)
     assert not last_one["interpolated"] and last_one["low"] <= strike.level <= last_one["high"]
     # The market moves between the topic's message and this answer: the same to a point.
     assert last_one["values"][1] == pytest.approx(strike.value, abs=1.0)
-    for c in (*between, last_one):
+    # WP-1.4D: a date before the expiration reads the two expirations around it, and their
+    # quotes are asked for the date that is shown only, the first after now when the request
+    # names none. So the first answer of a date has a reason and no values, and the dates that
+    # are not shown say that their expirations are not in use.
+    assert len(between) == 3 and all(c["values"] is None and c["reason"] for c in between)
+    assert "still coming" in between[0]["reason"]
+    assert all("not in use" in c["reason"] for c in between[1:])
+    asked = await asked_until(rig, path, query, 1)
+    _, first, *others, last_one = asked["columns"]
+    assert first["interpolated"] and all(c["values"] is None for c in others)
+    for c in (first, last_one):
         assert c["values"] == sorted(c["values"]) and c["assumptions"] and c["reason"] is None
         assert all(0.0 <= v <= 100.0 for v in c["values"])
+    # The page shows another column: its date is in use in place of the one before.
+    asked = await asked_until(rig, path, {**query, "shown": 3}, 3)
+    _, first, _, third, _ = asked["columns"]
+    assert third["interpolated"] and third["values"] == sorted(third["values"])
+    assert first["values"] is None and "not in use" in first["reason"]
 
+    served = len(rig.backend.tickets.below_timings)
     platform = await call(rig, rig.http.post(path, json={**query, "model": "tastytrade_replica"}))
     assert platform.status_code == 200, platform.text
     *earlier, at_expiry = platform.json()["columns"]
@@ -415,11 +444,12 @@ async def test_the_route_of_the_probability_below_a_price(rig: ApiRig) -> None:
         ({**query, "low": 0}, "above zero"),
         ({**query, "expiration": "SPY:2031-01-17"}, "no expiration of this ticket"),
         ({**query, "model": "other"}, "model"),
+        ({**query, "shown": 5}, "the column that is shown"),
     ):
         refused = await rig.http.post(path, json=bad)
         assert refused.status_code == 422 and why in refused.text, refused.text
     assert (await rig.http.post("/api/tickets/000000000000/below", json=query)).status_code == 404
-    assert len(rig.backend.tickets.below_timings) == 2
+    assert len(rig.backend.tickets.below_timings) == served + 1  # a refused one is not timed
 
 
 # ---------------------------------------------------------------------- save and load

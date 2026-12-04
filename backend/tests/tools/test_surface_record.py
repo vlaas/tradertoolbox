@@ -5,7 +5,6 @@ import asyncio
 import json
 from pathlib import Path
 
-import pydantic
 import pytest
 
 import surface_record
@@ -23,18 +22,17 @@ from system.conftest import anyio_backend  # noqa: F401
 
 pytestmark = pytest.mark.anyio
 
-FEW = QUIET + "[surface]\nwing_strikes = 8\nrefresh_s = 30.0\nmax_dte = 90\n"
-"""Fewer pairs than the defaults ask for, and wings to 90 days only: the application's default
-when the tool was written. Since 2026-12-01 (WP-1.4) the default is the tool's 1,100 days."""
+FEW = QUIET + "[surface]\nwing_strikes = 8\nrefresh_s = 30.0\n"
+"""Fewer pairs than the defaults ask for."""
 CORE = 2 * 2 * 6
-"""Pairs of an expiration that has no wings: the default of 6 strikes a side, calls and puts."""
+"""Pairs of a smile's core: the default of 6 strikes a side, calls and puts."""
+ROW = 2 * 5
+"""Pairs of an expiration that is asked as a row: five strikes, calls and puts."""
 
 
-def own_config(tmp_path: Path, max_dte: int = 1100) -> Config:
+def own_config(tmp_path: Path) -> Config:
     config = make_config(tmp_path, 'source = "fake"\n' + FEW)
-    return recording_config(
-        config, directory=tmp_path / "beside", port=8741, max_dte=max_dte, fake=True
-    )
+    return recording_config(config, directory=tmp_path / "beside", port=8741, fake=True)
 
 
 async def run(config: Config, plan: Plan, *, stop_after: float | None = None) -> Summary:
@@ -74,12 +72,9 @@ def test_the_configuration_of_the_tool(tmp_path: Path) -> None:
     assert own.paths.backups == beside / "backups"
     assert own.paths.env_file == usual.paths.env_file  # the same credentials
     assert own.store.daily_copy is False and own.rates.download is False
-    assert own.surface.max_dte == 1100 and usual.surface.max_dte == 90
-    assert own.surface.wing_strikes == 8  # the rest of the section stays
+    assert own.surface == usual.surface  # what the tool asks is its plan's, not a setting
     assert own.broker.source == "fake" and own.broker.fake_start is not None
     assert own.broker.fake_start.weekday() < 5  # the synthetic market moves on a weekday
-    with pytest.raises(pydantic.ValidationError):
-        own_config(tmp_path, max_dte=1101)  # the bound of the setting holds for the tool too
 
 
 async def test_every_expiration_is_recorded_with_its_wings(tmp_path: Path) -> None:
@@ -115,7 +110,7 @@ async def test_every_expiration_is_recorded_with_its_wings(tmp_path: Path) -> No
         await replay.aclose()
     asked = quote_pairs(directory)
     last = chain.expirations[-1]
-    assert (last.expiration_date - ASOF.date()).days > 700  # far beyond the default of 90 days
+    assert (last.expiration_date - ASOF.date()).days > 700
     for expiration in chain.expirations:
         streams = {s for s in (*expiration.call_streams, *expiration.put_streams) if s}
         assert len(streams & asked) > CORE, expiration.expiration_date
@@ -130,10 +125,10 @@ async def test_every_expiration_is_recorded_with_its_wings(tmp_path: Path) -> No
     assert greeks and greeks <= options and len(greeks) > 0.9 * len(options)
 
 
-async def test_without_the_tool_a_far_expiration_has_no_wings(tmp_path: Path) -> None:
-    """The reason for the tool: the backend's own ``max_dte`` leaves the far ones at their core."""
-    config = own_config(tmp_path, max_dte=90)
-    summary = await run(config, Plan("usual", ("SPY",), seconds=30.0))
+async def test_beyond_its_days_an_expiration_is_asked_as_a_row(tmp_path: Path) -> None:
+    """``--max-dte``: the smiles up to that many days ahead, five strikes of every later one."""
+    config = own_config(tmp_path)
+    summary = await run(config, Plan("usual", ("SPY",), seconds=30.0, max_dte=90))
     assert summary.ended == "time"
     directory = config.paths.recordings_dir / "usual"
     replay = ReplayBroker(directory, paused=True, old=RECORDING_DECODERS)
@@ -144,7 +139,10 @@ async def test_without_the_tool_a_far_expiration_has_no_wings(tmp_path: Path) ->
     asked = quote_pairs(directory)
     last = chain.expirations[-1]
     streams = {s for s in (*last.call_streams, *last.put_streams) if s}
-    assert len(streams & asked) == CORE
+    assert len(streams & asked) == ROW
+    first = next(e for e in chain.expirations if (e.expiration_date - ASOF.date()).days > 7)
+    streams = {s for s in (*first.call_streams, *first.put_streams) if s}
+    assert len(streams & asked) > CORE
 
 
 async def test_a_stop_ends_the_recording_cleanly(tmp_path: Path) -> None:

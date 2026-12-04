@@ -23,7 +23,7 @@ from system.conftest import anyio_backend  # noqa: F401
 
 pytestmark = pytest.mark.anyio
 
-FEW = QUIET + "[surface]\nmax_dte = 30\nwing_strikes = 8\nrefresh_s = 30.0\n"
+FEW = QUIET + "[surface]\nwing_strikes = 8\nrefresh_s = 30.0\n"
 
 
 def _clocks() -> tuple[VirtualClock, Time]:
@@ -43,12 +43,10 @@ async def _recorded(tmp_path: Path) -> tuple[Config, Path]:
     """A recording of the fake broker's SPY: the surface's quotes and the Greeks of the same
     contracts."""
     usual = make_config(tmp_path, 'source = "fake"\n' + FEW)
-    config = recording_config(
-        usual, directory=tmp_path / "beside", port=8741, max_dte=30, fake=True
-    )
+    config = recording_config(usual, directory=tmp_path / "beside", port=8741, fake=True)
     clock, clocks = _clocks()
     async with session(config, "trial", clocks=clocks, fits=InPlace()) as backend:
-        plan = Plan("trial", ("SPY",), seconds=40.0, greeks=True)
+        plan = Plan("trial", ("SPY",), seconds=40.0, greeks=True, max_dte=30)
         task = asyncio.create_task(record(backend, plan, stop=asyncio.Event(), say=print))
         await _until(clock, task)
         assert task.result().ended == "time" and task.result().greeks > 0
@@ -64,11 +62,18 @@ async def test_a_replay_compares_the_greeks_events_and_the_tables_count_them(
     tmp_path: Path,
 ) -> None:
     usual, directory = await _recorded(tmp_path)
-    config = study_config(usual, directory=tmp_path / "study", max_dte=30, refresh_s=5.0)
+    config = study_config(usual, directory=tmp_path / "study", refresh_s=5.0)
     clock, clocks = _clocks()
     task = asyncio.create_task(
         greeks_study.replay(
-            config, directory, ("SPY",), speed=1.0, every=5.0, clocks=clocks, pool=InPlace()
+            config,
+            directory,
+            ("SPY",),
+            speed=1.0,
+            every=5.0,
+            max_dte=30,
+            clocks=clocks,
+            pool=InPlace(),
         )
     )
     await _until(clock, task)

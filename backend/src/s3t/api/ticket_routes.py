@@ -142,6 +142,12 @@ class BelowQuery(_Request):
     expiration: str | None = None
     """The key of an expiration of the ticket; its first one when not given."""
     model: Literal["market_implied", "tastytrade_replica"] = "market_implied"
+    shown: int | None = None
+    """The column whose date the page shows, counted from 0, the column of now. The quotes of
+    the two expirations around that date are asked for it, and for a time after the last such
+    question (``[ticket] dated_s``): the first answer of a date has a reason and no values. Not
+    given: the first date after now. A date of another column between two expirations that
+    nothing uses has no values and says why."""
 
 
 class BelowColumn(BaseModel):
@@ -383,7 +389,7 @@ async def below(ticket_id: str, body: BelowQuery, backend: BackendDep) -> BelowR
     the ticket and at dates before it, from the model named (PRB-15). An earlier date is the
     market-implied model's alone. It changes nothing: it is a POST for its body."""
     request = BelowRequest(
-        body.low, body.high, body.prices, body.dates, body.expiration, body.model
+        body.low, body.high, body.prices, body.dates, body.expiration, body.model, body.shown
     )
     try:
         found = await backend.tickets.below(ticket_id, request)

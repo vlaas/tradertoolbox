@@ -16,6 +16,9 @@ from s3t.wire.v1.channel_pb2 import (
     NOTE_KIND_WINDOW,
     REFUSAL_KIND_INVALID,
     REFUSAL_KIND_UNAVAILABLE,
+    ChainTopic,
+    Change,
+    ClientMessage,
 )
 
 from .conftest import ApiRig, Socket
@@ -63,10 +66,16 @@ async def test_a_snapshot_then_what_changes(rig: ApiRig) -> None:
     assert KEY in keys and [e.index for e in chain.expiration] == list(range(len(keys)))
     december = chain.expiration[keys.index(KEY)]
     assert december.settlement == "pm" and december.standard and december.strikes > 100
-    assert december.expected_move_method.startswith("straddle")
     assert check_lengths(chain.rows) == 40 and set(chain.rows.expiration) == {december.index}
     assert chain.notes.note == []
     await rig.pass_time(10)
+    # An open expiration has its expected move from its own quotes. One that is not asked for has
+    # it from the broker's IV, and says so (WP-1.4D).
+    methods = {
+        e.index: e.expected_move_method for m in socket.of(number) for e in m.chain.expiration
+    }
+    assert methods[december.index].startswith("straddle")
+    assert {v for i, v in methods.items() if i != december.index} == {"broker iv"}
     page = held(socket, number)
     assert len(page) == 40
     own = [v for v in page.values() if v[2] == GREEKS_SOURCE_OWN]
@@ -126,23 +135,26 @@ async def test_a_closed_subscription_is_held_by_the_feed(rig: ApiRig) -> None:
     for the pairs in that time (until 2026-12-03 the chain's own `chain-held` did, for 60 s)."""
     await rig.log_in()
     socket = await rig.socket()
-    number = socket.subscribe(chain={"underlying": "SPY", "window": [{"expiration": KEY}]})
+    asked = {"underlying": "SPY", "window": [{"expiration": KEY}], "extras": True}
+    number = socket.subscribe(chain=asked)
     await rig.pass_time(5)
-    window = {(e, s) for e, s in rig.fake.dxlink.subscriptions() if s == "SPY" or e != "Quote"}
-    assert len(window) >= 2 + 3 * 80  # the underlying, and what only the window asks for
+    window = rig.fake.dxlink.subscriptions()
+    # The underlying; the quote, the summary and the trade of 80 contracts. No Greeks event: the
+    # rows show own values (decision 10). The five strikes of the surface's row are among them.
+    assert len(window) == 2 + 3 * 80 and not any(e == "Greeks" for e, _ in window)
     socket.unsubscribe(number)
     await rig.pass_time(1)
     status = rig.backend.feed.status()
     assert status.consumers == () and status.granted == 0
-    # All that the connection had been sent by then, the window and what the surface had so far.
-    assert len(window) < status.released.pairs == status.sent <= status.released.bound == 1000
-    assert window <= rig.fake.dxlink.subscriptions()
+    # All that the connection had been sent by then.
+    assert len(window) == status.released.pairs == status.sent <= status.released.bound == 1000
+    assert window == rig.fake.dxlink.subscriptions()
     # Opened again within the hold: nothing is asked of the broker for the window, and its quotes
     # are on the page within a second. They are not in the first message: the window is asked
     # for when the documents are read, the grant follows 50 ms later, and the snapshot is taken
     # in between. (With the chain's own grace period they were in it.)
     sent = len(rig.fake.dxlink.received)
-    again = socket.subscribe(chain={"underlying": "SPY", "window": [{"expiration": KEY}]})
+    again = socket.subscribe(chain=asked)
     await rig.pass_time(1)
     first = socket.of(again)[0]
     assert first.snapshot and first.chain.head.spot > 0
@@ -157,6 +169,110 @@ async def test_a_closed_subscription_is_held_by_the_feed(rig: ApiRig) -> None:
     status = rig.backend.feed.status()
     assert (status.released.pairs, status.sent) == (0, 0)
     assert rig.fake.dxlink.subscriptions() == set()
+    await socket.close()
+
+
+def strikes(socket: Socket, number: int) -> list[float]:
+    """The strikes of the rows of a subscription's first message."""
+    return list(socket.of(number)[0].chain.rows.strike)
+
+
+def change(socket: Socket, number: int, **asked: object) -> None:
+    socket.send(ClientMessage(change=Change(id=number, chain=ChainTopic(**asked))))  # type: ignore[arg-type]
+
+
+async def test_a_change_moves_what_a_subscription_asks(rig: ApiRig) -> None:
+    """WP-1.4D: the rows in view move with a scroll. The subscription keeps its number and gets
+    no new snapshot; the rows that came in are sent whole, with their quotes a second later."""
+    await rig.log_in()
+    socket = await rig.socket()
+    probe = socket.subscribe(chain={"underlying": "SPY", "window": [{"expiration": KEY}]})
+    await rig.pass_time(3)
+    around = strikes(socket, probe)  # 20 each side of the money
+    keys = [e.key for e in socket.of(probe)[0].chain.expiration]
+    other = keys[keys.index(KEY) + 1]
+    socket.unsubscribe(probe)
+    await rig.pass_time(30)  # past the feed's hold: nothing of the probe is left
+    assert rig.fake.dxlink.subscriptions() == set()
+
+    # Rows below the money, away from the five strikes that the expiration's own row asks.
+    first = [{"expiration": KEY, "low": around[2], "high": around[7]}]
+    number = socket.subscribe(chain={"underlying": "SPY", "window": first})
+    await rig.pass_time(5)
+    assert sorted(held(socket, number)) == around[2:8]
+    assert not any(e in ("Summary", "Greeks") for e, _ in rig.fake.dxlink.subscriptions())
+    chain = rig.backend.feed.status().consumers[0]
+    assert (chain.name, chain.wanted) == ("chain", 2 + 2 * 6)
+
+    moved = [{"expiration": KEY, "low": around[5], "high": around[14]}]
+    seen = len(socket.of(number))
+    change(socket, number, underlying="SPY", window=moved, listed=[other], extras=True)
+    await rig.pass_time(0.5)
+    later = socket.of(number)[seen:]
+    assert later and not any(m.snapshot for m in later)
+    came = {k for m in later for k in m.chain.rows.strike}
+    assert around[8:15] == sorted(came - set(around[5:8]))  # each row that came in, whole
+    page = held(socket, number)
+    assert all(math.isnan(page[k][0]) for k in around[8:15])  # their quotes rest for a second
+    assert rig.backend.feed.status().resting > 0
+
+    await rig.pass_time(8)
+    page = held(socket, number)
+    assert sum(1 for k in around[8:15] if page[k][0] > 0) >= 6
+    assert not any(m.snapshot for m in socket.of(number)[1:])
+    status = rig.backend.feed.status()
+    chain = next(c for c in status.consumers if c.name == "chain")
+    # The underlying, and the quote, the summary and the trade of the 10 rows now in view.
+    assert chain.wanted == chain.granted == 2 + 6 * 10 and status.resting == 0
+    # The row of the list that came into view has its figures from its own five strikes now;
+    # the rows that nothing states have the broker's.
+    methods = {e.key: e.expected_move_method for m in socket.of(number) for e in m.chain.expiration}
+    assert methods[other].startswith("straddle") and methods[KEY] == methods[other]
+    assert set(methods.values()) == {"broker iv", methods[KEY]}
+    # The three rows that went out of view were let go, and the feed holds them for its time.
+    assert status.released.pairs == 2 * 3
+    await socket.close()
+
+
+async def test_a_change_that_cannot_be_served_ends_the_subscription(rig: ApiRig) -> None:
+    await rig.log_in()
+    socket = await rig.socket()
+    window = [{"expiration": KEY}]
+    numbers = [socket.subscribe(chain={"underlying": "SPY", "window": window}) for _ in range(4)]
+    await rig.pass_time(3)
+    lost, wide, many, keyless = numbers
+    change(socket, lost, underlying="SPX", window=window)
+    change(socket, wide, underlying="SPY", window=[{"expiration": KEY, "low": 1.0, "high": 9e3}])
+    change(socket, many, underlying="SPY", listed=[f"SPY:{n}" for n in range(41)])
+    change(socket, keyless, underlying="SPY", listed=[""])
+    await rig.pass_time(1)
+    for number, text in (
+        (lost, "keeps the underlying"),
+        (wide, "holds 120 at most"),
+        (many, "a view holds 40"),
+        (keyless, "not the key"),
+    ):
+        refused = socket.of(number)[-1].refused
+        assert refused.kind == REFUSAL_KIND_INVALID and text in refused.reason, refused
+    assert rig.backend.feed.status().consumers == ()  # every view is closed
+    change(socket, lost, underlying="SPY", window=window)  # it has ended: ignored
+    again = socket.subscribe(chain={"underlying": "SPY", "window": window})
+    await rig.pass_time(1)
+    assert socket.of(again)[0].snapshot
+    await socket.close()
+
+
+async def test_a_change_before_the_snapshot_is_in_it(rig: ApiRig) -> None:
+    """The documents of a new underlying take a moment; what the page asks meanwhile counts."""
+    await rig.log_in()
+    socket = await rig.socket()
+    number = socket.subscribe(chain={"underlying": "AAPL"})
+    change(socket, number, underlying="AAPL", listed=["AAPL:2026-12-18"])
+    await rig.pass_time(8)  # the figures of the expirations are made again every 5 s
+    first = socket.of(number)[0]
+    assert first.snapshot and len(first.chain.rows.strike) == 0
+    methods = {e.key: e.expected_move_method for m in socket.of(number) for e in m.chain.expiration}
+    assert methods["AAPL:2026-12-18"].startswith("straddle")
     await socket.close()
 
 

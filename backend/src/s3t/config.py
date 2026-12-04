@@ -56,6 +56,9 @@ class ServerConfig(_Section):
     host_name: str | None = None
     """The name the browser uses to reach the backend. With it, that name is an accepted origin
     beside the listen address (SEC-02)."""
+    hidden_s: float = Field(default=10.0, ge=0.0, le=86400.0)
+    """A page that is hidden gives up what it shows after this many seconds: its quotes, chain
+    and ticket subscriptions end (decision 7 of 2026-12-02; WP-1.4D). 0: at once."""
 
     @field_validator("listen_address")
     @classmethod

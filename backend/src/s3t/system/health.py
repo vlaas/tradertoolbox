@@ -101,6 +101,11 @@ class SubscriptionsReport(BaseModel):
     classes: list[ClassReport]
     consumers: list[ConsumerReport]
     released: ReleasedReport
+    resting: int
+    """Pairs that are asked for and do not count yet: they follow a scroll or a date control and
+    have not stood for the rest (``[subscriptions] rest_s``). Not among ``granted``."""
+    changing: bool
+    """A demand was stated and its grant is not computed yet."""
     failures: int
     """Unexpected errors of the manager. Not zero means a fault."""
     cap_refusals: int
@@ -184,6 +189,8 @@ def subscriptions_report(
         classes=_classes(status.classes),
         consumers=_consumers(status.consumers),
         released=ReleasedReport(**asdict(status.released)),
+        resting=status.resting,
+        changing=status.changing,
         failures=failures,
         cap_refusals=cap_refusals,
         refused_messages=refused_messages,

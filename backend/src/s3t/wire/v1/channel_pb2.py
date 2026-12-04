@@ -28,51 +28,55 @@ from s3t.wire.v1 import status_pb2 as s3t_dot_wire_dot_v1_dot_status__pb2
 from s3t.wire.v1 import ticket_pb2 as s3t_dot_wire_dot_v1_dot_ticket__pb2
 
 
-DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\x19s3t/wire/v1/channel.proto\x12\x0bs3t.wire.v1\x1a\x17s3t/wire/v1/chain.proto\x1a\x18s3t/wire/v1/market.proto\x1a\x18s3t/wire/v1/status.proto\x1a\x18s3t/wire/v1/ticket.proto\"u\n\rClientMessage\x12+\n\tsubscribe\x18\x01 \x01(\x0b\x32\x16.s3t.wire.v1.SubscribeH\x00\x12/\n\x0bunsubscribe\x18\x02 \x01(\x0b\x32\x18.s3t.wire.v1.UnsubscribeH\x00\x42\x06\n\x04\x62ody\"\x80\x02\n\tSubscribe\x12\n\n\x02id\x18\x01 \x01(\r\x12*\n\x06status\x18\x02 \x01(\x0b\x32\x18.s3t.wire.v1.StatusTopicH\x00\x12*\n\x06quotes\x18\x03 \x01(\x0b\x32\x18.s3t.wire.v1.QuotesTopicH\x00\x12(\n\x05\x63hain\x18\x04 \x01(\x0b\x32\x17.s3t.wire.v1.ChainTopicH\x00\x12*\n\x06ticket\x18\x05 \x01(\x0b\x32\x18.s3t.wire.v1.TicketTopicH\x00\x12\x30\n\tselection\x18\x06 \x01(\x0b\x32\x1b.s3t.wire.v1.SelectionTopicH\x00\x42\x07\n\x05topic\"\x19\n\x0bUnsubscribe\x12\n\n\x02id\x18\x01 \x01(\r\"\r\n\x0bStatusTopic\"\x1d\n\x0bQuotesTopic\x12\x0e\n\x06symbol\x18\x01 \x03(\t\"J\n\nChainTopic\x12\x12\n\nunderlying\x18\x01 \x01(\t\x12(\n\x06window\x18\x02 \x03(\x0b\x32\x18.s3t.wire.v1.ChainWindow\"W\n\x0b\x43hainWindow\x12\x12\n\nexpiration\x18\x01 \x01(\t\x12\x10\n\x03low\x18\x02 \x01(\x01H\x00\x88\x01\x01\x12\x11\n\x04high\x18\x03 \x01(\x01H\x01\x88\x01\x01\x42\x06\n\x04_lowB\x07\n\x05_high\"\x19\n\x0bTicketTopic\x12\n\n\x02id\x18\x01 \x01(\t\"\x10\n\x0eSelectionTopic\"\xf3\x02\n\rServerMessage\x12\n\n\x02id\x18\x01 \x01(\r\x12\x10\n\x08snapshot\x18\x02 \x01(\x08\x12%\n\x06status\x18\x03 \x01(\x0b\x32\x13.s3t.wire.v1.StatusH\x00\x12%\n\x06quotes\x18\x04 \x01(\x0b\x32\x13.s3t.wire.v1.QuotesH\x00\x12\'\n\x07refused\x18\x05 \x01(\x0b\x32\x14.s3t.wire.v1.RefusedH\x00\x12+\n\theartbeat\x18\x06 \x01(\x0b\x32\x16.s3t.wire.v1.HeartbeatH\x00\x12\x1f\n\x03\x62ye\x18\x07 \x01(\x0b\x32\x10.s3t.wire.v1.ByeH\x00\x12#\n\x05\x63hain\x18\x08 \x01(\x0b\x32\x12.s3t.wire.v1.ChainH\x00\x12%\n\x06ticket\x18\t \x01(\x0b\x32\x13.s3t.wire.v1.TicketH\x00\x12+\n\tselection\x18\n \x01(\x0b\x32\x16.s3t.wire.v1.SelectionH\x00\x42\x06\n\x04\x62ody\"Q\n\x06Quotes\x12$\n\x04rows\x18\x01 \x01(\x0b\x32\x16.s3t.wire.v1.QuoteRows\x12!\n\x05notes\x18\x02 \x01(\x0b\x32\x12.s3t.wire.v1.Notes\"\xa8\x01\n\x05\x43hain\x12$\n\x04head\x18\x01 \x01(\x0b\x32\x16.s3t.wire.v1.ChainHead\x12\x30\n\nexpiration\x18\x02 \x03(\x0b\x32\x1c.s3t.wire.v1.ChainExpiration\x12$\n\x04rows\x18\x03 \x01(\x0b\x32\x16.s3t.wire.v1.ChainRows\x12!\n\x05notes\x18\x04 \x01(\x0b\x32\x12.s3t.wire.v1.Notes\"(\n\x05Notes\x12\x1f\n\x04note\x18\x01 \x03(\x0b\x32\x11.s3t.wire.v1.Note\"I\n\x04Note\x12\x0e\n\x06symbol\x18\x01 \x01(\t\x12#\n\x04kind\x18\x02 \x01(\x0e\x32\x15.s3t.wire.v1.NoteKind\x12\x0c\n\x04text\x18\x03 \x01(\t\"A\n\x07Refused\x12&\n\x04kind\x18\x01 \x01(\x0e\x32\x18.s3t.wire.v1.RefusalKind\x12\x0e\n\x06reason\x18\x02 \x01(\t\"!\n\tHeartbeat\x12\x14\n\x0c\x64\x61ta_time_us\x18\x01 \x01(\x01\"9\n\x03\x42ye\x12\"\n\x04kind\x18\x01 \x01(\x0e\x32\x14.s3t.wire.v1.ByeKind\x12\x0e\n\x06reason\x18\x02 \x01(\t*\x98\x01\n\x08NoteKind\x12\x19\n\x15NOTE_KIND_UNSPECIFIED\x10\x00\x12\x15\n\x11NOTE_KIND_UNKNOWN\x10\x01\x12\x11\n\rNOTE_KIND_CUT\x10\x02\x12\x19\n\x15NOTE_KIND_UNREACHABLE\x10\x03\x12\x16\n\x12NOTE_KIND_LEFT_OUT\x10\x04\x12\x14\n\x10NOTE_KIND_WINDOW\x10\x05*\x9c\x01\n\x0bRefusalKind\x12\x1c\n\x18REFUSAL_KIND_UNSPECIFIED\x10\x00\x12\x18\n\x14REFUSAL_KIND_INVALID\x10\x01\x12\x1e\n\x1aREFUSAL_KIND_UNKNOWN_TOPIC\x10\x02\x12\x1c\n\x18REFUSAL_KIND_UNAVAILABLE\x10\x03\x12\x17\n\x13REFUSAL_KIND_FAILED\x10\x04*V\n\x07\x42yeKind\x12\x18\n\x14\x42YE_KIND_UNSPECIFIED\x10\x00\x12\x1a\n\x16\x42YE_KIND_SESSION_ENDED\x10\x01\x12\x15\n\x11\x42YE_KIND_PROTOCOL\x10\x02\x62\x06proto3')
+DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\x19s3t/wire/v1/channel.proto\x12\x0bs3t.wire.v1\x1a\x17s3t/wire/v1/chain.proto\x1a\x18s3t/wire/v1/market.proto\x1a\x18s3t/wire/v1/status.proto\x1a\x18s3t/wire/v1/ticket.proto\"\xbf\x01\n\rClientMessage\x12+\n\tsubscribe\x18\x01 \x01(\x0b\x32\x16.s3t.wire.v1.SubscribeH\x00\x12/\n\x0bunsubscribe\x18\x02 \x01(\x0b\x32\x18.s3t.wire.v1.UnsubscribeH\x00\x12%\n\x06\x63hange\x18\x03 \x01(\x0b\x32\x13.s3t.wire.v1.ChangeH\x00\x12!\n\x04page\x18\x04 \x01(\x0b\x32\x11.s3t.wire.v1.PageH\x00\x42\x06\n\x04\x62ody\"\x80\x02\n\tSubscribe\x12\n\n\x02id\x18\x01 \x01(\r\x12*\n\x06status\x18\x02 \x01(\x0b\x32\x18.s3t.wire.v1.StatusTopicH\x00\x12*\n\x06quotes\x18\x03 \x01(\x0b\x32\x18.s3t.wire.v1.QuotesTopicH\x00\x12(\n\x05\x63hain\x18\x04 \x01(\x0b\x32\x17.s3t.wire.v1.ChainTopicH\x00\x12*\n\x06ticket\x18\x05 \x01(\x0b\x32\x18.s3t.wire.v1.TicketTopicH\x00\x12\x30\n\tselection\x18\x06 \x01(\x0b\x32\x1b.s3t.wire.v1.SelectionTopicH\x00\x42\x07\n\x05topic\"\x19\n\x0bUnsubscribe\x12\n\n\x02id\x18\x01 \x01(\r\"G\n\x06\x43hange\x12\n\n\x02id\x18\x01 \x01(\r\x12(\n\x05\x63hain\x18\x04 \x01(\x0b\x32\x17.s3t.wire.v1.ChainTopicH\x00\x42\x07\n\x05topic\"\x16\n\x04Page\x12\x0e\n\x06hidden\x18\x01 \x01(\x08\"\r\n\x0bStatusTopic\"\x1d\n\x0bQuotesTopic\x12\x0e\n\x06symbol\x18\x01 \x03(\t\"j\n\nChainTopic\x12\x12\n\nunderlying\x18\x01 \x01(\t\x12(\n\x06window\x18\x02 \x03(\x0b\x32\x18.s3t.wire.v1.ChainWindow\x12\x0e\n\x06listed\x18\x03 \x03(\t\x12\x0e\n\x06\x65xtras\x18\x04 \x01(\x08\"W\n\x0b\x43hainWindow\x12\x12\n\nexpiration\x18\x01 \x01(\t\x12\x10\n\x03low\x18\x02 \x01(\x01H\x00\x88\x01\x01\x12\x11\n\x04high\x18\x03 \x01(\x01H\x01\x88\x01\x01\x42\x06\n\x04_lowB\x07\n\x05_high\"\x19\n\x0bTicketTopic\x12\n\n\x02id\x18\x01 \x01(\t\"\x10\n\x0eSelectionTopic\"\xf3\x02\n\rServerMessage\x12\n\n\x02id\x18\x01 \x01(\r\x12\x10\n\x08snapshot\x18\x02 \x01(\x08\x12%\n\x06status\x18\x03 \x01(\x0b\x32\x13.s3t.wire.v1.StatusH\x00\x12%\n\x06quotes\x18\x04 \x01(\x0b\x32\x13.s3t.wire.v1.QuotesH\x00\x12\'\n\x07refused\x18\x05 \x01(\x0b\x32\x14.s3t.wire.v1.RefusedH\x00\x12+\n\theartbeat\x18\x06 \x01(\x0b\x32\x16.s3t.wire.v1.HeartbeatH\x00\x12\x1f\n\x03\x62ye\x18\x07 \x01(\x0b\x32\x10.s3t.wire.v1.ByeH\x00\x12#\n\x05\x63hain\x18\x08 \x01(\x0b\x32\x12.s3t.wire.v1.ChainH\x00\x12%\n\x06ticket\x18\t \x01(\x0b\x32\x13.s3t.wire.v1.TicketH\x00\x12+\n\tselection\x18\n \x01(\x0b\x32\x16.s3t.wire.v1.SelectionH\x00\x42\x06\n\x04\x62ody\"Q\n\x06Quotes\x12$\n\x04rows\x18\x01 \x01(\x0b\x32\x16.s3t.wire.v1.QuoteRows\x12!\n\x05notes\x18\x02 \x01(\x0b\x32\x12.s3t.wire.v1.Notes\"\xa8\x01\n\x05\x43hain\x12$\n\x04head\x18\x01 \x01(\x0b\x32\x16.s3t.wire.v1.ChainHead\x12\x30\n\nexpiration\x18\x02 \x03(\x0b\x32\x1c.s3t.wire.v1.ChainExpiration\x12$\n\x04rows\x18\x03 \x01(\x0b\x32\x16.s3t.wire.v1.ChainRows\x12!\n\x05notes\x18\x04 \x01(\x0b\x32\x12.s3t.wire.v1.Notes\"(\n\x05Notes\x12\x1f\n\x04note\x18\x01 \x03(\x0b\x32\x11.s3t.wire.v1.Note\"I\n\x04Note\x12\x0e\n\x06symbol\x18\x01 \x01(\t\x12#\n\x04kind\x18\x02 \x01(\x0e\x32\x15.s3t.wire.v1.NoteKind\x12\x0c\n\x04text\x18\x03 \x01(\t\"A\n\x07Refused\x12&\n\x04kind\x18\x01 \x01(\x0e\x32\x18.s3t.wire.v1.RefusalKind\x12\x0e\n\x06reason\x18\x02 \x01(\t\"!\n\tHeartbeat\x12\x14\n\x0c\x64\x61ta_time_us\x18\x01 \x01(\x01\"9\n\x03\x42ye\x12\"\n\x04kind\x18\x01 \x01(\x0e\x32\x14.s3t.wire.v1.ByeKind\x12\x0e\n\x06reason\x18\x02 \x01(\t*\x98\x01\n\x08NoteKind\x12\x19\n\x15NOTE_KIND_UNSPECIFIED\x10\x00\x12\x15\n\x11NOTE_KIND_UNKNOWN\x10\x01\x12\x11\n\rNOTE_KIND_CUT\x10\x02\x12\x19\n\x15NOTE_KIND_UNREACHABLE\x10\x03\x12\x16\n\x12NOTE_KIND_LEFT_OUT\x10\x04\x12\x14\n\x10NOTE_KIND_WINDOW\x10\x05*\xb5\x01\n\x0bRefusalKind\x12\x1c\n\x18REFUSAL_KIND_UNSPECIFIED\x10\x00\x12\x18\n\x14REFUSAL_KIND_INVALID\x10\x01\x12\x1e\n\x1aREFUSAL_KIND_UNKNOWN_TOPIC\x10\x02\x12\x1c\n\x18REFUSAL_KIND_UNAVAILABLE\x10\x03\x12\x17\n\x13REFUSAL_KIND_FAILED\x10\x04\x12\x17\n\x13REFUSAL_KIND_HIDDEN\x10\x05*V\n\x07\x42yeKind\x12\x18\n\x14\x42YE_KIND_UNSPECIFIED\x10\x00\x12\x1a\n\x16\x42YE_KIND_SESSION_ENDED\x10\x01\x12\x15\n\x11\x42YE_KIND_PROTOCOL\x10\x02\x62\x06proto3')
 
 _globals = globals()
 _builder.BuildMessageAndEnumDescriptors(DESCRIPTOR, _globals)
 _builder.BuildTopDescriptorsAndMessages(DESCRIPTOR, 's3t.wire.v1.channel_pb2', _globals)
 if not _descriptor._USE_C_DESCRIPTORS:
   DESCRIPTOR._loaded_options = None
-  _globals['_NOTEKIND']._serialized_start=1713
-  _globals['_NOTEKIND']._serialized_end=1865
-  _globals['_REFUSALKIND']._serialized_start=1868
-  _globals['_REFUSALKIND']._serialized_end=2024
-  _globals['_BYEKIND']._serialized_start=2026
-  _globals['_BYEKIND']._serialized_end=2112
-  _globals['_CLIENTMESSAGE']._serialized_start=145
-  _globals['_CLIENTMESSAGE']._serialized_end=262
-  _globals['_SUBSCRIBE']._serialized_start=265
-  _globals['_SUBSCRIBE']._serialized_end=521
-  _globals['_UNSUBSCRIBE']._serialized_start=523
-  _globals['_UNSUBSCRIBE']._serialized_end=548
-  _globals['_STATUSTOPIC']._serialized_start=550
-  _globals['_STATUSTOPIC']._serialized_end=563
-  _globals['_QUOTESTOPIC']._serialized_start=565
-  _globals['_QUOTESTOPIC']._serialized_end=594
-  _globals['_CHAINTOPIC']._serialized_start=596
-  _globals['_CHAINTOPIC']._serialized_end=670
-  _globals['_CHAINWINDOW']._serialized_start=672
-  _globals['_CHAINWINDOW']._serialized_end=759
-  _globals['_TICKETTOPIC']._serialized_start=761
-  _globals['_TICKETTOPIC']._serialized_end=786
-  _globals['_SELECTIONTOPIC']._serialized_start=788
-  _globals['_SELECTIONTOPIC']._serialized_end=804
-  _globals['_SERVERMESSAGE']._serialized_start=807
-  _globals['_SERVERMESSAGE']._serialized_end=1178
-  _globals['_QUOTES']._serialized_start=1180
-  _globals['_QUOTES']._serialized_end=1261
-  _globals['_CHAIN']._serialized_start=1264
-  _globals['_CHAIN']._serialized_end=1432
-  _globals['_NOTES']._serialized_start=1434
-  _globals['_NOTES']._serialized_end=1474
-  _globals['_NOTE']._serialized_start=1476
-  _globals['_NOTE']._serialized_end=1549
-  _globals['_REFUSED']._serialized_start=1551
-  _globals['_REFUSED']._serialized_end=1616
-  _globals['_HEARTBEAT']._serialized_start=1618
-  _globals['_HEARTBEAT']._serialized_end=1651
-  _globals['_BYE']._serialized_start=1653
-  _globals['_BYE']._serialized_end=1710
+  _globals['_NOTEKIND']._serialized_start=1917
+  _globals['_NOTEKIND']._serialized_end=2069
+  _globals['_REFUSALKIND']._serialized_start=2072
+  _globals['_REFUSALKIND']._serialized_end=2253
+  _globals['_BYEKIND']._serialized_start=2255
+  _globals['_BYEKIND']._serialized_end=2341
+  _globals['_CLIENTMESSAGE']._serialized_start=146
+  _globals['_CLIENTMESSAGE']._serialized_end=337
+  _globals['_SUBSCRIBE']._serialized_start=340
+  _globals['_SUBSCRIBE']._serialized_end=596
+  _globals['_UNSUBSCRIBE']._serialized_start=598
+  _globals['_UNSUBSCRIBE']._serialized_end=623
+  _globals['_CHANGE']._serialized_start=625
+  _globals['_CHANGE']._serialized_end=696
+  _globals['_PAGE']._serialized_start=698
+  _globals['_PAGE']._serialized_end=720
+  _globals['_STATUSTOPIC']._serialized_start=722
+  _globals['_STATUSTOPIC']._serialized_end=735
+  _globals['_QUOTESTOPIC']._serialized_start=737
+  _globals['_QUOTESTOPIC']._serialized_end=766
+  _globals['_CHAINTOPIC']._serialized_start=768
+  _globals['_CHAINTOPIC']._serialized_end=874
+  _globals['_CHAINWINDOW']._serialized_start=876
+  _globals['_CHAINWINDOW']._serialized_end=963
+  _globals['_TICKETTOPIC']._serialized_start=965
+  _globals['_TICKETTOPIC']._serialized_end=990
+  _globals['_SELECTIONTOPIC']._serialized_start=992
+  _globals['_SELECTIONTOPIC']._serialized_end=1008
+  _globals['_SERVERMESSAGE']._serialized_start=1011
+  _globals['_SERVERMESSAGE']._serialized_end=1382
+  _globals['_QUOTES']._serialized_start=1384
+  _globals['_QUOTES']._serialized_end=1465
+  _globals['_CHAIN']._serialized_start=1468
+  _globals['_CHAIN']._serialized_end=1636
+  _globals['_NOTES']._serialized_start=1638
+  _globals['_NOTES']._serialized_end=1678
+  _globals['_NOTE']._serialized_start=1680
+  _globals['_NOTE']._serialized_end=1753
+  _globals['_REFUSED']._serialized_start=1755
+  _globals['_REFUSED']._serialized_end=1820
+  _globals['_HEARTBEAT']._serialized_start=1822
+  _globals['_HEARTBEAT']._serialized_end=1855
+  _globals['_BYE']._serialized_start=1857
+  _globals['_BYE']._serialized_end=1914
 # @@protoc_insertion_point(module_scope)

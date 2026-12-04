@@ -152,3 +152,34 @@ test('rows of a subscription that the backend ended are not live, and it is aske
   await expect(spy).toHaveAttribute('data-state', 'live')
   await expect(page.getByTestId('quotes-refused')).toHaveCount(0)
 })
+
+// WP-1.4D, decision 7: a hidden page gives up what it shows. The backend of the suite ends the
+// subscriptions 2 s after the page said so (`hidden_s`; 10 s by default). No engine here can hide
+// its page, so the page is made to say that it is hidden, and the browser's own event is sent.
+test('a hidden page gives up its quotes, and has them again when it is shown', async ({
+  page,
+  control,
+}) => {
+  await logIn(page)
+  const spy = quoteRow(page, 'SPY')
+  await expect(spy).toHaveAttribute('data-state', 'live')
+  await expect(page.getByTestId('connections-opened')).toHaveText('1')
+  const show = (hidden: boolean) =>
+    page.evaluate((hidden) => {
+      Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden })
+      document.dispatchEvent(new Event('visibilitychange'))
+    }, hidden)
+
+  await show(true)
+  // The backend ended the subscription: its values are no longer current. No refusal is shown,
+  // and the connection and the status go on.
+  await expect(spy).toHaveAttribute('data-state', 'stale')
+  await expect(page.getByTestId('quotes-refused')).toHaveCount(0)
+  await expect(page.getByTestId('status-connection')).toHaveText('Backend ok')
+
+  await show(false)
+  await expect(spy).toHaveAttribute('data-state', 'live')
+  await control.quote('SPY', 333.33, 333.35)
+  await expect(spy.locator('[data-col=bid]')).toHaveText('333.33')
+  await expect(page.getByTestId('connections-opened')).toHaveText('1') // the same connection
+})

@@ -12,7 +12,11 @@ they are built, the fit is looked at on whole chains of real quotes: the recordi
 ``tools/surface_record.py`` makes, with wings on every expiration.
 
 ``replay`` runs the backend on a recording at a multiple of its pace and watches the symbols, so
-that the surface service chooses its set, takes the quotes and fits as it does live. A pool around
+that the surface service chooses its set, takes the quotes and fits as it does live. It asks as
+the recording tool does: the smile of every expiration up to ``--max-dte`` days ahead, the row of
+every later one (``surface_record.ask_by_dte``; the application itself asks by need, WP-1.4D).
+The service fits every expiration by itself since 2026-12-03; a kept fit says so, and is fitted
+again the same way. A file kept before that date is of surfaces fitted together. A pool around
 the process pool keeps what every fit was handed. It prints what the fits cost (in the worker,
 there and back, on the event loop, with the lag of a 10 ms timer: PRF-05) and writes the kept
 inputs to ``--keep`` (default ``<data_dir>/surface/study``), one file per recording. The rates are
@@ -26,7 +30,9 @@ those of the configuration's data directory; the state file is a temporary one.
 3. the share that is loose at several bounds, and the share whose solver stopped at its limit;
 4. for every slice with its own SVI the SSVI smile it would take as a fallback (its theta fitted
    at the surface's shape, between its neighbours'): its RMSE on the same quotes, and the
-   largest difference in P(below) to the own smile over the fitted range;
+   largest difference in P(below) to the own smile over the fitted range. It needs surfaces
+   fitted together, so it is empty for a replay made since 2026-12-03: an expiration fitted by
+   itself takes the shape of its helpers, and the surface has none;
 5. the parity forwards: their source, the pairs, the residual, the basis to the model forward and
    its scatter over a recording, the forward of the pair nearest the money alone, the slope of the
    per-strike forwards, and what the scatter moves in a probability;
@@ -54,7 +60,7 @@ import sys
 import tempfile
 import time
 from collections import defaultdict
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass, fields
 from datetime import datetime
@@ -74,6 +80,7 @@ from s3t.pricing.black76 import black_greeks, black_iv, black_price
 from s3t.pricing.surface import OK, Settings, Slice, SliceInput, Surface, Warm, below
 from s3t.system.backend import Time, open_backend
 from s3t.system.pool import NumericsPool, Pool
+from surface_record import MOST_DTE, ask_by_dte
 from surface_timings import Lag
 
 FORMAT = 1
@@ -100,6 +107,9 @@ class Call(NamedTuple):
     fitted: surface_task.Fitted
     filling: dict[str, bool]
     """By underlying: whether its set was still filling when the fit was handed over."""
+    families: Mapping[str, Sequence[str]] | None = None
+    """The helpers of the slices that may take a shape; not None: every expiration was fitted
+    by itself (``s3t.pricing.surface.fit_slices``)."""
 
 
 class Keeping:
@@ -114,17 +124,17 @@ class Keeping:
         at, filling = self._now(), self.filling()
         result = await self._inner.run(fn, *args, **kwargs)
         if fn is surface_task.fit:
-            self.calls.append(Call(at, list(args[0]), args[1], args[2], result, filling))
+            given: list[Any] = [*args, None]  # the families are the fourth, when given
+            families = kwargs.get("families", given[3])
+            call = Call(at, list(given[0]), given[1], given[2], result, filling, families)
+            self.calls.append(call)
         return result
 
 
-def study_config(config: Config, *, directory: Path, max_dte: int, refresh_s: float) -> Config:
-    """The configuration of a replay: the owner's, with wings up to ``max_dte`` days, a fit every
-    ``refresh_s`` seconds, and everything it writes under ``directory``. The data directory stays,
-    for its rates."""
-    surface = SurfaceConfig(
-        **{**config.surface.model_dump(), "max_dte": max_dte, "refresh_s": refresh_s}
-    )
+def study_config(config: Config, *, directory: Path, refresh_s: float) -> Config:
+    """The configuration of a replay: the owner's, with a fit every ``refresh_s`` seconds, and
+    everything it writes under ``directory``. The data directory stays, for its rates."""
+    surface = SurfaceConfig(**{**config.surface.model_dump(), "refresh_s": refresh_s})
     paths = config.paths.model_copy(
         update={"state_file": directory / "state.sqlite", "backup_dir": directory / "backups"}
     )
@@ -170,11 +180,13 @@ async def replay(
     symbols: Sequence[str],
     *,
     speed: float,
+    max_dte: int = MOST_DTE,
     minutes: float | None = None,
     clocks: Time | None = None,
     pool: Pool | None = None,
 ) -> Replayed:
-    """Replay the recording in ``directory`` through the backend with the symbols watched.
+    """Replay the recording in ``directory`` through the backend with the symbols watched: the
+    smiles of the expirations up to ``max_dte`` days ahead, the rows of the later ones.
     ``clocks`` and ``pool`` stand in for the wall clock and the process pool in a test."""
     clocks = clocks or Time()
     broker = ReplayBroker(
@@ -188,6 +200,8 @@ async def replay(
             service = backend.surface
             keeping.filling = lambda: {w.underlying: w.filling for w in service.status().watched}
             watches = [service.watch(symbol) for symbol in symbols]
+            for watch, symbol in zip(watches, symbols, strict=True):
+                await ask_by_dte(backend, watch, symbol, max_dte)
             followers = [asyncio.create_task(_follow(w, fits)) for w in watches]
             broker.resume()
             limit = None if minutes is None else minutes * 60
@@ -230,6 +244,7 @@ def keep(found: Replayed, path: Path, *, note: dict[str, Any]) -> None:
                 "inputs": call.inputs,
                 "warm": call.warm,
                 "settings": call.settings,
+                "families": call.families,
                 "surface": call.fitted.surface,
                 "wall_s": call.fitted.wall_s,
                 "cpu_s": call.fitted.cpu_s,
@@ -577,13 +592,18 @@ def settings_of(pairs: Sequence[str]) -> Settings:
     return Settings(**values)
 
 
-def _refit(job: tuple[list[SliceInput], Warm | None, Settings]) -> surface_task.Fitted:
+type _Job = tuple[list[SliceInput], Warm | None, Settings, Mapping[str, Sequence[str]] | None]
+
+
+def _refit(job: _Job) -> surface_task.Fitted:
     return surface_task.fit(*job)
 
 
 def refit(kept: Sequence[dict[str, Any]], st: Settings, workers: int) -> list[surface_task.Fitted]:
-    """The kept inputs fitted again with ``st``, each from the warm start it had."""
-    jobs = [(k["inputs"], k["warm"], st) for k in kept]
+    """The kept inputs fitted again with ``st``, each from the warm start it had and in the way
+    it was fitted: every expiration by itself where the service did so, and the surface
+    together for a file kept before 2026-12-03."""
+    jobs: list[_Job] = [(k["inputs"], k["warm"], st, k.get("families")) for k in kept]
     if workers <= 1:
         return [_refit(j) for j in jobs]
     context = multiprocessing.get_context("spawn")
@@ -924,11 +944,14 @@ async def replay_command(args: argparse.Namespace) -> int:
     for name in args.names:
         print(f"load before: {load()}")
         with tempfile.TemporaryDirectory(prefix="s3t-study-") as directory:
-            config = study_config(
-                own, directory=Path(directory), max_dte=args.max_dte, refresh_s=args.refresh
-            )
+            config = study_config(own, directory=Path(directory), refresh_s=args.refresh)
             found = await replay(
-                config, recordings / name, symbols, speed=args.speed, minutes=args.minutes
+                config,
+                recordings / name,
+                symbols,
+                speed=args.speed,
+                max_dte=args.max_dte,
+                minutes=args.minutes,
             )
         print(f"load after: {load()}")
         print_replay(found, args.speed)
@@ -999,7 +1022,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     r.add_argument("--symbols", default="SPY,AMD")
     r.add_argument("--speed", type=float, default=10.0)
     r.add_argument("--refresh", type=float, default=5.0)
-    r.add_argument("--max-dte", type=int, default=1100)
+    r.add_argument("--max-dte", type=int, default=MOST_DTE)
     r.add_argument("--minutes", type=float)
     t = commands.add_parser("tables")
     t.add_argument("files", nargs="+")

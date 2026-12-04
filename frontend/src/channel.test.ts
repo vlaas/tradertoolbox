@@ -14,8 +14,10 @@ import {
 } from '@bufbuild/protobuf'
 import { describe, expect, it } from 'vitest'
 import chainFixture from '../../proto/fixtures/chain.json'
+import chainChangeFixture from '../../proto/fixtures/chain_change.json'
 import chainFullFixture from '../../proto/fixtures/chain_full.json'
 import chainSubscribeFixture from '../../proto/fixtures/chain_subscribe.json'
+import pageFixture from '../../proto/fixtures/page.json'
 import quotesFixture from '../../proto/fixtures/quotes.json'
 import selectionFixture from '../../proto/fixtures/selection.json'
 import statusFixture from '../../proto/fixtures/status.json'
@@ -68,6 +70,24 @@ const quotes: MessageInitShape<typeof ServerMessageSchema> = {
 }
 
 // The chain topic (WP-1.2), as backend/tools/generate.py writes it.
+const chainChange: MessageInitShape<typeof ClientMessageSchema> = {
+  body: {
+    case: 'change',
+    value: {
+      id: 9,
+      topic: {
+        case: 'chain',
+        value: {
+          underlying: 'SPX',
+          window: [{ expiration: 'SPXW:2026-12-18', low: 5950, high: 6150 }],
+          listed: ['SPXW:2026-12-18', 'SPX:2026-12-18'],
+          extras: true,
+        },
+      },
+    },
+  },
+}
+
 const chainSubscribe: MessageInitShape<typeof ClientMessageSchema> = {
   body: {
     case: 'subscribe',
@@ -389,6 +409,13 @@ describe('the messages of the connection', () => {
   it('a subscription to a chain, and its snapshot', () => {
     sameInBothLanguages(ClientMessageSchema, chainSubscribeFixture, chainSubscribe)
     sameInBothLanguages(ServerMessageSchema, chainFixture, chain)
+  })
+
+  it('a change of a chain subscription, and the word that the page is hidden', () => {
+    sameInBothLanguages(ClientMessageSchema, chainChangeFixture, chainChange)
+    sameInBothLanguages(ClientMessageSchema, pageFixture, {
+      body: { case: 'page', value: { hidden: true } },
+    })
   })
 
   it('a subscription to a ticket, the ticket, and the selection', () => {

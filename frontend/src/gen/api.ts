@@ -406,6 +406,8 @@ export interface components {
              * @default 200
              */
             prices: number;
+            /** Shown */
+            shown?: number | null;
         };
         /** BelowRecord */
         BelowRecord: {
@@ -1035,6 +1037,8 @@ export interface components {
             change_budget: number;
             /** Changes Last Minute */
             changes_last_minute: number;
+            /** Changing */
+            changing: boolean;
             /** Classes */
             classes: components["schemas"]["ClassReport"][];
             /** Consumers */
@@ -1052,6 +1056,8 @@ export interface components {
             /** Refused Messages */
             refused_messages: number;
             released: components["schemas"]["ReleasedReport"];
+            /** Resting */
+            resting: number;
             /** Resubscribing */
             resubscribing: boolean;
             /** Sent */
@@ -1189,6 +1195,11 @@ export interface components {
             filling: boolean;
             /** Fits */
             fits: number;
+            /**
+             * Helpers
+             * @default 0
+             */
+            helpers: number;
             /** Last Fit At */
             last_fit_at: string | null;
             /** Last Fit S */
@@ -1205,18 +1216,33 @@ export interface components {
             pairs: number;
             /** Problem */
             problem: string | null;
+            /**
+             * Rows
+             * @default 0
+             */
+            rows: number;
             /** Skipped */
             skipped: number;
             /** Slices */
             slices: {
                 [key: string]: number;
             };
+            /**
+             * Smiles
+             * @default 0
+             */
+            smiles: number;
             /** Underlying */
             underlying: string;
             /** Values */
             values: number | null;
             /** Watchers */
             watchers: number;
+            /**
+             * Whole
+             * @default 0
+             */
+            whole: number;
         };
     };
     responses: never;

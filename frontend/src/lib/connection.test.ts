@@ -17,7 +17,11 @@ import {
   type ServerMessage,
   ServerMessageSchema,
 } from '../gen/s3t/wire/v1/channel_pb'
-import { QuotesTopicSchema, StatusTopicSchema } from '../gen/s3t/wire/v1/channel_pb'
+import {
+  ChainTopicSchema,
+  QuotesTopicSchema,
+  StatusTopicSchema,
+} from '../gen/s3t/wire/v1/channel_pb'
 import {
   AGAIN_FIRST_MS,
   AGAIN_LONGEST_MS,
@@ -47,7 +51,12 @@ import { TopicFeed } from './topic'
 type Init = MessageInitShape<typeof ServerMessageSchema>
 
 class FakeCarrier implements Carrier {
+  /** The subscriptions and their ends. */
   sent: ClientMessage[] = []
+  /** The changes of running subscriptions: the number and the low strike of the first window. */
+  changes: [number, number | undefined][] = []
+  /** Every word about the page: hidden or not. */
+  pages: boolean[] = []
   closedWith: [number, string] | null = null
   readonly protocol: string
   private readonly events: CarrierEvents
@@ -58,11 +67,15 @@ class FakeCarrier implements Carrier {
   }
 
   send(data: Uint8Array | string): void {
-    this.sent.push(
+    const message =
       typeof data === 'string'
         ? fromJsonString(ClientMessageSchema, data)
-        : fromBinary(ClientMessageSchema, data),
-    )
+        : fromBinary(ClientMessageSchema, data)
+    const body = message.body
+    if (body.case === 'page') this.pages.push(body.value.hidden)
+    else if (body.case === 'change')
+      this.changes.push([body.value.id, body.value.topic.value?.window[0]?.low])
+    else this.sent.push(message)
   }
 
   close(code: number, reason: string): void {
@@ -91,7 +104,11 @@ class FakeCarrier implements Carrier {
   /** The numbers subscribed and ended, in order: [+1, +2, -1] */
   get moves(): number[] {
     return this.sent.map((m) =>
-      m.body.case === 'subscribe' ? m.body.value.id : -(m.body.value?.id ?? 0),
+      m.body.case === 'subscribe'
+        ? m.body.value.id
+        : m.body.case === 'unsubscribe'
+          ? -m.body.value.id
+          : 0,
     )
   }
 }
@@ -163,6 +180,18 @@ const status: Topic = { case: 'status', value: create(StatusTopicSchema) }
 const quotes = (...symbol: string[]): Topic => ({
   case: 'quotes',
   value: create(QuotesTopicSchema, { symbol }),
+})
+const chain = (underlying: string, low: number): Topic => ({
+  case: 'chain',
+  value: create(ChainTopicSchema, {
+    underlying,
+    window: [{ expiration: `${underlying}:2026-12-18`, low, high: low + 20 }],
+  }),
+})
+const chainMessage = (id: number, snapshot = false): Init => ({
+  id,
+  snapshot,
+  body: { case: 'chain', value: {} },
 })
 const heartbeat = (dataTimeUs: number): Init => ({
   id: 0,
@@ -275,6 +304,174 @@ describe('subscriptions', () => {
     carrier.end()
     vi.advanceTimersByTime(FIRST_WAIT_MS)
     expect(rig.open().moves).toEqual([2])
+  })
+})
+
+describe('a chain subscription', () => {
+  it('that is current changes in place when it keeps its underlying, and stays current', () => {
+    const rig = new Rig()
+    const a = new Recorder()
+    const handle = rig.connection.subscribe(chain('SPY', 580), a)
+    const carrier = rig.open()
+    carrier.push(chainMessage(1, true))
+    handle.change(chain('SPY', 590))
+    handle.change(chain('SPY', 600))
+    expect(carrier.moves).toEqual([1])
+    expect(carrier.changes).toEqual([
+      [1, 590],
+      [1, 600],
+    ])
+    carrier.push(chainMessage(1)) // the rows that came in: no snapshot
+    expect(a.states).toEqual(['current'])
+    expect(a.got.map((m) => m.snapshot)).toEqual([true, false])
+  })
+
+  it('of another underlying, or one that waits for its snapshot, is subscribed anew', () => {
+    const rig = new Rig()
+    const a = new Recorder()
+    const handle = rig.connection.subscribe(chain('SPY', 580), a)
+    const carrier = rig.open()
+    handle.change(chain('SPY', 590)) // its snapshot has not come
+    expect(carrier.moves).toEqual([1, 2, -1])
+    carrier.push(chainMessage(2, true))
+    handle.change(chain('SPX', 5900))
+    expect(carrier.moves).toEqual([1, 2, -1, 3, -2])
+    expect(carrier.changes).toEqual([])
+    expect(a.states).toEqual(['current', 'waiting'])
+  })
+
+  it('asks for what it was changed to after a reconnect', () => {
+    const rig = new Rig()
+    const handle = rig.connection.subscribe(chain('SPY', 580), new Recorder())
+    const carrier = rig.open()
+    carrier.push(chainMessage(1, true))
+    handle.change(chain('SPY', 590))
+    carrier.end()
+    vi.advanceTimersByTime(FIRST_WAIT_MS)
+    rig.last.accept()
+    const again = rig.last.sent[0]
+    expect(rig.last.moves).toEqual([1 + 1])
+    expect(again.body.case === 'subscribe' && again.body.value.topic.value).toMatchObject({
+      window: [{ low: 590 }],
+    })
+  })
+
+  it('a topic that takes no change is subscribed anew, as before', () => {
+    const rig = new Rig()
+    const handle = rig.connection.subscribe(quotes('SPY'), new Recorder())
+    const carrier = rig.open()
+    carrier.push({ id: 1, snapshot: true, body: { case: 'quotes', value: {} } })
+    handle.change(quotes('SPY', 'SPX'))
+    expect(carrier.moves).toEqual([1, 2, -1])
+    expect(carrier.changes).toEqual([])
+  })
+})
+
+describe('a hidden page', () => {
+  const hiddenAway = (id: number): Init => refusal(id, RefusalKind.HIDDEN, 'the page is hidden')
+
+  it('is told to the backend after every open and when it changes', () => {
+    const rig = new Rig()
+    const carrier = rig.open()
+    expect(carrier.pages).toEqual([false])
+    rig.connection.page(true)
+    rig.connection.page(true) // said once
+    rig.connection.page(false)
+    expect(carrier.pages).toEqual([false, true, false])
+    rig.connection.page(true)
+    carrier.end()
+    vi.advanceTimersByTime(FIRST_WAIT_MS)
+    rig.last.accept()
+    expect(rig.last.pages).toEqual([true])
+  })
+
+  it('whose subscriptions the backend ended waits, and asks again when it is shown', () => {
+    const rig = new Rig()
+    const a = new Recorder()
+    const b = new Recorder()
+    rig.connection.subscribe(status, a)
+    rig.connection.subscribe(quotes('SPY'), b)
+    const carrier = rig.open()
+    carrier.push(statusMessage(1, true))
+    carrier.push({ id: 2, snapshot: true, body: { case: 'quotes', value: {} } })
+    rig.connection.page(true)
+    carrier.push(hiddenAway(2))
+    expect(b.states).toEqual(['current', 'waiting']) // no refusal: it waits for the page
+    expect(b.refusals).toEqual([])
+    vi.advanceTimersByTime(2 * AGAIN_FIRST_MS)
+    expect(carrier.moves).toEqual([1, 2]) // not asked while the page is hidden
+    rig.connection.page(false)
+    expect(carrier.pages).toEqual([false, true, false])
+    expect(carrier.moves).toEqual([1, 2, 3])
+    carrier.push({ id: 3, snapshot: true, body: { case: 'quotes', value: {} } })
+    expect(b.states).toEqual(['current', 'waiting', 'current'])
+    expect(a.states).toEqual(['current'])
+  })
+
+  it('does not ask for them after a reconnect either, and a change of one waits too', () => {
+    const rig = new Rig()
+    rig.connection.subscribe(status, new Recorder())
+    const handle = rig.connection.subscribe(quotes('SPY'), new Recorder())
+    const carrier = rig.open()
+    rig.connection.page(true)
+    carrier.push(hiddenAway(2))
+    handle.change(quotes('AAPL'))
+    expect(carrier.moves).toEqual([1, 2])
+    carrier.end()
+    vi.advanceTimersByTime(FIRST_WAIT_MS)
+    rig.last.accept()
+    expect(rig.last.pages).toEqual([true])
+    expect(rig.last.moves).toEqual([3]) // the status alone
+    rig.connection.page(false)
+    expect(rig.last.moves).toEqual([3, 4])
+    const asked = rig.last.sent[1]
+    expect(asked.body.case === 'subscribe' && asked.body.value.topic.value).toMatchObject({
+      symbol: ['AAPL'],
+    })
+  })
+
+  it('that is shown while the connection is lost asks for everything when it is back', () => {
+    const rig = new Rig()
+    rig.connection.subscribe(quotes('SPY'), new Recorder())
+    const carrier = rig.open()
+    rig.connection.page(true)
+    carrier.push(hiddenAway(1))
+    carrier.end()
+    rig.connection.page(false)
+    vi.advanceTimersByTime(FIRST_WAIT_MS)
+    rig.last.accept()
+    expect(rig.last.pages).toEqual([false])
+    expect(rig.last.moves).toEqual([2])
+  })
+
+  it('a subscription made while it is hidden waits when the backend refuses it', () => {
+    const rig = new Rig()
+    const carrier = rig.open()
+    rig.connection.page(true)
+    const a = new Recorder()
+    rig.connection.subscribe(quotes('SPY'), a)
+    carrier.push(hiddenAway(1))
+    expect(a.states).toEqual([])
+    rig.connection.page(false)
+    expect(carrier.moves).toEqual([1, 2])
+  })
+
+  it('that was shown while the refusal was on its way asks again at once', () => {
+    const rig = new Rig()
+    const a = new Recorder()
+    rig.connection.subscribe(quotes('SPY'), a)
+    const carrier = rig.open()
+    carrier.push({ id: 1, snapshot: true, body: { case: 'quotes', value: {} } })
+    rig.connection.page(true)
+    rig.connection.page(false)
+    carrier.push(hiddenAway(1))
+    expect(carrier.moves).toEqual([1, 2])
+    // Refused as hidden once more, though the page is shown: asked at the pace of a failure.
+    carrier.push(hiddenAway(2))
+    expect(carrier.moves).toEqual([1, 2])
+    vi.advanceTimersByTime(AGAIN_FIRST_MS)
+    expect(carrier.moves).toEqual([1, 2, 3])
+    expect(a.refusals).toEqual([])
   })
 })
 

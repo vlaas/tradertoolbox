@@ -2,7 +2,7 @@
 
     uv run python tools/greeks_study.py replay NAME... --config PATH [--recordings DIR]
         [--keep DIR] [--tag TAG] [--symbols SPY,AMD] [--speed 10] [--every 5] [--history 300]
-        [--refresh 5] [--minutes M]
+        [--refresh 5] [--max-dte 1100] [--minutes M]
     uv run python tools/greeks_study.py tables FILE... [--filling] [--gap 5]
 
 What it is for: the chain shows own IV and Greeks, and the broker's are a cross-check and a
@@ -13,7 +13,10 @@ measures it on a recording that holds Greeks events: one made by ``tools/surface
 
 ``replay`` runs the backend on a recording at a multiple of its pace, with a chain view of each
 symbol, so that the forwards are the ones the application shows (the surface's fit, else the
-model). It asks the quotes and the Greeks of every contract that the recording holds Greeks of.
+model). The surface is asked for every expiration: the smile of those up to ``--max-dte`` days
+ahead, whose forward is the parity forward of 12 strikes, and the row of the later ones, with a
+forward of 5 (``surface_record.ask_by_dte``; the application itself asks by need, WP-1.4D).
+It asks the quotes and the Greeks of every contract that the recording holds Greeks of.
 Every ``--every`` seconds of the recording it looks:
 
 - It keeps the quotes and the forwards of that moment, for ``--history`` seconds.
@@ -77,6 +80,7 @@ from s3t.pricing.moves import mids
 from s3t.subs.feed import Priority
 from s3t.system.backend import Backend, Time, open_backend
 from s3t.system.pool import NumericsPool, Pool
+from surface_record import MOST_DTE, ask_by_dte
 from surface_study import BUCKET_ORDER, bucket, dist, load, share, study_config
 from surface_study import _table as table  # pyright: ignore[reportPrivateUsage]
 
@@ -451,13 +455,15 @@ async def replay(
     speed: float,
     every: float,
     history_s: float = 300.0,
+    max_dte: int = MOST_DTE,
     minutes: float | None = None,
     clocks: Time | None = None,
     pool: Pool | None = None,
 ) -> Replayed:
     """Replay the recording in ``directory`` through the backend with a chain view of each
-    symbol, and compare its Greeks events. ``clocks`` and ``pool`` stand in for the wall clock
-    and the process pool in a test."""
+    symbol, and compare its Greeks events. The surface is asked as the recording tool asks it:
+    the smiles of the expirations up to ``max_dte`` days ahead, the rows of the later ones.
+    ``clocks`` and ``pool`` stand in for the wall clock and the process pool in a test."""
     clocks = clocks or Time()
     broker = ReplayBroker(
         directory, speed=speed, sleep=clocks.sleep, paused=True, old=RECORDING_DECODERS
@@ -466,10 +472,15 @@ async def replay(
     own = NumericsPool(config.numerics.workers) if pool is None else None
     try:
         async with open_backend(config, clocks=clocks, broker=broker, fits=pool or own) as backend:
-            # A view without a window: the book of the underlying and its watch on the surface.
+            # A view without a window: the book of the underlying, which takes its forwards
+            # from the surface. A view asks the surface for nothing by itself (WP-1.4D), so the
+            # tool's own watch asks for every expiration.
             views = [backend.chain.open(symbol, []) for symbol in symbols]
             for view in views:
                 await view.ready()
+            watches = [backend.surface.watch(symbol) for symbol in symbols]
+            for watch, symbol in zip(watches, symbols, strict=True):
+                await ask_by_dte(backend, watch, symbol, max_dte)
             looks = Looks(backend, symbols, recorded, history_s)
             demand = backend.feed.consumer(CONSUMER, Priority.VIEWS)
             demand.set(looks.subs())
@@ -490,6 +501,8 @@ async def replay(
             seconds = (broker.data_time() - broker.started_at).total_seconds()
             lost = backend.market.status().lost
             demand.close()
+            for watch in watches:
+                watch.release()
             for view in views:
                 view.close()
     finally:
@@ -851,12 +864,7 @@ async def replay_command(args: argparse.Namespace) -> int:
     for name in args.names:
         print(f"load before: {load()}")
         with tempfile.TemporaryDirectory(prefix="s3t-greeks-") as directory:
-            config = study_config(
-                own,
-                directory=Path(directory),
-                max_dte=own.surface.max_dte,
-                refresh_s=args.refresh,
-            )
+            config = study_config(own, directory=Path(directory), refresh_s=args.refresh)
             found = await replay(
                 config,
                 recordings / name,
@@ -864,6 +872,7 @@ async def replay_command(args: argparse.Namespace) -> int:
                 speed=args.speed,
                 every=args.every,
                 history_s=args.history,
+                max_dte=args.max_dte,
                 minutes=args.minutes,
             )
         print(f"load after: {load()}")
@@ -910,6 +919,7 @@ def main(argv: Iterable[str] | None = None) -> int:
     r.add_argument("--every", type=float, default=5.0)
     r.add_argument("--history", type=float, default=300.0)
     r.add_argument("--refresh", type=float, default=5.0)
+    r.add_argument("--max-dte", type=int, default=MOST_DTE)
     r.add_argument("--minutes", type=float)
     t = commands.add_parser("tables")
     t.add_argument("files", nargs="+")

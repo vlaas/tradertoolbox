@@ -7,7 +7,12 @@
 // - After a reconnect the client sends its topics again and gets fresh snapshots. The backend
 //   keeps nothing of a connection that ended.
 // - To change what a subscription asks for, subscribe under a new number and then end the old
-//   one. In that order the backend keeps what both want.
+//   one. In that order the backend keeps what both want. A chain subscription can also be asked
+//   for something else of the same underlying while it runs (`Change`; WP-1.4D): it keeps its
+//   number and gets no new snapshot.
+// - The client says when its page is hidden and when it is shown again (`Page`; WP-1.4D). The
+//   backend ends the subscriptions that ask the broker for what a page shows, some seconds after
+//   the page was hidden.
 // - A message on the wire is one of these, whole. Nothing here depends on what carries it.
 //
 // The rules of market.proto hold for numbers, instants and columns.
@@ -32,7 +37,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file s3t/wire/v1/channel.proto.
  */
 export const file_s3t_wire_v1_channel: GenFile = /*@__PURE__*/
-  fileDesc("ChlzM3Qvd2lyZS92MS9jaGFubmVsLnByb3RvEgtzM3Qud2lyZS52MSJ1Cg1DbGllbnRNZXNzYWdlEisKCXN1YnNjcmliZRgBIAEoCzIWLnMzdC53aXJlLnYxLlN1YnNjcmliZUgAEi8KC3Vuc3Vic2NyaWJlGAIgASgLMhguczN0LndpcmUudjEuVW5zdWJzY3JpYmVIAEIGCgRib2R5IoACCglTdWJzY3JpYmUSCgoCaWQYASABKA0SKgoGc3RhdHVzGAIgASgLMhguczN0LndpcmUudjEuU3RhdHVzVG9waWNIABIqCgZxdW90ZXMYAyABKAsyGC5zM3Qud2lyZS52MS5RdW90ZXNUb3BpY0gAEigKBWNoYWluGAQgASgLMhcuczN0LndpcmUudjEuQ2hhaW5Ub3BpY0gAEioKBnRpY2tldBgFIAEoCzIYLnMzdC53aXJlLnYxLlRpY2tldFRvcGljSAASMAoJc2VsZWN0aW9uGAYgASgLMhsuczN0LndpcmUudjEuU2VsZWN0aW9uVG9waWNIAEIHCgV0b3BpYyIZCgtVbnN1YnNjcmliZRIKCgJpZBgBIAEoDSINCgtTdGF0dXNUb3BpYyIdCgtRdW90ZXNUb3BpYxIOCgZzeW1ib2wYASADKAkiSgoKQ2hhaW5Ub3BpYxISCgp1bmRlcmx5aW5nGAEgASgJEigKBndpbmRvdxgCIAMoCzIYLnMzdC53aXJlLnYxLkNoYWluV2luZG93IlcKC0NoYWluV2luZG93EhIKCmV4cGlyYXRpb24YASABKAkSEAoDbG93GAIgASgBSACIAQESEQoEaGlnaBgDIAEoAUgBiAEBQgYKBF9sb3dCBwoFX2hpZ2giGQoLVGlja2V0VG9waWMSCgoCaWQYASABKAkiEAoOU2VsZWN0aW9uVG9waWMi8wIKDVNlcnZlck1lc3NhZ2USCgoCaWQYASABKA0SEAoIc25hcHNob3QYAiABKAgSJQoGc3RhdHVzGAMgASgLMhMuczN0LndpcmUudjEuU3RhdHVzSAASJQoGcXVvdGVzGAQgASgLMhMuczN0LndpcmUudjEuUXVvdGVzSAASJwoHcmVmdXNlZBgFIAEoCzIULnMzdC53aXJlLnYxLlJlZnVzZWRIABIrCgloZWFydGJlYXQYBiABKAsyFi5zM3Qud2lyZS52MS5IZWFydGJlYXRIABIfCgNieWUYByABKAsyEC5zM3Qud2lyZS52MS5CeWVIABIjCgVjaGFpbhgIIAEoCzISLnMzdC53aXJlLnYxLkNoYWluSAASJQoGdGlja2V0GAkgASgLMhMuczN0LndpcmUudjEuVGlja2V0SAASKwoJc2VsZWN0aW9uGAogASgLMhYuczN0LndpcmUudjEuU2VsZWN0aW9uSABCBgoEYm9keSJRCgZRdW90ZXMSJAoEcm93cxgBIAEoCzIWLnMzdC53aXJlLnYxLlF1b3RlUm93cxIhCgVub3RlcxgCIAEoCzISLnMzdC53aXJlLnYxLk5vdGVzIqgBCgVDaGFpbhIkCgRoZWFkGAEgASgLMhYuczN0LndpcmUudjEuQ2hhaW5IZWFkEjAKCmV4cGlyYXRpb24YAiADKAsyHC5zM3Qud2lyZS52MS5DaGFpbkV4cGlyYXRpb24SJAoEcm93cxgDIAEoCzIWLnMzdC53aXJlLnYxLkNoYWluUm93cxIhCgVub3RlcxgEIAEoCzISLnMzdC53aXJlLnYxLk5vdGVzIigKBU5vdGVzEh8KBG5vdGUYASADKAsyES5zM3Qud2lyZS52MS5Ob3RlIkkKBE5vdGUSDgoGc3ltYm9sGAEgASgJEiMKBGtpbmQYAiABKA4yFS5zM3Qud2lyZS52MS5Ob3RlS2luZBIMCgR0ZXh0GAMgASgJIkEKB1JlZnVzZWQSJgoEa2luZBgBIAEoDjIYLnMzdC53aXJlLnYxLlJlZnVzYWxLaW5kEg4KBnJlYXNvbhgCIAEoCSIhCglIZWFydGJlYXQSFAoMZGF0YV90aW1lX3VzGAEgASgBIjkKA0J5ZRIiCgRraW5kGAEgASgOMhQuczN0LndpcmUudjEuQnllS2luZBIOCgZyZWFzb24YAiABKAkqmAEKCE5vdGVLaW5kEhkKFU5PVEVfS0lORF9VTlNQRUNJRklFRBAAEhUKEU5PVEVfS0lORF9VTktOT1dOEAESEQoNTk9URV9LSU5EX0NVVBACEhkKFU5PVEVfS0lORF9VTlJFQUNIQUJMRRADEhYKEk5PVEVfS0lORF9MRUZUX09VVBAEEhQKEE5PVEVfS0lORF9XSU5ET1cQBSqcAQoLUmVmdXNhbEtpbmQSHAoYUkVGVVNBTF9LSU5EX1VOU1BFQ0lGSUVEEAASGAoUUkVGVVNBTF9LSU5EX0lOVkFMSUQQARIeChpSRUZVU0FMX0tJTkRfVU5LTk9XTl9UT1BJQxACEhwKGFJFRlVTQUxfS0lORF9VTkFWQUlMQUJMRRADEhcKE1JFRlVTQUxfS0lORF9GQUlMRUQQBCpWCgdCeWVLaW5kEhgKFEJZRV9LSU5EX1VOU1BFQ0lGSUVEEAASGgoWQllFX0tJTkRfU0VTU0lPTl9FTkRFRBABEhUKEUJZRV9LSU5EX1BST1RPQ09MEAJiBnByb3RvMw", [file_s3t_wire_v1_chain, file_s3t_wire_v1_market, file_s3t_wire_v1_status, file_s3t_wire_v1_ticket]);
+  fileDesc("ChlzM3Qvd2lyZS92MS9jaGFubmVsLnByb3RvEgtzM3Qud2lyZS52MSK/AQoNQ2xpZW50TWVzc2FnZRIrCglzdWJzY3JpYmUYASABKAsyFi5zM3Qud2lyZS52MS5TdWJzY3JpYmVIABIvCgt1bnN1YnNjcmliZRgCIAEoCzIYLnMzdC53aXJlLnYxLlVuc3Vic2NyaWJlSAASJQoGY2hhbmdlGAMgASgLMhMuczN0LndpcmUudjEuQ2hhbmdlSAASIQoEcGFnZRgEIAEoCzIRLnMzdC53aXJlLnYxLlBhZ2VIAEIGCgRib2R5IoACCglTdWJzY3JpYmUSCgoCaWQYASABKA0SKgoGc3RhdHVzGAIgASgLMhguczN0LndpcmUudjEuU3RhdHVzVG9waWNIABIqCgZxdW90ZXMYAyABKAsyGC5zM3Qud2lyZS52MS5RdW90ZXNUb3BpY0gAEigKBWNoYWluGAQgASgLMhcuczN0LndpcmUudjEuQ2hhaW5Ub3BpY0gAEioKBnRpY2tldBgFIAEoCzIYLnMzdC53aXJlLnYxLlRpY2tldFRvcGljSAASMAoJc2VsZWN0aW9uGAYgASgLMhsuczN0LndpcmUudjEuU2VsZWN0aW9uVG9waWNIAEIHCgV0b3BpYyIZCgtVbnN1YnNjcmliZRIKCgJpZBgBIAEoDSJHCgZDaGFuZ2USCgoCaWQYASABKA0SKAoFY2hhaW4YBCABKAsyFy5zM3Qud2lyZS52MS5DaGFpblRvcGljSABCBwoFdG9waWMiFgoEUGFnZRIOCgZoaWRkZW4YASABKAgiDQoLU3RhdHVzVG9waWMiHQoLUXVvdGVzVG9waWMSDgoGc3ltYm9sGAEgAygJImoKCkNoYWluVG9waWMSEgoKdW5kZXJseWluZxgBIAEoCRIoCgZ3aW5kb3cYAiADKAsyGC5zM3Qud2lyZS52MS5DaGFpbldpbmRvdxIOCgZsaXN0ZWQYAyADKAkSDgoGZXh0cmFzGAQgASgIIlcKC0NoYWluV2luZG93EhIKCmV4cGlyYXRpb24YASABKAkSEAoDbG93GAIgASgBSACIAQESEQoEaGlnaBgDIAEoAUgBiAEBQgYKBF9sb3dCBwoFX2hpZ2giGQoLVGlja2V0VG9waWMSCgoCaWQYASABKAkiEAoOU2VsZWN0aW9uVG9waWMi8wIKDVNlcnZlck1lc3NhZ2USCgoCaWQYASABKA0SEAoIc25hcHNob3QYAiABKAgSJQoGc3RhdHVzGAMgASgLMhMuczN0LndpcmUudjEuU3RhdHVzSAASJQoGcXVvdGVzGAQgASgLMhMuczN0LndpcmUudjEuUXVvdGVzSAASJwoHcmVmdXNlZBgFIAEoCzIULnMzdC53aXJlLnYxLlJlZnVzZWRIABIrCgloZWFydGJlYXQYBiABKAsyFi5zM3Qud2lyZS52MS5IZWFydGJlYXRIABIfCgNieWUYByABKAsyEC5zM3Qud2lyZS52MS5CeWVIABIjCgVjaGFpbhgIIAEoCzISLnMzdC53aXJlLnYxLkNoYWluSAASJQoGdGlja2V0GAkgASgLMhMuczN0LndpcmUudjEuVGlja2V0SAASKwoJc2VsZWN0aW9uGAogASgLMhYuczN0LndpcmUudjEuU2VsZWN0aW9uSABCBgoEYm9keSJRCgZRdW90ZXMSJAoEcm93cxgBIAEoCzIWLnMzdC53aXJlLnYxLlF1b3RlUm93cxIhCgVub3RlcxgCIAEoCzISLnMzdC53aXJlLnYxLk5vdGVzIqgBCgVDaGFpbhIkCgRoZWFkGAEgASgLMhYuczN0LndpcmUudjEuQ2hhaW5IZWFkEjAKCmV4cGlyYXRpb24YAiADKAsyHC5zM3Qud2lyZS52MS5DaGFpbkV4cGlyYXRpb24SJAoEcm93cxgDIAEoCzIWLnMzdC53aXJlLnYxLkNoYWluUm93cxIhCgVub3RlcxgEIAEoCzISLnMzdC53aXJlLnYxLk5vdGVzIigKBU5vdGVzEh8KBG5vdGUYASADKAsyES5zM3Qud2lyZS52MS5Ob3RlIkkKBE5vdGUSDgoGc3ltYm9sGAEgASgJEiMKBGtpbmQYAiABKA4yFS5zM3Qud2lyZS52MS5Ob3RlS2luZBIMCgR0ZXh0GAMgASgJIkEKB1JlZnVzZWQSJgoEa2luZBgBIAEoDjIYLnMzdC53aXJlLnYxLlJlZnVzYWxLaW5kEg4KBnJlYXNvbhgCIAEoCSIhCglIZWFydGJlYXQSFAoMZGF0YV90aW1lX3VzGAEgASgBIjkKA0J5ZRIiCgRraW5kGAEgASgOMhQuczN0LndpcmUudjEuQnllS2luZBIOCgZyZWFzb24YAiABKAkqmAEKCE5vdGVLaW5kEhkKFU5PVEVfS0lORF9VTlNQRUNJRklFRBAAEhUKEU5PVEVfS0lORF9VTktOT1dOEAESEQoNTk9URV9LSU5EX0NVVBACEhkKFU5PVEVfS0lORF9VTlJFQUNIQUJMRRADEhYKEk5PVEVfS0lORF9MRUZUX09VVBAEEhQKEE5PVEVfS0lORF9XSU5ET1cQBSq1AQoLUmVmdXNhbEtpbmQSHAoYUkVGVVNBTF9LSU5EX1VOU1BFQ0lGSUVEEAASGAoUUkVGVVNBTF9LSU5EX0lOVkFMSUQQARIeChpSRUZVU0FMX0tJTkRfVU5LTk9XTl9UT1BJQxACEhwKGFJFRlVTQUxfS0lORF9VTkFWQUlMQUJMRRADEhcKE1JFRlVTQUxfS0lORF9GQUlMRUQQBBIXChNSRUZVU0FMX0tJTkRfSElEREVOEAUqVgoHQnllS2luZBIYChRCWUVfS0lORF9VTlNQRUNJRklFRBAAEhoKFkJZRV9LSU5EX1NFU1NJT05fRU5ERUQQARIVChFCWUVfS0lORF9QUk9UT0NPTBACYgZwcm90bzM", [file_s3t_wire_v1_chain, file_s3t_wire_v1_market, file_s3t_wire_v1_status, file_s3t_wire_v1_ticket]);
 
 /**
  * @generated from message s3t.wire.v1.ClientMessage
@@ -53,6 +58,18 @@ export type ClientMessage = Message<"s3t.wire.v1.ClientMessage"> & {
      */
     value: Unsubscribe;
     case: "unsubscribe";
+  } | {
+    /**
+     * @generated from field: s3t.wire.v1.Change change = 3;
+     */
+    value: Change;
+    case: "change";
+  } | {
+    /**
+     * @generated from field: s3t.wire.v1.Page page = 4;
+     */
+    value: Page;
+    case: "page";
   } | { case: undefined; value?: undefined };
 };
 
@@ -133,6 +150,76 @@ export const UnsubscribeSchema: GenMessage<Unsubscribe> = /*@__PURE__*/
   messageDesc(file_s3t_wire_v1_channel, 2);
 
 /**
+ * Ask a running subscription for something else (WP-1.4D; decided 2026-12-02 and 2026-12-03).
+ *
+ * - The subscription keeps its number. What it asks from now on is this message, whole: it
+ *   replaces what the `Subscribe` and the changes before it asked.
+ * - No snapshot follows. The rows that came in are in the next message, each whole. A row that
+ *   went is not told: the client drops the rows that it no longer asks for.
+ * - Only the newest change counts: one that the backend has not taken up when the next comes is
+ *   never served.
+ * - A change that cannot be served ends the subscription as `INVALID`: one of another topic than
+ *   the subscription's, of another underlying, or out of the bounds of a `Subscribe`.
+ * - A change for a number that is not running is ignored: the subscription may have ended by
+ *   itself.
+ *
+ * @generated from message s3t.wire.v1.Change
+ */
+export type Change = Message<"s3t.wire.v1.Change"> & {
+  /**
+   * @generated from field: uint32 id = 1;
+   */
+  id: number;
+
+  /**
+   * The field numbers of `Subscribe`. A topic that is not here takes no change.
+   *
+   * @generated from oneof s3t.wire.v1.Change.topic
+   */
+  topic: {
+    /**
+     * @generated from field: s3t.wire.v1.ChainTopic chain = 4;
+     */
+    value: ChainTopic;
+    case: "chain";
+  } | { case: undefined; value?: undefined };
+};
+
+/**
+ * Describes the message s3t.wire.v1.Change.
+ * Use `create(ChangeSchema)` to create a new message.
+ */
+export const ChangeSchema: GenMessage<Change> = /*@__PURE__*/
+  messageDesc(file_s3t_wire_v1_channel, 3);
+
+/**
+ * Whether the page of this connection is hidden: a tab in the background, a minimised window
+ * (decision 7 of 2026-12-02). The client sends it after every connect and when it changes.
+ *
+ * - A page that stays hidden for the backend's time (`[server] hidden_s`, 10 s by default) has its
+ *   `quotes`, `chain` and `ticket` subscriptions ended as `HIDDEN`, and a new one is refused the
+ *   same way. The feed holds their subscriptions for its own time after that (SUB-04).
+ * - When the page is shown again the client subscribes anew, under new numbers.
+ * - `status` and `selection` go on: they ask the broker for nothing.
+ * - A connection that never says it counts as shown.
+ *
+ * @generated from message s3t.wire.v1.Page
+ */
+export type Page = Message<"s3t.wire.v1.Page"> & {
+  /**
+   * @generated from field: bool hidden = 1;
+   */
+  hidden: boolean;
+};
+
+/**
+ * Describes the message s3t.wire.v1.Page.
+ * Use `create(PageSchema)` to create a new message.
+ */
+export const PageSchema: GenMessage<Page> = /*@__PURE__*/
+  messageDesc(file_s3t_wire_v1_channel, 4);
+
+/**
  * The state of the backend.
  *
  * @generated from message s3t.wire.v1.StatusTopic
@@ -145,7 +232,7 @@ export type StatusTopic = Message<"s3t.wire.v1.StatusTopic"> & {
  * Use `create(StatusTopicSchema)` to create a new message.
  */
 export const StatusTopicSchema: GenMessage<StatusTopic> = /*@__PURE__*/
-  messageDesc(file_s3t_wire_v1_channel, 3);
+  messageDesc(file_s3t_wire_v1_channel, 5);
 
 /**
  * The latest values of some instruments. The rows come in this order.
@@ -164,27 +251,51 @@ export type QuotesTopic = Message<"s3t.wire.v1.QuotesTopic"> & {
  * Use `create(QuotesTopicSchema)` to create a new message.
  */
 export const QuotesTopicSchema: GenMessage<QuotesTopic> = /*@__PURE__*/
-  messageDesc(file_s3t_wire_v1_channel, 4);
+  messageDesc(file_s3t_wire_v1_channel, 6);
 
 /**
  * The option chain of an underlying by expiration and strike windows (WP-1.2; chain.proto).
+ *
+ * The subscription asks the broker for what the page has in view and for nothing else (WP-1.4D).
+ * So the page states the rows in view and states them again when they move (`Change`). A row or
+ * an expiration that it does not state gets no quotes; what is stated after a scroll gets them
+ * after a second, and at once where the backend still holds them.
  *
  * @generated from message s3t.wire.v1.ChainTopic
  */
 export type ChainTopic = Message<"s3t.wire.v1.ChainTopic"> & {
   /**
-   * A stock, an ETF or an index, by the application's symbol.
+   * A stock, an ETF or an index, by the application's symbol. A `Change` keeps it.
    *
    * @generated from field: string underlying = 1;
    */
   underlying: string;
 
   /**
-   * At most 8. The rows of windows that overlap come once.
+   * The rows in view of the open expirations: their quotes. At most 8. The rows of windows that
+   * overlap come once.
    *
    * @generated from field: repeated s3t.wire.v1.ChainWindow window = 2;
    */
   window: ChainWindow[];
+
+  /**
+   * The keys of the expirations whose row of the expiration list is in view, at most 40. Such a
+   * row has its forward, its at-the-money IV and its expected move from the quotes of five
+   * strikes. A row that is not stated has an expected move from the broker's IV, named so
+   * (`ChainExpiration.expected_move_method`).
+   *
+   * @generated from field: repeated string listed = 3;
+   */
+  listed: string[];
+
+  /**
+   * The columns of open interest and volume are shown (WB-02): their values are asked for the
+   * rows of the windows. Without it those columns of a row are empty.
+   *
+   * @generated from field: bool extras = 4;
+   */
+  extras: boolean;
 };
 
 /**
@@ -192,7 +303,7 @@ export type ChainTopic = Message<"s3t.wire.v1.ChainTopic"> & {
  * Use `create(ChainTopicSchema)` to create a new message.
  */
 export const ChainTopicSchema: GenMessage<ChainTopic> = /*@__PURE__*/
-  messageDesc(file_s3t_wire_v1_channel, 5);
+  messageDesc(file_s3t_wire_v1_channel, 7);
 
 /**
  * @generated from message s3t.wire.v1.ChainWindow
@@ -206,8 +317,8 @@ export type ChainWindow = Message<"s3t.wire.v1.ChainWindow"> & {
   expiration: string;
 
   /**
-   * The strikes from `low` to `high`, both included, at most 120. Both are set, or neither:
-   * then the window is the 20 strikes each side of the money.
+   * The strikes from `low` to `high`, both included, at most 120: the rows in view. Both are
+   * set, or neither: then the window is the 20 strikes each side of the money.
    *
    * @generated from field: optional double low = 2;
    */
@@ -224,7 +335,7 @@ export type ChainWindow = Message<"s3t.wire.v1.ChainWindow"> & {
  * Use `create(ChainWindowSchema)` to create a new message.
  */
 export const ChainWindowSchema: GenMessage<ChainWindow> = /*@__PURE__*/
-  messageDesc(file_s3t_wire_v1_channel, 6);
+  messageDesc(file_s3t_wire_v1_channel, 8);
 
 /**
  * A working ticket with its evaluation (WP-1.3; ticket.proto). Every message is the whole ticket.
@@ -243,7 +354,7 @@ export type TicketTopic = Message<"s3t.wire.v1.TicketTopic"> & {
  * Use `create(TicketTopicSchema)` to create a new message.
  */
 export const TicketTopicSchema: GenMessage<TicketTopic> = /*@__PURE__*/
-  messageDesc(file_s3t_wire_v1_channel, 7);
+  messageDesc(file_s3t_wire_v1_channel, 9);
 
 /**
  * The symbol and the ticket that the windows follow (API-07). It is set over REST.
@@ -258,7 +369,7 @@ export type SelectionTopic = Message<"s3t.wire.v1.SelectionTopic"> & {
  * Use `create(SelectionTopicSchema)` to create a new message.
  */
 export const SelectionTopicSchema: GenMessage<SelectionTopic> = /*@__PURE__*/
-  messageDesc(file_s3t_wire_v1_channel, 8);
+  messageDesc(file_s3t_wire_v1_channel, 10);
 
 /**
  * @generated from message s3t.wire.v1.ServerMessage
@@ -333,7 +444,7 @@ export type ServerMessage = Message<"s3t.wire.v1.ServerMessage"> & {
  * Use `create(ServerMessageSchema)` to create a new message.
  */
 export const ServerMessageSchema: GenMessage<ServerMessage> = /*@__PURE__*/
-  messageDesc(file_s3t_wire_v1_channel, 9);
+  messageDesc(file_s3t_wire_v1_channel, 11);
 
 /**
  * @generated from message s3t.wire.v1.Quotes
@@ -361,7 +472,7 @@ export type Quotes = Message<"s3t.wire.v1.Quotes"> & {
  * Use `create(QuotesSchema)` to create a new message.
  */
 export const QuotesSchema: GenMessage<Quotes> = /*@__PURE__*/
-  messageDesc(file_s3t_wire_v1_channel, 10);
+  messageDesc(file_s3t_wire_v1_channel, 12);
 
 /**
  * @generated from message s3t.wire.v1.Chain
@@ -405,7 +516,7 @@ export type Chain = Message<"s3t.wire.v1.Chain"> & {
  * Use `create(ChainSchema)` to create a new message.
  */
 export const ChainSchema: GenMessage<Chain> = /*@__PURE__*/
-  messageDesc(file_s3t_wire_v1_channel, 11);
+  messageDesc(file_s3t_wire_v1_channel, 13);
 
 /**
  * @generated from message s3t.wire.v1.Notes
@@ -422,7 +533,7 @@ export type Notes = Message<"s3t.wire.v1.Notes"> & {
  * Use `create(NotesSchema)` to create a new message.
  */
 export const NotesSchema: GenMessage<Notes> = /*@__PURE__*/
-  messageDesc(file_s3t_wire_v1_channel, 12);
+  messageDesc(file_s3t_wire_v1_channel, 14);
 
 /**
  * @generated from message s3t.wire.v1.Note
@@ -453,7 +564,7 @@ export type Note = Message<"s3t.wire.v1.Note"> & {
  * Use `create(NoteSchema)` to create a new message.
  */
 export const NoteSchema: GenMessage<Note> = /*@__PURE__*/
-  messageDesc(file_s3t_wire_v1_channel, 13);
+  messageDesc(file_s3t_wire_v1_channel, 15);
 
 /**
  * The subscription has ended.
@@ -477,7 +588,7 @@ export type Refused = Message<"s3t.wire.v1.Refused"> & {
  * Use `create(RefusedSchema)` to create a new message.
  */
 export const RefusedSchema: GenMessage<Refused> = /*@__PURE__*/
-  messageDesc(file_s3t_wire_v1_channel, 14);
+  messageDesc(file_s3t_wire_v1_channel, 16);
 
 /**
  * Sent every few seconds, so that silence means a lost connection.
@@ -496,7 +607,7 @@ export type Heartbeat = Message<"s3t.wire.v1.Heartbeat"> & {
  * Use `create(HeartbeatSchema)` to create a new message.
  */
 export const HeartbeatSchema: GenMessage<Heartbeat> = /*@__PURE__*/
-  messageDesc(file_s3t_wire_v1_channel, 15);
+  messageDesc(file_s3t_wire_v1_channel, 17);
 
 /**
  * The backend ends the connection.
@@ -520,7 +631,7 @@ export type Bye = Message<"s3t.wire.v1.Bye"> & {
  * Use `create(ByeSchema)` to create a new message.
  */
 export const ByeSchema: GenMessage<Bye> = /*@__PURE__*/
-  messageDesc(file_s3t_wire_v1_channel, 16);
+  messageDesc(file_s3t_wire_v1_channel, 18);
 
 /**
  * @generated from enum s3t.wire.v1.NoteKind
@@ -609,6 +720,13 @@ export enum RefusalKind {
    * @generated from enum value: REFUSAL_KIND_FAILED = 4;
    */
   FAILED = 4,
+
+  /**
+   * The page of the connection is hidden (`Page`). Ask again when it is shown.
+   *
+   * @generated from enum value: REFUSAL_KIND_HIDDEN = 5;
+   */
+  HIDDEN = 5,
 }
 
 /**

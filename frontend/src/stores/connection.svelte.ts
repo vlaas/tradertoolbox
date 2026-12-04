@@ -94,6 +94,10 @@ const core = new Connection({
   reload,
 })
 
+// A page that is hidden gives up what it shows, and takes it again when it is shown (WP-1.4D).
+core.page(document.hidden)
+document.addEventListener('visibilitychange', () => core.page(document.hidden))
+
 /** Calls `end` when the login session has ended. */
 export function whenEnded(end: (reason: string) => void): void {
   endings.push(end)

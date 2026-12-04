@@ -286,8 +286,12 @@ requirements, section 3, "WP-1.4, part 2"):
   than 2.5 % of its at-the-money IV from its quotes, the fallback smile, a failed butterfly
   check. A CVaR whose tail reaches beyond the fitted strikes, where the loss still changes, is
   marked too: the fit sees about 95 % of the probability.
-- **Every expiration gets its wings** (`[surface] max_dte = 1100`), so that a far expiration
-  has a smile of its own.
+- **An expiration in use gets its wings,** whatever its distance, so that it has a smile of its
+  own: one that holds a leg of a shown ticket, or lies around a date that is shown. An
+  expiration that nothing uses has no wings and no smile (decided 2026-12-02; built 2026-12-04,
+  WP-1.4D). Until then every expiration had them (`[surface] max_dte = 1100`, a setting that
+  is gone). A number waits for the quotes of its smile and says so; it is never read from a
+  smile without wings.
 
 Not verified: the report's compute times, the size of the gap between risk-neutral and
 real-world POP, and the default skew-stickiness ratio (1.5 for indexes) are its author's
@@ -483,7 +487,12 @@ that asks many pairs starts on the user's intent and has a time limit. The reaso
 broker may lower its limits and that another broker may allow far fewer. With it: where the quotes
 of an expiration are not subscribed, its row may show an expected move from the broker's IV of the
 expiration, named as that rule and not as the straddle blend (requirements, section 3, "The
-subscription demand by need"). Not built yet.
+subscription demand by need"). Built 2026-12-04 in the backend and in the app's connection (WP-1.4D:
+the needs of a ticket and of a chain view, the hold of 15 s, the rest of 1 s, a hidden page after
+10 s); the page that states its rows in view comes with the chain grid (WP-1.5). With it a number
+of a ticket is the same whatever else is open, which is tested. The details that were settled while
+building were decided by the owner on 2026-12-04, as built (requirements, section 3, "WP-1.4D,
+part 2").
 
 Decided on 2026-11-28 (WP-1.3): a ticket is a working ticket in the backend, which every window
 follows, with saved copies beside it: Save writes a copy under its name with the context of that

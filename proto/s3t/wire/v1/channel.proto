@@ -7,7 +7,12 @@
 // - After a reconnect the client sends its topics again and gets fresh snapshots. The backend
 //   keeps nothing of a connection that ended.
 // - To change what a subscription asks for, subscribe under a new number and then end the old
-//   one. In that order the backend keeps what both want.
+//   one. In that order the backend keeps what both want. A chain subscription can also be asked
+//   for something else of the same underlying while it runs (`Change`; WP-1.4D): it keeps its
+//   number and gets no new snapshot.
+// - The client says when its page is hidden and when it is shown again (`Page`; WP-1.4D). The
+//   backend ends the subscriptions that ask the broker for what a page shows, some seconds after
+//   the page was hidden.
 // - A message on the wire is one of these, whole. Nothing here depends on what carries it.
 //
 // The rules of market.proto hold for numbers, instants and columns.
@@ -25,6 +30,8 @@ message ClientMessage {
   oneof body {
     Subscribe subscribe = 1;
     Unsubscribe unsubscribe = 2;
+    Change change = 3;
+    Page page = 4;
   }
 }
 
@@ -43,6 +50,39 @@ message Unsubscribe {
   uint32 id = 1;
 }
 
+// Ask a running subscription for something else (WP-1.4D; decided 2026-12-02 and 2026-12-03).
+//
+// - The subscription keeps its number. What it asks from now on is this message, whole: it
+//   replaces what the `Subscribe` and the changes before it asked.
+// - No snapshot follows. The rows that came in are in the next message, each whole. A row that
+//   went is not told: the client drops the rows that it no longer asks for.
+// - Only the newest change counts: one that the backend has not taken up when the next comes is
+//   never served.
+// - A change that cannot be served ends the subscription as `INVALID`: one of another topic than
+//   the subscription's, of another underlying, or out of the bounds of a `Subscribe`.
+// - A change for a number that is not running is ignored: the subscription may have ended by
+//   itself.
+message Change {
+  uint32 id = 1;
+  // The field numbers of `Subscribe`. A topic that is not here takes no change.
+  oneof topic {
+    ChainTopic chain = 4;
+  }
+}
+
+// Whether the page of this connection is hidden: a tab in the background, a minimised window
+// (decision 7 of 2026-12-02). The client sends it after every connect and when it changes.
+//
+// - A page that stays hidden for the backend's time (`[server] hidden_s`, 10 s by default) has its
+//   `quotes`, `chain` and `ticket` subscriptions ended as `HIDDEN`, and a new one is refused the
+//   same way. The feed holds their subscriptions for its own time after that (SUB-04).
+// - When the page is shown again the client subscribes anew, under new numbers.
+// - `status` and `selection` go on: they ask the broker for nothing.
+// - A connection that never says it counts as shown.
+message Page {
+  bool hidden = 1;
+}
+
 // The state of the backend.
 message StatusTopic {}
 
@@ -52,18 +92,32 @@ message QuotesTopic {
 }
 
 // The option chain of an underlying by expiration and strike windows (WP-1.2; chain.proto).
+//
+// The subscription asks the broker for what the page has in view and for nothing else (WP-1.4D).
+// So the page states the rows in view and states them again when they move (`Change`). A row or
+// an expiration that it does not state gets no quotes; what is stated after a scroll gets them
+// after a second, and at once where the backend still holds them.
 message ChainTopic {
-  // A stock, an ETF or an index, by the application's symbol.
+  // A stock, an ETF or an index, by the application's symbol. A `Change` keeps it.
   string underlying = 1;
-  // At most 8. The rows of windows that overlap come once.
+  // The rows in view of the open expirations: their quotes. At most 8. The rows of windows that
+  // overlap come once.
   repeated ChainWindow window = 2;
+  // The keys of the expirations whose row of the expiration list is in view, at most 40. Such a
+  // row has its forward, its at-the-money IV and its expected move from the quotes of five
+  // strikes. A row that is not stated has an expected move from the broker's IV, named so
+  // (`ChainExpiration.expected_move_method`).
+  repeated string listed = 3;
+  // The columns of open interest and volume are shown (WB-02): their values are asked for the
+  // rows of the windows. Without it those columns of a row are empty.
+  bool extras = 4;
 }
 
 message ChainWindow {
   // The key of the expiration: its root and its date, `SPXW:2026-12-18`.
   string expiration = 1;
-  // The strikes from `low` to `high`, both included, at most 120. Both are set, or neither:
-  // then the window is the 20 strikes each side of the money.
+  // The strikes from `low` to `high`, both included, at most 120: the rows in view. Both are
+  // set, or neither: then the window is the 20 strikes each side of the money.
   optional double low = 2;
   optional double high = 3;
 }
@@ -151,6 +205,8 @@ enum RefusalKind {
   REFUSAL_KIND_UNAVAILABLE = 3;
   // The topic failed. The log of the backend has the error.
   REFUSAL_KIND_FAILED = 4;
+  // The page of the connection is hidden (`Page`). Ask again when it is shown.
+  REFUSAL_KIND_HIDDEN = 5;
 }
 
 // The subscription has ended.

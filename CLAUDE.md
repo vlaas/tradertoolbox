@@ -75,7 +75,8 @@ make check      # ruff, Prettier, pyright, pytest, svelte-check, tsc, vitest, st
 make properties # the property tests with new examples; make check draws the same ones every run
 make e2e        # build the frontend; Playwright in 3 browsers, each against its own backend on the
                 # fake broker (backend/tools/e2e_backend.py, with a test control on the next port:
-                # restart, drop the stream, fix a quote, age the login's clock)
+                # restart, drop the stream, fix a quote, age the login's clock; a hidden page
+                # gives up its subscriptions after 2 s there, 10 s by default)
 make licences   # the licence check alone (policy in backend/tools/licences.py)
 make audit      # known vulnerabilities in both lock files; needs the network
 
@@ -108,8 +109,8 @@ cd backend && tools/day_run.sh
 
 # timings for an idle machine: the calendar, the chains (3 live requests), a recording replayed,
 # the surface fit in the process pool (PRF-05; on the fake broker, no network; with --config
-# it takes [numerics] and [surface] from that file), the chain's flush, a ticket's grid, and the
-# replica's simulation
+# it takes [numerics] and [surface] from that file), the chain's flush, a ticket's grid, the
+# replica's simulation, the ingest and the counts of the demand
 cd backend && uv run python tools/timings.py calendar
 cd backend && uv run python tools/timings.py chains --config ../config/s3t.toml
 cd backend && uv run python tools/timings.py reader NAME --config ../config/s3t.toml
@@ -126,6 +127,10 @@ cd backend && uv run python tools/timings.py simulation
 # the market state's ingest of quotes with pairs among them that the feed holds after a release
 # (SUB-04): rows made up, no broker
 cd backend && uv run python tools/timings.py ingest
+# what a chain window, a ticket and an expiration list ask of the broker (pairs and subscription
+# changes), and the wait of a ticket for its first market-implied POP (SUB-05): on the fake broker,
+# a backend per case, about two minutes
+cd backend && uv run python tools/timings.py demand
 
 # the application's payoff figures at expiry for structures with typed entry prices (the comparison
 # with OptionStrat, docs/acceptance/R1.md): no broker, no market; --markdown gives a table
@@ -141,7 +146,9 @@ cd backend && uv run python tools/capture.py NAME --fake --minutes 1 --config ..
 # record the surface set of some underlyings with wings for every expiration, as a process of its
 # own beside a running backend: its own port and data directory (DIR/recordings/NAME). On the live
 # broker it is a stated check for the owner to run: one more session, some thousand subscriptions,
-# given up above --most-pairs. --fake tries it on the synthetic market (SPY, SPX, AAPL)
+# given up above --most-pairs. --fake tries it on the synthetic market (SPY, SPX, AAPL).
+# --max-dte N (1100 unless given) is the tool's own: wings up to N days ahead, five strikes of
+# every later expiration. The application itself asks by need and has no such setting
 cd backend && uv run python tools/surface_record.py NAME --symbols SPY,AMD --minutes 30 --port N --data-dir DIR --config ../config/s3t.toml
 
 # the same at given New York times, one window after the other (default 09:45, 12:00 and 15:15, away
@@ -153,14 +160,16 @@ cd backend && uv run python tools/surface_windows.py --config ../config/s3t.toml
 # the fit of the surface on such recordings: replay them through the backend and keep what every
 # fit was handed (in <data_dir>/surface/study, git-ignored: market data), then print counts and
 # statistics by underlying and time to expiry; --set and --against fit the kept inputs again
-# with other settings of the fit. --speed 1 --refresh 30 --minutes 10 times a real surface (PRF-05)
+# with other settings of the fit. --speed 1 --refresh 30 --minutes 10 times a real surface (PRF-05).
+# replay takes --max-dte as the recording tool does
 cd backend && uv run python tools/surface_study.py replay NAME... --config ../config/s3t.toml
 cd backend && uv run python tools/surface_study.py tables FILE... [--set max_nfev=60] [--against ...]
 
 # own IV and Greeks against the broker's (PRC-13), on a recording that holds Greeks events (made
 # with --greeks, or by tools/capture.py; --recordings DIR for another directory): replay it, compare
 # each Greeks event with the own values at the event's own time, keep the events (in
-# <data_dir>/greeks/study, git-ignored: market data) and print counts, units and differences
+# <data_dir>/greeks/study, git-ignored: market data) and print counts, units and differences.
+# replay takes --max-dte too: a parity forward of 12 strikes up to it, of 5 beyond
 cd backend && uv run python tools/greeks_study.py replay NAME... --symbols SPY --config ../config/s3t.toml
 cd backend && uv run python tools/greeks_study.py tables FILE... [--gap 5] [--filling]
 

@@ -25,6 +25,16 @@ service (``s3t.analysis.chain``): a snapshot with every open expiration and the 
 windows, then what changed. A window that asks for more than a view may hold is refused as invalid
 (SUB-05). The feed holds the pairs of a closed view for its hold (SUB-04).
 
+The subscription asks for what the page has in view: the rows of its windows, the rows of the
+expiration list, and open interest and volume when those columns are shown (WP-1.4D). The page
+states it again when it moves, with a ``Change`` of the subscription: the view goes on, and the
+rows that came in are in its next message. A change of the underlying is refused as invalid, and
+so is one that asks for more than a view may hold: either ends the subscription.
+
+**A hidden page** (WP-1.4D, decision 7). ``quotes``, ``chain`` and ``ticket`` ask the broker for
+what a page shows (``shown``), so the connection ends them when its page was hidden for its time
+(``s3t.api.channel``). ``status`` and ``selection`` ask for nothing and go on.
+
 **ticket** (WP-1.3). A working ticket by its id, from the ticket service
 (``s3t.analysis.tickets``): the whole ticket with its evaluation in every message, when something
 of it changed. It is edited over REST; every subscriber of the ticket gets the edit. A ticket that
@@ -40,11 +50,11 @@ import asyncio
 import logging
 from collections.abc import Iterable, Mapping, Sequence
 
-from s3t.analysis.chain import Window, WindowRefused
+from s3t.analysis.chain import Asked, ChainView, Window, WindowRefused
 from s3t.analysis.tickets import TicketUnknown
 from s3t.api import status as wire
 from s3t.api.chain_rows import chain_message
-from s3t.api.channel import Emit, Topic, TopicRefused, Work
+from s3t.api.channel import Emit, Mailbox, Topic, TopicRefused, Work, unless
 from s3t.api.rows import ROW_EVENTS, changed_symbols, quote_rows
 from s3t.api.ticket_rows import selection_message, ticket_message
 from s3t.broker.interface import (
@@ -70,6 +80,7 @@ from s3t.wire.v1.channel_pb2 import (
     ServerMessage,
     Subscribe,
 )
+from s3t.wire.v1.channel_pb2 import ChainTopic as ChainRequest
 from s3t.wire.v1.status_pb2 import Status
 
 LOOK_EVERY_S = 1.0
@@ -86,11 +97,12 @@ LOG = logging.getLogger(__name__)
 
 class StatusTopic:
     feature: Feature | None = None
+    shown = False
 
     def __init__(self, backend: Backend) -> None:
         self._backend = backend
 
-    async def run(self, request: Subscribe, emit: Emit, name: str) -> None:
+    async def run(self, request: Subscribe, emit: Emit, name: str, mailbox: Mailbox) -> None:
         backend, clock = self._backend, self._backend.time.clock
         work = Work()
         reader = backend.feed.reader(f"status:{name}", events=())
@@ -125,11 +137,12 @@ class StatusTopic:
 
 class QuotesTopic:
     feature: Feature | None = QUOTES
+    shown = True
 
     def __init__(self, backend: Backend) -> None:
         self._backend = backend
 
-    async def run(self, request: Subscribe, emit: Emit, name: str) -> None:
+    async def run(self, request: Subscribe, emit: Emit, name: str, mailbox: Mailbox) -> None:
         symbols = tuple(dict.fromkeys(request.quotes.symbol))
         if len(symbols) > MOST_SYMBOLS:
             raise TopicRefused(REFUSAL_KIND_INVALID, f"at most {MOST_SYMBOLS} symbols")
@@ -286,48 +299,75 @@ class _QuotesView:
 
 class ChainTopic:
     feature: Feature | None = CHAIN
+    shown = True
 
     def __init__(self, backend: Backend) -> None:
         self._backend = backend
 
-    async def run(self, request: Subscribe, emit: Emit, name: str) -> None:
-        asked = request.chain
-        underlying = asked.underlying
+    async def run(self, request: Subscribe, emit: Emit, name: str, mailbox: Mailbox) -> None:
+        underlying = request.chain.underlying
         if not underlying or len(underlying) > LONGEST_SYMBOL:
             raise TopicRefused(REFUSAL_KIND_INVALID, "not a symbol")
-        if any(not w.expiration or len(w.expiration) > LONGEST_KEY for w in asked.window):
-            raise TopicRefused(REFUSAL_KIND_INVALID, "not the key of an expiration")
-        windows = [
-            Window(
-                w.expiration,
-                w.low if w.HasField("low") else None,
-                w.high if w.HasField("high") else None,
-            )
-            for w in asked.window
-        ]
         try:
-            view = self._backend.chain.open(underlying, windows)
+            view = self._backend.chain.open(underlying, _asked(request.chain))
         except WindowRefused as e:
             raise TopicRefused(REFUSAL_KIND_INVALID, str(e)) from None
+        # Beside the sending, which waits in the view: a change wakes the view, and one that is
+        # refused ends the subscription.
+        changes = asyncio.create_task(self._follow(view, mailbox), name=f"chain-changes:{name}")
         try:
-            await view.ready()
+            await unless(view.ready(), changes)
             await emit(ServerMessage(snapshot=True, chain=chain_message(view.snapshot())))
             while True:
-                part = await view.next()
+                part = await unless(view.next(), changes)
                 await emit(ServerMessage(snapshot=part.snapshot, chain=chain_message(part)))
         except WindowRefused as e:
             raise TopicRefused(REFUSAL_KIND_INVALID, str(e)) from None
         finally:
+            changes.cancel()
+            await asyncio.gather(changes, return_exceptions=True)
             view.close()
+
+    async def _follow(self, view: ChainView, mailbox: Mailbox) -> None:
+        """Hand the client's changes to the view. Raises :class:`TopicRefused`."""
+        while True:
+            change = await mailbox.take()
+            if change.chain.underlying != view.underlying:
+                reason = "a change keeps the underlying: subscribe to another one anew"
+                raise TopicRefused(REFUSAL_KIND_INVALID, reason)
+            try:
+                view.change(_asked(change.chain))
+            except WindowRefused as e:
+                raise TopicRefused(REFUSAL_KIND_INVALID, str(e)) from None
+
+
+def _asked(request: ChainRequest) -> Asked:
+    """What a chain subscription asks, for the chain service. The service holds the bounds of
+    their number. Raises :class:`TopicRefused` for what is no key."""
+    keys = [w.expiration for w in request.window] + list(request.listed)
+    if any(not key or len(key) > LONGEST_KEY for key in keys):
+        raise TopicRefused(REFUSAL_KIND_INVALID, "not the key of an expiration")
+    windows = tuple(
+        Window(
+            w.expiration,
+            w.low if w.HasField("low") else None,
+            w.high if w.HasField("high") else None,
+        )
+        for w in request.window
+    )
+    return Asked(
+        windows=windows, listed=tuple(dict.fromkeys(request.listed)), extras=request.extras
+    )
 
 
 class TicketTopic:
     feature: Feature | None = TICKET
+    shown = True
 
     def __init__(self, backend: Backend) -> None:
         self._backend = backend
 
-    async def run(self, request: Subscribe, emit: Emit, name: str) -> None:
+    async def run(self, request: Subscribe, emit: Emit, name: str, mailbox: Mailbox) -> None:
         ticket_id = request.ticket.id
         if not ticket_id or len(ticket_id) > LONGEST_KEY:
             raise TopicRefused(REFUSAL_KIND_INVALID, "not the id of a ticket")
@@ -350,11 +390,12 @@ class TicketTopic:
 
 class SelectionTopic:
     feature: Feature | None = None
+    shown = False
 
     def __init__(self, backend: Backend) -> None:
         self._backend = backend
 
-    async def run(self, request: Subscribe, emit: Emit, name: str) -> None:
+    async def run(self, request: Subscribe, emit: Emit, name: str, mailbox: Mailbox) -> None:
         tickets = self._backend.tickets
         number: int | None = None
         while True:

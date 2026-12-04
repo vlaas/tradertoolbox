@@ -994,7 +994,9 @@ fields are in note B, addendum "WP-1.2". PRF-03 is in `docs/measurements.md`.
    windows. A window is an expiration key (`SPXW:2026-12-18`) and a range of strikes, both ends or
    neither; without a range, the `around_strikes = 20` strikes each side of the money (the
    forward). A window holds `most_strikes = 120` at most. More is refused as invalid. A changed
-   window is a new subscription, as the protocol says.
+   window is a new subscription, as the protocol says. *Since 2026-12-04 a window is the rows in
+   view and changes while the subscription runs; the topic also takes the rows of the list in
+   view and whether open interest and volume are shown ("WP-1.4D, part 2").*
 5. **The wire.** `Chain` (in `channel.proto`) carries a head (the underlying, its price and
    source, the stale age, the next earnings date), every open expiration in a snapshot and the
    changed ones later, the rows of the windows, and the notes. An expiration carries its key, root,
@@ -2044,7 +2046,8 @@ Decided 2026-12-02 (owner):
     has a time limit, so that what is left open does not stay subscribed.
 
 Proposed on 2026-12-02; **decided 2026-12-03 (owner): every one as proposed,** with what is
-said at each. Not built: WP-1.4D, part 2, and WP-1.5.
+said at each. Built 2026-12-04 (WP-1.4D, part 2), but for the page that states its rows
+(WP-1.5).
 
 - **The needs, one by one:**
 
@@ -2194,9 +2197,11 @@ Not measured:
 
 - The own Greeks against the broker's on an index other than SPX, around a dividend date and
   on a thin name.
-- The parity forward on 5 strikes against 12. The kept fits of 2026-11-30 can answer it for
-  SPY and AMD.
-- The wait for the first market-implied number after the first leg.
+- The parity forward on 5 strikes against 12. *Measured 2026-12-04 on the kept fits of
+  2026-11-30, SPY and AMD: "WP-1.4D, part 2".*
+- The wait for the first market-implied number after the first leg. *Measured 2026-12-04 on
+  the fake broker only: 0.5 s with a window open, 2.9 s with nothing open ("WP-1.4D, part
+  2"). Not on real quotes.*
 - Whether the broker's IV of an expiration is the IVX on the platform's row, and how far an
   expected move from it lies from the straddle blend (WP-1.9).
 - The hold, the hidden page's time and the pool's bound on real use (WP-1.5).
@@ -2340,12 +2345,14 @@ Found and not done:
 - **Not verified:** nothing live; the hold and the bound on real use (WP-1.5); the Status screen
   was built and its tests pass, the page was not looked at.
 
-**WP-1.4D, part 2 (2026-12-03 and 04): the needs in the services. Half built: the services ask
-by need; the wire, the app, the tools and the measurement after are not done.** On the fake
-broker and the virtual clock; no live call. The plan of the part was approved by the owner on
+**WP-1.4D, part 2 (2026-12-03 and 04): the needs in the services. Built in two sessions:** the
+services ask by need (2026-12-03 and 04); then the wire, the hidden page, the app's connection
+module, the tools and the measurement after (2026-12-04, "The second session" below). On the fake
+broker; no live call. The plan of the part was approved by the owner on
 2026-12-03. The signatures are in `s3t.subs.feed`, `s3t.subs.local`, `s3t.analysis.surface`,
 `s3t.pricing.surface` (`fit_slices`), `s3t.analysis.chain` (`Asked`, `Contract`,
-`ChainView.change`), `s3t.analysis.tickets` and `s3t.pricing.moves`.
+`ChainView.change`), `s3t.analysis.tickets`, `s3t.pricing.moves`, `s3t.api.channel` (`Mailbox`,
+`Topic.shown`) and `channel.proto` (`Change`, `Page`).
 
 **Decided 2026-12-03 (owner, with the plan):**
 
@@ -2366,7 +2373,7 @@ broker and the virtual clock; no live call. The plan of the part was approved by
    of the date before, until the question has not come again for `[ticket] dated_s = 15`.
    Nothing in R1 starts on a button; the gated functions of R3 take the same lapse.
 4. **A hidden page: the page tells the backend, and the backend ends the views** after its
-   time. Not built yet.
+   time. *Built 2026-12-04: "The second session" below.*
 
 **Built, and how** (each has its tests: `tests/subs/test_feed_rest.py`,
 `tests/analysis/test_surface_service.py`, `test_chain_service.py`, `test_ticket_needs.py`):
@@ -2422,7 +2429,8 @@ broker and the virtual clock; no live call. The plan of the part was approved by
 | The platform model's numbers | the broker's figures only, as before; the leg's Greeks event comes with the leg | "the broker states no IV of ..." |
 | A row's own IV and Greeks | the forward from 5 strikes; from 12 when in use | the model forward of a stock or ETF; none of an index |
 
-**Changed or added while building. Proposals, not confirmed:**
+**Changed or added while building, in the first session. Decided 2026-12-04 (owner): every one
+as built.** They were proposals until then:
 
 - **A row without a forward or without a quote has not failed its inversion.** Otherwise
   every row asked the broker's Greeks at each opening. So under the default an index shows no
@@ -2451,26 +2459,168 @@ settings, load 1.4 to 1.9; pairs granted and subscription changes as the fake se
 | The first market-implied POP after the first leg, a window open and settled | 0.01 to 0.02 s, three runs | 0 |
 | The same with nothing open | 4.5 s, three runs | 1,996 once settled |
 
-The 4.5 s were a number from a smile on its core, before its wings had come. The counts after
-are not measured yet. In the tests, on the virtual clock and with 8 wing strikes a side: a
-ticket of four legs asks at most 46 pairs, a window of 20 rows 40 and 10 of the surface.
+The 4.5 s were a number from a smile on its core, before its wings had come. In the tests, on
+the virtual clock and with 8 wing strikes a side: a ticket of four legs asks at most 46 pairs, a
+window of 20 rows 40 and 10 of the surface.
 
-**Not done, for the session that finishes the part** (plan, section 4, WP-1.4D):
+**The second session (2026-12-04): the wire, the hidden page, the app, the tools.** Each has its
+tests: `tests/api/test_channel.py`, `test_chain.py`, `test_page.py`, `test_ticket.py`,
+`tests/analysis/test_independence.py`, `tests/pricing/test_surface.py`, the three tool tests,
+`frontend/src/lib/connection.test.ts` and `channel.test.ts`.
 
-- the wire (`Change`, `Page`, `listed` and `extras` on the chain topic, the refusal `HIDDEN`),
-  `make gen`, the channel and the topics, the hidden page, the app's connection module;
-- the tools' `--max-dte` (`surface_record`, `surface_windows`, `surface_study`,
-  `greeks_study`), and `tools/timings.py demand`;
-- the test that a number is the same with and without another window, another ticket and
-  1,000 held pairs; tests of `fit_slices` in `tests/pricing`;
-- 17 tests that fail for the above (`tests/api/test_chain.py`, `test_health.py`,
-  `test_status.py`, `test_ticket.py`, the three tool tests); `make check` does not pass;
-- the measurement after, the wording of SUB-03 to SUB-07, `docs/measurements.md`.
+- **The wire, one change.** `ClientMessage` has `Change` (the number of a running subscription
+  and a chain topic) and `Page` (`hidden`). The chain topic has `listed` and `extras`. The
+  refusal kinds have `HIDDEN`. The fixtures `chain_change` and `page` hold both directions
+  together (`proto/fixtures`).
+- **A change of a running chain subscription.** The message is the whole of what the
+  subscription asks from then on. The subscription keeps its number and gets no snapshot: the
+  rows that came in are in its next message, each whole, and a row that went is not told. The
+  connection gives every subscription a mailbox (`s3t.api.channel.Mailbox`); the chain topic
+  takes the changes from it and hands them to `ChainView.change`.
+- **A hidden page** (decision 7). The client says `Page(hidden)`. After `[server] hidden_s = 10`
+  the connection ends its `quotes`, `chain` and `ticket` subscriptions as `HIDDEN` and refuses
+  a new one the same way, until the client says that the page is shown. `status` and
+  `selection` go on: they ask the broker for nothing (`Topic.shown`). The feed holds the pairs
+  for its own time after that, so a return within 25 s costs no subscription change (counted:
+  `tests/api/test_page.py`).
+- **The route of `below` takes `shown`** (`BelowQuery.shown`): the column whose date the page
+  shows.
+- **The app's connection module** (`frontend/src/lib/connection.ts`). `Handle.change` sends a
+  `Change` for a chain subscription that is current and keeps its underlying; every other
+  change is a new subscription, as before. The page's word goes out after every open and on
+  `visibilitychange`. A subscription that the backend ended as `HIDDEN` waits and is asked
+  again when the page is shown. No chain screen yet (WP-1.5).
+- **The health record has `subscriptions.resting` and `changing`.** The status message has
+  neither: both last a second or less, and a status bar would only flicker with them.
+- **The tools.** `--max-dte` is an option of `surface_record`, `surface_windows`,
+  `surface_study` and `greeks_study`, no setting: the expirations up to that many days ahead
+  are asked as smiles, the later ones as rows (`surface_record.ask_by_dte`).
+  `tools/timings.py demand` counts the cases of the table above with the new calls.
+- **The independence of a number is a test** (`tests/analysis/test_independence.py`). The same
+  ticket valued alone and beside another window, another ticket, a question about a date and
+  1,000 held pairs, at the same instant of a market that does not move:
+  - the `SliceInput` of its expiration that the fit was handed is the same to the last bit;
+  - a cold fit of it, the other expirations beside it, gives the same smile to the last bit;
+  - the ticket's numbers are the same within 0.01 percentage points and 5 cents. Measured:
+    0.0001 points and 0.0001 dollars at most. They are not the same to the bit, since a fit
+    starts from the one before.
+  - A budget of 30 pairs, too short for the smile: every market-implied number has no value
+    and the reason "the subscription budget cuts its quotes".
+- **`fit_slices` has its own tests** (`tests/pricing/test_surface.py`): a slice is the same to
+  the bit whatever is fitted beside it; a thin slice has no smile without helpers and the
+  shape of its helpers alone with them; a slice that is fitted beside and is no helper does not
+  move it, where `fit_surface` let it.
+
+**Changed or added while building, in the second session. Decided 2026-12-04 (owner): every
+one as built.** They were proposals until then:
+
+1. **A change that cannot be served ends the subscription** as `INVALID`: one of another
+   underlying, of another topic, or out of the bounds of a view. The chain service keeps such a
+   view on what it asked before; the topic ends it all the same, because the protocol has one
+   word for a refusal, and that word ends a subscription. The page subscribes anew.
+2. **Only the newest change counts.** The mailbox holds one. A change that the next one
+   overtakes is never served, as a state that the next one overtakes is never sent.
+3. **A change for a number that does not run is ignored,** like the end of one: the
+   subscription may have ended by itself a moment before.
+4. **The time of a hidden page runs from the first word.** Said again, it does not start anew.
+   A subscription made while it runs is served, and ends with the others. `hidden_s = 0` ends
+   them at once. A connection that never says anything counts as shown, so a client that does
+   not know the message loses nothing.
+5. **`HIDDEN` is no refusal for a store of the app.** The subscription's state is `waiting`,
+   and its last value stays, marked as not current. It is not asked while the page is hidden,
+   also not after a reconnect. One that is refused as hidden although the page is shown is
+   asked again at the pace of a failure (2 s, doubling), not at once: a guard against a loop.
+6. **The page's word is sent after every open, also when the page is shown.** The backend
+   keeps nothing of a connection that ended.
+7. **`resting` and `changing` on the health record only** (above). The plan had left both
+   ways open.
+8. **Beyond `--max-dte` a tool asks rows of five strikes,** where it asked cores of 12 until
+   now. The option takes 0 to 1,100 days.
+9. **`surface_record` counts the whole smiles before it starts its time.** Between the first
+   fit and the choice of the wings the surface's status says "not filling" for a moment (found,
+   below); the tool took that for the end of the filling in one test of four.
+10. **`greeks_study` takes a surface watch of its own** and has `--max-dte`: a chain view
+    without windows asks the surface for nothing now.
+11. **`surface_study` keeps with every fit whether it was fitted by slices,** and fits it again
+    the same way; a file kept before 2026-12-03 is fitted together, as it was made. Its table 4
+    (the fallback at the surface's shape) is empty for a replay made since: such a surface has
+    no shape.
+12. **`tools/timings.py demand` counts the list through a chain view** with every row stated,
+    so it is bounded by `most_listed`: 40 of SPX's 43 rows.
+13. **The tolerance of the independence test:** 0.01 percentage points and 5 cents, a
+    hundred times what was measured.
+
+**Counted on the fake broker after the change, 2026-12-04** (`tools/timings.py demand`: real
+clock, real pool, default settings, a backend of its own per case, load 2.1 before and 1.1
+after; pairs granted and subscription changes as the fake server got them):
+
+| Case | Before | After | Changes after |
+|---|---|---|---|
+| A chain window of SPY, 20 strikes each side | 322 | 82 (the surface's 12 are among them) | 82 |
+| A ticket of four legs of SPY with one chain window | 2,273 | 126 (chain 86, surface 80) | 126 |
+| The same ticket with nothing open | 1,996 | 84 (chain 10, surface 80) | 84 |
+| The list of SPY, 28 rows, one expiration in use | 1,990 (the whole surface) | 338 | 338 |
+| The same with eight in use | 1,990 | 815 | 815 |
+| A closed list of SPX, 40 of 43 rows | 3,160 | 382 | 382 |
+| The first market-implied POP, a window open and settled | 0.01 to 0.02 s | 0.54 s (0.55 at most, three runs) | |
+| The same with nothing open | 4.5 s, from a smile on its core | 2.9 s (three runs), from the whole smile | |
+
+- **The synthetic chains are smaller than the real ones:** SPY has 28 expirations there and 34
+  on 2026-11-30. The estimate of 2026-12-02 for real quotes was 670 pairs with one expiration in
+  use and 1,030 with eight; it is not counted on real quotes.
+- **With a window open the first number waits half a second,** where it was there at once: the
+  window no longer brings the smile. Until then the number says "the quotes of the smile of
+  KEY are still coming (n of m)".
+- **With nothing open** it says, in turn: no price for a leg; the wings wait for the
+  at-the-money IV; the quotes are still coming; the smile is being fitted. Never a value.
+- **The fake server answers at once.** On the live broker the first quote of a pair came 0.13 s
+  after its addition (one pair, 2026-12-03), and a set of 80 pairs is 0.5 s at 150 changes a
+  second. The wait on real quotes is not measured.
+
+**The parity forward on 5 strikes against 12, measured 2026-12-04** on the kept fits of the
+three recordings of 2026-11-30 (a one-off script, every fourth fit that was not filling: 43
+fits, 1,255 slices of SPY and AMD; load 1.7): both forwards computed again by
+`parity.parity_forward`, on the five strikes of a row and on the 12 of a core.
+
+- **No row fell to the model forward** where the core had a parity forward: both were from
+  parity in every slice.
+- **SPY up to a year:** the two differ by 0.03 to 0.6 basis points at the median and 3.3 at
+  most in the 99th percentile. The forward's own step from one kept fit to the next is 0.3 to
+  1.0 basis points there, on 5 strikes as on 12.
+- **SPY beyond a year:** 3.3 basis points at the median, 13 at most, the forward of 5 strikes
+  lower by 2.8 at the median; the step is 1.8 to 2.0.
+- **AMD:** 0.0 to 1.4 at the median, 14 in the 99th percentile at 8 to 30 days; the step is 1.5
+  to 13. Beyond 90 days the two are the same number: the band of the parity fit holds the
+  same few strikes either way.
+- So a row's forward on 5 strikes lies within the forward's own noise, except SPY beyond a
+  year, where it is lower by about 3 basis points. Not looked at: an index, a day with an
+  ex-dividend date near, where the in-the-money calls are dropped.
+
+**Found and not done:**
+
+- **The surface's status says "not filling" for a moment before the wings are chosen.** The
+  first fit of the cores ends, and the wings are chosen at the next look, 0.25 s later. What
+  reads `filling` in between takes the set for whole (the recording tool, a test of the health
+  route; both count the whole smiles now). `Watch.why` is not affected: it reads whether the
+  smile is whole.
+- **A row of the list that comes into view shows the broker's expected move for up to 6 s.**
+  Its quotes rest for a second and come at once after that; the figures of the expirations are
+  made again every 5 s (`HEAD_S`). For WP-1.5: make them again when a row gets its forward.
+- **A `below` question is a REST request and does not end with a hidden page.** A page that
+  goes on asking while hidden keeps the date's two expirations in use. For WP-1.7: the panel
+  stops asking when the page is hidden.
+- **The rows of a window that are among the five strikes of the expiration's own row have
+  their quotes at once** after a scroll, the others after the rest: the surface holds those
+  pairs already. It is as decided (a pair that costs no change is granted at once), and it
+  shows as rows near the money filling before the others.
 
 **Not verified:** nothing live. Whether the broker sends a Greeks event at once on a
 subscription (the platform numbers of a new leg wait for it). The expected move from the
-broker's IV against the platform's row (WP-1.9). The parity forward on 5 strikes against 12:
-near an ex-date the in-the-money calls are dropped, and a row may fall to the model forward.
+broker's IV against the platform's row (WP-1.9). The wait for the first market-implied number on
+real quotes. The counts on real chains. A page that a browser really hides: the browser suite
+makes the page say that it is hidden and sends the browser's own `visibilitychange`, in three
+engines, and the quotes end and come back on the same connection; no engine there can put a tab
+in the background. No page shows a chain yet, so a change in place was sent by tests only.
 
 ## 4. Requirements
 
@@ -2534,6 +2684,28 @@ broker (`tests/subs/test_released.py`, `tests/subs/test_feed_hold.py`, `tests/ma
 `tests/api/test_chain.py`), with the decisions of section 3,
 "WP-1.4D, part 1". SUB-03 and SUB-07 have their new wording for the held pairs. SUB-05 and SUB-06
 get theirs with part 2. Not verified live.
+
+State after WP-1.4D, part 2 (2026-12-04): the demand follows the need (section 3, "WP-1.4D,
+part 2"), and the owner decided the details of both sessions of the part on 2026-12-04, as built.
+The table above still has the wording of 2026-12-03: the wording below was not named in that
+decision. **Proposed wording, not confirmed by the owner:**
+
+| ID | Proposed (2026-12-04, WP-1.4D) | Release | Verify |
+|---|---|---|---|
+| SUB-03 | Demand has priority classes: recorder, open positions and alerts, visible views, background work. When the budget is short, lower classes are reduced first and the consumer is told. Two kinds of pair are in no class and nobody is reduced for them: pairs that the feed holds after a release (SUB-04), which give way first, and pairs that rest. A pair rests when its consumer marked it as following a control that moves (a scroll, a date) and it has stood in the demand for less than a configured time (1 s by default); it is granted at once when the connection holds it already. A number whose quotes the budget cuts has no value and says so. | R0 | T |
+| SUB-04 | A pair that left every demand stays subscribed for a hold (15 s by default) when its consumer asked for that at its registration, so that a view, a ticket or a list that comes back costs no subscription change and has its values without a wait for the broker. The feed holds such pairs for every consumer, at most a configured number (1,000 by default), the oldest going first, and never beyond the budget. A page that stays hidden for a configured time (10 s by default) gives up what it shows: its quotes, chain and ticket subscriptions end, their pairs go into the hold, and they are asked again when the page is shown. | R1 | T |
+| SUB-05 | A pair is subscribed when something shown or computed now needs it, and released when the need is over. A chain view asks the quotes of the rows in view of its open expirations; five strikes of each expiration whose row of the list is in view; open interest and volume of the rows while those columns are shown; the broker's Greeks of a row only where the own inversion fails. It states this again when it changes, on the same subscription. A ticket asks its own contracts, and the smile (a core of 12 strikes and the wings) of each expiration that a leg is in and of the two expirations around a date that is shown. Nothing is asked of an expiration that nothing shows or uses, and never a whole chain of a large root. A number is the same whatever else is open. | R1 | T |
+| SUB-06 | A function that is known to ask many pairs starts on the user's intent or on a schedule, runs with a time limit or in bounded batches, and leaves nothing subscribed: the view of a whole surface, the daily snapshot, the sweep of the open interest. Open interest is collected by such a daily sweep and not held as a standing subscription; that of the rows in view is asked while its column is shown (SUB-05). | R3 | T |
+| SUB-07 | The manager reports its use (per class and in total) to the app, and the pairs it holds after a release beside it. The health record has the same per consumer, with the consumer's hold, why released pairs went, and the pairs that rest. | R0 | T |
+
+What closes them, if confirmed: SUB-03, SUB-04 and SUB-07 by `tests/subs/test_feed_rest.py`,
+`test_feed_hold.py`, `tests/api/test_page.py`, `test_channel.py`, `test_health.py` and
+`tests/analysis/test_independence.py` (the short budget). SUB-05 by
+`tests/analysis/test_chain_service.py`, `test_ticket_needs.py`, `test_surface_service.py`,
+`test_independence.py` and `tests/api/test_chain.py`; its sentence on the rows in view is met by
+the backend and the connection module, and by a page with WP-1.5. SUB-06 stays open for R3: the
+principle is decided (item 11 of 2026-12-02), nothing of it is built, and nothing in R1 starts on
+a button. All on the fake broker: not verified live.
 
 ### 4.4 Market state and instruments
 

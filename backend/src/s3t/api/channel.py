@@ -19,6 +19,19 @@ Decided 2026-11-27 (owner, WP-0.7 review):
 - **A heartbeat** goes out every few seconds, so that a client can tell silence from a lost
   connection. A browser is not told when its network has gone.
 
+Added 2026-12-04 (WP-1.4D, part 2; decided 2026-12-02 and 2026-12-03, owner):
+
+- **A subscription can be asked for something else while it runs** (``Change``). It has a
+  :class:`Mailbox` that holds the newest change the topic has not taken; nothing is queued. A
+  change of another topic than the subscription's ends the subscription as invalid, and so does
+  one that the topic cannot serve. A change for a number that is not running is ignored.
+- **A hidden page gives up what it shows** (``Page``; decision 7). ``hidden_s`` after the client
+  said that its page is hidden, the subscriptions of the topics that ask the broker for what a
+  page shows (:attr:`Topic.shown`) end as ``HIDDEN``, and a new one is refused the same way until
+  the client says that the page is shown. The time runs on the connection's clock, and from the
+  first word: said again, it does not start again. The feed holds the pairs for its own hold
+  after that (SUB-04), so a return within both times costs no subscription change.
+
 Nothing of a connection stays when it ends: a client that comes back says what it wants and gets
 snapshots.
 """
@@ -28,6 +41,7 @@ import contextlib
 import itertools
 import logging
 from collections.abc import Awaitable, Callable, Coroutine, Mapping
+from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Protocol
 
@@ -41,11 +55,13 @@ from s3t.wire.v1.channel_pb2 import (
     BYE_KIND_PROTOCOL,
     BYE_KIND_SESSION_ENDED,
     REFUSAL_KIND_FAILED,
+    REFUSAL_KIND_HIDDEN,
     REFUSAL_KIND_INVALID,
     REFUSAL_KIND_UNAVAILABLE,
     REFUSAL_KIND_UNKNOWN_TOPIC,
     Bye,
     ByeKind,
+    Change,
     ClientMessage,
     Heartbeat,
     RefusalKind,
@@ -58,6 +74,9 @@ HEARTBEAT_S = 5.0
 SEND_TIMEOUT_S = 30.0
 BYE_TIMEOUT_S = 2.0
 MOST_SUBSCRIPTIONS = 64
+HIDDEN_S = 10.0
+"""A page that is hidden gives up what it shows after this time (``[server] hidden_s``)."""
+HIDDEN = "the page is hidden"
 
 LOG = logging.getLogger(__name__)
 
@@ -136,15 +155,44 @@ class TopicRefused(Exception):
         self.kind, self.reason = kind, reason
 
 
+class Mailbox:
+    """What the client says to one subscription while it runs: the newest ``Change`` that the
+    topic has not taken. A change that the next one overtakes is never served, as a state that
+    the next one overtakes is never sent."""
+
+    def __init__(self) -> None:
+        self._change: Change | None = None
+        self._event = asyncio.Event()
+
+    def put(self, change: Change) -> None:
+        self._change = change
+        self._event.set()
+
+    async def take(self) -> Change:
+        """The newest change, as soon as there is one."""
+        while self._change is None:
+            self._event.clear()
+            await self._event.wait()
+        change, self._change = self._change, None
+        return change
+
+
 class Topic(Protocol):
     @property
     def feature(self) -> Feature | None:
         """The feature the topic serves (GEN-04); None for one of the process itself."""
         ...
 
-    async def run(self, request: Subscribe, emit: Emit, name: str) -> None:
+    @property
+    def shown(self) -> bool:
+        """Whether it asks the broker for what a page shows. Such a subscription ends when the
+        page is hidden, and none is opened while it is (decision 7 of 2026-12-02)."""
+        ...
+
+    async def run(self, request: Subscribe, emit: Emit, name: str, mailbox: Mailbox) -> None:
         """Serve one subscription until it is cancelled. ``name`` is its own in the process.
-        Raises :class:`TopicRefused`."""
+        ``mailbox`` has the changes that the client asks of it; a topic that takes none leaves
+        it alone. Raises :class:`TopicRefused`."""
         ...
 
 
@@ -183,7 +231,42 @@ class Work:
         await asyncio.gather(*self._tasks, return_exceptions=True)
 
 
+async def unless[T](work: Coroutine[Any, Any, T], beside: asyncio.Task[None]) -> T:
+    """The result of ``work``, unless the task beside it ends first: then ``work`` is cancelled
+    and what the task failed with is raised. For a topic whose sending waits in one place while
+    something else of it can fail."""
+    task = asyncio.ensure_future(work)
+    try:
+        await asyncio.wait({task, beside}, return_when=asyncio.FIRST_COMPLETED)
+        if beside.done():
+            beside.result()
+            raise RuntimeError("the work beside the sending has ended")
+        return task.result()
+    finally:
+        if not task.done():
+            task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+
+
 # ---------------------------------------------------------------------- the connection
+
+
+@dataclass(eq=False)
+class _Subscription:
+    topic: str
+    """The name of its field in ``Subscribe``; empty for one this backend does not know."""
+    mailbox: Mailbox = field(default_factory=Mailbox)
+    stopped: asyncio.Event = field(default_factory=asyncio.Event)
+    why: TopicRefused | None = None
+    shown: bool = False
+    """Its topic asks the broker for what a page shows; set when the topic is known."""
+    task: asyncio.Task[None] | None = None
+
+    def stop(self, kind: RefusalKind, reason: str) -> None:
+        """End it from outside its topic, with a word to the client. Returns at once."""
+        if self.why is None:
+            self.why = TopicRefused(kind, reason)
+            self.stopped.set()
 
 
 class Connection:
@@ -198,18 +281,23 @@ class Connection:
         refusal: Callable[[Feature], Awaitable[str | None]],
         sleep: Sleep = asyncio.sleep,
         send_timeout: float = SEND_TIMEOUT_S,
+        hidden_s: float = HIDDEN_S,
     ) -> None:
         self._carrier, self._codec, self._topics = carrier, codec, topics
         self._number, self._data_time, self._refusal = number, data_time, refusal
-        self._sleep, self._send_timeout = sleep, send_timeout
+        self._sleep, self._send_timeout, self._hidden_s = sleep, send_timeout, hidden_s
         self._sending = asyncio.Lock()
         self._ended = asyncio.Event()
         self._bye: Bye | None = None
         self._last_id = 0
-        self._tasks: dict[int, asyncio.Task[None]] = {}
+        self._subs: dict[int, _Subscription] = {}
+        self._hidden = False
+        """The page was hidden for its time: what it shows has ended and is not opened."""
+        self._hiding: asyncio.Task[None] | None = None
+        """The page is hidden and its time runs."""
 
     def __repr__(self) -> str:
-        return f"Connection({self._number}, {len(self._tasks)} subscriptions)"
+        return f"Connection({self._number}, {len(self._subs)} subscriptions)"
 
     async def run(self) -> None:
         """Until the carrier is closed or the connection is ended. Raises nothing."""
@@ -221,7 +309,9 @@ class Connection:
         try:
             await asyncio.wait(parts, return_when=asyncio.FIRST_COMPLETED)
         finally:
-            tasks = [*parts, *self._tasks.values()]
+            tasks = [*parts, *(s.task for s in self._subs.values() if s.task is not None)]
+            if self._hiding is not None:
+                tasks.append(self._hiding)
             for task in tasks:
                 task.cancel()
             for result in await asyncio.gather(*tasks, return_exceptions=True):
@@ -271,6 +361,10 @@ class Connection:
                 self._open(message.subscribe)
             elif body == "unsubscribe":
                 self._close(message.unsubscribe.id)
+            elif body == "change":
+                self._change(message.change)
+            elif body == "page":
+                self._page(message.page.hidden)
             # Anything else is of a newer client; a known message is never without a body.
 
     def _protocol_error(self, reason: str) -> None:
@@ -282,19 +376,54 @@ class Connection:
             self._protocol_error("the numbers of the subscriptions do not rise")
             return
         self._last_id = request.id
-        full = len(self._tasks) >= MOST_SUBSCRIPTIONS
-        task = asyncio.create_task(self._serve(request, full), name=f"subscription-{request.id}")
-        self._tasks[request.id] = task
-        task.add_done_callback(lambda _: self._tasks.pop(request.id, None))
+        full = len(self._subs) >= MOST_SUBSCRIPTIONS
+        sub = _Subscription(request.WhichOneof("topic") or "")
+        task = asyncio.create_task(
+            self._serve(request, full, sub), name=f"subscription-{request.id}"
+        )
+        sub.task = task
+        self._subs[request.id] = sub
+        task.add_done_callback(lambda _: self._subs.pop(request.id, None))
 
     def _close(self, number: int) -> None:
-        task = self._tasks.get(number)  # it may have ended by itself
-        if task is not None:
-            task.cancel()
+        sub = self._subs.get(number)  # it may have ended by itself
+        if sub is not None and sub.task is not None:
+            sub.task.cancel()
+
+    def _change(self, change: Change) -> None:
+        sub = self._subs.get(change.id)
+        if sub is None:
+            return  # it may have ended by itself
+        topic = change.WhichOneof("topic")
+        if topic is None or topic != sub.topic:
+            asked = "this change" if topic is None else f"a change of {topic}"
+            reason = f"a subscription to {sub.topic or 'this topic'} does not take {asked}"
+            sub.stop(REFUSAL_KIND_INVALID, reason)
+            return
+        sub.mailbox.put(change)
+
+    # ------------------------------------------------------------------ the page
+
+    def _page(self, hidden: bool) -> None:
+        if not hidden:
+            self._hidden = False
+            if self._hiding is not None:
+                self._hiding.cancel()
+                self._hiding = None
+        elif not self._hidden and self._hiding is None:
+            self._hiding = asyncio.create_task(self._hide(), name=f"hiding-{self._number}")
+
+    async def _hide(self) -> None:
+        await self._sleep(self._hidden_s)
+        self._hiding = None
+        self._hidden = True
+        for sub in tuple(self._subs.values()):
+            if sub.shown:
+                sub.stop(REFUSAL_KIND_HIDDEN, HIDDEN)
 
     # ------------------------------------------------------------------ one subscription
 
-    async def _serve(self, request: Subscribe, full: bool) -> None:
+    async def _serve(self, request: Subscribe, full: bool, sub: _Subscription) -> None:
         async def emit(message: ServerMessage) -> None:
             message.id = request.id
             await self._send(message, self._send_timeout)
@@ -305,7 +434,11 @@ class Connection:
                     reason = f"a connection has at most {MOST_SUBSCRIPTIONS} subscriptions"
                     raise TopicRefused(REFUSAL_KIND_INVALID, reason)
                 topic = await self._topic(request)
-                await topic.run(request, emit, f"{self._number}:{request.id}")
+                sub.shown = topic.shown
+                if self._hidden and topic.shown:
+                    raise TopicRefused(REFUSAL_KIND_HIDDEN, HIDDEN)
+                name = f"{self._number}:{request.id}"
+                await self._until_stopped(topic.run(request, emit, name, sub.mailbox), sub)
                 raise TopicRefused(REFUSAL_KIND_FAILED, "the topic has ended")
             except TopicRefused as e:
                 await emit(ServerMessage(refused=Refused(kind=e.kind, reason=e.reason)))
@@ -317,6 +450,22 @@ class Connection:
                 await emit(ServerMessage(refused=Refused(kind=REFUSAL_KIND_FAILED, reason=reason)))
         except CarrierClosed:
             self._ended.set()
+
+    async def _until_stopped(self, work: Coroutine[Any, Any, None], sub: _Subscription) -> None:
+        """Run a topic until it ends or its subscription is stopped from outside: then the topic
+        is cancelled, so that it lets go of what it holds, and the reason is raised."""
+        run = asyncio.ensure_future(work)
+        stopped = asyncio.ensure_future(sub.stopped.wait())
+        try:
+            await asyncio.wait({run, stopped}, return_when=asyncio.FIRST_COMPLETED)
+            if sub.why is not None:
+                raise sub.why
+            run.result()
+        finally:
+            for task in (run, stopped):
+                if not task.done():
+                    task.cancel()
+            await asyncio.gather(run, stopped, return_exceptions=True)
 
     async def _topic(self, request: Subscribe) -> Topic:
         topic = self._topics.get(request.WhichOneof("topic") or "")

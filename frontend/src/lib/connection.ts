@@ -10,6 +10,15 @@
  *   again. A message of a number that is not current is ignored.
  * - After a reconnect every topic is subscribed again under a new number, and its first message
  *   is a snapshot. To change a topic, subscribe under a new number first, then end the old one.
+ * - A chain subscription that is current is changed in place when the new topic keeps its
+ *   underlying (`Change`; WP-1.4D): the rows in view move with a scroll. It keeps its number and
+ *   its state, and no snapshot follows: the rows that came in are in its next message, and the
+ *   store drops the rows that it no longer asks for. In every other case a change is a new
+ *   subscription as above.
+ * - The page says whether it is hidden (`Page`; WP-1.4D): after every open, and when it changes.
+ *   The backend ends the subscriptions that ask the broker for what a page shows some seconds
+ *   after the page was hidden, as `HIDDEN`. Such a subscription waits, and is asked again when
+ *   the page is shown. It is not asked while the page stays hidden, also not after a reconnect.
  * - The backend sends a heartbeat every 5 s. A browser is not told when its network has gone, so
  *   silence for 15 s is a loss. A carrier that has not opened after 10 s is given up, and a
  *   question for the session that is not answered in 10 s counts as no answer: a browser sets no
@@ -31,7 +40,8 @@
  *   60 s, and from 2 s again once it was current for a minute. The other kinds are not asked
  *   again by themselves: the same question would get the same answer (`UNAVAILABLE` ends with a
  *   restart of the backend, which is a reconnect). Every subscription is asked again after a
- *   reconnect and when its topic changes (decided 2026-11-29, WP-1.3R part 3).
+ *   reconnect and when its topic changes (decided 2026-11-29, WP-1.3R part 3). `HIDDEN` is no
+ *   refusal for a listener: the subscription waits, as above.
  * - The time of the data comes with every heartbeat and is a signal of its own. The state is
  *   replaced only when something of it changed, so what reads the phase does not run every 5 s.
  */
@@ -108,7 +118,9 @@ export interface Listener {
 }
 
 export interface Handle {
-  /** Ask for something else: subscribe anew, then end the old subscription. */
+  /** Ask for something else: subscribe anew, then end the old subscription. A chain subscription
+   * that is current and keeps its underlying is changed in place: it stays current, and its
+   * next message has the rows that came in. */
   change(topic: Topic): void
   close(): void
 }
@@ -160,6 +172,8 @@ interface Entry {
   wait: number
   /** Since when it is current, in milliseconds of `Date.now`. */
   currentSince: number | null
+  /** The backend ended it because the page is hidden: asked again when the page is shown. */
+  away: boolean
 }
 
 interface Current {
@@ -190,6 +204,8 @@ export class Connection {
   /** Rises with every attempt and every stop: an answer for an older one counts for nothing. */
   private attempt = 0
   private current: Current | null = null
+  /** Whether the page is hidden, as it was last told. */
+  private hidden = false
   private silence: ReturnType<typeof setTimeout> | undefined
   private retry: ReturnType<typeof setTimeout> | undefined
 
@@ -223,6 +239,7 @@ export class Connection {
       again: undefined,
       wait: AGAIN_FIRST_MS,
       currentSince: null,
+      away: false,
     }
     this.entries.add(entry)
     if (this.state.phase === 'open') this.ask(entry)
@@ -232,6 +249,26 @@ export class Connection {
     }
   }
 
+  /** The page is hidden, or shown again (`visibilitychange`). The backend is told, and what it
+   * ended for a hidden page is asked again when the page is shown. */
+  page(hidden: boolean): void {
+    if (hidden === this.hidden) return
+    this.hidden = hidden
+    this.tellPage()
+    if (hidden) return
+    for (const entry of this.entries) {
+      if (!entry.away) continue
+      entry.away = false
+      if (this.state.phase === 'open') this.ask(entry)
+    }
+  }
+
+  private tellPage(): void {
+    this.send(
+      create(ClientMessageSchema, { body: { case: 'page', value: { hidden: this.hidden } } }),
+    )
+  }
+
   // ------------------------------------------------------------------ subscriptions
 
   /** Subscribe under a new number, then end the number it had: the entry has one number at a
@@ -239,6 +276,7 @@ export class Connection {
   private ask(entry: Entry): void {
     clearTimeout(entry.again)
     entry.again = undefined
+    entry.away = false
     const old = entry.id
     const id = this.nextId++
     entry.id = id
@@ -260,11 +298,26 @@ export class Connection {
 
   private change(entry: Entry, topic: Topic): void {
     if (!this.entries.has(entry)) return
+    const before = entry.topic
     entry.topic = topic
+    if (
+      entry.id !== null &&
+      entry.state === 'current' &&
+      before.case === 'chain' &&
+      topic.case === 'chain' &&
+      before.value.underlying === topic.value.underlying
+    ) {
+      // In place: the subscription goes on under its number.
+      this.send(
+        create(ClientMessageSchema, { body: { case: 'change', value: { id: entry.id, topic } } }),
+      )
+      return
+    }
     entry.wait = AGAIN_FIRST_MS // another question
     clearTimeout(entry.again)
     entry.again = undefined
-    if (this.state.phase === 'open') this.ask(entry)
+    // One that the backend ended for a hidden page is asked when the page is shown.
+    if (this.state.phase === 'open' && !entry.away) this.ask(entry)
   }
 
   private unsubscribe(entry: Entry): void {
@@ -284,10 +337,25 @@ export class Connection {
       if (here) this.end(id)
       else this.byId.delete(id)
     }
+    if (refused.kind === RefusalKind.HIDDEN) {
+      // No refusal for the listener: it waits for the page.
+      const ran = entry.currentSince !== null
+      this.tell(entry, 'waiting', null)
+      if (this.hidden) entry.away = true
+      // The page was shown while this message was on its way, and the backend knows it by now.
+      else if (ran && this.state.phase === 'open') this.ask(entry)
+      // Refused as hidden though this side had said that it is shown: not at once again.
+      else this.askLater(entry)
+      return
+    }
     const steady = entry.currentSince !== null && Date.now() - entry.currentSince >= STEADY_MS
     if (steady) entry.wait = AGAIN_FIRST_MS
     this.tell(entry, 'refused', refused)
-    if (refused.kind !== RefusalKind.FAILED) return
+    if (refused.kind === RefusalKind.FAILED) this.askLater(entry)
+  }
+
+  /** Ask again after the entry's wait, which doubles. */
+  private askLater(entry: Entry): void {
     const wait = entry.wait
     entry.wait = Math.min(wait * 2, AGAIN_LONGEST_MS)
     clearTimeout(entry.again)
@@ -336,7 +404,8 @@ export class Connection {
     current.open = true
     this.update({ phase: 'open', opened: this.state.opened + 1 })
     this.listen()
-    for (const entry of this.entries) this.ask(entry)
+    this.tellPage() // a new connection counts as shown until it says otherwise
+    for (const entry of this.entries) if (!entry.away) this.ask(entry)
   }
 
   private received(current: Current, data: ArrayBuffer | string): void {

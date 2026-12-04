@@ -86,7 +86,10 @@ def test_every_field_of_the_records_reaches_the_message() -> None:
     feed = {f.name for f in fields(FeedStatus)}
     # refused_messages is the manager's own count, beside the feed's status (WP-1.3R)
     on_wire = names(pb.Subscriptions) - {"refused_messages"}
-    assert feed - {"stream", "resubscribing", "consumers"} == on_wire
+    # What rests for a second and a grant that is being computed last no time a person could
+    # read in a status bar: the health route has both (WP-1.4D, part 2).
+    passing = {"resting", "changing"}
+    assert feed - {"stream", "resubscribing", "consumers"} - passing == on_wire
     use = {"demand_class" if f.name == "priority" else f.name for f in fields(ClassUse)}
     assert use == names(pb.ClassUse)
     # Why a released pair went is in the health route (WP-1.4D).

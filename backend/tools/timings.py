@@ -1,6 +1,6 @@
 """Timings for an idle machine (QA-08): the calendar, the chains, the reader (WP-0.9), the
 surface fit (WP-1.1, PRF-05), the chain's flush (WP-1.2, PRF-03), a ticket's P/L grid (WP-1.3,
-PRF-01) and the replica's simulation (WP-1.4).
+PRF-01), the replica's simulation (WP-1.4), and the counts of the subscription demand (WP-1.4D).
 
     uv run python tools/timings.py calendar [--runs 5]
     uv run python tools/timings.py chains [--runs 20] [--config PATH]
@@ -11,6 +11,7 @@ PRF-01) and the replica's simulation (WP-1.4).
     uv run python tools/timings.py grid [--runs 200] [--seconds 60] [--config PATH]
     uv run python tools/timings.py simulation [--runs 10] [--config PATH]
     uv run python tools/timings.py ingest [--runs 200]
+    uv run python tools/timings.py demand [--runs 3] [--config PATH]
 
 Each prints the machine, then the median, the 95th percentile and the maximum, with the load
 average before and after, for ``docs/measurements.md``. Each timing has its CPU time beside its
@@ -52,6 +53,12 @@ A timing on a loaded machine is not a measurement: look at the load first.
 - ``ingest``: the market state's ingest of 1,000 quote rows when all their pairs are granted, and
   when pairs that the feed holds after a release are among them (WP-1.4D;
   ``tools/ingest_timings.py``). No broker, no feed and no network.
+- ``demand``: what some cases ask of the broker now that the demand follows the need (WP-1.4D):
+  the pairs and the subscription changes of a chain window, a ticket with and without it, the
+  expiration list with one and eight expirations in use and a closed list, and the wait of a
+  ticket for its first market-implied POP (``tools/demand_timings.py``). On the fake broker with
+  the real clock and pool, a backend per case: no broker and no network. With ``--config``, its
+  ``[numerics]``, ``[surface]``, ``[chain]``, ``[subscriptions]`` and ``[ticket]``.
 """
 
 import argparse
@@ -66,6 +73,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 import chain_timings
+import demand_timings
 import ingest_timings
 import replica_timings
 import surface_timings
@@ -312,6 +320,7 @@ def main() -> int:
             "grid",
             "simulation",
             "ingest",
+            "demand",
         ),
     )
     parser.add_argument("name", nargs="?", help="the recording, for reader and chain")
@@ -374,6 +383,14 @@ def main() -> int:
         print(f"load before: {load()}")
         try:
             return ingest_timings.ingest(args.runs or 200, show)
+        finally:
+            print(f"load after: {load()}")
+    if args.what == "demand":
+        own = load_config(args.config) if args.config else None
+        print_machine()
+        print(f"load before: {load()}")
+        try:
+            return asyncio.run(demand_timings.demand(own, args.runs or 3, show))
         finally:
             print(f"load after: {load()}")
     config = load_config(args.config)

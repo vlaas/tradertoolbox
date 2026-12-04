@@ -19,6 +19,12 @@ port = 8740
 # address is accepted: to open the app as "localhost", name that here.
 # host_name = "trader.example.internal"
 
+# Optional. A page that is hidden (a tab in the background, a minimised window) gives up what it
+# shows after this many seconds: its quotes, chain and ticket subscriptions end, and come back
+# when the page is shown. The feed holds their subscriptions for its own time after that
+# ([subscriptions] hold_s), so a return within both costs nothing at the broker. 0: at once.
+# hidden_s = 10.0
+
 [paths]
 # The environment file with the broker secrets. It must be readable by the backend user
 # only and is never committed (GEN-02, GEN-07).

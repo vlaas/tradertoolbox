@@ -33,9 +33,7 @@ def _clocks() -> tuple[VirtualClock, Time]:
 async def _recorded(tmp_path: Path) -> tuple[Config, Path]:
     """A recording of the fake broker's SPY with wings on every expiration."""
     usual = make_config(tmp_path, 'source = "fake"\n' + FEW)
-    config = recording_config(
-        usual, directory=tmp_path / "beside", port=8741, max_dte=1100, fake=True
-    )
+    config = recording_config(usual, directory=tmp_path / "beside", port=8741, fake=True)
     clock, clocks = _clocks()
     async with session(config, "trial", clocks=clocks, fits=InPlace()) as backend:
         plan = Plan("trial", ("SPY",), seconds=40.0)
@@ -51,11 +49,13 @@ async def _recorded(tmp_path: Path) -> tuple[Config, Path]:
 
 async def _replayed(usual: Config, directory: Path, tmp_path: Path, max_dte: int) -> Replayed:
     config = surface_study.study_config(
-        usual, directory=tmp_path / f"study-{max_dte}", max_dte=max_dte, refresh_s=5.0
+        usual, directory=tmp_path / f"study-{max_dte}", refresh_s=5.0
     )
     clock, clocks = _clocks()
     task = asyncio.create_task(
-        surface_study.replay(config, directory, ("SPY",), speed=1.0, clocks=clocks, pool=InPlace())
+        surface_study.replay(
+            config, directory, ("SPY",), speed=1.0, max_dte=max_dte, clocks=clocks, pool=InPlace()
+        )
     )
     passed = 0.0
     while not task.done():
@@ -67,13 +67,13 @@ async def _replayed(usual: Config, directory: Path, tmp_path: Path, max_dte: int
 
 def test_the_configuration_of_a_replay(tmp_path: Path) -> None:
     usual = make_config(tmp_path, 'source = "fake"\n' + FEW)
-    own = surface_study.study_config(usual, directory=tmp_path / "s", max_dte=1100, refresh_s=5.0)
+    own = surface_study.study_config(usual, directory=tmp_path / "s", refresh_s=5.0)
     assert own.paths.data_dir == usual.paths.data_dir  # its rates are read
     assert own.paths.rates_dir == usual.paths.rates_dir
     assert own.paths.state_file == tmp_path / "s" / "state.sqlite"
     assert own.paths.backups == tmp_path / "s" / "backups"
     assert own.store.daily_copy is False and own.rates.download is False
-    assert own.surface.max_dte == 1100 and own.surface.refresh_s == 5.0
+    assert own.surface.refresh_s == 5.0
     assert own.surface.wing_strikes == 8  # the rest of the section stays
 
 
@@ -110,7 +110,19 @@ async def test_a_replay_keeps_the_fits_and_the_tables_count_them(tmp_path: Path)
         assert 0.0 <= r.inside <= 1.0 and r.z_low < 0 < r.z_high
         assert 0.0 <= r.out_low < 0.5 and 0.0 <= r.out_high < 0.5
         assert r.dp_per_bp > 0
+    # The service fits every expiration by itself (WP-1.4D): the kept fits say so, and such a
+    # surface has no shape that a slice with an own fit could be compared with.
+    assert all(k["families"] is not None for k in kept)
     own = [r for r in rows if r.status == "ok"]
+    assert own and all(math.isnan(r.fallback_rmse_pts) for r in own)
+    # The same inputs fitted together, as a file kept before 2026-12-03 holds them.
+    k = kept[-1]
+    together = surface_task.fit(k["inputs"], k["warm"], st).surface
+    own = [
+        r
+        for r in surface_study.rows_of("trial", "SPY", k["at"], k["inputs"], together, st)
+        if r.status == "ok"
+    ]
     assert own and all(math.isfinite(r.fallback_rmse_pts) for r in own)
     assert all(0.0 <= r.fallback_dp <= 1.0 for r in own)
     # The synthetic market keeps parity, so the tool's own two readings of it agree with the fit.
@@ -146,8 +158,8 @@ async def test_a_replay_keeps_the_fits_and_the_tables_count_them(tmp_path: Path)
     assert "status changed" in "\n".join(lines)
 
 
-async def test_the_default_set_leaves_the_far_slices_at_their_core(tmp_path: Path) -> None:
-    """The second run of the study: wings up to 90 days only, the default until then."""
+async def test_beyond_its_days_a_replay_asks_the_rows(tmp_path: Path) -> None:
+    """The second run of the study: wings up to 90 days only; the later ones as rows."""
     usual, directory = await _recorded(tmp_path)
     found = await _replayed(usual, directory, tmp_path, 90)
     last = found.calls[-1]
@@ -158,7 +170,7 @@ async def test_the_default_set_leaves_the_far_slices_at_their_core(tmp_path: Pat
     far = [r for r in rows if r.bucket == ">365 d"]
     near = [r for r in rows if r.bucket == "8-30 d"]
     assert far and near
-    assert max(r.rows for r in far) <= 12 < min(r.rows for r in near)
+    assert max(r.rows for r in far) <= 5 < 12 < min(r.rows for r in near)
 
 
 def test_the_settings_of_a_fit_from_the_command_line() -> None:

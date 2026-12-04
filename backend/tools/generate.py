@@ -154,6 +154,20 @@ CHAIN_SUBSCRIBE_VALUES: dict[str, Any] = {
         },
     }
 }
+# A change of that subscription while it runs, and the page's word that it is hidden (WP-1.4D):
+# the rows in view after a scroll, two rows of the list, the columns of open interest and volume.
+CHAIN_CHANGE_VALUES: dict[str, Any] = {
+    "change": {
+        "id": 9,
+        "chain": {
+            "underlying": "SPX",
+            "window": [{"expiration": "SPXW:2026-12-18", "low": 5950.0, "high": 6150.0}],
+            "listed": ["SPXW:2026-12-18", "SPX:2026-12-18"],
+            "extras": True,
+        },
+    }
+}
+PAGE_VALUES: dict[str, Any] = {"page": {"hidden": True}}
 CHAIN_VALUES: dict[str, Any] = {
     "id": 9,
     "snapshot": True,
@@ -736,6 +750,8 @@ def fixtures(out: Path) -> None:
         ("quotes", channel_pb2.ServerMessage(**QUOTES_VALUES)),
         ("status", channel_pb2.ServerMessage(**STATUS_VALUES)),
         ("chain_subscribe", channel_pb2.ClientMessage(**CHAIN_SUBSCRIBE_VALUES)),
+        ("chain_change", channel_pb2.ClientMessage(**CHAIN_CHANGE_VALUES)),
+        ("page", channel_pb2.ClientMessage(**PAGE_VALUES)),
         ("chain", channel_pb2.ServerMessage(**CHAIN_VALUES)),
         ("ticket_subscribe", channel_pb2.ClientMessage(**TICKET_SUBSCRIBE_VALUES)),
         ("ticket", channel_pb2.ServerMessage(**TICKET_VALUES)),

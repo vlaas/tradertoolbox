@@ -5,13 +5,15 @@
                                           [--greeks] [--metrics-minutes 5] [--most-pairs 5000]
                                           [--fake]
 
-What it is for (WP-1.4): the fit of the surface was never run on real quotes of a whole chain. The
-backend subscribes the wings of the expirations up to ``[surface] max_dte`` days only (90 when
-the tool was written; 1,100 by default since the study of 2026-12-01) and keeps the far ones at
-their strikes around the money. This tool runs the same backend with ``max_dte`` at its own
-value, 1,100 unless given, so that every expiration gets its wings, and records what the broker
-sends: the quotes of the set, every document read, and the market metrics again and again with
-the broker's IV figures. A replay of the recording then fits the surfaces as often as wanted.
+What it is for (WP-1.4): the fit of the surface was never run on real quotes of a whole chain.
+The application asks the wings of the expirations in use only (WP-1.4D; until 2026-12-04 those
+up to ``[surface] max_dte`` days). This tool runs the same backend and asks for more than any
+page does: the smile of every expiration up to ``--max-dte`` days ahead, 1,100 unless given, so
+that every expiration gets its wings, and the row of every later one, five strikes around the
+money (until 2026-12-04 a core of 12). It records what the broker sends: the quotes of the set,
+every document read, and the market metrics again and again with the broker's IV figures. A
+replay of the recording then fits the surfaces as often as wanted. The expirations are those
+listed when the tool starts.
 
 It is a process of its own, so that the running backend is not touched:
 
@@ -47,6 +49,7 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 from s3t.__main__ import install_logging
 from s3t.analysis.surface import CONSUMER as SURFACE_CONSUMER
@@ -56,7 +59,7 @@ from s3t.api.server import listen, serve
 from s3t.broker.fake.broker import FakeBroker
 from s3t.broker.interface import BrokerError, EventType, Sub
 from s3t.broker.recording import RecordingBroker
-from s3t.config import Config, SurfaceConfig, load_config
+from s3t.config import Config, load_config
 from s3t.secrets import install_redaction, redact
 from s3t.subs.feed import Demand, Priority
 from s3t.system.backend import Backend, Time, make_broker, open_backend
@@ -70,6 +73,8 @@ STEP_S = 1.0
 """How often the tool looks: at the demand against its bound, and whether it is asked to stop."""
 REPORT_S = 60.0
 GREEKS_CONSUMER = "surface-record"
+MOST_DTE = 1100
+_NY = ZoneInfo("America/New_York")
 
 
 @dataclass(frozen=True)
@@ -84,6 +89,9 @@ class Plan:
     most_pairs: int | None = None
     """The tool gives up when its demand is above it; None: no bound (the synthetic market)."""
     fill_limit_s: float = FILL_LIMIT_S
+    max_dte: int = MOST_DTE
+    """The expirations up to this many days ahead are asked with their wings, the later ones
+    as rows."""
 
 
 @dataclass
@@ -103,14 +111,27 @@ class Summary:
     """Items the writer of the recording lost."""
 
 
-def recording_config(
-    config: Config, *, directory: Path, port: int, max_dte: int, fake: bool
-) -> Config:
-    """The configuration of the tool's own backend: another port, everything it writes under
-    ``directory``, and wings for the expirations up to ``max_dte`` days. Raises
-    ``pydantic.ValidationError`` for a ``max_dte`` outside the bounds of the setting."""
+async def ask_by_dte(backend: Backend, watch: Watch, symbol: str, max_dte: int) -> tuple[int, int]:
+    """Say what a tool's watch needs (WP-1.4D): the smile of every expiration that the broker
+    lists up to ``max_dte`` days ahead, with its wings, and the row of every later one. The
+    application asks by what a page shows and a ticket uses; a tool has neither. Returns the
+    two counts. The list is that of the moment: an expiration listed later is not asked.
+    Raises :class:`BrokerError`."""
+    chain = await backend.instruments.chain(symbol)
+    today = backend.market.now().astimezone(_NY).date()
+    smiles: list[str] = []
+    rows: list[str] = []
+    for e in chain.expirations:
+        near = (e.expiration_date - today).days <= max_dte
+        (smiles if near else rows).append(f"{e.root}:{e.expiration_date.isoformat()}")
+    watch.ask(smiles=smiles, rows=rows)
+    return len(smiles), len(rows)
+
+
+def recording_config(config: Config, *, directory: Path, port: int, fake: bool) -> Config:
+    """The configuration of the tool's own backend: another port, and everything it writes
+    under ``directory``."""
     directory = directory.resolve()
-    surface = SurfaceConfig(**{**config.surface.model_dump(), "max_dte": max_dte})
     paths = config.paths.model_copy(
         update={
             "data_dir": directory,
@@ -123,7 +144,6 @@ def recording_config(
         "paths": paths,
         "store": config.store.model_copy(update={"daily_copy": False}),
         "rates": config.rates.model_copy(update={"download": False}),
-        "surface": surface,
     }
     if fake:
         update["broker"] = config.broker.model_copy(
@@ -210,9 +230,14 @@ class _Recorder:
         return None
 
     def _filled(self) -> bool:
+        """Every set has its values and every smile its wings. Between the first fit and the
+        choice of the wings a set does not fill for a moment, so the smiles are counted."""
         watched = self.backend.surface.status().watched
         return len(watched) == len(self.watches) and all(
-            self.watches[s.underlying].latest is not None and not s.filling for s in watched
+            self.watches[s.underlying].latest is not None
+            and not s.filling
+            and s.whole >= s.smiles + s.helpers
+            for s in watched
         )
 
     def _state_greeks(self) -> None:
@@ -283,9 +308,14 @@ class _Recorder:
         summary, plan = self.summary, self.plan
         started = self.clock()
         for symbol in plan.symbols:
-            self.watches[symbol] = self.backend.surface.watch(symbol)
+            watch = self.watches[symbol] = self.backend.surface.watch(symbol)
+            try:
+                await ask_by_dte(self.backend, watch, symbol, plan.max_dte)
+            except BrokerError as e:
+                summary.ended, summary.problem = "problem", f"{symbol}: {e}"
+                return
 
-        # The filling: the core of every expiration, a first fit, then the wings.
+        # The filling: the core of every smile and the rows, a first fit, then the wings.
         while not self._filled():
             if self.stop.is_set():
                 summary.ended = "stopped"
@@ -396,17 +426,15 @@ def main() -> int:
     if not symbols or args.minutes <= 0 or args.metrics_minutes <= 0:
         parser.error("it needs a symbol and times above zero")
 
+    if not 0 <= args.max_dte <= MOST_DTE:
+        parser.error(f"--max-dte: 0 to {MOST_DTE} days")
+
     usual = load_config(args.config)
     if args.data_dir.resolve() == usual.paths.data_dir.resolve():
         parser.error("--data-dir is the backend's own data directory: give another")
     if args.port == usual.server.port and not args.fake:
         parser.error("--port is the backend's own port: give another")
-    try:
-        config = recording_config(
-            usual, directory=args.data_dir, port=args.port, max_dte=args.max_dte, fake=args.fake
-        )
-    except ValueError as e:  # pydantic's error is one
-        parser.error(f"--max-dte: {e}")
+    config = recording_config(usual, directory=args.data_dir, port=args.port, fake=args.fake)
     config.paths.data_dir.mkdir(parents=True, exist_ok=True)
 
     install_logging()
@@ -422,11 +450,12 @@ def main() -> int:
         metrics_s=args.metrics_minutes * 60,
         greeks=args.greeks,
         most_pairs=None if args.fake else args.most_pairs,
+        max_dte=args.max_dte,
     )
     print(
         f"recording {', '.join(symbols)} into {config.paths.recordings_dir / args.name} "
         f"({config.broker.source} broker, port {config.server.port}, wings up to "
-        f"{config.surface.max_dte} days)",
+        f"{plan.max_dte} days)",
         file=sys.stderr,
     )
     try:

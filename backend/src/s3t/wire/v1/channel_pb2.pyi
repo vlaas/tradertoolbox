@@ -27,6 +27,7 @@ class RefusalKind(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     REFUSAL_KIND_UNKNOWN_TOPIC: _ClassVar[RefusalKind]
     REFUSAL_KIND_UNAVAILABLE: _ClassVar[RefusalKind]
     REFUSAL_KIND_FAILED: _ClassVar[RefusalKind]
+    REFUSAL_KIND_HIDDEN: _ClassVar[RefusalKind]
 
 class ByeKind(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = ()
@@ -44,17 +45,22 @@ REFUSAL_KIND_INVALID: RefusalKind
 REFUSAL_KIND_UNKNOWN_TOPIC: RefusalKind
 REFUSAL_KIND_UNAVAILABLE: RefusalKind
 REFUSAL_KIND_FAILED: RefusalKind
+REFUSAL_KIND_HIDDEN: RefusalKind
 BYE_KIND_UNSPECIFIED: ByeKind
 BYE_KIND_SESSION_ENDED: ByeKind
 BYE_KIND_PROTOCOL: ByeKind
 
 class ClientMessage(_message.Message):
-    __slots__ = ("subscribe", "unsubscribe")
+    __slots__ = ("subscribe", "unsubscribe", "change", "page")
     SUBSCRIBE_FIELD_NUMBER: _ClassVar[int]
     UNSUBSCRIBE_FIELD_NUMBER: _ClassVar[int]
+    CHANGE_FIELD_NUMBER: _ClassVar[int]
+    PAGE_FIELD_NUMBER: _ClassVar[int]
     subscribe: Subscribe
     unsubscribe: Unsubscribe
-    def __init__(self, subscribe: _Optional[_Union[Subscribe, _Mapping]] = ..., unsubscribe: _Optional[_Union[Unsubscribe, _Mapping]] = ...) -> None: ...
+    change: Change
+    page: Page
+    def __init__(self, subscribe: _Optional[_Union[Subscribe, _Mapping]] = ..., unsubscribe: _Optional[_Union[Unsubscribe, _Mapping]] = ..., change: _Optional[_Union[Change, _Mapping]] = ..., page: _Optional[_Union[Page, _Mapping]] = ...) -> None: ...
 
 class Subscribe(_message.Message):
     __slots__ = ("id", "status", "quotes", "chain", "ticket", "selection")
@@ -78,6 +84,20 @@ class Unsubscribe(_message.Message):
     id: int
     def __init__(self, id: _Optional[int] = ...) -> None: ...
 
+class Change(_message.Message):
+    __slots__ = ("id", "chain")
+    ID_FIELD_NUMBER: _ClassVar[int]
+    CHAIN_FIELD_NUMBER: _ClassVar[int]
+    id: int
+    chain: ChainTopic
+    def __init__(self, id: _Optional[int] = ..., chain: _Optional[_Union[ChainTopic, _Mapping]] = ...) -> None: ...
+
+class Page(_message.Message):
+    __slots__ = ("hidden",)
+    HIDDEN_FIELD_NUMBER: _ClassVar[int]
+    hidden: bool
+    def __init__(self, hidden: _Optional[bool] = ...) -> None: ...
+
 class StatusTopic(_message.Message):
     __slots__ = ()
     def __init__(self) -> None: ...
@@ -89,12 +109,16 @@ class QuotesTopic(_message.Message):
     def __init__(self, symbol: _Optional[_Iterable[str]] = ...) -> None: ...
 
 class ChainTopic(_message.Message):
-    __slots__ = ("underlying", "window")
+    __slots__ = ("underlying", "window", "listed", "extras")
     UNDERLYING_FIELD_NUMBER: _ClassVar[int]
     WINDOW_FIELD_NUMBER: _ClassVar[int]
+    LISTED_FIELD_NUMBER: _ClassVar[int]
+    EXTRAS_FIELD_NUMBER: _ClassVar[int]
     underlying: str
     window: _containers.RepeatedCompositeFieldContainer[ChainWindow]
-    def __init__(self, underlying: _Optional[str] = ..., window: _Optional[_Iterable[_Union[ChainWindow, _Mapping]]] = ...) -> None: ...
+    listed: _containers.RepeatedScalarFieldContainer[str]
+    extras: bool
+    def __init__(self, underlying: _Optional[str] = ..., window: _Optional[_Iterable[_Union[ChainWindow, _Mapping]]] = ..., listed: _Optional[_Iterable[str]] = ..., extras: _Optional[bool] = ...) -> None: ...
 
 class ChainWindow(_message.Message):
     __slots__ = ("expiration", "low", "high")

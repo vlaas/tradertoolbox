@@ -96,7 +96,6 @@ SURFACES = """source = "fake"
 [stream]
 stall_after = 3600.0
 [surface]
-max_dte = 30
 wing_strikes = 8
 """
 
@@ -121,10 +120,20 @@ async def test_a_watched_surface_is_fitted_in_worker_processes_and_reported(
         backend = rig.backend
         assert backend.pool.status().started_at is None
         watch = backend.surface.watch("AAPL")
+        # A watch asks nothing by itself (WP-1.4D): smiles of the first six expirations, the
+        # row of every other one.
+        listing = asyncio.ensure_future(backend.instruments.chain("AAPL"))
+        while not listing.done():
+            await rig.pass_time(0.5)
+        keys = [f"{e.root}:{e.expiration_date.isoformat()}" for e in listing.result().expirations]
+        watch.ask(smiles=keys[:6], rows=keys[6:])
 
         def filled() -> bool:
+            # The wings are chosen after the first fit of the cores: wait for the fit that took
+            # every smile whole.
             watched = backend.surface.status().watched[0]
-            return watch.latest is not None and not watched.filling
+            fit = watch.latest
+            return fit is not None and not watched.filling and set(keys[:6]) <= fit.whole
 
         async with asyncio.timeout(180):  # generous: the machine may be loaded
             while not filled():
@@ -166,14 +175,19 @@ async def test_a_watched_surface_is_fitted_in_worker_processes_and_reported(
         await rig.pass_time(1)
         doc = await health(rig)
         assert doc["surface"]["watched"] == [] and doc["surface"]["kept"] == ["AAPL"]
-        # What the surface let go, the feed holds for its hold (SUB-04).
-        assert doc["subscriptions"]["released"] == {
-            "pairs": min(watched["pairs"], 1000),
+        # What the surface let go, the feed holds for its hold (SUB-04): the set, and the few
+        # strikes that the set gave up when its wings were chosen, seconds before.
+        use = doc["subscriptions"]
+        released = use["released"]
+        assert watched["pairs"] <= released["pairs"] == use["sent"] <= watched["pairs"] + 20
+        assert (use["resting"], use["changing"], use["granted"]) == (0, False, 0)
+        assert {**released, "pairs": 0} == {
+            "pairs": 0,
             "bound": 1000,
             "hold_s": 15.0,
             "taken_again": 0,
             "aged": 0,
-            "over_bound": max(watched["pairs"] - 1000, 0),
+            "over_bound": 0,
             "for_budget": 0,
             "dropped": 0,
         }

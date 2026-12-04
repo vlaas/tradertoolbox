@@ -53,6 +53,7 @@ CONFIG = """
 [server]
 listen_address = "127.0.0.1"
 port = {port}
+hidden_s = 2.0
 [paths]
 env_file = "none.env"
 data_dir = "data"

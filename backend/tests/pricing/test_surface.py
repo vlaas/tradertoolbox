@@ -12,6 +12,7 @@ import numpy as np
 import pytest
 from scipy.special import ndtr
 
+from s3t.analysis import surface_task
 from s3t.pricing import parity, ssvi, svi
 from s3t.pricing.black76 import black_price
 from s3t.pricing.surface import (
@@ -25,6 +26,8 @@ from s3t.pricing.surface import (
     Settings,
     SliceInput,
     Surface,
+    Warm,
+    fit_slices,
     fit_surface,
 )
 
@@ -395,3 +398,158 @@ def test_the_basis_runs_from_one_to_the_fitted_forwards():
     assert out.basis_at(TAUS["7d"] / 2) == pytest.approx(np.exp(-q * TAUS["7d"] / 2), abs=1e-8)
     assert out.basis_at(1.0) == out.basis_at(TAUS["90d"])  # held after the last
     assert fit_surface([]).basis_at(0.3) == 1.0
+
+
+# --- every expiration by itself (WP-1.4D) ---------------------------------------------------------
+#
+# The service fits with `fit_slices` since 2026-12-03: a number of one expiration must not depend
+# on which other expirations are open. `fit_surface` pools the shape over every slice with an own
+# fit, and so did depend on them.
+
+ODD = np.array([0.5, 0.5, 0.5])  # another surface: the skew to the other side
+
+
+def odd(key: str = "90d") -> SliceInput:
+    """An expiration whose smile is of another shape than the others'."""
+    return chain(key, w=lambda k: ssvi.w_derivs(theta(key), ODD, np.asarray(k))[0])
+
+
+def same(a, b) -> bool:
+    """Two slices are the same to the last bit."""
+    return pickle.dumps(a) == pickle.dumps(b)
+
+
+def thin(key: str = "30d") -> SliceInput:
+    return chain(key, strikes_for(key, 5, 0.4))  # five strikes near the money: no wings
+
+
+def test_a_slice_fitted_by_itself_is_the_same_whatever_is_fitted_beside_it():
+    alone = fit_slices([chain("30d")]).slices[0]
+    assert alone.status == OK and alone.model == SVI and alone.shape is None
+    beside = [
+        [chain("7d"), chain("30d"), chain("90d")],
+        [chain("90d"), chain("30d")],
+        [thin("7d"), chain("30d"), odd()],
+    ]
+    for inputs in beside:
+        found = fit_slices(inputs).slice("30d")
+        assert found is not None and same(found, alone)
+    # Naming it in a family changes nothing: it has its own smile.
+    family = fit_slices([chain("7d"), chain("30d"), odd()], families={"30d": ["7d", "90d"]})
+    assert same(family.slice("30d"), alone)
+    # Fitted together, the smile is the same one; what the surface adds is a word on the
+    # neighbour.
+    together = fit_surface([chain("7d"), chain("30d"), chain("90d")]).slice("30d")
+    assert together is not None and together.x == alone.x
+    assert together.calendar_ok is True and alone.calendar_ok is None
+
+
+def test_such_a_surface_has_no_shape_and_says_nothing_of_the_calendar():
+    out = fit_slices([chain("90d"), chain("7d"), chain("30d")])
+    assert [s.key for s in out.slices] == ["7d", "30d", "90d"] and out.shape is None
+    assert all(s.status == OK and s.calendar_ok is None and s.shape is None for s in out.slices)
+    assert out.warm().shape is None and set(out.warm().x) == {"7d", "30d", "90d"}
+    assert fit_slices([]).slices == ()
+
+
+def test_a_thin_slice_has_no_smile_unless_it_is_given_helpers():
+    inputs = [chain("7d"), thin(), chain("90d")]
+    alone = fit_slices(inputs).slice("30d")
+    assert alone is not None and alone.status == SPARSE and alone.model is None
+    assert alone.forward_source == parity.PARITY  # its row needs no smile
+    assert same(alone, fit_slices(inputs, families={}).slice("30d"))
+    assert same(alone, fit_slices([thin()]).slices[0])
+
+    helped = fit_slices(inputs, families={"30d": ["7d", "90d"]}).slice("30d")
+    assert helped is not None and helped.status == SPARSE and helped.model == SSVI
+    assert helped.x is None and helped.fitted == 5 and helped.shape is not None
+    assert helped.theta == pytest.approx(theta("30d"), rel=1e-3)
+    k = np.linspace(-0.15, 0.1, 30)  # far beyond what it was quoted on
+    assert helped.w(k)[0] == pytest.approx(true_w("30d", k), rel=2e-2)
+    assert helped.butterfly is not None and helped.butterfly.ok and helped.calendar_ok is None
+    # The helpers themselves are as they are without it.
+    out = fit_slices(inputs, families={"30d": ["7d", "90d"]})
+    for key in ("7d", "90d"):
+        assert same(out.slice(key), fit_slices([chain(key)]).slices[0])
+
+
+def test_the_shape_is_of_the_helpers_alone():
+    """A slice that is fitted beside and is no helper does not move the smile: with
+    `fit_surface` it did, through the surface's one shape."""
+    TAUS["180d"], VOL["180d"] = 180 / 365, 0.23
+    try:
+        family = {"30d": ["7d", "90d"]}
+        inputs = [chain("7d"), thin(), chain("90d")]
+        helped = fit_slices(inputs, families=family).slice("30d")
+        beside = fit_slices([*inputs, odd("180d")], families=family).slice("30d")
+        assert helped is not None and same(helped, beside)
+        # As a helper it does move it: the shape is pooled over the three.
+        pooled = fit_slices([*inputs, odd("180d")], families={"30d": ["7d", "90d", "180d"]}).slice(
+            "30d"
+        )
+        assert pooled is not None and pooled.model == SSVI and pooled.shape != helped.shape
+        # And fitted together, the smile depended on it.
+        together = fit_surface([*inputs, odd("180d")]).slice("30d")
+        assert together is not None and together.shape != helped.shape
+    finally:
+        del TAUS["180d"], VOL["180d"]
+
+
+def test_helpers_without_an_own_fit_give_no_shape():
+    inputs = [thin("7d"), thin(), chain("90d")]
+    out = fit_slices(inputs, families={"30d": ["7d"]})
+    assert same(out.slice("30d"), fit_slices([thin()]).slices[0])  # no smile, as alone
+    # A helper that is not among the inputs is no helper.
+    out = fit_slices([thin()], families={"30d": ["7d", "90d"]})
+    assert out.slices[0].model is None
+    # One helper with an own fit is enough for a shape.
+    one = fit_slices(inputs, families={"30d": ["7d", "90d"]}).slice("30d")
+    assert one is not None and one.model == SSVI
+    assert one.theta == pytest.approx(theta("30d"), rel=1e-2)
+
+
+def test_a_slice_whose_own_fit_fails_takes_the_shape_of_its_helpers(monkeypatch):
+    real = svi.fit
+
+    def no_fit_for_30d(k, iv, wt, tau, seeds, kgrid, **more):
+        return None if tau == TAUS["30d"] else real(k, iv, wt, tau, seeds, kgrid, **more)
+
+    monkeypatch.setattr(svi, "fit", no_fit_for_30d)
+    inputs = [chain("7d"), chain("30d"), chain("90d")]
+    alone = fit_slices(inputs).slice("30d")
+    assert alone is not None and alone.status == FAIL and alone.model is None
+    bad = fit_slices(inputs, families={"30d": ["7d", "90d"]}).slice("30d")
+    assert bad is not None and bad.status == FAIL and bad.model == SSVI and bad.fitted > 20
+    assert bad.theta == pytest.approx(theta("30d"), rel=1e-3)
+    assert bad.rmse < 5e-4 and not bad.loose
+
+
+def test_a_warm_start_of_slices_carries_each_shape_and_gives_the_same():
+    inputs = [chain("7d"), thin(), chain("90d")]
+    family = {"30d": ["7d", "90d"]}
+    cold = fit_slices(inputs, families=family)
+    warm = cold.warm()
+    helped = cold.slice("30d")
+    assert helped is not None and warm.shapes == {"30d": helped.shape} and warm.shape is None
+    assert set(warm.x) == {"7d", "90d"}
+    again = fit_slices(inputs, warm, families=family)
+    for a, b in zip(cold.slices, again.slices, strict=True):
+        assert (b.status, b.model) == (a.status, a.model)
+        if a.x is not None:
+            assert b.x == pytest.approx(a.x, rel=1e-4, abs=1e-7)
+    back = again.slice("30d")
+    assert back is not None and back.theta == pytest.approx(helped.theta, rel=1e-4)
+    assert back.shape == pytest.approx(helped.shape, rel=1e-3, abs=1e-5)
+    # From a warm start a slice is still its own: the start of another one is not read.
+    alone = fit_slices([chain("90d")], Warm({"90d": warm.x["90d"]}, None)).slices[0]
+    assert same(alone, again.slice("90d"))
+
+
+def test_the_task_of_the_pool_fits_by_slices_when_it_is_given_families():
+    inputs = [chain("7d"), thin(), chain("90d")]
+    together = surface_task.fit(inputs, None, None)
+    assert together.surface.shape is not None and together.wall_s > 0
+    by_slice = surface_task.fit(inputs, None, None, {})
+    assert by_slice.surface.shape is None and by_slice.surface.slices[1].model is None
+    helped = surface_task.fit(inputs, None, None, {"30d": ["7d", "90d"]})
+    assert helped.surface.slices[1].model == SSVI

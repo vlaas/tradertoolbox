@@ -12,6 +12,7 @@ from google.protobuf import json_format
 
 from s3t.api.channel import (
     HEARTBEAT_S,
+    HIDDEN_S,
     MOST_SUBSCRIPTIONS,
     BinaryCodec,
     CarrierClosed,
@@ -21,10 +22,12 @@ from s3t.api.channel import (
     Data,
     Emit,
     JsonCodec,
+    Mailbox,
     Topic,
     TopicRefused,
     Unreadable,
     Work,
+    unless,
 )
 from s3t.broker.fake.clock import VirtualClock
 from s3t.system.features import QUOTES, Feature
@@ -32,10 +35,15 @@ from s3t.wire.v1.channel_pb2 import (
     BYE_KIND_PROTOCOL,
     BYE_KIND_SESSION_ENDED,
     REFUSAL_KIND_FAILED,
+    REFUSAL_KIND_HIDDEN,
     REFUSAL_KIND_INVALID,
     REFUSAL_KIND_UNAVAILABLE,
     REFUSAL_KIND_UNKNOWN_TOPIC,
+    ChainTopic,
+    ChainWindow,
+    Change,
     ClientMessage,
+    Page,
     QuotesTopic,
     ServerMessage,
     StatusTopic,
@@ -92,20 +100,31 @@ class Memory:
     def of(self, number: int) -> list[ServerMessage]:
         return [m for m in self.sent if m.id == number]
 
+    def change(self, number: int, *keys: str) -> None:
+        """Ask a chain subscription for windows of these expirations instead."""
+        windows = [ChainWindow(expiration=key) for key in keys]
+        self.put(ClientMessage(change=Change(id=number, chain=ChainTopic(window=windows))))
+
+    def page(self, *, hidden: bool) -> None:
+        self.put(ClientMessage(page=Page(hidden=hidden)))
+
 
 @dataclass
 class Plain:
     """A topic of the test's own: it runs ``body``, or sends what it is told to."""
 
     feature: Feature | None = None
+    shown: bool = False
     body: Callable[[Emit], Awaitable[None]] | None = None
     emits: dict[str, Emit] = field(default_factory=dict)
     """By the name of the subscription."""
+    mailboxes: dict[str, Mailbox] = field(default_factory=dict)
     ended: list[str] = field(default_factory=list)
 
-    async def run(self, request: Subscribe, emit: Emit, name: str) -> None:
+    async def run(self, request: Subscribe, emit: Emit, name: str, mailbox: Mailbox) -> None:
         try:
             self.emits[name] = emit
+            self.mailboxes[name] = mailbox
             if self.body is not None:
                 await self.body(emit)
             await emit(ServerMessage(snapshot=True))
@@ -118,7 +137,11 @@ class Rig:
     def __init__(self, clock: VirtualClock, codec: Codec, **options: Any) -> None:
         self.clock = clock
         self.memory = Memory(codec)
-        self.topics: dict[str, Any] = {"status": Plain(), "quotes": Plain()}
+        self.topics: dict[str, Any] = {
+            "status": Plain(),
+            "quotes": Plain(shown=True),
+            "chain": Plain(shown=True),
+        }
         self.reasons: dict[str, str] = {}
 
         async def refusal(feature: Feature) -> str | None:
@@ -310,6 +333,145 @@ async def test_a_page_that_subscribes_without_end(rig: Rig) -> None:
     await rig.clock.settle(1000)  # every message takes its turn
     refused = [m.id for m in rig.memory.sent if m.WhichOneof("body") == "refused"]
     assert refused == [MOST_SUBSCRIPTIONS + 1, MOST_SUBSCRIPTIONS + 2]
+
+
+# ---------------------------------------------------------------------- a change
+
+
+async def test_a_change_reaches_its_subscription_and_the_newest_counts(rig: Rig) -> None:
+    """WP-1.4D: the subscription keeps its number; nothing is queued for it."""
+    rig.memory.subscribe(1, chain=ChainTopic(underlying="SPY"))
+    rig.memory.subscribe(2, chain=ChainTopic(underlying="SPX"))
+    await rig.settle()
+    rig.memory.change(1, "SPY:a")
+    rig.memory.change(1, "SPY:b")
+    await rig.settle()
+    mailbox = rig.topics["chain"].mailboxes["3:1"]
+    taken = await asyncio.wait_for(mailbox.take(), 1)
+    assert [w.expiration for w in taken.chain.window] == ["SPY:b"]
+    waiting = asyncio.ensure_future(mailbox.take())  # the one before it is gone
+    other = asyncio.ensure_future(rig.topics["chain"].mailboxes["3:2"].take())
+    await rig.settle()
+    assert not waiting.done() and not other.done()
+    rig.memory.change(1, "SPY:c")
+    await rig.settle()
+    assert [w.expiration for w in waiting.result().chain.window] == ["SPY:c"]
+    assert not other.done()
+    other.cancel()
+    assert [m.id for m in rig.memory.sent] == [1, 2] and rig.topics["chain"].ended == []
+
+
+async def test_a_change_for_a_number_that_does_not_run_is_ignored(rig: Rig) -> None:
+    rig.memory.subscribe(1, chain=ChainTopic(underlying="SPY"))
+    await rig.settle()
+    rig.memory.put(ClientMessage(unsubscribe=Unsubscribe(id=1)))
+    rig.memory.change(1, "SPY:a")  # it has ended
+    rig.memory.change(9, "SPY:a")  # it never was
+    rig.memory.subscribe(2, status=StatusTopic())
+    await rig.settle()
+    assert [m.id for m in rig.memory.sent] == [1, 2] and not rig.run.done()
+
+
+async def test_a_change_of_another_topic_ends_the_subscription(rig: Rig) -> None:
+    """A topic that takes no change cannot be asked for one: the message has no field for it."""
+    rig.memory.subscribe(1, quotes=QuotesTopic(symbol=["SPY"]))
+    rig.memory.subscribe(2, chain=ChainTopic(underlying="SPY"))
+    await rig.settle()
+    rig.memory.change(1, "SPY:a")
+    rig.memory.put(ClientMessage(change=Change(id=2)))  # of a topic that is not known here
+    await rig.settle()
+    for number, topic in ((1, "quotes"), (2, "chain")):
+        refused = rig.memory.of(number)[-1].refused
+        assert refused.kind == REFUSAL_KIND_INVALID and topic in refused.reason
+        assert rig.topics[topic].ended == [f"3:{number}"]
+    assert not rig.run.done()
+
+
+async def test_a_topic_can_wait_unless_its_other_work_fails() -> None:
+    async def fails() -> None:
+        raise TopicRefused(REFUSAL_KIND_INVALID, "no")
+
+    async def never() -> None:
+        await asyncio.Event().wait()
+
+    async def value() -> int:
+        return 7
+
+    beside = asyncio.ensure_future(never())
+    assert await unless(value(), beside) == 7
+    beside.cancel()
+    with pytest.raises(TopicRefused):
+        await unless(never(), asyncio.ensure_future(fails()))
+
+
+# ---------------------------------------------------------------------- a hidden page
+
+
+async def test_a_hidden_page_gives_up_what_it_shows(rig: Rig) -> None:
+    """Decision 7 of 2026-12-02: after its time, and until the page is shown again."""
+    rig.memory.subscribe(1, status=StatusTopic())
+    rig.memory.subscribe(2, quotes=QuotesTopic(symbol=["SPY"]))
+    rig.memory.subscribe(3, chain=ChainTopic(underlying="SPY"))
+    rig.memory.page(hidden=True)
+    await rig.clock.advance(HIDDEN_S - 1)
+    rig.memory.page(hidden=True)  # said again: the time runs from the first word
+    rig.memory.subscribe(4, quotes=QuotesTopic(symbol=["SPX"]))  # served while the time runs
+    await rig.settle()
+    assert rig.memory.of(4)[0].snapshot
+    assert not any(m.WhichOneof("body") == "refused" for m in rig.memory.sent)
+    await rig.clock.advance(1.5)
+    for number in (2, 3, 4):
+        refused = rig.memory.of(number)[-1].refused
+        assert refused.kind == REFUSAL_KIND_HIDDEN and refused.reason == "the page is hidden"
+    assert rig.topics["quotes"].ended == ["3:2", "3:4"] and rig.topics["chain"].ended == ["3:3"]
+    assert rig.topics["status"].ended == []  # it asks the broker for nothing
+
+    rig.memory.subscribe(5, chain=ChainTopic(underlying="SPY"))
+    rig.memory.subscribe(6, status=StatusTopic())
+    await rig.settle()
+    assert rig.memory.of(5)[0].refused.kind == REFUSAL_KIND_HIDDEN
+    assert rig.memory.of(6)[0].snapshot and "3:5" not in rig.topics["chain"].emits
+
+    rig.memory.page(hidden=False)
+    rig.memory.subscribe(7, chain=ChainTopic(underlying="SPY"))
+    await rig.clock.advance(2 * HIDDEN_S)
+    assert rig.memory.of(7)[0].snapshot and rig.topics["chain"].ended == ["3:3"]
+
+
+async def test_a_page_that_is_shown_again_in_time_keeps_everything(rig: Rig) -> None:
+    rig.memory.subscribe(1, quotes=QuotesTopic(symbol=["SPY"]))
+    rig.memory.page(hidden=True)
+    await rig.clock.advance(HIDDEN_S - 1)
+    rig.memory.page(hidden=False)
+    await rig.clock.advance(HIDDEN_S)
+    assert rig.topics["quotes"].ended == []
+    rig.memory.page(hidden=True)  # the time starts anew
+    await rig.clock.advance(HIDDEN_S - 1)
+    assert rig.topics["quotes"].ended == []
+    await rig.clock.advance(1.5)
+    assert rig.memory.of(1)[-1].refused.kind == REFUSAL_KIND_HIDDEN
+
+
+async def test_the_time_of_a_hidden_page_is_a_setting(clock: VirtualClock) -> None:
+    rig = Rig(clock, BinaryCodec(), hidden_s=0.0)
+    rig.memory.subscribe(1, quotes=QuotesTopic(symbol=["SPY"]))
+    await rig.settle()
+    rig.memory.page(hidden=True)
+    await rig.settle()
+    assert rig.memory.of(1)[-1].refused.kind == REFUSAL_KIND_HIDDEN
+    rig.memory.put(None)
+    await rig.done()
+
+
+async def test_a_connection_that_ends_while_its_page_is_hidden(rig: Rig) -> None:
+    rig.memory.subscribe(1, quotes=QuotesTopic(symbol=["SPY"]))
+    rig.memory.page(hidden=True)
+    await rig.settle()
+    rig.memory.put(None)
+    await rig.done()
+    await rig.clock.advance(2 * HIDDEN_S)  # the time of the page ended with the connection
+    assert rig.topics["quotes"].ended == ["3:1"]
+    assert not any(m.WhichOneof("body") == "refused" for m in rig.memory.sent)
 
 
 # ---------------------------------------------------------------------- the connection
