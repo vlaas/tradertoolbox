@@ -111,6 +111,8 @@ i9-10850K at 3.6 GHz, 10 cores and 20 threads, 64 GB, macOS 15.7 (recorded 2026-
 | 2026-12-04 | WP-1.5, part 1 | The read of an expiration's Arrow table: from the bytes of the answer to typed columns and the figures of the metadata (`lib/arrow.ts` `readColumns`, `lib/chain/table.ts` `tableOf`) | A table of 735 strikes, 32 columns, 195 kB: median 0.86, p95 1.36, max 3.24 ms | 1.65, 1.54, 1.50 | In Node 24.13, not in a browser: 300 runs after 30, wall time of one thread that waits for nothing, so the CPU time is the same. The table is the made-up one of the browser suite (`frontend/e2e/madeup.ts`), written by the Arrow library's own writer. A one-off test, not kept |
 | 2026-12-04 | WP-1.5, part 1 | Frames while the chain of SPX scrolls on the fake broker (43 expirations, one open with 337 strikes): the time between two frames of the page. A first figure, **not PRF-08** | Chromium: 805 frames, median 16.7, p95 16.7, max 16.8 ms: no late frame. Firefox 408 frames and WebKit 405: median 33, max 38 and 37 ms, a steady 30 frames a second, which is the pace at which these two engines draw under Playwright here; so they say nothing of late frames, but that no frame took 50 ms | 1.67, 1.55, 1.50 before; 1.41, 1.50, 1.49 after | A one-off script: the headless engines of Playwright 1.64.1 at 1440 by 900 against `tools/e2e_backend.py`; the intervals of `requestAnimationFrame` while the wheel moves 120 px every 50 ms, 100 steps down and 100 up again (about 13 s). The rows in view are stated when a scroll rests, so few values change during it. One run per engine. CPU time not taken |
 | 2026-12-04 | WP-1.5, part 1 | `make check`, `make properties` and `make e2e` (the part's definition of done) | `make check`: 1,971 backend tests in 264 s, 199 frontend tests (153 before the part), types, the generated code and the licences, on the finished tree, without a failure and without a skip. `make properties`: 32 tests with new examples in 13.8 s, no failing input found. `make e2e`: 138 of 138 in three browsers in 2.9 minutes, once, on the finished tree (78 before the part; 60 are new: 14 tests of the chain and 6 accessibility checks in each engine). The run before it had 136 of 138: two tests counted the stops of the Tab key, which differ in WebKit; the tests were changed, the app was not | `make check`: 1.81, 1.92, 1.94 at its end. `make properties`: 1.23, 1.47, 1.47. `make e2e`: 1.91, 1.94, 1.94 at its start, 4.92, 3.41, 2.56 at its end (its own load) | The three commands, 2026-12-04. Run times of the suite are not measurements |
+| 2026-12-04 | WP-1.5, part 2 | The open interest in the feed's summary through a session: the owner's stream dumps of SPXW options (the API's session), seven days, 2026-11-16 to 11-24. Counts and times, no timing | Per day 1,570 to 2,616 contracts held from 09:25 to 16:15 New York, 28,467 to 55,308 summary events: **no contract changed its open interest, none its day id; the day id was the day's from the first event at 09:25.** The whole SPXW universe asked twice on two days (20,408 and 21,634 contracts, 09:25 to 09:42 and again at 14:2x and 12:3x): none changed. From one day to the next 7,503 to 10,528 of 19,222 to 22,402 contracts had another figure. Not looked at: an option of a stock or an ETF; the hours from 16:15 to 09:25 | 1.60, 1.52, 1.51 (counts do not depend on it) | One pass over each day's dump with a filter on the event type and a script that keeps, per contract, the last open interest and day id and counts the changes by New York minute; the daily file of first summaries per contract for the two sweeps and for the change from day to day. Nothing of the dumps was copied |
+| 2026-12-04 | WP-1.5, part 2 | The same on the application's own recordings | One recording holds summary events (`rh-20261127`, 10 minutes from 09:40 New York, 160 options, 247 batches): no change. The record kept no day then. The other ten recordings hold no summary | not taken (counts) | The recording's stream file read once, counting the summary events per contract and the distinct values |
 
 WP-0.1 has no performance requirement and took no timings.
 
@@ -426,3 +428,17 @@ WP-1.5, part 1 (2026-12-04): the option chain, laid out. What its rows are and a
   are not split.
 - **Nothing was run against the real broker,** and no real chain was read. The largest chain a
   browser drew was made up: 60 expirations of 735 strikes.
+
+WP-1.5, part 2, the backend half (2026-12-05): open interest once a day. What its rows are and
+are not:
+
+- **The two rows are counts on recorded events, not timings.** They are what the decision of
+  2026-12-04 rests on: one figure a day, standing still in the session. They cover SPXW only.
+- **When the feed turns to the new day is not measured.** No recording covers the night. A
+  stated live check runs from 2026-12-04, 16:11 New York, to 2026-12-08, 09:40
+  (`tools/interest_check.py`); its row is added when it has ended.
+- **The sweep was not timed,** neither on the fake broker nor live: how long an expiration of
+  SPX takes is to be taken at WP-1.9. On the fake broker an expiration of SPY with 338 contracts
+  was swept in two batches within a few seconds of the virtual clock (seen in the tests, not a
+  measurement).
+- **PRF-08 is still not measured:** the screen half of the part does it.

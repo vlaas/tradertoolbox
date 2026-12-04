@@ -127,6 +127,7 @@ SOURCES: dict[EventType, tuple[tuple[str, str, Kind], ...]] = {
         ("day_close", "dayClosePrice", "number"),
         ("prev_close", "prevDayClosePrice", "number"),
         ("open_interest", "openInterest", "number"),
+        ("day", "dayId", "number"),
     ),
     EventType.GREEKS: (
         ("symbol", "eventSymbol", "text"),

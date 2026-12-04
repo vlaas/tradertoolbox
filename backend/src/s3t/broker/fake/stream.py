@@ -29,6 +29,10 @@ Scenarios (implementation plan 3.3), each an attribute or a method:
 - ``fixed_quotes``: the bid and the ask of a symbol, set by a test, in place of the market's.
   The next tick sends them, so a test knows the value it waits for (the browser suite,
   ``tools/e2e_backend.py``; WP-0.8). The sizes stay the market's.
+- ``fixed_interest`` and ``fixed_volume``: the open interest of a symbol's summary and the
+  day's volume of its trade, set by a test in the same way. ``no_summary``: symbols whose
+  summary never comes, as a contract that the feed does not answer (SUB-06; WP-1.5).
+  ``ticks.interest_turn`` is the time of day at which the summaries turn to the new day.
 - ``candle_gaps`` and ``candle_suspects``: history with a hole, and with a bar whose high is
   ten times too large. A clock change needs no switch: bars are stamped in UTC, so the
   session moves by an hour where New York changes its clocks.
@@ -319,6 +323,9 @@ class FakeDxLink:
         self.no_bid: set[str] = set()
         self.no_ask: set[str] = set()
         self.fixed_quotes: dict[str, tuple[float, float]] = {}
+        self.fixed_interest: dict[str, float] = {}
+        self.fixed_volume: dict[str, float] = {}
+        self.no_summary: set[str] = set()
         self.index_without_quote = False
         self.candle_gaps: dict[str, tuple[datetime, datetime]] = {}
         self.candle_suspects: dict[str, datetime] = {}
@@ -423,6 +430,15 @@ class FakeDxLink:
                 fixed = self.fixed_quotes.get(doc["eventSymbol"])
                 if fixed is not None:
                     doc["bidPrice"], doc["askPrice"] = fixed
+        elif event == "Summary":
+            docs = [doc for doc in docs if doc["eventSymbol"] not in self.no_summary]
+            for doc in docs:
+                if doc["eventSymbol"] in self.fixed_interest:
+                    doc["openInterest"] = self.fixed_interest[doc["eventSymbol"]]
+        elif event == "Trade":
+            for doc in docs:
+                if doc["eventSymbol"] in self.fixed_volume:
+                    doc["dayVolume"] = self.fixed_volume[doc["eventSymbol"]]
         return docs
 
     def candle_history(self, symbol: str, start_ms: int, at: datetime) -> list[dict[str, Any]]:

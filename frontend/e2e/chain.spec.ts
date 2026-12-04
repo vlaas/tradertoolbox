@@ -304,7 +304,8 @@ test('a scroll states the rows in view, and their values come without a snapshot
   await expect(grid(page).locator(`[data-strike="${now.at(-1)}"] [data-col="put.ask"]`)).toHaveText(
     /^\d+\.\d\d$/,
   )
-  const after = seen.got.slice(received).filter((text) => text.includes('"chain"'))
+  // The messages of the chain: the status names the chain's consumer too (WP-1.5, part 2).
+  const after = seen.got.slice(received).filter((text) => JSON.parse(text).chain !== undefined)
   expect(after.some((text) => text.includes('"rows"'))).toBe(true)
   expect(after.filter((text) => text.includes('"snapshot"'))).toEqual([])
   expect(sent('subscribe')).toHaveLength(1)
@@ -451,7 +452,7 @@ test('the table of the backend reads as the page shows it', async ({ page }) => 
     }
   }
   expect(table.schema.fields).toHaveLength(32)
-  expect(table.schema.metadata.size).toBe(33)
+  expect(table.schema.metadata.size).toBe(37)
   expect(table.schema.metadata.get('key')).toBe(FIRST)
   expect(table.schema.metadata.get('strikes')).toBe(String(SPX_STRIKES))
   expect(table.numRows).toBe(SPX_STRIKES)

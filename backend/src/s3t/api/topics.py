@@ -48,13 +48,13 @@ A topic asks the feed for what it shows, and for no longer than it shows it.
 
 import asyncio
 import logging
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 
 from s3t.analysis.chain import Asked, ChainView, Window, WindowRefused
 from s3t.analysis.tickets import TicketUnknown
 from s3t.api import status as wire
 from s3t.api.chain_rows import chain_message
-from s3t.api.channel import Emit, Mailbox, Topic, TopicRefused, Work, unless
+from s3t.api.channel import Emit, Mailbox, PagesUse, Topic, TopicRefused, Work, unless
 from s3t.api.rows import ROW_EVENTS, changed_symbols, quote_rows
 from s3t.api.ticket_rows import selection_message, ticket_message
 from s3t.broker.interface import (
@@ -99,8 +99,8 @@ class StatusTopic:
     feature: Feature | None = None
     shown = False
 
-    def __init__(self, backend: Backend) -> None:
-        self._backend = backend
+    def __init__(self, backend: Backend, pages: Callable[[], PagesUse] | None = None) -> None:
+        self._backend, self._pages = backend, pages
 
     async def run(self, request: Subscribe, emit: Emit, name: str, mailbox: Mailbox) -> None:
         backend, clock = self._backend, self._backend.time.clock
@@ -112,7 +112,7 @@ class StatusTopic:
             work.start(self._watch(reader, work))
             work.start(self._look(work))
             while True:
-                now = wire.status(backend)
+                now = wire.status(backend, None if self._pages is None else self._pages())
                 if (
                     last is None
                     or not wire.same(now, last)
@@ -317,6 +317,8 @@ class ChainTopic:
         changes = asyncio.create_task(self._follow(view, mailbox), name=f"chain-changes:{name}")
         try:
             await unless(view.ready(), changes)
+            # A view that comes back has its quotes in the snapshot (WP-1.5, part 2).
+            await unless(view.granted(), changes)
             await emit(ServerMessage(snapshot=True, chain=chain_message(view.snapshot())))
             while True:
                 part = await unless(view.next(), changes)
@@ -403,10 +405,13 @@ class SelectionTopic:
             await emit(ServerMessage(snapshot=True, selection=selection_message(selection)))
 
 
-def make_topics(backend: Backend) -> Mapping[str, Topic]:
-    """By the name of their field in ``Subscribe``."""
+def make_topics(
+    backend: Backend, pages: Callable[[], PagesUse] | None = None
+) -> Mapping[str, Topic]:
+    """By the name of their field in ``Subscribe``. ``pages`` counts the connected pages for
+    the status."""
     return {
-        "status": StatusTopic(backend),
+        "status": StatusTopic(backend, pages),
         "quotes": QuotesTopic(backend),
         "chain": ChainTopic(backend),
         "ticket": TicketTopic(backend),

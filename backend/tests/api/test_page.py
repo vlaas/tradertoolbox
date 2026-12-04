@@ -48,6 +48,11 @@ async def test_a_hidden_page_lets_its_subscriptions_go(rig: ApiRig) -> None:
     assert socket.subscribe(quotes={"symbol": ["SPX"]}) == 6
     await rig.pass_time(1)
     assert socket.of(6)[-1].refused.kind == REFUSAL_KIND_HIDDEN
+    # The status goes on, and says so (WP-1.5, part 2: what judging the hidden time needs).
+    pages = socket.of(status)[-1].status.subscriptions.pages
+    assert (pages.open, pages.hidden, pages.ended, pages.hidden_s) == (1, 1, 3, 10.0)
+    told = socket.of(status)[-1].status.subscriptions
+    assert told.rest_s == 1.0 and not told.consumers and told.released.pairs == feed.released.pairs
     seen = len(socket.of(status))
     sent = len(rig.fake.dxlink.received)
 
@@ -57,6 +62,9 @@ async def test_a_hidden_page_lets_its_subscriptions_go(rig: ApiRig) -> None:
     await rig.pass_time(2)
     assert sum(1 for bid, _, _ in held(socket, again).values() if bid > 0) > 30
     assert valued(socket.of(back)[-1].ticket)
+    pages = socket.of(status)[-1].status.subscriptions.pages
+    assert (pages.open, pages.hidden, pages.ended) == (1, 0, 3)
+    assert {c.name for c in socket.of(status)[-1].status.subscriptions.consumers} >= {"chain"}
     changes = [m for m in rig.fake.dxlink.received[sent:] if m["type"] == "FEED_SUBSCRIPTION"]
     added = {(e["type"], e["symbol"]) for m in changes for e in m.get("add", ())}
     assert not added & held_at_broker and rig.backend.feed.status().released.taken_again > 80

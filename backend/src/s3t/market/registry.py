@@ -28,6 +28,7 @@ from zoneinfo import ZoneInfo
 
 from s3t.broker.instruments import (
     Exercise,
+    Expiration,
     Future,
     OptionChain,
     OptionContract,
@@ -101,6 +102,22 @@ class Instruments:
         )
         return found.exercise
 
+    async def stops_trading(self, chain: OptionChain, expiration: Expiration) -> datetime | None:
+        """The instant at which the contracts of an expiration stop trading, as the broker
+        states it; None where it states none, or lists no contract. The chain of an equity or an
+        index does not state it, so one contract of the expiration is read, once a day. The
+        field is read and no rule is stated: the exchange moves the time (decided 2026-12-03)."""
+        if expiration.stops_trading_at is not None:
+            return expiration.stops_trading_at
+        contract = _a_contract(expiration)
+        if contract is None:
+            return None
+        name = f"{chain.underlying} {expiration.root} {expiration.expiration_date.isoformat()}"
+        found: OptionContract = await self._get(
+            ("contract of", name), lambda: self._broker.equity_option(contract.symbol)
+        )
+        return found.stops_trading_at
+
     async def _get[T](
         self, key: _Key, load: Callable[[], Awaitable[T]], *, aged: bool = False
     ) -> T:
@@ -164,14 +181,19 @@ def _any_contract(chain: OptionChain, root: str) -> OptionContract | None:
     """A contract of the root, from the last expiration and the middle of its strikes: it has
     not expired, and it is not an odd one at the edge."""
     for expiration in reversed(chain.of_root(root)):
-        order = (
-            expiration.nearest(expiration.strikes[len(expiration.strikes) // 2], 5)
-            if (expiration.strikes)
-            else ()
-        )
-        for index in order:
-            for right in ("call", "put"):
-                contract = expiration.contract(index, right)
-                if contract is not None:
-                    return contract
+        contract = _a_contract(expiration)
+        if contract is not None:
+            return contract
+    return None
+
+
+def _a_contract(expiration: Expiration) -> OptionContract | None:
+    """A contract of the expiration from the middle of its strikes."""
+    if not expiration.strikes:
+        return None
+    for index in expiration.nearest(expiration.strikes[len(expiration.strikes) // 2], 5):
+        for right in ("call", "put"):
+            contract = expiration.contract(index, right)
+            if contract is not None:
+                return contract
     return None

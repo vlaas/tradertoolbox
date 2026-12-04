@@ -96,6 +96,7 @@ def head_message(head: Head) -> ChainHead:
         earnings=_iso(head.earnings),
         earnings_time=head.earnings_time or "",
         earnings_estimated=head.earnings_estimated,
+        margin_views=head.margin_views,
     )
 
 
@@ -127,6 +128,9 @@ def expiration_message(index: int, e: ExpirationInfo) -> ChainExpiration:
         smile_loose=e.smile_loose,
         smile_at_limit=e.smile_at_limit,
         smile_note=e.smile_note or "",
+        stops_trading_at_us=None if e.stops_trading_at is None else micros(e.stops_trading_at),
+        open_interest_day=_iso(e.open_interest_day),
+        open_interest_sweeping=e.open_interest_sweeping,
     )
 
 
@@ -198,6 +202,13 @@ def arrow_stream(snapshot: ExpirationSnapshot) -> bytes:
     """A whole expiration as an Arrow IPC stream: one row per listed strike, the columns of
     ``ChainRows`` with the sides as ``call_`` and ``put_`` columns. The head and the figures of
     the expiration travel as the schema's metadata, as text."""
+    return ipc_stream(arrow_columns(snapshot), arrow_metadata(snapshot))
+
+
+def arrow_columns(
+    snapshot: ExpirationSnapshot,
+) -> dict[str, tuple[ColumnType, Sequence[float | str | bool | int]]]:
+    """The columns of that stream, by name, each with its type."""
     rows = snapshot.rows
     columns: dict[str, tuple[ColumnType, Sequence[float | str | bool | int]]] = {
         "strike": ("float64", [r.strike for r in rows]),
@@ -211,10 +222,11 @@ def arrow_stream(snapshot: ExpirationSnapshot) -> bytes:
         columns[f"{prefix}_quote_us"] = ("float64", side["quote_us"])
         columns[f"{prefix}_stale"] = ("bool", side["stale"])
         columns[f"{prefix}_source"] = ("string", side["source"])
-    return ipc_stream(columns, _metadata(snapshot))
+    return columns
 
 
-def _metadata(snapshot: ExpirationSnapshot) -> dict[str, str]:
+def arrow_metadata(snapshot: ExpirationSnapshot) -> dict[str, str]:
+    """The metadata of that stream: the head and the figures of the expiration, as text."""
     head, e = snapshot.head, snapshot.expiration
 
     def number(x: float | None) -> str:
@@ -233,6 +245,7 @@ def _metadata(snapshot: ExpirationSnapshot) -> dict[str, str]:
         "earnings": _iso(head.earnings),
         "earnings_time": head.earnings_time or "",
         "earnings_estimated": flag(head.earnings_estimated),
+        "margin_views": number(head.margin_views),
         "key": e.key,
         "root": e.root,
         "date": e.expiration_date.isoformat(),
@@ -257,4 +270,9 @@ def _metadata(snapshot: ExpirationSnapshot) -> dict[str, str]:
         "smile_loose": flag(e.smile_loose),
         "smile_at_limit": flag(e.smile_at_limit),
         "smile_note": e.smile_note or "",
+        "stops_trading_at_us": (
+            "" if e.stops_trading_at is None else number(micros(e.stops_trading_at))
+        ),
+        "open_interest_day": _iso(e.open_interest_day),
+        "open_interest_sweeping": flag(e.open_interest_sweeping),
     }

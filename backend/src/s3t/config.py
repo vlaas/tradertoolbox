@@ -414,6 +414,30 @@ class ChainConfig(_Section):
     after the comparison of WP-1.4G): ``failed``, a row whose own inversion fails; ``rows``,
     every row in view, as until 2026-12-03; ``none``. A ticket's leg asks its own whatever
     this says, while the replica of the platform is configured."""
+    margin_views: float = Field(default=1.0, ge=0, le=4)
+    """How much a page asks beyond the rows it has in view, in views on each side, within the
+    strikes of a window (asked by the owner 2026-12-04, after the look at the chain): a scroll
+    then shows values at once, and a row that just left is not forgotten. 1 suits a broker with
+    subscriptions to spare, as Tastytrade is; 0 asks exactly the rows in view, for one that
+    allows few. The page reads it with the chain's head."""
+    stops_within_days: int = Field(default=7, ge=0, le=366)
+    """The last trading instant of an expiration is the broker's, one read of one contract a
+    day. It is read for an expiration with a window, and for one whose row of the list is in
+    view and that expires within this many days (decided 2026-12-04, owner)."""
+
+
+class InterestConfig(_Section):
+    """The open interest, collected once a day by a sweep of an opened expiration (SUB-06).
+    Decided 2026-12-04 (owner): the batch and the wait as proposed."""
+
+    batch: int = Field(default=200, ge=1, le=2000)
+    """Pairs that a sweep asks at a time, at most."""
+    wait_s: float = Field(default=5.0, gt=0, le=120)
+    """A contract that has not answered this long after its batch was sent is let go without a
+    value."""
+    retry_s: float = Field(default=600.0, ge=1, le=86_400)
+    """A contract that gave no answer is asked again when its expiration is opened this much
+    later, or more."""
 
 
 class TicketConfig(_Section):
@@ -494,6 +518,7 @@ class Config(_Section):
     numerics: NumericsConfig = Field(default_factory=NumericsConfig)
     surface: SurfaceConfig = Field(default_factory=SurfaceConfig)
     chain: ChainConfig = Field(default_factory=ChainConfig)
+    interest: InterestConfig = Field(default_factory=InterestConfig)
     ticket: TicketConfig = Field(default_factory=TicketConfig)
     replica: ReplicaConfig = Field(default_factory=ReplicaConfig)
     implied: ImpliedConfig = Field(default_factory=ImpliedConfig)

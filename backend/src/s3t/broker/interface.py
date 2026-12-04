@@ -36,6 +36,7 @@ interpret. A test of the repository holds this, and that only the composition an
 broker import the module of a broker.
 """
 
+import math
 import re
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass, fields
@@ -291,6 +292,10 @@ class Summary:
     day_close: float
     prev_close: float
     open_interest: float
+    day: float = math.nan
+    """The trading day the summary is of, counted in days since 1970-01-01 as the columns hold
+    numbers (:func:`s3t.instants.day_of` gives the date); NaN where the broker states none.
+    The open interest is that day's: it is published once a day (SUB-06)."""
 
 
 @dataclass(frozen=True, slots=True)

@@ -381,7 +381,10 @@ def test_the_section_of_the_chain(tmp_path: Path) -> None:
         "most_listed": 40,
         "list_quotes": "view",
         "broker_greeks": "failed",
+        "margin_views": 1.0,
+        "stops_within_days": 7,
     }
+    assert plain.interest.model_dump() == {"batch": 200, "wait_s": 5.0, "retry_s": 600.0}
     more = "[chain]\nstale_after_s = 30.0\nmost_strikes = 60\n"
     config = load_config(write(tmp_path, VALID.format(address="127.0.0.1") + more))
     assert (config.chain.stale_after_s, config.chain.most_strikes) == (30.0, 60)

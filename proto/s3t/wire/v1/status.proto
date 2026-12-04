@@ -109,6 +109,37 @@ message Released {
   // Pairs asked for again while they were held, since the start: each saved a removal and an
   // addition.
   uint32 taken_again = 4;
+  // Why the others went, since the start (2026-12-04, WP-1.5: what judging the hold and the bound
+  // needs). Older than the hold: against `taken_again` it says whether the hold is long enough.
+  uint32 aged = 5;
+  // Over the bound: not zero means that the bound was reached.
+  uint32 over_bound = 6;
+  // The grant needed their room.
+  uint32 for_budget = 7;
+  // A lost session took them, or they were not held for certain any more.
+  uint32 dropped = 8;
+}
+
+// What one consumer of the feed asks and gets. In the order of their registration, which is the
+// order inside a class.
+message ConsumerUse {
+  string name = 1;
+  DemandClass demand_class = 2;
+  uint32 wanted = 3;
+  uint32 granted = 4;
+  // Its pairs are held when it lets them go.
+  bool hold = 5;
+}
+
+// The pages that are connected (decision 7 of 2026-12-02): a page that is hidden for `hidden_s`
+// gives up what it shows.
+message Pages {
+  uint32 open = 1;
+  // Of them, hidden for their time now: what they show has ended.
+  uint32 hidden = 2;
+  // Subscriptions ended because their page was hidden, since the start.
+  uint32 ended = 3;
+  double hidden_s = 4;
 }
 
 message Subscriptions {
@@ -130,6 +161,12 @@ message Subscriptions {
   // (2026-11-28).
   uint32 refused_messages = 12;
   Released released = 13;
+  // Pairs that are asked for and do not count yet: they follow a control that moves and have
+  // not stood for `rest_s` seconds (SUB-05).
+  uint32 resting = 14;
+  double rest_s = 15;
+  repeated ConsumerUse consumers = 16;
+  Pages pages = 17;
 }
 
 // The broker's connection for requests, as every broker has it (GEN-09 as amended 2026-11-28).

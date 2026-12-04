@@ -2745,7 +2745,8 @@ Decided 2026-12-04 (owner), the four details that the order left open, each as p
    and the order in which additions are sent), so the setting needs a rank that the feed hands
    to them. The held pairs follow the budget's order.
 
-**Open interest once a day (2026-12-04): decided, not built.** The owner looked at the proposed
+**Open interest once a day (2026-12-04): decided; built for an opened expiration on 2026-12-05
+(WP-1.5, part 2, below).** The owner looked at the proposed
 wording of SUB-06 and decided how the open interest is collected; the wording written from it
 and the details below were agreed the same day.
 
@@ -2798,9 +2799,10 @@ Decided 2026-12-04 (owner), what the decision left open, each as proposed:
   shows the columns (WB-02); the marked underlyings with R3, beside the daily snapshot
   (VOL-09). Until then the columns are served as built.
 
-Not verified: that the open interest of the feed's summary stands still during the session,
-which the decision rests on. It is what the exchanges publish (one figure a day, before the
-open); the feed was not watched for it.
+Not verified on 2026-12-04: that the open interest of the feed's summary stands still during the
+session, which the decision rests on. It is what the exchanges publish (one figure a day, before
+the open); the feed was not watched for it. **Measured the same evening on the owner's stream
+dumps, for SPXW: it stands still** (below, "WP-1.5, part 2", "What the recordings say").
 
 **WP-1.5, part 1 (2026-12-04): the option chain, laid out.** The first screen of R1: the chain of
 the workbench with its list of expirations, its strikes from the Arrow route and its rows in view
@@ -2872,8 +2874,8 @@ chain of real size served through the browser suite's routes (`frontend/e2e/made
 - **A window below 1024 by 600** stacks the chain above the right side, and the page scrolls
   (UI-08); the chain keeps a height of its own there.
 
-**Changed or added while building: proposals, not decided.** The owner, 2026-12-04: they are
-decided with the plan of part 2, which lists them.
+**Changed or added while building. Decided 2026-12-04 (owner, with the plan of part 2): every one
+as built.** The plan listed each with what else it could be.
 
 1. **The root is written in a row of the list** where another expiration has the same date and
    the same settlement (SPX and SPXO on one morning), and in the row of an open expiration. The
@@ -2922,7 +2924,8 @@ of it urgent, none built:**
    to the end of the expiration; on by default for Tastytrade; off where a broker allows few
    subscriptions, which is today's behaviour. How much is to be found by trying. It changes
    item 9 above and adds to SUB-05.
-   *Proposed for the plan of part 2, not decided:*
+   *Proposed for the plan of part 2. Decided 2026-12-04 (owner, with that plan): each as
+   proposed, to be built in part 2 (`[chain] margin_views`, 1 by default):*
    - The setting is the backend's, which knows the broker and its budget, and the page reads
      it. That needs a field on the wire or in a record the page already asks.
    - The page states a wider window: the rows in view and the margin, within the 120 strikes of
@@ -2947,6 +2950,184 @@ of it urgent, none built:**
 connection on this screen (the mark "not current" is built and was not seen); the divider
 dragged by a test (the owner dragged it); the browser suite ran green once in full on the
 finished tree, not ten times.
+
+**WP-1.5, part 2 (2026-12-04 and 05): streaming values, the clicks, open interest once a day.**
+The plan of the part was decided by the owner on 2026-12-04. **The backend and the wire are built
+(2026-12-05); the screen is not.** What the screen is to show is decided below and is the second
+half of the part.
+
+**The two side packages** were looked at first (the owner's brief): neither WP-1.4T nor WP-1.4F
+was started, so there was no test of a reference market to keep passing and no finding of the
+feed study to read. What this part changes for WP-1.4T is in its package text (plan, section 4).
+
+**Decided 2026-12-04 (owner, by four questions before the plan):**
+
+1. **A stated live check of the feed's open interest,** from the evening of 2026-12-04 to
+   2026-12-08, 09:40 New York (below).
+2. **Of the owner's four notes of the look at part 1, three are built in this part:** the dates in
+   numbers, the snap of the divider at its opening width, the margin of rows as a setting of the
+   backend. The IV rank gets no element; its place beside the last price stays free.
+3. **The page reads the working ticket from the topics `selection` and `ticket`.** The backend then
+   values the ticket although no panel shows its numbers before WP-1.6. The other way, the REST
+   record alone, would have shown an edit of another window only at the next click.
+4. **The last trading instant of an expiration** is read for every expiration with a window, and
+   for each row of the list in view that expires within 7 days: one REST read of one contract,
+   kept for the day. The other ways: opened expirations only; every row in view (up to 40 reads).
+
+**Decided 2026-12-04 (owner, with the plan): every proposal of the plan as proposed.** In short;
+the plan's numbers are kept:
+
+- *Open interest.* 1: the summary record carries its day. 2: the collection is a module of its
+  own with a table in the state file. 3: the sweep, in batches of at most 200 pairs, a contract
+  let go on its answer or after 5 s, in the class of the views behind every quote, not held, not
+  resting, one sweep at a time. 4: when a view with the columns has a window on an expiration that
+  was not collected for the day. 5: `extras` asks the trade of the rows alone; a row has its open
+  interest whenever it is known. 6: the expiration says of which day its figures are, and that a
+  sweep runs. 7: the fake broker turns its figures with the day, and a test can fix them.
+- *The rest of the backend.* 8: `ChainExpiration.stops_trading_at_us`. 9: a row of the list on
+  the broker's figure is figured again when the quotes of its five strikes come. 10: a view that
+  comes back has its quotes in its snapshot. 11: the margin as `[chain] margin_views`, read by
+  the page with the chain's head. 12: the status message carries what judging the rest, the hold,
+  the hidden time and the bound needs. 20: an Arrow fixture written by the backend's builder.
+- *The screen (not built yet).* 13: a stale side is muted on the stale tint, a row with both
+  sides stale as a whole; the word and the age limit are in the cells' titles and the legend.
+  14: the broker's Greeks carry the mark "b" on the delta cell; none is the dash. 15: the view's
+  notes in the words of their kind; an expiration with a note has a mark in its row, and the
+  texts of the open expirations are lines above the grid and in the information box. 16: the
+  last trading instant in the row's details always, in the row on its last day ("until 16:00")
+  and after it ("closed"). 17: waiting, refused, hidden and lost each say which. 18: a click on
+  a bid sells one and on an ask buys one, on the new leg of that contract; at zero the leg is
+  removed; a held leg is not changed from the chain; an empty cell does nothing; the bid cell of
+  a sold leg and the ask cell of a bought one are tinted and the quantity cell shows "+1" or
+  "−2"; a closed expiration shows the count of its legs; the quantity mark opens the control
+  (less, more, remove) as a native pop-up, one component for the ticket of WP-1.6 too; Enter and
+  Space do the same; no bound of the page's own. 19: the working ticket is the selection's when
+  its underlying is the workbench's symbol, and else the first click makes one and selects it;
+  one edit at a time; an older revision (409) is answered by the newest ticket and the same step
+  once more, then by a word to the user; two legs of one contract (422) cannot come from a click
+  and are shown if they do; a ticket that is gone (404) is made anew.
+- *PRF-08.* 21: a kept measurement (`make prf08`), on the fake broker's SPX in the binary wire
+  and on the made-up chain with streaming rows, in three engines, a late frame being one longer
+  than 1.5 times the engine's own median.
+
+**What the recordings say about the feed's open interest** (2026-12-04; looked at read-only,
+counts and times only; none of it is in the repository):
+
+- **The application's recordings** do not answer it: one of them holds summary events, ten
+  minutes inside a session, without a change; and the summary record kept no day.
+- **The owner's stream dumps of SPXW, seven days (2026-11-16 to 11-24), the API's session
+  (measured):**
+  - 1,570 to 2,616 contracts were held from 09:25 to 16:15 New York, with 28,000 to 55,000
+    summary events a day. **No contract changed its open interest, and none its day id.**
+  - **At 09:25 the day id was the day's** on every event of every day.
+  - On two days the whole SPXW universe was asked twice (20,408 and 21,634 contracts; 09:25 to
+    09:42, and again at 14:2x and at 12:3x). **None had changed.**
+  - From one day to the next 7,500 to 10,500 of about 20,000 contracts had another figure.
+  - A subscription of a summary was answered at once: the sweep of 17,000 to 20,000 contracts in
+    batches of 300 took about two minutes with a pause of 2 s between batches.
+- **So the figure stands still in the session, for SPXW, and has turned by 09:25.** Not looked
+  at: an option of a stock or an ETF. **When it turns in the night the recordings do not say.**
+  A hint only: in the day run of 2026-11-30 the summaries of SPY, SPX and /ES were quiet overnight
+  but for bursts at 18:01 to 18:09, at 22:00 and from 05:41 to 06:42 New York (counted).
+
+**The stated live check** (owner's go-ahead 2026-12-04; `backend/tools/interest_check.py`): one
+read-only stream session, started 2026-12-04 at 16:11 New York, to run until 2026-12-08, 09:40.
+It holds the summary of 20 option contracts (SPY and SPXW, the five strikes nearest the money,
+calls and puts, of the expiration of 2026-12-14) and the trade of SPY and SPX as a control: 22
+subscriptions, two chain reads. Every 30 minutes the 20 summaries are let go and asked again, so
+that a turn which the feed does not push is seen within half an hour. Each summary event is
+written with its receipt time, its day and its open interest to `<data_dir>/measurements/`.
+**Its result is not in yet.** The first 20 events all stated the day 2026-12-04 and an open
+interest (seen).
+
+**The rule of the day, until the check is read** (`OpenInterest._turn`, one function): a kept
+value serves from its collection to the next opening of the regular session (the decision of
+2026-12-04), and no longer than until a summary states a later day. The second half is new and
+costs nothing: whenever the feed turns, the first sweep after it ends the values of the day
+before.
+
+**How the backend is built:**
+
+- **`Summary.day`** (`s3t.broker.interface`): the feed's day id as a number of days since
+  1970-01-01, NaN where the broker states none, 0 being no day. A number, because the columns of
+  an event hold numbers, text and instants; `s3t.instants.day_of` gives the date. A recording made
+  before reads back without it.
+- **`s3t.analysis.interest.OpenInterest`:** what is kept by contract (the stream's name of it)
+  with the day it is of, the sweeps, and the rule of the day. Kept in memory and in the table
+  `open_interest` (`0004_open_interest.sql`, with the mark of the broker the figure came from, as
+  a ticket has). What is no longer the day's is dropped with the next sweep. Without a sweep it
+  holds no consumer, no reader and no task.
+- **The sweep** asks the summary of the contracts of an expiration that have no value of the day,
+  through a consumer `interest` and a reader of its own, which exist while a sweep runs.
+- **The chain service** asks for the sweep of each expiration that a view with `extras` has a
+  window on, at every change of a view and at every turn of its 5 s timer. It fills
+  `open_interest` of every row from the collection, in the topic and in the Arrow route, and
+  sends the rows of an expiration again when its sweep ends. `extras` asks `Trade` alone.
+- **`ChainExpiration`** has `stops_trading_at_us`, `open_interest_day` and
+  `open_interest_sweeping`; **`ChainHead`** has `margin_views`. The Arrow table's metadata has
+  the same four entries (37 in all).
+- **The last trading instant:** `Instruments.stops_trading` reads one contract of the expiration
+  from the middle of its strikes, once a day, and takes the chain's own statement where it has
+  one (a futures chain).
+- **Finding of WP-1.4D, the list row:** the service keeps the contracts whose quotes an
+  expiration on the broker's figure waits for, and figures the expirations again at the flush
+  that brings one of them, at most once a second.
+- **Finding of WP-1.4D, the view that comes back:** `Feed.regranted()` waits until the demand as
+  it stands has been through a grant. The chain's topic waits for it before the snapshot
+  (`ChainView.granted`, 1 s at most) and computes what is due, so the snapshot has the quotes
+  and their values.
+- **The status message** has, under `subscriptions`: `resting` and `rest_s`; of the released
+  pairs `aged`, `over_bound`, `for_budget` and `dropped`; the use of each consumer; and `pages`
+  (open, hidden, subscriptions ended as hidden, `hidden_s`). The health record has
+  `open_interest` (the day, contracts, expirations, sweeps, asked, unanswered, the time of the
+  last sweep).
+- **Settings:** `[interest] batch = 200`, `wait_s = 5.0`, `retry_s = 600.0`; `[chain]
+  margin_views = 1.0`, `stops_within_days = 7`.
+
+**Changed or added while building the backend: proposals, not decided.**
+
+1. **The sweep's consumer is registered when a sweep starts and closed when it ends.** The plan
+   had a rank in the budget. Registered so, it stands behind the chain's and the surface's
+   consumers, which exist before any sweep; a consumer that is registered while a sweep runs (the
+   quote list of the Status screen) stands behind the sweep for those seconds.
+2. **A batch is let go as a whole,** when its last contract has answered or the wait is over, not
+   contract by contract: fewer and larger changes for the same pairs.
+3. **The 5 s run from when the batch was sent,** which the feed tells. A batch that is not sent
+   within 30 s (the budget, a lost session) is given up and its contracts are asked again with
+   the next opening.
+4. **A contract that gave no answer is asked again when its expiration is opened 10 minutes later
+   or more** (`retry_s`). The plan said "with the next opening"; a scroll is such an opening, and
+   a contract without a summary would be asked at every one.
+5. **An expiration counts as collected when its sweep has ended,** also where a contract gave no
+   answer: its row says the day, and the contract shows no value.
+6. **A later day in any summary ends the values of the day before** (above).
+7. **The snapshot waits in the topic, not in the view's `ready`:** the tests of the services read
+   a snapshot without letting time pass. A `Change` is as it was.
+8. **A read of a last trading instant that fails is asked again** with the next change of the
+   view or turn of the timer. Its reads end with the underlying.
+9. **`open_interest_sweeping` is a field of its own** beside the day, which stays empty until a
+   sweep has ended.
+10. **The pages are counted by the connections of the API,** not by the feed: `pages` reaches the
+    status message and not the health record.
+11. **The fake broker's summary turns with the opening of the session,** as it did before; a
+    test sets another time (`ticks.interest_turn`). It also has `fixed_interest`, `fixed_volume`
+    and `no_summary`.
+12. **The Arrow fixture is a JSON file** like the other fixtures: the bytes as hex, the columns
+    and the metadata as they were given to the builder.
+
+**Found while building:**
+
+- **A view now makes a REST read more,** for its last trading instant. A helper of the tests
+  that read a chain without letting the virtual clock pass waited for ever behind it at the
+  request limiter. The helper was at fault.
+- **Tests that changed, each to what was decided:** the demand of `extras` (the trade alone);
+  the two of the chain's topic that said "the quotes of a view that comes back are in its second
+  message" and "wait 8 s for the row of the list"; the field lists of the wire, the status and
+  the settings; the two that named schema version 3.
+
+**Not verified:** nothing of the collection ran on the live broker: not the sweep's time on a
+real expiration, not a contract without an answer, not the turn. The open interest of a stock
+option was not watched through a session. No page shows any of it yet.
 
 ## 4. Requirements
 
@@ -3024,7 +3205,7 @@ part 2"), and the owner decided the details of both sessions of the part on 2026
   and the order is built.
 - **SUB-06: decided in its substance, and other than proposed** (section 3, "Open interest once
   a day"). The wording written from that decision, and its details, were agreed by the owner the
-  same day; it is in the table above. Nothing of it is built.
+  same day; it is in the table above. Built for an opened expiration on 2026-12-05 (below).
 
 **Closed 2026-12-04, on the fake broker, not verified live:**
 
@@ -3053,9 +3234,15 @@ part 2"), and the owner decided the details of both sessions of the part on 2026
   and are not built: the bound on the delay of background work (R3), the setting that puts the
   views first (R5), the recorder's mark (the Recorder release).
 
-Open: SUB-06. It is decided and not built: the collection for an opened expiration comes with
-WP-1.5, part 2, the marked underlyings with R3. Until then a view asks the open interest of its
-rows while the column is shown, as SUB-05 says.
+**SUB-06, for an opened expiration: built 2026-12-05 (WP-1.5, part 2), on the fake broker.** By
+`tests/analysis/test_interest.py`, `tests/store/test_interest.py` and
+`tests/api/test_chain.py`: an opened expiration with the columns shown is swept once, in batches;
+nothing of the sweep stays subscribed or held; a second opening and a restart sweep nothing; a
+value collected before the open is collected again after it; a contract without an answer is let
+go. A view asks the trade of its rows alone while the columns are shown: SUB-05's words on open
+interest are replaced by this. Not verified live, and the rule of the day waits for the live
+check (section 3, "WP-1.5, part 2"). **It is closed for R1 with the screen of that part,** which
+shows the column. The marked underlyings and the other functions come with R3.
 
 ### 4.4 Market state and instruments
 

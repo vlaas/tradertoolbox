@@ -9,6 +9,7 @@ from typing import Any, get_args
 import pytest
 
 from s3t.api import status as wire
+from s3t.api.channel import PagesUse
 from s3t.api.topics import REFRESH_S
 from s3t.broker.fake.clock import VirtualClock
 from s3t.broker.interface import (
@@ -51,6 +52,7 @@ FEED = FeedStatus(
         pairs=16, bound=17, hold_s=18.5, taken_again=19, aged=20, over_bound=21, for_budget=22,
         dropped=23,
     ),
+    resting=24,
 )  # fmt: skip
 BROKER = BrokerStatus(
     state="retrying", since=AT - timedelta(seconds=30), last_error="why", last_error_at=AT,
@@ -85,16 +87,18 @@ def test_every_field_of_the_records_reaches_the_message() -> None:
 
     feed = {f.name for f in fields(FeedStatus)}
     # refused_messages is the manager's own count, beside the feed's status (WP-1.3R)
-    on_wire = names(pb.Subscriptions) - {"refused_messages"}
-    # What rests for a second and a grant that is being computed last no time a person could
-    # read in a status bar: the health route has both (WP-1.4D, part 2).
-    passing = {"resting", "changing"}
-    assert feed - {"stream", "resubscribing", "consumers"} - passing == on_wire
+    # the rest and the pages are the configuration's and the API's own, beside it (WP-1.5)
+    on_wire = names(pb.Subscriptions) - {"refused_messages", "rest_s", "pages"}
+    # A grant that is being computed lasts no time a person could read: the health route has
+    # it (WP-1.4D, part 2). What rests, the use per consumer and why a released pair went are on
+    # the wire since WP-1.5, part 2: judging the rest, the hold and the bound needs them.
+    assert feed - {"stream", "resubscribing", "changing"} == on_wire
     use = {"demand_class" if f.name == "priority" else f.name for f in fields(ClassUse)}
     assert use == names(pb.ClassUse)
-    # Why a released pair went is in the health route (WP-1.4D).
-    released = {f.name for f in fields(ReleasedUse)}
-    assert released - {"aged", "over_bound", "for_budget", "dropped"} == names(pb.Released)
+    consumer = {"demand_class" if f.name == "priority" else f.name for f in fields(ConsumerUse)}
+    assert consumer == names(pb.ConsumerUse)
+    assert {f.name for f in fields(ReleasedUse)} == names(pb.Released)
+    assert {f.name for f in fields(PagesUse)} == names(pb.Pages) - {"hidden_s"}
 
     # The broker's connection is the neutral record whole, its last error included (WP-1.3R,
     # part 2: until then the wire carried the state of Tastytrade's access token).
@@ -119,10 +123,19 @@ def test_the_values_of_the_records() -> None:
     assert stream.aggregation_period == 0.5
     assert wire.stream(replace(STREAM, loop_errors=3), resubscribing=True).loop_errors == 3
 
-    use = wire.subscriptions(FEED, refused_messages=16)
-    for name in names(pb.Subscriptions) - {"classes", "refused_messages", "released"}:
+    use = wire.subscriptions(
+        FEED, refused_messages=16, rest_s=1.5, pages=PagesUse(open=3, hidden=2, ended=7), hidden_s=9
+    )
+    apart = {"classes", "refused_messages", "released", "consumers", "rest_s", "pages"}
+    for name in names(pb.Subscriptions) - apart:
         assert getattr(use, name) == getattr(FEED, name), name
-    assert use.refused_messages == 16
+    assert (use.refused_messages, use.rest_s) == (16, 1.5)
+    pages = use.pages
+    assert (pages.open, pages.hidden, pages.ended, pages.hidden_s) == (3, 2, 7, 9)
+    (consumer,) = use.consumers
+    assert (consumer.name, consumer.demand_class) == ("a view", pb.DEMAND_CLASS_VIEWS)
+    assert (consumer.wanted, consumer.granted, consumer.hold) == (14, 15, True)
+    assert wire.subscriptions(FEED).pages.open == 0  # without the API's count: nothing
     for name in names(pb.Released):
         assert getattr(use.released, name) == getattr(FEED.released, name), name
     (views,) = use.classes

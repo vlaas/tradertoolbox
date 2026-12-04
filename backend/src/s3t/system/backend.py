@@ -38,6 +38,7 @@ from zoneinfo import ZoneInfo
 from argon2 import PasswordHasher
 
 from s3t.analysis.chain import ChainService
+from s3t.analysis.interest import OpenInterest
 from s3t.analysis.surface import SurfaceService
 from s3t.analysis.tickets import TicketService
 from s3t.broker.fake.broker import FakeBroker
@@ -106,6 +107,7 @@ class Backend:
     dividends: Dividends
     pool: NumericsPool
     surface: SurfaceService
+    interest: OpenInterest
     chain: ChainService
     tickets: TicketService
 
@@ -242,6 +244,18 @@ async def open_backend(
             keep_s=config.subscriptions.hold_s if config.subscriptions.most_released else 0.0,
         )
         closing.push_async_callback(surface.aclose)
+        # Nothing runs in it without a sweep. It reads what the state file keeps (SUB-06).
+        interest = OpenInterest(
+            config.interest,
+            feed=feed,
+            calendar=calendar,
+            now=market.now,
+            sleep=clocks.sleep,
+            source=source.kind,
+            store=store,
+        )
+        await interest.load()
+        closing.push_async_callback(interest.aclose)
         # Closed before the surface, whose watches it holds (WP-1.2).
         chain = ChainService(
             config.chain,
@@ -251,6 +265,7 @@ async def open_backend(
             metrics=metrics,
             dividends=dividends,
             surface=surface,
+            interest=interest,
             calendar=calendar,
             curve=rates.curve,
             sleep=clocks.sleep,
@@ -297,6 +312,7 @@ async def open_backend(
             dividends=dividends,
             pool=pool,
             surface=surface,
+            interest=interest,
             chain=chain,
             tickets=tickets,
         )

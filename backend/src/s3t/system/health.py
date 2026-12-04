@@ -16,6 +16,7 @@ from pydantic import BaseModel
 
 from s3t import __version__
 from s3t.analysis.chain import ChainStatus
+from s3t.analysis.interest import InterestStatus
 from s3t.analysis.surface import SurfaceStatus
 from s3t.analysis.tickets import TicketStatus
 from s3t.broker.interface import BrokerStatus, DataSource, StreamStatus
@@ -142,6 +143,8 @@ class Health(BaseModel):
     """The underlyings whose surface is watched, and their fits (PRC-06)."""
     chain: ChainStatus
     """The chain's views, their contracts and the time of the flush (MKT-04, PRF-03)."""
+    open_interest: InterestStatus
+    """The open interest that was collected for the day, and its sweeps (SUB-06)."""
     tickets: TicketStatus
     """The tickets that are shown, the time of an evaluation and of a grid (PRF-01), and the
     runs of the replica's simulation (WP-1.4)."""
@@ -249,5 +252,6 @@ async def health(backend: "Backend") -> Health:
         pool=backend.pool.status(),
         surface=backend.surface.status(),
         chain=backend.chain.status(),
+        open_interest=backend.interest.status(),
         tickets=backend.tickets.status(),
     )

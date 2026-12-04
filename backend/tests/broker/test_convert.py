@@ -3,7 +3,7 @@ mapping tables, the conversions of the values and the candle symbol."""
 
 import math
 from dataclasses import fields
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 
 import pytest
 from hypothesis import given
@@ -18,6 +18,7 @@ from s3t.broker.interface import (
     EventType,
     Quote,
     Sub,
+    Summary,
 )
 from s3t.broker.tastytrade.convert import (
     EVENT_FIELDS,
@@ -29,6 +30,7 @@ from s3t.broker.tastytrade.convert import (
     parse_candle_symbol,
     wire_symbol,
 )
+from s3t.instants import day_number, day_of
 
 AT = datetime(2026, 11, 20, 15, 0, tzinfo=UTC)
 MS = round(AT.timestamp() * 1000)
@@ -117,6 +119,31 @@ def test_a_field_the_server_leaves_out_is_missing_not_wrong() -> None:
     assert row.symbol == ".SPY" and row.delta == 0.5  # type: ignore[union-attr]
     assert math.isnan(row.rho) and row.time is None  # type: ignore[union-attr]
     assert Decoder(EventType.GREEKS, ("delta", "gamma"))([0.5, 0.1]) is None  # no symbol
+
+
+def test_a_summary_carries_its_day() -> None:
+    """The open interest is the figure of a day (SUB-06): the feed's day id is kept as the
+    summary's day, and a summary without one has none."""
+    order = EVENT_FIELDS[EventType.SUMMARY]
+    decoder = Decoder(EventType.SUMMARY, order)
+    day = date(2026, 11, 20)
+    stated = {"eventSymbol": ".SPY", "dayId": day_number(day), "openInterest": 1200}
+    columns = decoder(flat(EventType.SUMMARY, order, stated, {"eventSymbol": ".SPX"}))
+    assert columns is not None
+    with_day, without = EventBatch(1, EventType.SUMMARY, AT, columns).rows()
+    assert isinstance(with_day, Summary) and isinstance(without, Summary)
+    assert day_of(with_day.day) == day and with_day.open_interest == 1200
+    assert math.isnan(without.day) and day_of(without.day) is None
+
+
+@pytest.mark.parametrize("number", [math.nan, math.inf, -1.0, 0.0, 0.5, 1e9])
+def test_a_number_that_is_no_day_gives_no_date(number: float) -> None:
+    assert day_of(number) is None
+
+
+@given(st.dates(min_value=date(1970, 1, 2)))
+def test_a_day_reads_back_from_its_number(day: date) -> None:
+    assert day_of(day_number(day)) == day
 
 
 def test_profile_status_and_candle_marks() -> None:

@@ -231,6 +231,13 @@ class Feed(Protocol):
         batches the queue holds."""
         ...
 
+    async def regranted(self) -> None:
+        """Wait until the demand as it stands has been through a grant: at once when no change
+        of it waits for one, and for the feed's gathering time otherwise. A pair that rests is
+        not waited for. The values of the pairs that the connection still held are served from
+        then on (SUB-04)."""
+        ...
+
     def granted(self) -> Sequence[Sub]:
         """The pairs granted now, to any consumer. A value of a pair that is not among them
         is not live: it was released, or cut by the budget. A released pair that the feed still

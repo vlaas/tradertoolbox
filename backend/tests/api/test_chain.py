@@ -137,11 +137,13 @@ async def test_a_closed_subscription_is_held_by_the_feed(rig: ApiRig) -> None:
     socket = await rig.socket()
     asked = {"underlying": "SPY", "window": [{"expiration": KEY}], "extras": True}
     number = socket.subscribe(chain=asked)
-    await rig.pass_time(5)
+    await rig.pass_time(15)
     window = rig.fake.dxlink.subscriptions()
-    # The underlying; the quote, the summary and the trade of 80 contracts. No Greeks event: the
-    # rows show own values (decision 10). The five strikes of the surface's row are among them.
-    assert len(window) == 2 + 3 * 80 and not any(e == "Greeks" for e, _ in window)
+    # The underlying; the quote and the trade of 80 contracts. No Greeks event: the rows show own
+    # values (decision 10). The five strikes of the surface's row are among them. No summary:
+    # the open interest was collected by a sweep, which is over and left nothing (SUB-06).
+    assert len(window) == 2 + 2 * 80 and not any(e in ("Greeks", "Summary") for e, _ in window)
+    assert rig.backend.interest.status().sweeps == 1
     socket.unsubscribe(number)
     await rig.pass_time(1)
     status = rig.backend.feed.status()
@@ -150,14 +152,18 @@ async def test_a_closed_subscription_is_held_by_the_feed(rig: ApiRig) -> None:
     assert len(window) == status.released.pairs == status.sent <= status.released.bound == 1000
     assert window == rig.fake.dxlink.subscriptions()
     # Opened again within the hold: nothing is asked of the broker for the window, and its quotes
-    # are on the page within a second. They are not in the first message: the window is asked
-    # for when the documents are read, the grant follows 50 ms later, and the snapshot is taken
-    # in between. (With the chain's own grace period they were in it.)
+    # are in the first message, with their values. Until WP-1.5, part 2, they came in the second:
+    # the window is asked for when the documents are read, the grant follows 50 ms later, and the
+    # snapshot was taken in between. It waits for that grant now.
     sent = len(rig.fake.dxlink.received)
     again = socket.subscribe(chain=asked)
     await rig.pass_time(1)
     first = socket.of(again)[0]
     assert first.snapshot and first.chain.head.spot > 0
+    sides = (first.chain.rows.call, first.chain.rows.put)
+    assert sum(1 for side in sides for bid in side.bid if bid > 0) > 30
+    assert sum(1 for side in sides for s in side.source if s == GREEKS_SOURCE_OWN) > 30
+    assert sum(1 for side in sides for n in side.open_interest if n >= 0) == 80  # kept for the day
     page = held(socket, again)
     assert sum(1 for bid, _, _ in page.values() if bid > 0) > 30
     assert sum(1 for _, _, source in page.values() if source == GREEKS_SOURCE_OWN) > 30
@@ -216,14 +222,22 @@ async def test_a_change_moves_what_a_subscription_asks(rig: ApiRig) -> None:
     assert all(math.isnan(page[k][0]) for k in around[8:15])  # their quotes rest for a second
     assert rig.backend.feed.status().resting > 0
 
-    await rig.pass_time(8)
+    # The row of the list that came into view has its own figure a flush after the quotes of its
+    # five strikes, and not with the next turn of the 5 s timer, which is 5 s away here (found
+    # 2026-12-04, WP-1.4D: it showed the broker's figure for up to 6 s; WP-1.5, part 2).
+    await rig.pass_time(3)
+    methods = {e.key: e.expected_move_method for m in socket.of(number) for e in m.chain.expiration}
+    assert methods[other].startswith("straddle")
+
+    await rig.pass_time(5)
     page = held(socket, number)
     assert sum(1 for k in around[8:15] if page[k][0] > 0) >= 6
     assert not any(m.snapshot for m in socket.of(number)[1:])
     status = rig.backend.feed.status()
     chain = next(c for c in status.consumers if c.name == "chain")
-    # The underlying, and the quote, the summary and the trade of the 10 rows now in view.
-    assert chain.wanted == chain.granted == 2 + 6 * 10 and status.resting == 0
+    # The underlying, and the quote and the trade of the 10 rows now in view. The open interest
+    # is no pair of the view (SUB-06).
+    assert chain.wanted == chain.granted == 2 + 4 * 10 and status.resting == 0
     # The row of the list that came into view has its figures from its own five strikes now;
     # the rows that nothing states have the broker's.
     methods = {e.key: e.expected_move_method for m in socket.of(number) for e in m.chain.expiration}

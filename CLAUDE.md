@@ -180,6 +180,12 @@ cd backend && uv run python tools/recording_size.py
 # backend makes a copy a day by itself
 cd backend && uv run python tools/state_backup.py --config ../config/s3t.toml
 
+# live read-only check of when the feed's open interest turns to the new day (SUB-06): a stated
+# check for the owner to allow, one session held until a New York time, the summary of 20 option
+# contracts asked again every 30 minutes; writes to <data_dir>/measurements (git-ignored).
+# --fake --minutes 1 tries it; --summary FILE prints when the day and the open interest changed
+cd backend && uv run python tools/interest_check.py --config ../config/s3t.toml --until "YYYY-MM-DD HH:MM"
+
 # live check of the rate download from FRED: a stated check, 6 keyless requests, no broker
 cd backend && uv run python tools/rates_check.py --config ../config/s3t.toml
 

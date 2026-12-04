@@ -280,6 +280,8 @@ class LocalFeed:
         # the worker
         self._wake = asyncio.Event()
         self._settled = asyncio.Event()
+        self._regranted = asyncio.Event()
+        """Set by a grant that no change of the demand has followed yet."""
         self._task: asyncio.Task[None] | None = None
         self._closed = False
         self._lost = 0
@@ -326,6 +328,10 @@ class LocalFeed:
     async def settled(self) -> None:
         await self._settled.wait()
 
+    async def regranted(self) -> None:
+        while self._dirty:
+            await self._regranted.wait()
+
     def status(self) -> FeedStatus:
         grant = self._grant
         return FeedStatus(
@@ -365,6 +371,7 @@ class LocalFeed:
     def _demand_changed(self) -> None:
         self._dirty = True
         self._settled.clear()
+        self._regranted.clear()
         self._wake.set()
 
     def _forget(self, demand: _Demand) -> None:
@@ -394,6 +401,8 @@ class LocalFeed:
         self._blocked = False
         self._release(before, cuts.values())
         self._replan()
+        if not self._dirty:
+            self._regranted.set()
 
     def _counting(self, demand: _Demand) -> tuple[Sub, ...]:
         """The pairs of a demand that count now: all but the marked ones that still rest. A

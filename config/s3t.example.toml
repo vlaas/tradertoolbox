@@ -216,6 +216,25 @@ state_file = "../data/state.sqlite"
 # Which rows in view ask the broker's Greeks: "failed", a row whose own inversion fails; "rows",
 # every row in view; "none". A ticket's leg asks its own whatever this says.
 # broker_greeks = "failed"
+# How much a page asks beyond the rows it has in view, in views on each side: 1 for a broker with
+# subscriptions to spare, 0 for exactly the rows in view.
+# margin_views = 1.0
+# The broker's last trading instant of an expiration costs one read of one contract a day. It is
+# read for an opened expiration, and for a row of the list in view that expires within this many
+# days.
+# stops_within_days = 7
+
+[interest]
+# Optional. The open interest: collected once a day, by a sweep of an expiration when a view that
+# shows it opens that expiration for the first time that day, and kept for the day.
+# Pairs that a sweep asks at a time, at most.
+# batch = 200
+# A contract that has not answered this many seconds after its batch was sent is let go without a
+# value.
+# wait_s = 5.0
+# A contract that gave no answer is asked again when its expiration is opened this many seconds
+# later, or more.
+# retry_s = 600.0
 
 [ticket]
 # Optional. The tickets.

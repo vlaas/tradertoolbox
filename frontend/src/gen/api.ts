@@ -704,6 +704,7 @@ export interface components {
             data_time: string;
             market: components["schemas"]["MarketStatus"];
             metrics: components["schemas"]["MetricsStatus"];
+            open_interest: components["schemas"]["InterestStatus"];
             pool: components["schemas"]["PoolStatus"];
             process: components["schemas"]["ProcessStatus"];
             rates: components["schemas"]["RatesStatus"];
@@ -720,6 +721,30 @@ export interface components {
             tickets: components["schemas"]["TicketStatus"];
             /** Version */
             version: string;
+        };
+        /**
+         * InterestStatus
+         * @description For the health route.
+         */
+        InterestStatus: {
+            /** Asked */
+            asked: number;
+            /** Contracts */
+            contracts: number;
+            /** Day */
+            day: string | null;
+            /** Expirations */
+            expirations: number;
+            /** Last S */
+            last_s: number | null;
+            /** Sweeping */
+            sweeping: string | null;
+            /** Sweeps */
+            sweeps: number;
+            /** Unanswered */
+            unanswered: number;
+            /** Waiting */
+            waiting: number;
         };
         /**
          * Knot

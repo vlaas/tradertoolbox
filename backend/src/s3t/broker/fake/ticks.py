@@ -340,6 +340,11 @@ class Ticks:
         self._paths: dict[str, _Path] = {}
         self._instruments: dict[str, _Instrument | None] = {}
         self._futures: dict[str, _Instrument] | None = None
+        self.interest_turn: time | None = None
+        """The New York time of a trading day at which the summary of an option turns to that
+        day: its day and its open interest. None: with the opening of the session, as the
+        synthetic market always did. A scenario of a test: when the real feed turns is what the
+        application has to cope with (SUB-06)."""
 
     # ------------------------------------------------------------------ instruments
 
@@ -662,7 +667,7 @@ class Ticks:
                 "vega": round(values["vega"], 6),
             }
         rng = self.market._rng("option", inst.symbol)
-        interest, volume = rng.randint(0, 5000), rng.randint(0, 800)
+        volume = (rng.randint(0, 5000), rng.randint(0, 800))[1]  # the draws as they always were
         day = self._path(self._underlying_of(inst)).position(at).day
         last = max(round(price / tick) * tick, tick)
         if event == "Trade":
@@ -681,6 +686,11 @@ class Ticks:
                 "dayTurnover": round(volume * last * 100, 2),
             }
         if event == "Summary":
+            if self.interest_turn is not None:
+                local = at.astimezone(NY)
+                today = local.date()
+                turned = self.calendar.is_trading_day(today) and local.time() >= self.interest_turn
+                day = today if turned else self.calendar.previous_trading_day(today)
             return {
                 "dayId": _day_id(day),
                 "dayOpenPrice": NAN,
@@ -692,9 +702,14 @@ class Ticks:
                 "prevDayClosePrice": round(last, 4),
                 "prevDayClosePriceType": "REGULAR",
                 "prevDayVolume": volume,
-                "openInterest": interest,
+                "openInterest": self.open_interest(inst.symbol, day),
             }
         return None
+
+    def open_interest(self, symbol: str, day: date) -> int:
+        """The open interest of an option on a trading day: one figure a day, another the
+        next."""
+        return self.market._rng("interest", symbol, day.isoformat()).randint(0, 5000)
 
     # ------------------------------------------------------------------ candles
 

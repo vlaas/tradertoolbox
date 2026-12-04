@@ -912,6 +912,9 @@
           "metrics": {
             "$ref": "#/components/schemas/MetricsStatus"
           },
+          "open_interest": {
+            "$ref": "#/components/schemas/InterestStatus"
+          },
           "pool": {
             "$ref": "#/components/schemas/PoolStatus"
           },
@@ -968,9 +971,86 @@
           "pool",
           "surface",
           "chain",
+          "open_interest",
           "tickets"
         ],
         "title": "Health",
+        "type": "object"
+      },
+      "InterestStatus": {
+        "description": "For the health route.",
+        "properties": {
+          "asked": {
+            "title": "Asked",
+            "type": "integer"
+          },
+          "contracts": {
+            "title": "Contracts",
+            "type": "integer"
+          },
+          "day": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Day"
+          },
+          "expirations": {
+            "title": "Expirations",
+            "type": "integer"
+          },
+          "last_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last S"
+          },
+          "sweeping": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sweeping"
+          },
+          "sweeps": {
+            "title": "Sweeps",
+            "type": "integer"
+          },
+          "unanswered": {
+            "title": "Unanswered",
+            "type": "integer"
+          },
+          "waiting": {
+            "title": "Waiting",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "day",
+          "contracts",
+          "expirations",
+          "sweeping",
+          "waiting",
+          "sweeps",
+          "asked",
+          "unanswered",
+          "last_s"
+        ],
+        "title": "InterestStatus",
         "type": "object"
       },
       "Knot": {

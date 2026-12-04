@@ -212,7 +212,22 @@ const status: MessageInitShape<typeof ServerMessageSchema> = {
         budget: 10000,
         refusedMessages: 2,
         classes: [{ demandClass: DemandClass.VIEWS, wanted: 4, granted: 3, counted: 3 }],
-        released: { pairs: 322, bound: 1000, holdS: 15, takenAgain: 644 },
+        released: {
+          pairs: 322,
+          bound: 1000,
+          holdS: 15,
+          takenAgain: 644,
+          aged: 211,
+          overBound: 12,
+          forBudget: 3,
+          dropped: 40,
+        },
+        resting: 56,
+        restS: 1,
+        consumers: [
+          { name: 'chain', demandClass: DemandClass.VIEWS, wanted: 4, granted: 3, hold: true },
+        ],
+        pages: { open: 2, hidden: 1, ended: 5, hiddenS: 10 },
       },
       broker: {
         state: BrokerPhase.RETRYING,

@@ -72,7 +72,7 @@ async def test_what_it_reports(rig: ApiRig) -> None:
     market = doc["market"]
     assert market["values"]["quote"] == 1 and market["period"] == 0.5 and market["lost"] == 0
     # The stores.
-    assert doc["store"]["version"] == 3 and doc["store"]["size"] > 0
+    assert doc["store"]["version"] == 4 and doc["store"]["size"] > 0
     assert doc["copies"] == {"on": False, "last_at": None, "failures": 0, "last_error": None}
     # The reference data in use (REF-01, REF-04).
     assert doc["calendar"]["source"].startswith("exchange-calendars")

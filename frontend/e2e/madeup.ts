@@ -6,7 +6,7 @@
 // forms, so everything of the page that reads a chain runs as it is:
 //
 // - `GET /api/chain/MADEUP/<key>`: an Arrow stream of the columns of the backend's
-//   `arrow_stream`, with the 33 entries of its metadata.
+//   `arrow_stream`, with the 37 entries of its metadata.
 // - The connection in its JSON form (`?wire=json`): every message goes on to the real backend
 //   but those of a `chain` subscription of `MADEUP`. Such a subscription gets a snapshot with
 //   every expiration, and after a `Change` the rows of its windows, as the backend sends them.
@@ -243,6 +243,7 @@ export function tableBytes(e: MadeUpExpiration): Uint8Array {
     earnings: '',
     earnings_time: '',
     earnings_estimated: '',
+    margin_views: '0.0',
     key: e.key,
     root: e.root,
     date: e.date,
@@ -267,6 +268,9 @@ export function tableBytes(e: MadeUpExpiration): Uint8Array {
     smile_loose: 'false',
     smile_at_limit: 'false',
     smile_note: '',
+    stops_trading_at_us: '',
+    open_interest_day: '',
+    open_interest_sweeping: 'false',
   })
 }
 

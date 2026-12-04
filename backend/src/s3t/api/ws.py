@@ -83,12 +83,13 @@ async def websocket(websocket: WebSocket) -> None:
     connection = Connection(
         carrier,
         CODECS[chosen],
-        make_topics(backend),
+        make_topics(backend, connections.pages),
         number=connections.next_number(),
         data_time=backend.broker.data_time,
         refusal=backend.features.refusal,
         sleep=backend.time.sleep,
         hidden_s=backend.config.server.hidden_s,
+        ended_hidden=connections.count_hidden,
     )
     connections.add(session.id, connection)
     watch = asyncio.create_task(_watch(backend, session.id, connection))

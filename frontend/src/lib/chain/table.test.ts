@@ -1,9 +1,11 @@
 // The Arrow table of an expiration (API-06; carried from WP-1.3R part 2: nothing in the app read
 // it). The bytes here are written by the Arrow library's own writer in the shape of the backend's
-// `arrow_stream`, with a value of its own in every column and every entry. That the app reads the
-// bytes pyarrow writes is seen in the browser suite, on the route itself.
+// `arrow_stream`, with a value of its own in every column and every entry. The bytes that the
+// backend's own builder writes are the fixture `chain_table` of the generator, read at the end
+// (WP-1.5, part 2); the browser suite reads the route itself.
 import { describe, expect, it } from 'vitest'
 import { type Column, ipcStream } from '../../../e2e/arrowstream'
+import fixture from '../../../../proto/fixtures/chain_table.json'
 import { GreeksSource } from '../../gen/s3t/wire/v1/chain_pb'
 import { readColumns } from '../arrow'
 import { rowOf, rowsWithin, SIDE_NUMBERS, tableOf } from './table'
@@ -50,6 +52,7 @@ const META: Record<string, string> = {
   earnings: '2026-12-03',
   earnings_time: 'after_close',
   earnings_estimated: 'true',
+  margin_views: '1.0',
   key: 'SPY:2026-12-18',
   root: 'SPY',
   date: '2026-12-18',
@@ -74,6 +77,9 @@ const META: Record<string, string> = {
   smile_loose: 'true',
   smile_at_limit: 'false',
   smile_note: 'a note of the smile',
+  stops_trading_at_us: '1797627600000000.0',
+  open_interest_day: '2026-11-20',
+  open_interest_sweeping: 'true',
 }
 
 function table(meta: Record<string, string> = META, cols = columns()) {
@@ -116,6 +122,7 @@ describe('the Arrow table of an expiration', () => {
       earnings: '2026-12-03',
       earningsTime: 'after_close',
       earningsEstimated: true,
+      marginViews: 1,
     })
     expect(expiration).toMatchObject({
       index: 0,
@@ -143,6 +150,9 @@ describe('the Arrow table of an expiration', () => {
       smileLoose: true,
       smileAtLimit: false,
       smileNote: 'a note of the smile',
+      stopsTradingAtUs: 1797627600000000,
+      openInterestDay: '2026-11-20',
+      openInterestSweeping: true,
     })
   })
 
@@ -159,7 +169,11 @@ describe('the Arrow table of an expiration', () => {
       smile_rmse: '',
       ex_dividend: '',
       ex_dividend_projected: '',
+      stops_trading_at_us: '',
+      open_interest_day: '',
     })
+    expect(expiration.stopsTradingAtUs).toBeUndefined()
+    expect(expiration.openInterestDay).toBe('')
     expect(head.spot).toBeUndefined()
     expect(head.earningsEstimated).toBeUndefined()
     expect(expiration.settlesAtUs).toBeUndefined()
@@ -213,5 +227,48 @@ describe('the Arrow table of an expiration', () => {
     expect(rowsWithin(strike, 0, 1000)).toEqual([0, 5])
     expect(rowsWithin(strike, 605, 605)).toEqual([4, 5])
     expect(rowsWithin(strike, 700, 800)).toEqual([5, 5])
+  })
+})
+
+describe("the table that the backend's builder wrote", () => {
+  const bytes = Uint8Array.from(fixture.binary_hex.match(/../g) ?? [], (b) =>
+    Number.parseInt(b, 16),
+  )
+  const columns = readColumns(bytes.buffer)
+
+  it('has every column the backend says, with its values', () => {
+    expect([...columns.names].sort()).toEqual(Object.keys(fixture.columns).sort())
+    for (const [name, column] of Object.entries(fixture.columns)) {
+      const stated = column.values as (number | string | boolean | null)[]
+      if (column.type === 'float64') {
+        const read = [...columns.numbers(name)].map((x) => (Number.isNaN(x) ? null : x))
+        expect([name, read]).toEqual([name, stated])
+      } else if (column.type === 'string') {
+        expect([name, columns.texts(name)]).toEqual([name, stated])
+      } else {
+        expect([name, [...columns.flags(name)].map(Boolean)]).toEqual([name, stated])
+      }
+    }
+  })
+
+  it('has every entry of the metadata, and the app reads the table', () => {
+    expect(Object.fromEntries(columns.metadata)).toEqual(fixture.metadata)
+    const { head, expiration, rows } = tableOf(columns)
+    expect(head.marginViews).toBe(1)
+    expect(expiration.stopsTradingAtUs).toBe(Number(fixture.metadata.stops_trading_at_us))
+    expect([expiration.openInterestDay, expiration.openInterestSweeping]).toEqual([
+      '2026-11-20',
+      true,
+    ])
+    // A side that is not listed, a quote that is stale, and each source.
+    expect(rows.put.symbol[0]).toBe('')
+    expect([...rows.call.stale]).toEqual([0, 1, 0])
+    expect([...rows.call.source]).toEqual([
+      GreeksSource.OWN,
+      GreeksSource.BROKER,
+      GreeksSource.NONE,
+    ])
+    expect(rows.call.bid[2]).toBeNaN()
+    expect(rows.call.openInterest[0]).toBe(5100)
   })
 })

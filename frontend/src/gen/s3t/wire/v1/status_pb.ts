@@ -15,7 +15,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file s3t/wire/v1/status.proto.
  */
 export const file_s3t_wire_v1_status: GenFile = /*@__PURE__*/
-  fileDesc("ChhzM3Qvd2lyZS92MS9zdGF0dXMucHJvdG8SC3MzdC53aXJlLnYxIo8CCgZTdGF0dXMSIwoGc291cmNlGAEgASgLMhMuczN0LndpcmUudjEuU291cmNlEhQKDGRhdGFfdGltZV91cxgCIAEoARIPCgdhY2NvdW50GAMgASgJEigKBnN0cmVhbRgEIAEoCzIYLnMzdC53aXJlLnYxLlN0cmVhbVN0YXRlEjEKDXN1YnNjcmlwdGlvbnMYBSABKAsyGi5zM3Qud2lyZS52MS5TdWJzY3JpcHRpb25zEhoKDWxpdmVfc2luY2VfdXMYByABKAFIAIgBARIoCgZicm9rZXIYCCABKAsyGC5zM3Qud2lyZS52MS5Ccm9rZXJTdGF0ZUIQCg5fbGl2ZV9zaW5jZV91c0oECAYQByJSCgZTb3VyY2USJQoEa2luZBgBIAEoDjIXLnMzdC53aXJlLnYxLlNvdXJjZUtpbmQSDAoEbWFyaxgCIAEoCRITCgtyZWNvcmRlZF9vbhgDIAEoCSKLAwoLU3RyZWFtU3RhdGUSJwoFcGhhc2UYASABKA4yGC5zM3Qud2lyZS52MS5TdHJlYW1QaGFzZRIVCghzaW5jZV91cxgCIAEoAUgAiAEBEg4KBnJlYXNvbhgDIAEoCRIcCg9jb25uZWN0ZWRfYXRfdXMYBCABKAFIAYgBARIcCg9sYXN0X2RhdGFfYXRfdXMYBSABKAFIAogBARISCgpyZWNvbm5lY3RzGAYgASgNEg4KBnN0YWxscxgHIAEoDRIVCg1yZXN1YnNjcmliaW5nGAggASgIEiIKCGxhc3RfZ2FwGAkgASgLMhAuczN0LndpcmUudjEuR2FwEh8KEmFnZ3JlZ2F0aW9uX3BlcmlvZBgKIAEoAUgDiAEBEg8KB3N0YWxsZWQYCyABKAgSEwoLbG9vcF9lcnJvcnMYDCABKA1CCwoJX3NpbmNlX3VzQhIKEF9jb25uZWN0ZWRfYXRfdXNCEgoQX2xhc3RfZGF0YV9hdF91c0IVChNfYWdncmVnYXRpb25fcGVyaW9kIjkKA0dhcBIQCghzaW5jZV91cxgBIAEoARIQCgh1bnRpbF91cxgCIAEoARIOCgZyZWFzb24YAyABKAkibAoIQ2xhc3NVc2USLgoMZGVtYW5kX2NsYXNzGAEgASgOMhguczN0LndpcmUudjEuRGVtYW5kQ2xhc3MSDgoGd2FudGVkGAIgASgNEg8KB2dyYW50ZWQYAyABKA0SDwoHY291bnRlZBgEIAEoDSJNCghSZWxlYXNlZBINCgVwYWlycxgBIAEoDRINCgVib3VuZBgCIAEoDRIOCgZob2xkX3MYAyABKAESEwoLdGFrZW5fYWdhaW4YBCABKA0iuQIKDVN1YnNjcmlwdGlvbnMSDwoHZ3JhbnRlZBgBIAEoDRIOCgZidWRnZXQYAiABKA0SDwoHY2FuZGxlcxgDIAEoDRIVCg1jYW5kbGVfYnVkZ2V0GAQgASgNEgwKBHNlbnQYBSABKA0SDwoHcGVuZGluZxgGIAEoDRIbChNjaGFuZ2VzX2xhc3RfbWludXRlGAcgASgNEhUKDWNoYW5nZV9idWRnZXQYCCABKA0SEwoLcmF0ZV9lcnJvcnMYCSABKA0SDAoEbG9zdBgKIAEoDRImCgdjbGFzc2VzGAsgAygLMhUuczN0LndpcmUudjEuQ2xhc3NVc2USGAoQcmVmdXNlZF9tZXNzYWdlcxgMIAEoDRInCghyZWxlYXNlZBgNIAEoCzIVLnMzdC53aXJlLnYxLlJlbGVhc2VkIkgKDEJyb2tlckRldGFpbBIMCgRuYW1lGAEgASgJEgwKBHRleHQYAiABKAkSEgoFYXRfdXMYAyABKAFIAIgBAUIICgZfYXRfdXMizAIKC0Jyb2tlclN0YXRlEicKBXN0YXRlGAEgASgOMhguczN0LndpcmUudjEuQnJva2VyUGhhc2USFQoIc2luY2VfdXMYAiABKAFIAIgBARISCgpsYXN0X2Vycm9yGAMgASgJEh0KEGxhc3RfZXJyb3JfYXRfdXMYBCABKAFIAYgBARIMCgRyYXRlGAUgASgBEg0KBWJ1cnN0GAYgASgNEhwKFHJlcXVlc3RzX2xhc3RfbWludXRlGAcgASgNEhoKDWhlbGRfdW50aWxfdXMYCCABKAFIAogBARIUCgxyYXRlX2xpbWl0ZWQYCSABKA0SKQoGZGV0YWlsGAogAygLMhkuczN0LndpcmUudjEuQnJva2VyRGV0YWlsQgsKCV9zaW5jZV91c0ITChFfbGFzdF9lcnJvcl9hdF91c0IQCg5faGVsZF91bnRpbF91cyptCgpTb3VyY2VLaW5kEhsKF1NPVVJDRV9LSU5EX1VOU1BFQ0lGSUVEEAASFAoQU09VUkNFX0tJTkRfTElWRRABEhQKEFNPVVJDRV9LSU5EX0ZBS0UQAhIWChJTT1VSQ0VfS0lORF9SRVBMQVkQAyrNAQoLU3RyZWFtUGhhc2USHAoYU1RSRUFNX1BIQVNFX1VOU1BFQ0lGSUVEEAASFQoRU1RSRUFNX1BIQVNFX0lETEUQARIbChdTVFJFQU1fUEhBU0VfQ09OTkVDVElORxACEhoKFlNUUkVBTV9QSEFTRV9DT05ORUNURUQQAxIYChRTVFJFQU1fUEhBU0VfU1RBTExFRBAEEh0KGVNUUkVBTV9QSEFTRV9ESVNDT05ORUNURUQQBRIXChNTVFJFQU1fUEhBU0VfQ0xPU0VEEAYqlwEKC0RlbWFuZENsYXNzEhwKGERFTUFORF9DTEFTU19VTlNQRUNJRklFRBAAEhkKFURFTUFORF9DTEFTU19SRUNPUkRFUhABEhoKFkRFTUFORF9DTEFTU19QT1NJVElPTlMQAhIWChJERU1BTkRfQ0xBU1NfVklFV1MQAxIbChdERU1BTkRfQ0xBU1NfQkFDS0dST1VORBAEKngKC0Jyb2tlclBoYXNlEhwKGEJST0tFUl9QSEFTRV9VTlNQRUNJRklFRBAAEhYKEkJST0tFUl9QSEFTRV9SRUFEWRABEhkKFUJST0tFUl9QSEFTRV9SRVRSWUlORxACEhgKFEJST0tFUl9QSEFTRV9SRUZVU0VEEANiBnByb3RvMw");
+  fileDesc("ChhzM3Qvd2lyZS92MS9zdGF0dXMucHJvdG8SC3MzdC53aXJlLnYxIo8CCgZTdGF0dXMSIwoGc291cmNlGAEgASgLMhMuczN0LndpcmUudjEuU291cmNlEhQKDGRhdGFfdGltZV91cxgCIAEoARIPCgdhY2NvdW50GAMgASgJEigKBnN0cmVhbRgEIAEoCzIYLnMzdC53aXJlLnYxLlN0cmVhbVN0YXRlEjEKDXN1YnNjcmlwdGlvbnMYBSABKAsyGi5zM3Qud2lyZS52MS5TdWJzY3JpcHRpb25zEhoKDWxpdmVfc2luY2VfdXMYByABKAFIAIgBARIoCgZicm9rZXIYCCABKAsyGC5zM3Qud2lyZS52MS5Ccm9rZXJTdGF0ZUIQCg5fbGl2ZV9zaW5jZV91c0oECAYQByJSCgZTb3VyY2USJQoEa2luZBgBIAEoDjIXLnMzdC53aXJlLnYxLlNvdXJjZUtpbmQSDAoEbWFyaxgCIAEoCRITCgtyZWNvcmRlZF9vbhgDIAEoCSKLAwoLU3RyZWFtU3RhdGUSJwoFcGhhc2UYASABKA4yGC5zM3Qud2lyZS52MS5TdHJlYW1QaGFzZRIVCghzaW5jZV91cxgCIAEoAUgAiAEBEg4KBnJlYXNvbhgDIAEoCRIcCg9jb25uZWN0ZWRfYXRfdXMYBCABKAFIAYgBARIcCg9sYXN0X2RhdGFfYXRfdXMYBSABKAFIAogBARISCgpyZWNvbm5lY3RzGAYgASgNEg4KBnN0YWxscxgHIAEoDRIVCg1yZXN1YnNjcmliaW5nGAggASgIEiIKCGxhc3RfZ2FwGAkgASgLMhAuczN0LndpcmUudjEuR2FwEh8KEmFnZ3JlZ2F0aW9uX3BlcmlvZBgKIAEoAUgDiAEBEg8KB3N0YWxsZWQYCyABKAgSEwoLbG9vcF9lcnJvcnMYDCABKA1CCwoJX3NpbmNlX3VzQhIKEF9jb25uZWN0ZWRfYXRfdXNCEgoQX2xhc3RfZGF0YV9hdF91c0IVChNfYWdncmVnYXRpb25fcGVyaW9kIjkKA0dhcBIQCghzaW5jZV91cxgBIAEoARIQCgh1bnRpbF91cxgCIAEoARIOCgZyZWFzb24YAyABKAkibAoIQ2xhc3NVc2USLgoMZGVtYW5kX2NsYXNzGAEgASgOMhguczN0LndpcmUudjEuRGVtYW5kQ2xhc3MSDgoGd2FudGVkGAIgASgNEg8KB2dyYW50ZWQYAyABKA0SDwoHY291bnRlZBgEIAEoDSKUAQoIUmVsZWFzZWQSDQoFcGFpcnMYASABKA0SDQoFYm91bmQYAiABKA0SDgoGaG9sZF9zGAMgASgBEhMKC3Rha2VuX2FnYWluGAQgASgNEgwKBGFnZWQYBSABKA0SEgoKb3Zlcl9ib3VuZBgGIAEoDRISCgpmb3JfYnVkZ2V0GAcgASgNEg8KB2Ryb3BwZWQYCCABKA0iegoLQ29uc3VtZXJVc2USDAoEbmFtZRgBIAEoCRIuCgxkZW1hbmRfY2xhc3MYAiABKA4yGC5zM3Qud2lyZS52MS5EZW1hbmRDbGFzcxIOCgZ3YW50ZWQYAyABKA0SDwoHZ3JhbnRlZBgEIAEoDRIMCgRob2xkGAUgASgIIkYKBVBhZ2VzEgwKBG9wZW4YASABKA0SDgoGaGlkZGVuGAIgASgNEg0KBWVuZGVkGAMgASgNEhAKCGhpZGRlbl9zGAQgASgBIqoDCg1TdWJzY3JpcHRpb25zEg8KB2dyYW50ZWQYASABKA0SDgoGYnVkZ2V0GAIgASgNEg8KB2NhbmRsZXMYAyABKA0SFQoNY2FuZGxlX2J1ZGdldBgEIAEoDRIMCgRzZW50GAUgASgNEg8KB3BlbmRpbmcYBiABKA0SGwoTY2hhbmdlc19sYXN0X21pbnV0ZRgHIAEoDRIVCg1jaGFuZ2VfYnVkZ2V0GAggASgNEhMKC3JhdGVfZXJyb3JzGAkgASgNEgwKBGxvc3QYCiABKA0SJgoHY2xhc3NlcxgLIAMoCzIVLnMzdC53aXJlLnYxLkNsYXNzVXNlEhgKEHJlZnVzZWRfbWVzc2FnZXMYDCABKA0SJwoIcmVsZWFzZWQYDSABKAsyFS5zM3Qud2lyZS52MS5SZWxlYXNlZBIPCgdyZXN0aW5nGA4gASgNEg4KBnJlc3RfcxgPIAEoARIrCgljb25zdW1lcnMYECADKAsyGC5zM3Qud2lyZS52MS5Db25zdW1lclVzZRIhCgVwYWdlcxgRIAEoCzISLnMzdC53aXJlLnYxLlBhZ2VzIkgKDEJyb2tlckRldGFpbBIMCgRuYW1lGAEgASgJEgwKBHRleHQYAiABKAkSEgoFYXRfdXMYAyABKAFIAIgBAUIICgZfYXRfdXMizAIKC0Jyb2tlclN0YXRlEicKBXN0YXRlGAEgASgOMhguczN0LndpcmUudjEuQnJva2VyUGhhc2USFQoIc2luY2VfdXMYAiABKAFIAIgBARISCgpsYXN0X2Vycm9yGAMgASgJEh0KEGxhc3RfZXJyb3JfYXRfdXMYBCABKAFIAYgBARIMCgRyYXRlGAUgASgBEg0KBWJ1cnN0GAYgASgNEhwKFHJlcXVlc3RzX2xhc3RfbWludXRlGAcgASgNEhoKDWhlbGRfdW50aWxfdXMYCCABKAFIAogBARIUCgxyYXRlX2xpbWl0ZWQYCSABKA0SKQoGZGV0YWlsGAogAygLMhkuczN0LndpcmUudjEuQnJva2VyRGV0YWlsQgsKCV9zaW5jZV91c0ITChFfbGFzdF9lcnJvcl9hdF91c0IQCg5faGVsZF91bnRpbF91cyptCgpTb3VyY2VLaW5kEhsKF1NPVVJDRV9LSU5EX1VOU1BFQ0lGSUVEEAASFAoQU09VUkNFX0tJTkRfTElWRRABEhQKEFNPVVJDRV9LSU5EX0ZBS0UQAhIWChJTT1VSQ0VfS0lORF9SRVBMQVkQAyrNAQoLU3RyZWFtUGhhc2USHAoYU1RSRUFNX1BIQVNFX1VOU1BFQ0lGSUVEEAASFQoRU1RSRUFNX1BIQVNFX0lETEUQARIbChdTVFJFQU1fUEhBU0VfQ09OTkVDVElORxACEhoKFlNUUkVBTV9QSEFTRV9DT05ORUNURUQQAxIYChRTVFJFQU1fUEhBU0VfU1RBTExFRBAEEh0KGVNUUkVBTV9QSEFTRV9ESVNDT05ORUNURUQQBRIXChNTVFJFQU1fUEhBU0VfQ0xPU0VEEAYqlwEKC0RlbWFuZENsYXNzEhwKGERFTUFORF9DTEFTU19VTlNQRUNJRklFRBAAEhkKFURFTUFORF9DTEFTU19SRUNPUkRFUhABEhoKFkRFTUFORF9DTEFTU19QT1NJVElPTlMQAhIWChJERU1BTkRfQ0xBU1NfVklFV1MQAxIbChdERU1BTkRfQ0xBU1NfQkFDS0dST1VORBAEKngKC0Jyb2tlclBoYXNlEhwKGEJST0tFUl9QSEFTRV9VTlNQRUNJRklFRBAAEhYKEkJST0tFUl9QSEFTRV9SRUFEWRABEhkKFUJST0tFUl9QSEFTRV9SRVRSWUlORxACEhgKFEJST0tFUl9QSEFTRV9SRUZVU0VEEANiBnByb3RvMw");
 
 /**
  * @generated from message s3t.wire.v1.Status
@@ -285,6 +285,35 @@ export type Released = Message<"s3t.wire.v1.Released"> & {
    * @generated from field: uint32 taken_again = 4;
    */
   takenAgain: number;
+
+  /**
+   * Why the others went, since the start (2026-12-04, WP-1.5: what judging the hold and the bound
+   * needs). Older than the hold: against `taken_again` it says whether the hold is long enough.
+   *
+   * @generated from field: uint32 aged = 5;
+   */
+  aged: number;
+
+  /**
+   * Over the bound: not zero means that the bound was reached.
+   *
+   * @generated from field: uint32 over_bound = 6;
+   */
+  overBound: number;
+
+  /**
+   * The grant needed their room.
+   *
+   * @generated from field: uint32 for_budget = 7;
+   */
+  forBudget: number;
+
+  /**
+   * A lost session took them, or they were not held for certain any more.
+   *
+   * @generated from field: uint32 dropped = 8;
+   */
+  dropped: number;
 };
 
 /**
@@ -293,6 +322,87 @@ export type Released = Message<"s3t.wire.v1.Released"> & {
  */
 export const ReleasedSchema: GenMessage<Released> = /*@__PURE__*/
   messageDesc(file_s3t_wire_v1_status, 5);
+
+/**
+ * What one consumer of the feed asks and gets. In the order of their registration, which is the
+ * order inside a class.
+ *
+ * @generated from message s3t.wire.v1.ConsumerUse
+ */
+export type ConsumerUse = Message<"s3t.wire.v1.ConsumerUse"> & {
+  /**
+   * @generated from field: string name = 1;
+   */
+  name: string;
+
+  /**
+   * @generated from field: s3t.wire.v1.DemandClass demand_class = 2;
+   */
+  demandClass: DemandClass;
+
+  /**
+   * @generated from field: uint32 wanted = 3;
+   */
+  wanted: number;
+
+  /**
+   * @generated from field: uint32 granted = 4;
+   */
+  granted: number;
+
+  /**
+   * Its pairs are held when it lets them go.
+   *
+   * @generated from field: bool hold = 5;
+   */
+  hold: boolean;
+};
+
+/**
+ * Describes the message s3t.wire.v1.ConsumerUse.
+ * Use `create(ConsumerUseSchema)` to create a new message.
+ */
+export const ConsumerUseSchema: GenMessage<ConsumerUse> = /*@__PURE__*/
+  messageDesc(file_s3t_wire_v1_status, 6);
+
+/**
+ * The pages that are connected (decision 7 of 2026-12-02): a page that is hidden for `hidden_s`
+ * gives up what it shows.
+ *
+ * @generated from message s3t.wire.v1.Pages
+ */
+export type Pages = Message<"s3t.wire.v1.Pages"> & {
+  /**
+   * @generated from field: uint32 open = 1;
+   */
+  open: number;
+
+  /**
+   * Of them, hidden for their time now: what they show has ended.
+   *
+   * @generated from field: uint32 hidden = 2;
+   */
+  hidden: number;
+
+  /**
+   * Subscriptions ended because their page was hidden, since the start.
+   *
+   * @generated from field: uint32 ended = 3;
+   */
+  ended: number;
+
+  /**
+   * @generated from field: double hidden_s = 4;
+   */
+  hiddenS: number;
+};
+
+/**
+ * Describes the message s3t.wire.v1.Pages.
+ * Use `create(PagesSchema)` to create a new message.
+ */
+export const PagesSchema: GenMessage<Pages> = /*@__PURE__*/
+  messageDesc(file_s3t_wire_v1_status, 7);
 
 /**
  * @generated from message s3t.wire.v1.Subscriptions
@@ -371,6 +481,29 @@ export type Subscriptions = Message<"s3t.wire.v1.Subscriptions"> & {
    * @generated from field: s3t.wire.v1.Released released = 13;
    */
   released?: Released | undefined;
+
+  /**
+   * Pairs that are asked for and do not count yet: they follow a control that moves and have
+   * not stood for `rest_s` seconds (SUB-05).
+   *
+   * @generated from field: uint32 resting = 14;
+   */
+  resting: number;
+
+  /**
+   * @generated from field: double rest_s = 15;
+   */
+  restS: number;
+
+  /**
+   * @generated from field: repeated s3t.wire.v1.ConsumerUse consumers = 16;
+   */
+  consumers: ConsumerUse[];
+
+  /**
+   * @generated from field: s3t.wire.v1.Pages pages = 17;
+   */
+  pages?: Pages | undefined;
 };
 
 /**
@@ -378,7 +511,7 @@ export type Subscriptions = Message<"s3t.wire.v1.Subscriptions"> & {
  * Use `create(SubscriptionsSchema)` to create a new message.
  */
 export const SubscriptionsSchema: GenMessage<Subscriptions> = /*@__PURE__*/
-  messageDesc(file_s3t_wire_v1_status, 6);
+  messageDesc(file_s3t_wire_v1_status, 8);
 
 /**
  * One fact of the broker's own, for people. The app shows the name and the text as they are and
@@ -408,7 +541,7 @@ export type BrokerDetail = Message<"s3t.wire.v1.BrokerDetail"> & {
  * Use `create(BrokerDetailSchema)` to create a new message.
  */
 export const BrokerDetailSchema: GenMessage<BrokerDetail> = /*@__PURE__*/
-  messageDesc(file_s3t_wire_v1_status, 7);
+  messageDesc(file_s3t_wire_v1_status, 9);
 
 /**
  * @generated from message s3t.wire.v1.BrokerState
@@ -483,7 +616,7 @@ export type BrokerState = Message<"s3t.wire.v1.BrokerState"> & {
  * Use `create(BrokerStateSchema)` to create a new message.
  */
 export const BrokerStateSchema: GenMessage<BrokerState> = /*@__PURE__*/
-  messageDesc(file_s3t_wire_v1_status, 8);
+  messageDesc(file_s3t_wire_v1_status, 10);
 
 /**
  * @generated from enum s3t.wire.v1.SourceKind

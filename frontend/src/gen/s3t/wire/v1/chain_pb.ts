@@ -25,7 +25,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file s3t/wire/v1/chain.proto.
  */
 export const file_s3t_wire_v1_chain: GenFile = /*@__PURE__*/
-  fileDesc("ChdzM3Qvd2lyZS92MS9jaGFpbi5wcm90bxILczN0LndpcmUudjEi7AEKCUNoYWluSGVhZBISCgp1bmRlcmx5aW5nGAEgASgJEgwKBGtpbmQYAiABKAkSEQoEc3BvdBgDIAEoAUgAiAEBEhMKC3Nwb3Rfc291cmNlGAQgASgJEhQKDGRhdGFfdGltZV91cxgFIAEoARIVCg1zdGFsZV9hZnRlcl9zGAYgASgBEhAKCGVhcm5pbmdzGAcgASgJEhUKDWVhcm5pbmdzX3RpbWUYCCABKAkSHwoSZWFybmluZ3NfZXN0aW1hdGVkGAkgASgISAGIAQFCBwoFX3Nwb3RCFQoTX2Vhcm5pbmdzX2VzdGltYXRlZCL1BAoPQ2hhaW5FeHBpcmF0aW9uEg0KBWluZGV4GAEgASgNEgsKA2tleRgCIAEoCRIMCgRyb290GAMgASgJEgwKBGRhdGUYBCABKAkSEgoKc2V0dGxlbWVudBgFIAEoCRIaCg1zZXR0bGVzX2F0X3VzGAYgASgBSACIAQESDAoEa2luZBgHIAEoCRISCgptdWx0aXBsaWVyGAggASgBEhAKCHN0YW5kYXJkGAkgASgIEg8KB3N0cmlrZXMYCiABKA0SFAoHZm9yd2FyZBgLIAEoAUgBiAEBEhYKDmZvcndhcmRfc291cmNlGAwgASgJEhMKBmF0bV9pdhgNIAEoAUgCiAEBEhoKDWV4cGVjdGVkX21vdmUYDiABKAFIA4gBARIcChRleHBlY3RlZF9tb3ZlX21ldGhvZBgPIAEoCRIWCglicm9rZXJfaXYYECABKAFIBIgBARITCgtleF9kaXZpZGVuZBgRIAMoCRIdChVleF9kaXZpZGVuZF9wcm9qZWN0ZWQYEiADKAgSFwoPZWFybmluZ3NfYmVmb3JlGBMgASgIEgwKBG5vdGUYFCABKAkSEwoLc21pbGVfbW9kZWwYFSABKAkSFwoKc21pbGVfcm1zZRgWIAEoAUgFiAEBEhMKC3NtaWxlX2xvb3NlGBcgASgIEhYKDnNtaWxlX2F0X2xpbWl0GBggASgIEhIKCnNtaWxlX25vdGUYGSABKAlCEAoOX3NldHRsZXNfYXRfdXNCCgoIX2ZvcndhcmRCCQoHX2F0bV9pdkIQCg5fZXhwZWN0ZWRfbW92ZUIMCgpfYnJva2VyX2l2Qg0KC19zbWlsZV9ybXNlIoYBCglDaGFpblJvd3MSEgoKZXhwaXJhdGlvbhgBIAMoDRIOCgZzdHJpa2UYAiADKAESCgoCaXYYAyADKAESJAoEY2FsbBgEIAEoCzIWLnMzdC53aXJlLnYxLkNoYWluU2lkZRIjCgNwdXQYBSABKAsyFi5zM3Qud2lyZS52MS5DaGFpblNpZGUikwIKCUNoYWluU2lkZRIOCgZzeW1ib2wYASADKAkSCwoDYmlkGAIgAygBEgsKA2FzaxgDIAMoARIQCghiaWRfc2l6ZRgEIAMoARIQCghhc2tfc2l6ZRgFIAMoARIQCghxdW90ZV91cxgGIAMoARINCgVzdGFsZRgHIAMoCBIKCgJpdhgIIAMoARINCgVkZWx0YRgJIAMoARINCgVnYW1tYRgKIAMoARINCgV0aGV0YRgLIAMoARIMCgR2ZWdhGAwgAygBEikKBnNvdXJjZRgNIAMoDjIZLnMzdC53aXJlLnYxLkdyZWVrc1NvdXJjZRIOCgZ2b2x1bWUYDiADKAESFQoNb3Blbl9pbnRlcmVzdBgPIAMoASqRAQoMR3JlZWtzU291cmNlEh0KGUdSRUVLU19TT1VSQ0VfVU5TUEVDSUZJRUQQABIVChFHUkVFS1NfU09VUkNFX09XThABEhgKFEdSRUVLU19TT1VSQ0VfQlJPS0VSEAISFgoSR1JFRUtTX1NPVVJDRV9OT05FEAMSGQoVR1JFRUtTX1NPVVJDRV9TVVJGQUNFEARiBnByb3RvMw");
+  fileDesc("ChdzM3Qvd2lyZS92MS9jaGFpbi5wcm90bxILczN0LndpcmUudjEiggIKCUNoYWluSGVhZBISCgp1bmRlcmx5aW5nGAEgASgJEgwKBGtpbmQYAiABKAkSEQoEc3BvdBgDIAEoAUgAiAEBEhMKC3Nwb3Rfc291cmNlGAQgASgJEhQKDGRhdGFfdGltZV91cxgFIAEoARIVCg1zdGFsZV9hZnRlcl9zGAYgASgBEhAKCGVhcm5pbmdzGAcgASgJEhUKDWVhcm5pbmdzX3RpbWUYCCABKAkSHwoSZWFybmluZ3NfZXN0aW1hdGVkGAkgASgISAGIAQESFAoMbWFyZ2luX3ZpZXdzGAogASgBQgcKBV9zcG90QhUKE19lYXJuaW5nc19lc3RpbWF0ZWQi6gUKD0NoYWluRXhwaXJhdGlvbhINCgVpbmRleBgBIAEoDRILCgNrZXkYAiABKAkSDAoEcm9vdBgDIAEoCRIMCgRkYXRlGAQgASgJEhIKCnNldHRsZW1lbnQYBSABKAkSGgoNc2V0dGxlc19hdF91cxgGIAEoAUgAiAEBEgwKBGtpbmQYByABKAkSEgoKbXVsdGlwbGllchgIIAEoARIQCghzdGFuZGFyZBgJIAEoCBIPCgdzdHJpa2VzGAogASgNEhQKB2ZvcndhcmQYCyABKAFIAYgBARIWCg5mb3J3YXJkX3NvdXJjZRgMIAEoCRITCgZhdG1faXYYDSABKAFIAogBARIaCg1leHBlY3RlZF9tb3ZlGA4gASgBSAOIAQESHAoUZXhwZWN0ZWRfbW92ZV9tZXRob2QYDyABKAkSFgoJYnJva2VyX2l2GBAgASgBSASIAQESEwoLZXhfZGl2aWRlbmQYESADKAkSHQoVZXhfZGl2aWRlbmRfcHJvamVjdGVkGBIgAygIEhcKD2Vhcm5pbmdzX2JlZm9yZRgTIAEoCBIMCgRub3RlGBQgASgJEhMKC3NtaWxlX21vZGVsGBUgASgJEhcKCnNtaWxlX3Jtc2UYFiABKAFIBYgBARITCgtzbWlsZV9sb29zZRgXIAEoCBIWCg5zbWlsZV9hdF9saW1pdBgYIAEoCBISCgpzbWlsZV9ub3RlGBkgASgJEiAKE3N0b3BzX3RyYWRpbmdfYXRfdXMYGiABKAFIBogBARIZChFvcGVuX2ludGVyZXN0X2RheRgbIAEoCRIeChZvcGVuX2ludGVyZXN0X3N3ZWVwaW5nGBwgASgIQhAKDl9zZXR0bGVzX2F0X3VzQgoKCF9mb3J3YXJkQgkKB19hdG1faXZCEAoOX2V4cGVjdGVkX21vdmVCDAoKX2Jyb2tlcl9pdkINCgtfc21pbGVfcm1zZUIWChRfc3RvcHNfdHJhZGluZ19hdF91cyKGAQoJQ2hhaW5Sb3dzEhIKCmV4cGlyYXRpb24YASADKA0SDgoGc3RyaWtlGAIgAygBEgoKAml2GAMgAygBEiQKBGNhbGwYBCABKAsyFi5zM3Qud2lyZS52MS5DaGFpblNpZGUSIwoDcHV0GAUgASgLMhYuczN0LndpcmUudjEuQ2hhaW5TaWRlIpMCCglDaGFpblNpZGUSDgoGc3ltYm9sGAEgAygJEgsKA2JpZBgCIAMoARILCgNhc2sYAyADKAESEAoIYmlkX3NpemUYBCADKAESEAoIYXNrX3NpemUYBSADKAESEAoIcXVvdGVfdXMYBiADKAESDQoFc3RhbGUYByADKAgSCgoCaXYYCCADKAESDQoFZGVsdGEYCSADKAESDQoFZ2FtbWEYCiADKAESDQoFdGhldGEYCyADKAESDAoEdmVnYRgMIAMoARIpCgZzb3VyY2UYDSADKA4yGS5zM3Qud2lyZS52MS5HcmVla3NTb3VyY2USDgoGdm9sdW1lGA4gAygBEhUKDW9wZW5faW50ZXJlc3QYDyADKAEqkQEKDEdyZWVrc1NvdXJjZRIdChlHUkVFS1NfU09VUkNFX1VOU1BFQ0lGSUVEEAASFQoRR1JFRUtTX1NPVVJDRV9PV04QARIYChRHUkVFS1NfU09VUkNFX0JST0tFUhACEhYKEkdSRUVLU19TT1VSQ0VfTk9ORRADEhkKFUdSRUVLU19TT1VSQ0VfU1VSRkFDRRAEYgZwcm90bzM");
 
 /**
  * @generated from message s3t.wire.v1.ChainHead
@@ -88,6 +88,14 @@ export type ChainHead = Message<"s3t.wire.v1.ChainHead"> & {
    * @generated from field: optional bool earnings_estimated = 9;
    */
   earningsEstimated?: boolean | undefined;
+
+  /**
+   * How much the page asks beyond the rows it has in view, in views on each side: a setting of
+   * the backend, which knows what its broker allows. 0: exactly the rows in view.
+   *
+   * @generated from field: double margin_views = 10;
+   */
+  marginViews: number;
 };
 
 /**
@@ -263,6 +271,30 @@ export type ChainExpiration = Message<"s3t.wire.v1.ChainExpiration"> & {
    * @generated from field: string smile_note = 25;
    */
   smileNote: string;
+
+  /**
+   * The instant at which its contracts stop trading, as the broker states it. Unset while it
+   * was not read (one contract of an expiration is read for it, for an expiration with a window
+   * and for a near one in view) and where the broker states none.
+   *
+   * @generated from field: optional double stops_trading_at_us = 26;
+   */
+  stopsTradingAtUs?: number | undefined;
+
+  /**
+   * The day that the open interest of its rows is of, a date: it is collected once a day, when
+   * a view that shows it opens the expiration (SUB-06). Empty while none of the day is there.
+   *
+   * @generated from field: string open_interest_day = 27;
+   */
+  openInterestDay: string;
+
+  /**
+   * Its open interest is being collected, or waits for its turn.
+   *
+   * @generated from field: bool open_interest_sweeping = 28;
+   */
+  openInterestSweeping: boolean;
 };
 
 /**

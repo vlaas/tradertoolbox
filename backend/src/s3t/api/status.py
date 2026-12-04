@@ -4,6 +4,7 @@ from collections.abc import Mapping
 from datetime import datetime
 from typing import Literal
 
+from s3t.api.channel import PagesUse
 from s3t.api.rows import micros
 from s3t.broker.interface import (
     BrokerState,
@@ -78,8 +79,18 @@ def stream(status: StreamStatus, *, resubscribing: bool) -> pb.StreamState:
     )
 
 
-def subscriptions(status: FeedStatus, *, refused_messages: int = 0) -> pb.Subscriptions:
-    """``refused_messages`` is the manager's own count, which the feed's status does not hold."""
+def subscriptions(
+    status: FeedStatus,
+    *,
+    refused_messages: int = 0,
+    rest_s: float = 0.0,
+    pages: PagesUse | None = None,
+    hidden_s: float = 0.0,
+) -> pb.Subscriptions:
+    """``refused_messages`` is the manager's own count, which the feed's status does not hold;
+    the rest and the hidden time are settings, and the pages are the API's own."""
+    pages = pages or PagesUse()
+    released = status.released
     return pb.Subscriptions(
         granted=status.granted,
         budget=status.budget,
@@ -102,11 +113,28 @@ def subscriptions(status: FeedStatus, *, refused_messages: int = 0) -> pb.Subscr
         ],
         refused_messages=refused_messages,
         released=pb.Released(
-            pairs=status.released.pairs,
-            bound=status.released.bound,
-            hold_s=status.released.hold_s,
-            taken_again=status.released.taken_again,
+            pairs=released.pairs,
+            bound=released.bound,
+            hold_s=released.hold_s,
+            taken_again=released.taken_again,
+            aged=released.aged,
+            over_bound=released.over_bound,
+            for_budget=released.for_budget,
+            dropped=released.dropped,
         ),
+        resting=status.resting,
+        rest_s=rest_s,
+        consumers=[
+            pb.ConsumerUse(
+                name=use.name,
+                demand_class=CLASSES[use.priority],
+                wanted=use.wanted,
+                granted=use.granted,
+                hold=use.hold,
+            )
+            for use in status.consumers
+        ],
+        pages=pb.Pages(open=pages.open, hidden=pages.hidden, ended=pages.ended, hidden_s=hidden_s),
     )
 
 
@@ -126,14 +154,21 @@ def broker(status: BrokerStatus) -> pb.BrokerState:
     )
 
 
-def status(backend: Backend) -> pb.Status:
+def status(backend: Backend, pages: PagesUse | None = None) -> pb.Status:
     feed = backend.feed.status()
+    config = backend.config
     return pb.Status(
         source=source(backend.broker.source()),
         data_time_us=micros(backend.broker.data_time()),
         account=backend.config.broker.account_nickname or "",
         stream=stream(feed.stream, resubscribing=feed.resubscribing),
-        subscriptions=subscriptions(feed, refused_messages=backend.feed.refused_messages),
+        subscriptions=subscriptions(
+            feed,
+            refused_messages=backend.feed.refused_messages,
+            rest_s=config.subscriptions.rest_s,
+            pages=pages,
+            hidden_s=config.server.hidden_s,
+        ),
         broker=broker(backend.broker.status()),
         live_since_us=_us(backend.market.live_since),
     )

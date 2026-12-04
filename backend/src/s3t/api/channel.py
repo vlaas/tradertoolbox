@@ -282,7 +282,9 @@ class Connection:
         sleep: Sleep = asyncio.sleep,
         send_timeout: float = SEND_TIMEOUT_S,
         hidden_s: float = HIDDEN_S,
+        ended_hidden: Callable[[int], None] | None = None,
     ) -> None:
+        self._ended_hidden = ended_hidden
         self._carrier, self._codec, self._topics = carrier, codec, topics
         self._number, self._data_time, self._refusal = number, data_time, refusal
         self._sleep, self._send_timeout, self._hidden_s = sleep, send_timeout, hidden_s
@@ -298,6 +300,11 @@ class Connection:
 
     def __repr__(self) -> str:
         return f"Connection({self._number}, {len(self._subs)} subscriptions)"
+
+    @property
+    def hidden(self) -> bool:
+        """Its page was hidden for its time: what it shows has ended."""
+        return self._hidden
 
     async def run(self) -> None:
         """Until the carrier is closed or the connection is ended. Raises nothing."""
@@ -417,9 +424,13 @@ class Connection:
         await self._sleep(self._hidden_s)
         self._hiding = None
         self._hidden = True
+        ended = 0
         for sub in tuple(self._subs.values()):
             if sub.shown:
                 sub.stop(REFUSAL_KIND_HIDDEN, HIDDEN)
+                ended += 1
+        if ended and self._ended_hidden is not None:
+            self._ended_hidden(ended)
 
     # ------------------------------------------------------------------ one subscription
 
@@ -478,12 +489,24 @@ class Connection:
         return topic
 
 
+@dataclass(frozen=True)
+class PagesUse:
+    """The connected pages, for the status."""
+
+    open: int = 0
+    hidden: int = 0
+    """Pages that were hidden for their time: what they show has ended."""
+    ended: int = 0
+    """Subscriptions ended because their page was hidden, since the start."""
+
+
 class Connections:
     """The open connections, by the login session that opened them."""
 
     def __init__(self) -> None:
         self._open: dict[str, set[Connection]] = {}
         self._numbers = itertools.count(1)
+        self._ended_hidden = 0
 
     def __len__(self) -> int:
         return sum(map(len, self._open.values()))
@@ -491,6 +514,17 @@ class Connections:
     def next_number(self) -> int:
         """A number for a connection, its own in the process."""
         return next(self._numbers)
+
+    def count_hidden(self, ended: int) -> None:
+        """A page was hidden for its time and so many of its subscriptions ended."""
+        self._ended_hidden += ended
+
+    def pages(self) -> PagesUse:
+        """The connected pages, for the status: what judging the hidden time needs."""
+        every = [c for held in self._open.values() for c in held]
+        return PagesUse(
+            open=len(every), hidden=sum(1 for c in every if c.hidden), ended=self._ended_hidden
+        )
 
     def add(self, session_id: str, connection: Connection) -> None:
         self._open.setdefault(session_id, set()).add(connection)

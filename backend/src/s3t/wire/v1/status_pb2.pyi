@@ -138,19 +138,53 @@ class ClassUse(_message.Message):
     def __init__(self, demand_class: _Optional[_Union[DemandClass, str]] = ..., wanted: _Optional[int] = ..., granted: _Optional[int] = ..., counted: _Optional[int] = ...) -> None: ...
 
 class Released(_message.Message):
-    __slots__ = ("pairs", "bound", "hold_s", "taken_again")
+    __slots__ = ("pairs", "bound", "hold_s", "taken_again", "aged", "over_bound", "for_budget", "dropped")
     PAIRS_FIELD_NUMBER: _ClassVar[int]
     BOUND_FIELD_NUMBER: _ClassVar[int]
     HOLD_S_FIELD_NUMBER: _ClassVar[int]
     TAKEN_AGAIN_FIELD_NUMBER: _ClassVar[int]
+    AGED_FIELD_NUMBER: _ClassVar[int]
+    OVER_BOUND_FIELD_NUMBER: _ClassVar[int]
+    FOR_BUDGET_FIELD_NUMBER: _ClassVar[int]
+    DROPPED_FIELD_NUMBER: _ClassVar[int]
     pairs: int
     bound: int
     hold_s: float
     taken_again: int
-    def __init__(self, pairs: _Optional[int] = ..., bound: _Optional[int] = ..., hold_s: _Optional[float] = ..., taken_again: _Optional[int] = ...) -> None: ...
+    aged: int
+    over_bound: int
+    for_budget: int
+    dropped: int
+    def __init__(self, pairs: _Optional[int] = ..., bound: _Optional[int] = ..., hold_s: _Optional[float] = ..., taken_again: _Optional[int] = ..., aged: _Optional[int] = ..., over_bound: _Optional[int] = ..., for_budget: _Optional[int] = ..., dropped: _Optional[int] = ...) -> None: ...
+
+class ConsumerUse(_message.Message):
+    __slots__ = ("name", "demand_class", "wanted", "granted", "hold")
+    NAME_FIELD_NUMBER: _ClassVar[int]
+    DEMAND_CLASS_FIELD_NUMBER: _ClassVar[int]
+    WANTED_FIELD_NUMBER: _ClassVar[int]
+    GRANTED_FIELD_NUMBER: _ClassVar[int]
+    HOLD_FIELD_NUMBER: _ClassVar[int]
+    name: str
+    demand_class: DemandClass
+    wanted: int
+    granted: int
+    hold: bool
+    def __init__(self, name: _Optional[str] = ..., demand_class: _Optional[_Union[DemandClass, str]] = ..., wanted: _Optional[int] = ..., granted: _Optional[int] = ..., hold: _Optional[bool] = ...) -> None: ...
+
+class Pages(_message.Message):
+    __slots__ = ("open", "hidden", "ended", "hidden_s")
+    OPEN_FIELD_NUMBER: _ClassVar[int]
+    HIDDEN_FIELD_NUMBER: _ClassVar[int]
+    ENDED_FIELD_NUMBER: _ClassVar[int]
+    HIDDEN_S_FIELD_NUMBER: _ClassVar[int]
+    open: int
+    hidden: int
+    ended: int
+    hidden_s: float
+    def __init__(self, open: _Optional[int] = ..., hidden: _Optional[int] = ..., ended: _Optional[int] = ..., hidden_s: _Optional[float] = ...) -> None: ...
 
 class Subscriptions(_message.Message):
-    __slots__ = ("granted", "budget", "candles", "candle_budget", "sent", "pending", "changes_last_minute", "change_budget", "rate_errors", "lost", "classes", "refused_messages", "released")
+    __slots__ = ("granted", "budget", "candles", "candle_budget", "sent", "pending", "changes_last_minute", "change_budget", "rate_errors", "lost", "classes", "refused_messages", "released", "resting", "rest_s", "consumers", "pages")
     GRANTED_FIELD_NUMBER: _ClassVar[int]
     BUDGET_FIELD_NUMBER: _ClassVar[int]
     CANDLES_FIELD_NUMBER: _ClassVar[int]
@@ -164,6 +198,10 @@ class Subscriptions(_message.Message):
     CLASSES_FIELD_NUMBER: _ClassVar[int]
     REFUSED_MESSAGES_FIELD_NUMBER: _ClassVar[int]
     RELEASED_FIELD_NUMBER: _ClassVar[int]
+    RESTING_FIELD_NUMBER: _ClassVar[int]
+    REST_S_FIELD_NUMBER: _ClassVar[int]
+    CONSUMERS_FIELD_NUMBER: _ClassVar[int]
+    PAGES_FIELD_NUMBER: _ClassVar[int]
     granted: int
     budget: int
     candles: int
@@ -177,7 +215,11 @@ class Subscriptions(_message.Message):
     classes: _containers.RepeatedCompositeFieldContainer[ClassUse]
     refused_messages: int
     released: Released
-    def __init__(self, granted: _Optional[int] = ..., budget: _Optional[int] = ..., candles: _Optional[int] = ..., candle_budget: _Optional[int] = ..., sent: _Optional[int] = ..., pending: _Optional[int] = ..., changes_last_minute: _Optional[int] = ..., change_budget: _Optional[int] = ..., rate_errors: _Optional[int] = ..., lost: _Optional[int] = ..., classes: _Optional[_Iterable[_Union[ClassUse, _Mapping]]] = ..., refused_messages: _Optional[int] = ..., released: _Optional[_Union[Released, _Mapping]] = ...) -> None: ...
+    resting: int
+    rest_s: float
+    consumers: _containers.RepeatedCompositeFieldContainer[ConsumerUse]
+    pages: Pages
+    def __init__(self, granted: _Optional[int] = ..., budget: _Optional[int] = ..., candles: _Optional[int] = ..., candle_budget: _Optional[int] = ..., sent: _Optional[int] = ..., pending: _Optional[int] = ..., changes_last_minute: _Optional[int] = ..., change_budget: _Optional[int] = ..., rate_errors: _Optional[int] = ..., lost: _Optional[int] = ..., classes: _Optional[_Iterable[_Union[ClassUse, _Mapping]]] = ..., refused_messages: _Optional[int] = ..., released: _Optional[_Union[Released, _Mapping]] = ..., resting: _Optional[int] = ..., rest_s: _Optional[float] = ..., consumers: _Optional[_Iterable[_Union[ConsumerUse, _Mapping]]] = ..., pages: _Optional[_Union[Pages, _Mapping]] = ...) -> None: ...
 
 class BrokerDetail(_message.Message):
     __slots__ = ("name", "text", "at_us")

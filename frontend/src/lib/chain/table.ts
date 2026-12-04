@@ -179,6 +179,7 @@ export function tableOf(columns: Columns): Table {
     earnings: text('earnings'),
     earningsTime: text('earnings_time'),
     earningsEstimated: flag('earnings_estimated'),
+    marginViews: given('margin_views'),
   })
   const expiration = create(ChainExpirationSchema, {
     key: text('key'),
@@ -207,6 +208,9 @@ export function tableOf(columns: Columns): Table {
     smileLoose: said('smile_loose'),
     smileAtLimit: said('smile_at_limit'),
     smileNote: text('smile_note'),
+    stopsTradingAtUs: number('stops_trading_at_us'),
+    openInterestDay: text('open_interest_day'),
+    openInterestSweeping: said('open_interest_sweeping'),
   })
   return { head, expiration, rows }
 }

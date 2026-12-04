@@ -192,3 +192,31 @@ async def test_the_exercise_style_of_a_root_is_read_once(
     es = await registry.futures_chain("/ES")
     assert await registry.exercise(es, "EW4") == "american"
     assert reads(fake, "/equity-options/") == 3 and reads(fake, "/future-options/") == 0
+
+
+async def test_the_last_trading_instant_of_an_expiration_is_read_once(
+    client: Any,  # noqa: F811
+    fake: FakeTastytrade,  # noqa: F811
+) -> None:
+    """The chain of an equity or an index does not state it: one contract of the expiration is
+    read. The field is read and no rule is stated (decided 2026-12-03)."""
+    registry = Instruments(client)
+    spx = await registry.chain("SPX")
+    am = next(e for e in spx.expirations if e.settlement == "am")
+    pm = next(e for e in spx.expirations if e.settlement == "pm")
+    assert am.stops_trading_at is None and pm.stops_trading_at is None  # the chain is silent
+    stops_am, stops_pm = (
+        await registry.stops_trading(spx, am),
+        await registry.stops_trading(spx, pm),
+    )
+    assert stops_am is not None and stops_pm is not None
+    # The synthetic market's, as the broker's documents had it: an AM-settled option stops the
+    # afternoon before its expiration, a PM-settled one on the day.
+    assert stops_am.date() < am.expiration_date and stops_pm.date() == pm.expiration_date
+    assert await registry.stops_trading(spx, am) == stops_am
+    assert reads(fake, "/equity-options/") == 2
+    # A futures chain states it, so nothing is read.
+    es = await registry.futures_chain("/ES")
+    stated = es.expirations[0]
+    assert await registry.stops_trading(es, stated) == stated.stops_trading_at is not None
+    assert reads(fake, "/equity-options/") == 2 and reads(fake, "/future-options/") == 0

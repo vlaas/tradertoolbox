@@ -43,7 +43,7 @@ async def test_the_migration_of_a_file_with_content(path: Path) -> None:
     await store.write(lambda conn: set_setting(conn, "zone", "UTC", NOW))
     await store.aclose()
     store = await StateStore.open(path, now=lambda: NOW)
-    assert (await store.status()).version == 3
+    assert (await store.status()).version == len(load_migrations()) >= 3
     assert await store.read(lambda conn: get_setting(conn, "zone")) == "UTC"
     assert await store.read(count_tickets) == (0, 0)
     await store.write(lambda conn: add_ticket(conn, ONE, "live", "SPY", BODY, NOW))

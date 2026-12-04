@@ -56,8 +56,8 @@ ticket's own contracts, one each, and of the rows of the windows, call and put, 
 outwards. Then the broker's Greeks: of a ticket's contracts when the ticket asks for them (the
 replica of the platform reads the broker's IV of a leg), and of the rows by ``broker_greeks``,
 by default those whose own inversion failed (decision 10 of 2026-12-02, taken 2026-12-03). Then
-the summary (open interest) and the trade (volume) of the rows of the views that show those
-columns. A budget that is short cuts from the end. The pairs of the windows follow a scroll and
+the trade (the day's volume) of the rows of the views that show the columns of open interest and
+volume. A budget that is short cuts from the end. The pairs of the windows follow a scroll and
 are marked as resting for the feed (``s3t.subs.feed``); those of a ticket are not. The consumer
 is registered before the surface's, so the visible rows come first in their class.
 
@@ -73,6 +73,16 @@ the documents that the registry holds, and its values are computed in its first 
 time where the feed gives one and from its receipt otherwise. The quotes of SPXW options carry no
 time (note B), and the first event after a subscription has a fresh receipt time though its value
 can be hours old: such a value is not caught.
+
+**Open interest** is no subscription of a view (SUB-06; decided 2026-12-04, WP-1.5): it is
+collected once a day (``s3t.analysis.interest``). A view that shows the column asks for the
+sweep of each expiration it has a window on, and every row is filled from what was collected,
+whichever view asks it. An expiration says of which day its figures are, and that a sweep runs.
+
+**The last trading instant** of an expiration is the broker's (decided 2026-12-03: read the
+field, state no rule). The chain of an equity or an index does not state it, so one contract is
+read for an expiration that has a window, and for one whose row of the list is in view and that
+expires within ``stops_within_days`` days: there the instant matters. Once a day each.
 
 Without a view the service does nothing: no consumer, no taker, no watch, no task.
 """
@@ -90,6 +100,7 @@ from zoneinfo import ZoneInfo
 
 import numpy as np
 
+from s3t.analysis.interest import OpenInterest
 from s3t.analysis.surface import SurfaceFit, SurfaceService, Watch, spot_of
 from s3t.analysis.units import position_units
 from s3t.broker.instruments import Expiration, OptionChain, Security
@@ -129,6 +140,10 @@ LOOK_S = 1.0
 """A view looks this often for stale marks that flipped and for cuts of the budget."""
 HEAD_S = 5.0
 """The expirations' figures are made again this often: forward, expected move, IVs."""
+INFOS_S = 1.0
+"""... and no more often than this when the quotes of a row of the list come in (below)."""
+GRANT_WAIT_S = 1.0
+"""A snapshot waits this long at most for the feed to grant what its view asks."""
 SPOT_WAIT_S = 3.0
 """How long a new underlying waits for its price before the windows around the money are set."""
 RETRY_S = 30.0
@@ -234,8 +249,8 @@ class Asked:
     """The keys of the expirations whose row of the list is in view: five strikes each, for the
     forward, the at-the-money IV and the expected move (``[chain] list_quotes``)."""
     extras: bool = False
-    """The columns of open interest and volume are shown: the summary and the trade of the
-    rows."""
+    """The columns of open interest and volume are shown: the trade of the rows, for the
+    volume, and the open interest of each expiration with a window collected for the day."""
     legs: tuple[Contract, ...] = ()
     """A ticket's own contracts: the quote of each, not of the call and the put of its strike."""
     leg_greeks: bool = False
@@ -271,6 +286,9 @@ class Head:
     from (WP-1.4). Not the application's own IV, and not on the wire of the chain."""
     iv_at: datetime | None = None
     """UTC. When the broker computed its IV figures: the index and the IV per expiration."""
+    margin_views: float = 0.0
+    """How much a page asks beyond its rows in view, in views on each side (``[chain]
+    margin_views``): a setting of the backend, which knows what its broker allows."""
 
 
 @dataclass(frozen=True)
@@ -316,6 +334,13 @@ class ExpirationInfo:
     """What a reader of a value taken from the smile has to know: it is loose, or it is the
     fallback of an own fit that failed. Beside ``note``, which keeps its meaning (2026-11-28,
     WP-1.3R)."""
+    stops_trading_at: datetime | None = None
+    """UTC. The instant at which its contracts stop trading, as the broker states it; None
+    while it was not read (the module's header) and where the broker states none."""
+    open_interest_day: date | None = None
+    """The day that its open interest is of; None while none was collected for the day."""
+    open_interest_sweeping: bool = False
+    """Its open interest is being collected, or waits for its sweep."""
 
 
 class Side(NamedTuple):
@@ -483,6 +508,8 @@ class _Exp:
     """Of an index: its Greeks hold the implied yield fixed (s3t.pricing.carry)."""
     over: bool = False
     """From its settlement instant on."""
+    stops: datetime | None = None
+    """The broker's last trading instant, once it was read."""
 
 
 class _Cell:
@@ -560,6 +587,15 @@ class _Book:
         their Greeks are asked of the broker (``broker_greeks = "failed"``)."""
         self.needs: tuple[frozenset[str], frozenset[str], frozenset[str]] | None = None
         """What the watch of the surface was told last: rows, smiles, resting."""
+        self.awaited: dict[str, int] = {}
+        """The contracts whose quotes would give an expiration its own expected move, where
+        its row shows the broker's figure for want of them: by stream symbol, the index of the
+        expiration."""
+        self.infos_at: datetime | None = None
+        self.stops_asked: set[str] = set()
+        """The keys of the expirations whose last trading instant was asked of the broker."""
+        self.reads: set[asyncio.Task[None]] = set()
+        """The reads of those instants that are under way: they end with the book."""
 
 
 # ---------------------------------------------------------------------- the view
@@ -646,6 +682,14 @@ class ChainView:
         :class:`WindowRefused` when a window asks for more than a view may hold."""
         await self._book.ready.wait()
         self._resolve()
+
+    async def granted(self) -> None:
+        """Wait until the feed has granted what the view asks as it stands, for a moment at
+        most, and compute what is due. A view that comes back while the feed still holds its
+        pairs then has its quotes and their values in its snapshot, where they came in the part
+        after it (found 2026-12-03, WP-1.4D: the grant follows the demand by the feed's gathering
+        time, and the snapshot was taken in between). Pairs that rest are not waited for."""
+        await self._service._granted(self._book)
 
     def pricing(self, key: str) -> ExpirationPricing | None:
         """The pricing facts of an open expiration, as the last flush left them; None when the
@@ -953,6 +997,7 @@ class ChainService:
         metrics: Metrics,
         dividends: Dividends,
         surface: SurfaceService,
+        interest: OpenInterest,
         calendar: ExchangeCalendar,
         curve: Callable[[datetime], RateCurve],
         sleep: Sleep = asyncio.sleep,
@@ -960,6 +1005,8 @@ class ChainService:
         self._config, self._feed, self._market = config, feed, market
         self._instruments, self._metrics, self._dividends = instruments, metrics, dividends
         self._surface, self._calendar, self._curve, self._sleep = surface, calendar, curve, sleep
+        self._interest = interest
+        interest.listen(self._interest_changed)
         self._now = market.now
         self._books: dict[str, _Book] = {}
         self._views = 0
@@ -1116,12 +1163,100 @@ class ChainService:
         self._cells(book)
         self._needs(book)
         self._state_demand()
+        self._collect(book)
+        self._ask_stops(book)
+
+    def _collect(self, book: _Book) -> None:
+        """Ask for the open interest of every expiration that a view with those columns has a
+        window on (SUB-06). It is swept once a day; asking again costs nothing."""
+        for view in book.views:
+            if not view.asked.extras:
+                continue
+            for r in view._resolved:
+                e = r.exp.expiration
+                streams = [
+                    s for pair in zip(e.call_streams, e.put_streams, strict=True) for s in pair
+                ]
+                self._interest.want(book.symbol, r.exp.key, [s for s in streams if s is not None])
+
+    def _interest_changed(self, underlying: str, key: str) -> None:
+        """A sweep of an expiration started or ended: its row says so, and its rows have their
+        open interest."""
+        book = self._books.get(underlying)
+        if book is None or not book.ready.is_set():
+            return
+        x = book.by_key.get(key)
+        if x is None:
+            return
+        changed = self._infos(book, self._now())
+        e = x.expiration
+        streams = [s for s in (*e.call_streams, *e.put_streams) if s is not None]
+        for view in book.views:
+            view._mark_expirations(changed)
+            view._mark(streams)
+
+    def _ask_stops(self, book: _Book) -> None:
+        """Read the last trading instant of the expirations that need it and have none yet."""
+        if not book.ready.is_set() or book.chain is None:
+            return
+        today = self._now().astimezone(_NY).date()
+        near = today + timedelta(days=self._config.stops_within_days)
+        keys = {w.expiration for v in book.views for w in v.asked.windows}
+        keys |= {
+            key
+            for v in book.views
+            for key in v.asked.listed
+            if (x := book.by_key.get(key)) is not None and x.expiration.expiration_date <= near
+        }
+        fresh = [key for key in keys if key in book.by_key and key not in book.stops_asked]
+        if fresh:
+            book.stops_asked.update(fresh)
+            name = f"chain-stops:{book.symbol}"
+            read = self._start(self._read_stops(book, book.version, fresh), name)
+            book.reads.add(read)
+            read.add_done_callback(book.reads.discard)
+
+    async def _read_stops(self, book: _Book, version: int, keys: Sequence[str]) -> None:
+        chain = book.chain
+        assert chain is not None
+        found = False
+        for key in sorted(keys, key=lambda k: book.by_key[k].expiration.expiration_date):
+            x = book.by_key.get(key)
+            if x is None or book.version != version or self._books.get(book.symbol) is not book:
+                return  # the documents were read anew, or the underlying went
+            try:
+                x.stops = await self._instruments.stops_trading(chain, x.expiration)
+            except BrokerError as e:
+                LOG.info("chain: the last trading instant of %s could not be read: %s", key, e)
+                book.stops_asked.discard(key)  # asked again with the next change of the views
+                continue
+            found = found or x.stops is not None
+        if found and book.version == version and self._books.get(book.symbol) is book:
+            changed = self._infos(book, self._now())
+            for view in book.views:
+                view._mark_expirations(changed)
+
+    async def _granted(self, book: _Book) -> None:
+        if not book.ready.is_set() or book.security is None:
+            return
+        waiting = asyncio.ensure_future(self._feed.regranted())
+        timer = asyncio.ensure_future(self._sleep(GRANT_WAIT_S))
+        try:
+            await asyncio.wait({waiting, timer}, return_when=asyncio.FIRST_COMPLETED)
+        finally:
+            for task in (waiting, timer):
+                task.cancel()
+            await asyncio.gather(waiting, timer, return_exceptions=True)
+        if self._books.get(book.symbol) is book:
+            self._flush({}, self._now(), [book])
 
     def _drop(self, book: _Book) -> None:
         if self._books.get(book.symbol) is book:
             del self._books[book.symbol]
         if book.task is not None:
             book.task.cancel()
+        for read in list(book.reads):
+            read.cancel()
         if book.watch is not None:
             book.watch.release()
             book.watch = None
@@ -1196,7 +1331,8 @@ class ChainService:
         """The demand of all open views, the most important first: the underlyings' prices;
         the quotes of the tickets' own contracts and of the rows in view; the broker's Greeks of
         the tickets' contracts that ask for them, and of the rows by ``broker_greeks``; the
-        summary and the trade of the rows of the views that show open interest and volume.
+        trade of the rows of the views that show open interest and volume, for the volume. The
+        open interest is no need of a view: it is collected once a day (SUB-06).
         What belongs to the rows follows a scroll: it is marked as resting."""
         if self._demand is None:
             return
@@ -1224,12 +1360,12 @@ class ChainService:
         extras = list(dict.fromkeys(s for v in views if v.asked.extras for s in v.rows_quotes))
         subs = spots + [Sub(s, _QUOTE) for s in dict.fromkeys((*legs, *rows))]
         subs += [Sub(s, _GREEKS) for s in dict.fromkeys((*leg_greeks, *row_greeks))]
-        subs += [Sub(s, event) for s in extras for event in (_SUMMARY, _TRADE)]
+        subs += [Sub(s, _TRADE) for s in extras]
         mine, greeks = set(legs), set(leg_greeks)
         resting = [Sub(s, _QUOTE) for s in rows if s not in mine]
         if mode == "rows":
             resting += [Sub(s, _GREEKS) for s in rows if s not in greeks]
-        resting += [Sub(s, event) for s in extras for event in (_SUMMARY, _TRADE)]
+        resting += [Sub(s, _TRADE) for s in extras]
         self._demand.set(subs, resting)
 
     async def _watch(self, reader: Reader) -> None:
@@ -1280,6 +1416,8 @@ class ChainService:
             elif await self._renewed(book):
                 for view in book.views:
                     view._mark_head()  # the IV index; the expirations follow below
+            self._collect(book)  # a view that stays open over the turn of the day
+            self._ask_stops(book)
             try:
                 self._flush({}, at, [book])
             except Exception:
@@ -1366,6 +1504,7 @@ class ChainService:
                     strikes=np.array(e.strikes, dtype=np.float64),
                     dividends=schedule,
                     broker_iv=math.nan if broker_iv is None else broker_iv,
+                    stops=e.stops_trading_at,
                 )
             )
         book.security, book.chain, book.metrics, book.day = security, chain, metrics, today
@@ -1373,6 +1512,7 @@ class ChainService:
         book.problem, book.unknown = None, False
         # The cells of the documents before point at their expirations: start them anew.
         book.cells.clear()
+        book.stops_asked = {x.key for x in exps if x.stops is not None}
         return True
 
     def _update_spot(self, book: _Book) -> bool:
@@ -1427,6 +1567,9 @@ class ChainService:
         earnings = self._earnings(book, at)
         instant = None if earnings is None else _report_instant(earnings[0], earnings[1])
         infos: list[ExpirationInfo] = []
+        asked_rows = book.needs[0] if book.needs is not None else frozenset()
+        awaited: dict[str, int] = {}
+        interest = self._interest
         for x in book.exps:
             e = x.expiration
             s = book.slices.get(x.key)
@@ -1448,6 +1591,9 @@ class ChainService:
             if smile is not None and self._smile_why(book, x.key) is not None:
                 smile = None  # not in use, or its quotes are not whole: no smile is read
             move, method = self._expected_move(book, x, at)
+            if method == METHOD_IV and x.key in asked_rows:
+                # Its five strikes are asked: figured again when their quotes come (below).
+                awaited.update(dict.fromkeys(self._money_streams(book, x), x.index))
             infos.append(
                 ExpirationInfo(
                     key=x.key,
@@ -1475,10 +1621,13 @@ class ChainService:
                     smile_loose=smile is not None and smile.loose,
                     smile_at_limit=smile is not None and smile.at_limit,
                     smile_note=None if smile is None else self._smile_note(smile),
+                    stops_trading_at=x.stops,
+                    open_interest_day=interest.day(book.symbol, x.key),
+                    open_interest_sweeping=interest.sweeping(book.symbol, x.key),
                 )
             )
         before = book.infos
-        book.infos = infos
+        book.infos, book.awaited, book.infos_at = infos, awaited, at
         if len(before) != len(infos):
             return list(range(len(infos)))
         return [i for i, (a, b) in enumerate(zip(before, infos, strict=True)) if not _same(a, b)]
@@ -1524,8 +1673,7 @@ class ChainService:
         found = math.nan
         if math.isfinite(money):
             e = x.expiration
-            i = int(np.argmin(np.abs(x.strikes - money)))
-            lo, hi = max(0, i - 2), min(len(x.strikes), i + 3)
+            lo, hi = _around_money(x.strikes, money)
             calls = [e.call_streams[k] or "" for k in range(lo, hi)]
             puts = [e.put_streams[k] or "" for k in range(lo, hi)]
             column = self._market.column
@@ -1540,6 +1688,16 @@ class ChainService:
         if math.isfinite(found) or x.settles is None:
             return found, METHOD
         return from_iv(book.spot, x.broker_iv, tau_cal(at, x.settles)), METHOD_IV
+
+    def _money_streams(self, book: _Book, x: _Exp) -> list[str]:
+        """The contracts whose quotes the expected move of an expiration is made from."""
+        money = x.forward if math.isfinite(x.forward) else book.spot
+        if not math.isfinite(money) or not len(x.strikes):
+            return []
+        e = x.expiration
+        lo, hi = _around_money(x.strikes, money)
+        streams = [s for k in range(lo, hi) for s in (e.call_streams[k], e.put_streams[k])]
+        return [s for s in streams if s is not None]
 
     def _head(self, book: _Book) -> Head:
         at = self._now()
@@ -1556,6 +1714,7 @@ class ChainService:
             earnings_estimated=None if earnings is None else earnings[2],
             iv_index=None if book.metrics is None else book.metrics.iv_index,
             iv_at=None if book.metrics is None else book.metrics.iv_updated_at,
+            margin_views=self._config.margin_views,
         )
 
     # ------------------------------------------------------------------ the flush
@@ -1591,6 +1750,17 @@ class ChainService:
                 moved.append(book)
             if self._forwards(book, at):
                 # A new fit: the forwards and the IVs of the expirations at once.
+                headers = self._infos(book, at)
+                for view in book.views:
+                    view._mark_expirations(headers)
+            elif (
+                book.awaited
+                and not quotes.isdisjoint(book.awaited)
+                and (book.infos_at is None or (at - book.infos_at).total_seconds() >= INFOS_S)
+            ):
+                # The quotes of a row of the list that shows the broker's figure have come: its
+                # own expected move now, not with the next turn of the timer (found 2026-12-04,
+                # WP-1.4D: the row showed the broker's figure for up to 6 s).
                 headers = self._infos(book, at)
                 for view in book.views:
                     view._mark_expirations(headers)
@@ -1734,7 +1904,7 @@ class ChainService:
             column(_QUOTE, "ask_size", streams),
         )
         volume = column(_TRADE, "day_volume", streams)
-        interest = column(_SUMMARY, "open_interest", streams)
+        interest = self._interest.values(streams)
         b_iv, b_delta = column(_GREEKS, "iv", streams), column(_GREEKS, "delta", streams)
         b_gamma, b_theta = column(_GREEKS, "gamma", streams), column(_GREEKS, "theta", streams)
         b_vega = column(_GREEKS, "vega", streams)
@@ -1805,6 +1975,12 @@ def _expiration_ivs(metrics: MarketMetrics | None) -> dict[tuple[date, str], flo
     if metrics is None:
         return {}
     return {(x.expiration_date, x.settlement): x.iv for x in metrics.expiration_ivs}
+
+
+def _around_money(strikes: np.ndarray, money: float) -> tuple[int, int]:
+    """The range of the five strikes around the money."""
+    i = int(np.argmin(np.abs(strikes - money)))
+    return max(0, i - 2), min(len(strikes), i + 3)
 
 
 def _finite(x: float) -> float:

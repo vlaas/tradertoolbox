@@ -64,6 +64,7 @@ HEAD = Head(
     earnings=date(2026, 12, 3),
     earnings_time="after_close",
     earnings_estimated=True,
+    margin_views=1.0,
 )
 EXPIRATION = ExpirationInfo(
     key="SPY:2026-12-18",
@@ -92,6 +93,9 @@ EXPIRATION = ExpirationInfo(
     smile_loose=True,
     smile_at_limit=True,
     smile_note="the smile misses its quotes by 1.2 volatility points",
+    stops_trading_at=AT + timedelta(days=28, hours=6),
+    open_interest_day=date(2026, 11, 20),
+    open_interest_sweeping=True,
 )
 # The message that the builders must make of these records is the fixture `chain_full` of the
 # generator, which the frontend test decodes: one statement of the values for both languages.
@@ -158,6 +162,8 @@ def test_what_a_chain_does_not_have_is_unset_or_nan_and_never_a_number() -> None
     (e,) = message.expiration
     for name in ("settles_at_us", "forward", "atm_iv", "expected_move", "broker_iv", "smile_rmse"):
         assert not e.HasField(name), name
+    assert not e.HasField("stops_trading_at_us")  # not read, or the broker states none
+    assert (e.open_interest_day, e.open_interest_sweeping) == ("", False)  # not collected
     assert (e.note, e.smile_model, e.smile_note, e.smile_loose) == ("", "", "", False)
     assert not message.HasField("notes") and math.isnan(message.rows.iv[0])
     call, put = message.rows.call, message.rows.put
@@ -201,6 +207,7 @@ def test_every_column_and_every_entry_of_the_arrow_table() -> None:
         "earnings": "2026-12-03",
         "earnings_time": "after_close",
         "earnings_estimated": "true",
+        "margin_views": "1.0",
         "key": "SPY:2026-12-18",
         "root": "SPY",
         "date": "2026-12-18",
@@ -225,6 +232,9 @@ def test_every_column_and_every_entry_of_the_arrow_table() -> None:
         "smile_loose": "true",
         "smile_at_limit": "true",
         "smile_note": "the smile misses its quotes by 1.2 volatility points",
+        "stops_trading_at_us": repr(US + (28 * 24 + 6) * 3600e6),
+        "open_interest_day": "2026-11-20",
+        "open_interest_sweeping": "true",
     }
     of_head = {f.name for f in chain_pb2.ChainHead.DESCRIPTOR.fields}
     of_expiration = {f.name for f in chain_pb2.ChainExpiration.DESCRIPTOR.fields} - {"index"}

@@ -116,7 +116,28 @@ STATUS_VALUES: dict[str, Any] = {
             "classes": [
                 {"demand_class": "DEMAND_CLASS_VIEWS", "wanted": 4, "granted": 3, "counted": 3}
             ],
-            "released": {"pairs": 322, "bound": 1000, "hold_s": 15.0, "taken_again": 644},
+            "released": {
+                "pairs": 322,
+                "bound": 1000,
+                "hold_s": 15.0,
+                "taken_again": 644,
+                "aged": 211,
+                "over_bound": 12,
+                "for_budget": 3,
+                "dropped": 40,
+            },
+            "resting": 56,
+            "rest_s": 1.0,
+            "consumers": [
+                {
+                    "name": "chain",
+                    "demand_class": "DEMAND_CLASS_VIEWS",
+                    "wanted": 4,
+                    "granted": 3,
+                    "hold": True,
+                }
+            ],
+            "pages": {"open": 2, "hidden": 1, "ended": 5, "hidden_s": 10.0},
         },
         "broker": {
             "state": "BROKER_PHASE_RETRYING",
@@ -363,6 +384,7 @@ CHAIN_FULL_VALUES: dict[str, Any] = {
             "earnings": "2026-12-03",
             "earnings_time": "after_close",
             "earnings_estimated": True,
+            "margin_views": 1.0,
         },
         "expiration": [
             {
@@ -391,6 +413,9 @@ CHAIN_FULL_VALUES: dict[str, Any] = {
                 "smile_loose": True,
                 "smile_at_limit": True,
                 "smile_note": "the smile misses its quotes by 1.2 volatility points",
+                "stops_trading_at_us": 1797627600000000.0,
+                "open_interest_day": "2026-11-20",
+                "open_interest_sweeping": True,
             }
         ],
         "rows": {
@@ -760,12 +785,121 @@ def fixtures(out: Path) -> None:
         ("ticket_full", channel_pb2.ServerMessage(**TICKET_FULL_VALUES)),
     ):
         write(name, "channel", "channel.test.ts", message)
+    _chain_table(out / FIXTURE_TREE / "chain_table.json")
     for name, values in (("chain_full", CHAIN_FULL_VALUES), ("ticket_full", TICKET_FULL_VALUES)):
         topic = name.removesuffix("_full")
         body = getattr(channel_pb2.ServerMessage(**values), topic)
         left = set(unvalued(body.DESCRIPTOR, values[topic])) - FULL_BUT[name]
         if left:
             sys.exit(f"generate: the fixture {name} leaves fields without a value: {sorted(left)}")
+
+
+def _chain_table(path: Path) -> None:
+    """The Arrow table of an expiration, written by the backend's own builder (WP-1.5, part 2;
+    carried from part 1): the bytes, and what they hold as JSON, for the app's reader. A side
+    that is not listed, a value that is missing, a stale quote and each source are in it."""
+    from datetime import UTC, date, datetime
+
+    from s3t.analysis.chain import ExpirationInfo, ExpirationSnapshot, Head, Row, Side
+    from s3t.api.chain_rows import arrow_columns, arrow_metadata, arrow_stream
+
+    at = datetime(2026, 11, 20, 15, 0, tzinfo=UTC)
+    settles = datetime(2026, 12, 18, 21, 0, tzinfo=UTC)
+    nan = math.nan
+
+    def side(symbol: str, bid: float, delta: float, source: Any, *, stale: bool = False) -> Side:
+        return Side(
+            symbol=symbol,
+            bid=bid,
+            ask=bid + 0.2 if bid == bid else nan,
+            bid_size=21.0,
+            ask_size=31.0,
+            quote_at=at,
+            stale=stale,
+            iv=0.151 if source != "none" else nan,
+            delta=delta,
+            gamma=0.011 if delta == delta else nan,
+            theta=-0.21 if delta == delta else nan,
+            vega=0.61 if delta == delta else nan,
+            source=source,
+            volume=1100.0,
+            open_interest=5100.0,
+        )
+
+    snapshot = ExpirationSnapshot(
+        head=Head(
+            underlying="SPY",
+            kind="etf",
+            spot=600.25,
+            spot_source="quote",
+            at=at,
+            stale_after_s=120.0,
+            earnings=date(2026, 12, 3),
+            earnings_time="after_close",
+            earnings_estimated=True,
+            margin_views=1.0,
+        ),
+        expiration=ExpirationInfo(
+            key="SPY:2026-12-18",
+            root="SPY",
+            expiration_date=date(2026, 12, 18),
+            settlement="pm",
+            settles_at=settles,
+            kind="regular",
+            multiplier=100.0,
+            standard=True,
+            strikes=3,
+            forward=601.5,
+            forward_source="parity",
+            atm_iv=0.145,
+            expected_move=17.25,
+            expected_move_method="straddle 0.6/0.3/0.1",
+            broker_iv=0.151,
+            ex_dividends=(),
+            earnings_before=True,
+            note=None,
+            smile_model="svi",
+            smile_rmse=0.0123,
+            smile_note="the smile misses its quotes by 1.2 volatility points",
+            stops_trading_at=settles,
+            open_interest_day=date(2026, 11, 20),
+            open_interest_sweeping=True,
+        ),
+        rows=(
+            Row(0, 595.0, 0.157, side("SPY 261218C595", 11.1, 0.61, "own"), None),
+            Row(
+                0,
+                600.0,
+                0.148,
+                side("SPY 261218C600", 8.2, 0.52, "broker", stale=True),
+                side("SPY 261218P600", 7.2, -0.48, "own"),
+            ),
+            Row(
+                0,
+                605.0,
+                nan,
+                side("SPY 261218C605", nan, nan, "none"),
+                side("SPY 261218P605", 9.9, -0.55, "own", stale=True),
+            ),
+        ),
+    )
+
+    def plain(value: Any) -> Any:
+        return None if isinstance(value, float) and value != value else value
+
+    doc = {
+        "about": "Generated by backend/tools/generate.py with the builder of the chain's Arrow "
+        "route (s3t.api.chain_rows.arrow_stream). The bytes of one expiration's table, and what "
+        "they hold: the columns by name with their type (a missing number is null here and NaN "
+        "in the table) and the schema's metadata. Read by frontend/src/lib/arrow.test.ts.",
+        "binary_hex": arrow_stream(snapshot).hex(),
+        "columns": {
+            name: {"type": kind, "values": [plain(v) for v in values]}
+            for name, (kind, values) in arrow_columns(snapshot).items()
+        },
+        "metadata": arrow_metadata(snapshot),
+    }
+    path.write_text(json.dumps(doc, indent=2, ensure_ascii=False) + "\n")
 
 
 def _fixture(path: Path, proto: str, test: str, message: Any) -> None:

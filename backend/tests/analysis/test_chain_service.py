@@ -70,7 +70,7 @@ class ChainRig:
 
     async def key(self, symbol: str, days: int, root: str | None = None) -> str:
         """The key of the first expiration at least ``days`` days ahead."""
-        chain = await self.surface.api.backend.instruments.chain(symbol)
+        chain = await self.call(self.surface.api.backend.instruments.chain(symbol))
         today = self.today()
         e = next(
             e
@@ -952,6 +952,44 @@ async def test_the_fallback_of_a_failed_slice_reaches_the_chain(
 
 # --- the demand follows the need (WP-1.4D, part 2) ------------------------------------------------
 #
+async def test_the_last_trading_instant_of_an_expiration(tmp_path: Path) -> None:
+    """Decided 2026-12-03 and 2026-12-04 (owner): the row shows the broker's instant. It is read
+    for an expiration with a window, and for a row of the list in view that expires within the
+    configured days; one contract each, once."""
+    async with chains(tmp_path) as rig:
+        fake = rig.surface.api.fake
+        near, far, opened = (
+            await rig.key("SPX", 1),
+            await rig.key("SPX", 60),
+            await rig.key("SPX", 30),
+        )
+        before = sum(1 for r in fake.rest.requests if "/equity-options/" in r.path)
+        strikes = await strikes_of(rig, "SPX", opened)
+        view = await rig.open("SPX", Window(opened, strikes[100], strikes[104]), listed=(near, far))
+        part = await rig.holds(
+            view,
+            lambda p: all(info(p, k).stops_trading_at is not None for k in (near, opened)),
+            20,
+        )
+        assert info(part, far).stops_trading_at is None  # in view, and far: not read
+        for key in (near, opened):
+            e = info(part, key)
+            assert e.stops_trading_at is not None and e.settles_at is not None
+            if e.settlement == "pm":
+                assert e.stops_trading_at <= e.settles_at
+            else:
+                assert e.stops_trading_at.date() < e.expiration_date
+        reads = sum(1 for r in fake.rest.requests if "/equity-options/" in r.path) - before
+        assert reads == 2
+        # A scroll and the turns of the timer read nothing again.
+        view.change(
+            Asked(windows=(Window(opened, strikes[110], strikes[114]),), listed=(near, far))
+        )
+        await rig.surface.api.pass_time(12)
+        assert sum(1 for r in fake.rest.requests if "/equity-options/" in r.path) - before == 2
+        view.close()
+
+
 # A view says what it asks: the rows in view, the rows of the list in view, whether open interest
 # and volume are shown, a ticket's own contracts, the expirations in use. What it asks can change
 # while it runs.
@@ -992,11 +1030,15 @@ async def test_the_rows_in_view_ask_their_quotes_and_what_is_shown_beside(tmp_pa
         await rig.surface.until(lambda: len(rig.subs("surface")) > 2, 5)
         assert len(rig.subs("surface")) == 2 + 10
 
-        # Open interest and volume, while their columns are shown.
+        # Open interest and volume, while their columns are shown: the trade of the rows, for
+        # the volume. The open interest is no need of the view (SUB-06, decided 2026-12-04): it
+        # is collected once a day, by a sweep of the expiration (test_interest.py).
         view.change(Asked(windows=(shown,), extras=True))
-        assert events(rig.subs(CONSUMER)) == {Q: 40, S: 40, T: 40}
+        assert events(rig.subs(CONSUMER)) == {Q: 40, T: 40}
+        assert S not in {sub.event for sub in rig.subs(CONSUMER)}
         await rig.surface.api.pass_time(0.5)
-        assert feed.status().resting == 80  # the quotes stand; what came with the columns rests
+        # The quotes stand; what came with the columns rests. The sweep's pairs do not rest.
+        assert feed.status().resting == 40
         view.change(Asked(windows=(shown,)))
         assert events(rig.subs(CONSUMER)) == {Q: 40}
         view.close()
