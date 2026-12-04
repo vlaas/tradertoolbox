@@ -3,7 +3,7 @@
   // a body that scrolls on its own when it does not fit (UI-08 base).
   import type { Snippet } from 'svelte'
   import type { Attachment } from 'svelte/attachments'
-  import InfoButton from './InfoButton.svelte'
+  import PanelHeader from './PanelHeader.svelte'
 
   let {
     title,
@@ -42,13 +42,7 @@
 </script>
 
 <section class="panel" aria-labelledby="panel-{id}" data-old={old || undefined}>
-  <header>
-    <h2 id="panel-{id}">{title}</h2>
-    {#if old}<span class="chip">before the loss</span>{/if}
-    <span class="spacer"></span>
-    {@render tools?.()}
-    {#if info}<InfoButton label="About {title}">{@render info()}</InfoButton>{/if}
-  </header>
+  <PanelHeader id="panel-{id}" {title} chip={old ? 'before the loss' : ''} {tools} {info} />
   <div class="body" {@attach scrollable}>
     {@render children()}
   </div>
@@ -63,17 +57,6 @@
     background: var(--panel);
     border: 1px solid var(--border);
     border-radius: 4px;
-  }
-  header {
-    display: flex;
-    align-items: center;
-    gap: var(--space-4);
-    padding: var(--space-2) var(--space-4);
-    border-bottom: 1px solid var(--border);
-  }
-  h2 {
-    font-size: 14px;
-    font-weight: 600;
   }
   .body {
     flex: 1;

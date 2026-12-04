@@ -35,6 +35,11 @@
      both themes (the viewer's --stale, 25%, does not). */
   --stale-row: rgb(139 145 156 / 10%);
   --popup: #1c2029;
+  /* The option chain (WB-03): the line of the money, the tint of the expected range on the
+     strike and IV cells, the shade of the side in the money. Text keeps 4.5:1 on each. */
+  --atm: var(--warn);
+  --range: color-mix(in srgb, var(--accent) 16%, transparent);
+  --itm: #1e222c;
 
   --space-1: 2px;
   --space-2: 4px;
@@ -62,6 +67,7 @@
     --error: #b42318;
     --warn: #8a5a00;
     --popup: #ffffff;
+    --itm: #e8ecf1;
     color-scheme: light;
   }
 }
@@ -77,6 +83,7 @@
   --error: #b42318;
   --warn: #8a5a00;
   --popup: #ffffff;
+  --itm: #e8ecf1;
   color-scheme: light;
 }
 :root[data-palette='cb'] {

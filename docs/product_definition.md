@@ -172,6 +172,10 @@ Workbench:
 - In the chain, the instructions and the legend share one information icon in the header, so
   the chain has the full height.
 - The symbol box is wide enough for long symbols.
+- Asked by the owner on 2026-12-04, after the first look at the built chain, and not built yet
+  (requirements, section 3, "WP-1.5, part 1", "The owner's look"): the dates of the expirations
+  are written in numbers, `2026-12-31`; the divider snaps at the width the chain opens with; the
+  bar above the chain keeps room for the IV rank, near the last price.
 - Several expirations can be open at once, and a ticket can mix expirations.
 - The quantity mark of a bought or sold contract (+1, −2) opens a small pop-up that raises
   or lowers the number of contracts, in the chain and in the ticket.
@@ -489,10 +493,14 @@ of an expiration are not subscribed, its row may show an expected move from the 
 expiration, named as that rule and not as the straddle blend (requirements, section 3, "The
 subscription demand by need"). Built 2026-12-04 in the backend and in the app's connection (WP-1.4D:
 the needs of a ticket and of a chain view, the hold of 15 s, the rest of 1 s, a hidden page after
-10 s); the page that states its rows in view comes with the chain grid (WP-1.5). With it a number
+10 s); the page that states its rows in view is the chain of the workbench (WP-1.5 part 1,
+2026-12-04). With it a number
 of a ticket is the same whatever else is open, which is tested. The details that were settled while
 building were decided by the owner on 2026-12-04, as built (requirements, section 3, "WP-1.4D,
-part 2").
+part 2"). Asked by the owner on 2026-12-04, after the first look at the chain, and not built: a
+setting by which the page also asks for rows just beyond the view, where the broker has
+subscriptions to spare (on by default for Tastytrade, one more view on each side to start with;
+requirements, section 3, "WP-1.5, part 1", "The owner's look").
 
 Decided on 2026-12-04: when subscriptions are short, the order of importance is open positions
 and alerts, the visible views, the recorder, background work. The recorder came first until then.

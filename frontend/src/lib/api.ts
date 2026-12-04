@@ -44,16 +44,24 @@ export function whenUnauthenticated(hook: () => void): void {
 interface Call extends RequestInit {
   /** A 401 is this call's plain answer and not the end of a session. */
   own401?: boolean
+  /** The answer is not JSON: its bytes are given as they come (the bulk snapshots, API-06). */
+  bytes?: boolean
 }
 
-async function call<T>(path: string, { own401 = false, ...init }: Call = {}): Promise<T> {
+async function call<T>(
+  path: string,
+  { own401 = false, bytes = false, ...init }: Call = {},
+): Promise<T> {
   const limit = new AbortController()
   const timer = setTimeout(() => limit.abort(), CALL_MS)
   let status = 0
   try {
     const answer = await fetch(path, { cache: 'no-store', ...init, signal: limit.signal })
     status = answer.status
-    if (answer.ok) return (answer.status === 204 ? undefined : await answer.json()) as T
+    if (answer.ok) {
+      if (answer.status === 204) return undefined as T
+      return (bytes ? await answer.arrayBuffer() : await answer.json()) as T
+    }
     let error: ApiError = { code: 'http', message: `HTTP ${answer.status}` }
     try {
       error = (await answer.json()) as ApiError
@@ -115,6 +123,19 @@ export async function probeSession(): Promise<'in' | 'out' | 'unreachable'> {
   } catch (e) {
     return e instanceof CallFailed && e.status === 401 ? 'out' : 'unreachable'
   }
+}
+
+const CHAIN_TABLE = '/api/chain/{underlying}/{expiration}' satisfies keyof paths
+
+/** A whole expiration of an underlying, every listed strike, as an Arrow IPC stream (API-06):
+ * `lib/chain/table.ts` reads it. `expiration` is the key of the expiration, `SPXW:2026-12-18`.
+ * The route asks the broker for nothing of its own. */
+export function chainTable(underlying: string, expiration: string): Promise<ArrayBuffer> {
+  const path = CHAIN_TABLE.replace('{underlying}', encodeURIComponent(underlying)).replace(
+    '{expiration}',
+    encodeURIComponent(expiration),
+  )
+  return call(path, { bytes: true })
 }
 
 export function health(): Promise<Health> {

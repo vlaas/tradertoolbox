@@ -56,14 +56,14 @@ policy is under QA-07).
 | Series store | Parquet files read with DuckDB and polars; pyarrow | Same |
 | Live transport | One WebSocket; messages defined in Protocol Buffers with generated Python and TypeScript code | Architecture note, section 3 |
 | Protocol Buffers tools | `protoc` from the `grpcio-tools` wheel (a pinned development dependency, no system install) generates both sides. Python: the official `protobuf` runtime with `.pyi` stubs. TypeScript: `protoc-gen-es` with the `@bufbuild/protobuf` runtime. Both implement the canonical proto3 JSON mapping, which API-04's JSON switch relies on. **Decided 2026-11-22** | WP-0.1 |
-| Bulk transport | Arrow over REST: pyarrow 26.0.1 in the backend since WP-1.2 (decided 2026-11-28); the browser's reader comes with WP-1.5 | Same |
+| Bulk transport | Arrow over REST: pyarrow 26.0.1 in the backend since WP-1.2 (decided 2026-11-28); in the browser `apache-arrow` 21.2.0 since WP-1.5, imported by `lib/arrow.ts` alone and loaded with the first chain (decided 2026-12-04) | Same |
 | LLM interface | MCP Python SDK, served over HTTP inside the backend | Architecture note, section 5 |
 | Calendars | exchange-calendars for sessions and holidays; the system time-zone database | This document |
 | Login | argon2-cffi | Architecture note, section 6 |
 | Frontend | Svelte 5, TypeScript and Vite as a single-page application with hash routing | Architecture note, section 7 |
 | Price chart | Lightweight Charts 5.3.0 with `lightweight-charts-drawing` 0.11.1, both pinned and wrapped behind an own interface | Charting note, sections 10 and 11 (prototype) |
 | Other charts | ECharts: payoff, skew, term structure, histograms | Architecture note, section 7 |
-| Chain grid | Written new, on a virtual-row library | Same |
+| Chain grid | Written new, on a virtual-row library: `@tanstack/virtual-core` 3.19.11 with an own binding in runes, `lib/virtual.svelte.ts` (decided 2026-12-04, WP-1.5) | Same |
 | Backend tools | ruff (lint and format), pyright, pytest, hypothesis, pip-licenses, pip-audit; mpmath for the pricing cross-check (decided 2026-11-22, WP-0.2) | Architecture note, section 8 |
 | Frontend tools | vitest, Playwright (Chromium, Firefox, WebKit), openapi-typescript, svelte-check, license-checker-rseidelsohn; Prettier with `prettier-plugin-svelte` (WP-0.8) | Same; the prototype |
 
@@ -2769,6 +2769,152 @@ Not verified: that the open interest of the feed's summary stands still during t
 which the decision rests on. It is what the exchanges publish (one figure a day, before the
 open); the feed was not watched for it.
 
+**WP-1.5, part 1 (2026-12-04): the option chain, laid out.** The first screen of R1: the chain of
+the workbench with its list of expirations, its strikes from the Arrow route and its rows in view
+stated to the backend. Built in `frontend/` alone; the backend, the wire and `proto/` are as they
+were. The modules: `lib/arrow.ts`, `lib/chain/` (`table`, `book`, `layout`, `figures`, `cells`,
+`keys`), `lib/virtual.svelte.ts`, `stores/chain.svelte.ts`, `components/chain/`,
+`components/Divider.svelte`, `components/PanelHeader.svelte`, `screens/Workbench.svelte`. Tests:
+the unit tests beside the modules, `frontend/e2e/chain.spec.ts`, `a11y.spec.ts`, and a made-up
+chain of real size served through the browser suite's routes (`frontend/e2e/madeup.ts`).
+
+**Decided 2026-12-04 (owner, with the plan of the part): every item as proposed.**
+
+1. **The two libraries** (QA-07, the version rule). `@tanstack/virtual-core` 3.19.11: MIT,
+   released 2026-11-03, no dependencies; used through an own binding in runes, not through
+   `@tanstack/svelte-virtual`, whose binding is built on stores. `apache-arrow` 21.2.0: Apache-2.0,
+   released 2026-07-21; with it `flatbuffers` (Apache-2.0), `tslib` (0BSD), `json-with-bigint`
+   3.5.12 (MIT) and a second copy of `@types/node`, 25.9.9 (MIT, types only). No exception was
+   needed. The lock gained these six packages and changed in nothing else.
+2. **Where the package is cut.** Part 1 lays the screen out and states the rows in view. It also
+   writes the rows of the topic's messages into its columns and empties the rows it no longer
+   asks: a snapshot and a change have one form, and without it a row that scrolls into view
+   would stay empty. Part 2 has what a streaming value means on the screen (stale, the source of
+   the Greeks, waiting, hidden, refused, lost), PRF-08, and everything a click does.
+3. **The screen** is `workbench`, with `symbol` and `open` (the keys of the open expirations)
+   in its address. The width of the chain and the last symbol are kept in the browser. Status
+   stays the screen of an address that names none.
+4. **The first open expiration** (WB-01): the nearest to 45 days, counted as calendar days from
+   the New York date of the data to the date of the expiration; of the standard roots; of two
+   equally near the earlier; of an AM-settled and a PM-settled one of the same day the PM.
+5. **The money of an expiration is its forward,** and the price of the underlying while it has
+   none. The line, the shade of the side in the money and the tint of the expected range follow
+   it, and the mark on the line says which it is ("Fwd", "Spot"). The mock-up took the spot.
+6. **An expiration that is opened shows its money:** its rows open scrolled to the line. The
+   mock-up scrolled once in the life of the page.
+7. **The IV of a row of the list** is the surface's at the money, the application's own. Without
+   one it is the broker's IV of the expiration, marked "b"; an expected move by the broker's IV
+   has the same mark. The legend says what the mark means.
+8. **The keyboard** (WCAG 2.1.1; the table is in `lib/chain/keys.ts`). The grid is one stop of
+   the Tab key and a tree grid for a screen reader. The arrow keys move a position: the row of
+   an expiration or a cell of a strike row. Right and Left open and close an expiration; Right
+   on an open one leads to its strike row at the money; Page Up and Page Down move a screen;
+   Home and End go to the ends of a row, with Ctrl to the ends of the list; Enter and Space
+   open and close. The row of the position stays in the page while it is out of view, so the
+   focus is not lost to a scroll.
+9. **Exactly the rows in view are stated,** without a margin, 200 ms after the last scroll. *The
+   owner asked for a margin as a setting the same day, after the look: below.*
+10. **Open interest and volume** are whole numbers with separators, not "1.2k".
+11. **`PanelHeader`** is taken out of `Panel`, for an area that is no panel.
+12. **The made-up chain** reaches the page through Playwright's routes, in the wire's own forms.
+    No test code is in the app.
+
+**How it is built:**
+
+- **The chain is held in columns** (`lib/chain/book.ts`): a typed array per figure and side for
+  each open expiration, written in place by a message. What changed is kept as a set of rows
+  until the grid takes it, once a frame. A rendered row holds one number of the store that
+  rises when that row changed; nothing of the chain is deep state. The store is on the base of
+  the topic stores, with the book as its value.
+- **The grid is no `Panel`.** One element scrolls. The titles of the list and the head of the
+  open expiration in view are sticky inside it; the head sticks inside the box of its own
+  expiration, so it leaves with its last strike. Every height is a constant of
+  `lib/chain/layout.ts`, and where an item lies is arithmetic.
+- **What the page asks:** first the underlying alone (the snapshot lists the expirations; 2
+  pairs); the strikes of an open expiration from the Arrow route; then a `Change` with a window
+  per open expiration with rows in view, the keys of the list rows in view, and `extras` while
+  open interest or volume is shown. The bounds of the topic are kept by what is nearest the
+  middle of the view. Of the Arrow table the page takes the strikes and the symbols; the values
+  of a row come from the topic alone, and only while the row is asked.
+- **A window below 1024 by 600** stacks the chain above the right side, and the page scrolls
+  (UI-08); the chain keeps a height of its own there.
+
+**Changed or added while building: proposals, not decided.** The owner, 2026-12-04: they are
+decided with the plan of part 2, which lists them.
+
+1. **The root is written in a row of the list** where another expiration has the same date and
+   the same settlement (SPX and SPXO on one morning), and in the row of an open expiration. The
+   decision of 2026-12-03 has it in the row's details, which is its title.
+2. **The widths.** A revealed column is at least 60 px, so a step of the divider is 120 px, not
+   the mock-up's 112. The width at which the chain opens is at least 540 px and follows its
+   longest price and strike. Beside a right side of 380 px, a window of 1440 px shows all four
+   revealed columns for SPX and three for a chain of five-digit strikes with halves; a window of
+   1024 px shows none.
+3. **Formats.** Gamma has four decimals (with three, SPX shows 0.001 at every strike around the
+   money). A count of a
+   million or more is written in millions, "1.23M". The revealed columns are a type size
+   smaller, 12 px. Prices and Greeks have no grouping.
+4. **The row of an open expiration counts as a row of the list in view:** its key is stated in
+   `listed`, so its expected move does not hang on where its strikes are scrolled to.
+5. **When the page states.** Nothing before the first expiration has scrolled to its money. An
+   opened expiration when its strikes have come, after the rest of 200 ms; a closed one at
+   once.
+6. **The mark of the focus** shows after a click as well as after a key: it is the mark of the
+   position.
+7. **The empty cells beside the strike** (the quantity marks of part 2) are stops of the arrow
+   keys already.
+8. **A table whose strikes are older than the chain** (a row of the topic has a strike it lacks)
+   is read again, at most every 10 s.
+9. **The top bar lists Workbench before Status.**
+10. **The test of the Arrow table in the browser** is not "every cell against the rows of the
+    topic", as the plan said: the fake broker's values move every second, and the suite's
+    TypeScript settings refuse the generated enums. It reads the route's bytes with the Arrow
+    library alone (32 columns by kind, 33 entries, 337 rows) and holds the page to those strikes
+    from the first to the last. The unit test of the app's reader runs on bytes that the
+    library's own writer made.
+
+**The owner's look, 2026-12-04,** on the fake broker, after the part was built (the browser and
+the window were not recorded): the app works well as a whole. Seen and found good: the chain
+while the divider is dragged, and the double click that puts the divider back. **Asked for, none
+of it urgent, none built:**
+
+1. **The dates of the expirations in numbers,** `2026-12-31`. The list has "31 Dec" and "15 Jan
+   27" today, as the mock-up.
+2. **A snap of the divider at the width the chain opens with,** from both sides, so that this
+   width is easy to find again by dragging.
+3. **A margin of rows beyond the view, as a setting.** Where the broker has subscriptions to
+   spare, the page asks for rows that are not in view yet, so that a scroll shows values at
+   once and rows that just left are not forgotten. The owner found the rows forgotten too soon
+   on SPX, less so on AAPL with its few strikes. To start with: one more view on each side, or
+   to the end of the expiration; on by default for Tastytrade; off where a broker allows few
+   subscriptions, which is today's behaviour. How much is to be found by trying. It changes
+   item 9 above and adds to SUB-05.
+   *Proposed for the plan of part 2, not decided:*
+   - The setting is the backend's, which knows the broker and its budget, and the page reads
+     it. That needs a field on the wire or in a record the page already asks.
+   - The page states a wider window: the rows in view and the margin, within the 120 strikes of
+     a window. At 27 px a row a view of 900 px has about 28 rows, so three views are 84 rows and
+     168 pairs for an expiration (computed), 336 while open interest and volume are shown.
+   - The book keeps the values of the rows it asks, so a row inside the margin comes back as
+     it was. Today a row is emptied when it leaves the view, because nothing is told of it.
+4. **Room for the IV rank** in the bar above the chain, near the last price. The broker states
+   an IV rank in its metrics; it is not typed and not on the wire (note B: its units are not
+   settled), and the application's own rank comes with R3 (VOL-04).
+
+**What the backend or the wire does not give:**
+
+- **The last trading instant of an expiration** (decided 2026-12-03: the row shows it): no
+  field in `ChainExpiration`, and the chain's parser sets none. Not shown.
+- **An Arrow fixture written by the backend's builder,** as the other fixtures of
+  `proto/fixtures/` are: a small addition to `backend/tools/generate.py`. Until then the app's
+  reader is tested as item 10 says.
+- **The IV rank** (above).
+
+**Not verified:** nothing live and no real quotes; PRF-08; touch; a hidden page and a lost
+connection on this screen (the mark "not current" is built and was not seen); the divider
+dragged by a test (the owner dragged it); the browser suite ran green once in full on the
+finished tree, not ten times.
+
 ## 4. Requirements
 
 ### 4.1 General
@@ -2854,8 +3000,12 @@ part 2"), and the owner decided the details of both sessions of the part on 2026
   hidden).
 - **SUB-05** by `tests/analysis/test_chain_service.py`, `test_ticket_needs.py`,
   `test_surface_service.py`, `test_independence.py` and `tests/api/test_chain.py`. Two notes:
-  - The page that states its rows in view comes with WP-1.5. Until then the backend and the
-    app's connection module meet the requirement, and tests state the rows.
+  - The page that states its rows in view is built (WP-1.5 part 1, 2026-12-04): the chain of the
+    workbench states its windows, its list rows and `extras` with a `Change` of its
+    subscription, seen in three browsers on the fake broker (`frontend/e2e/chain.spec.ts`).
+  - **A margin of rows beyond the view, as a setting** (owner, 2026-12-04, after the first look
+    at the chain): asked for, not built. It adds to "the rows in view" here, where the broker
+    has subscriptions to spare (section 3, "WP-1.5, part 1", "The owner's look").
   - **Tuning may be needed later, for how the screens feel** (owner, 2026-12-04): the rest of
     1 s, the hold of 15 s, the hidden time of 10 s, the bound of 1,000 held pairs, the five
     strikes of a row, the core and the wings of a smile, the 40 rows of the list. All are
@@ -3137,6 +3287,16 @@ only. The basis is one for the ticket, the prices are per unit, and an entered l
 side when the mid crosses zero: decided 2026-11-28 (section 3, "The ticket package", items 2 to
 4). The strategy of WB-09's generated name comes from `s3t.analysis.strategy` (item 14). The
 frontend part is WP-1.6's.
+
+State after WP-1.5 part 1 (2026-12-04; section 3, "WP-1.5, part 1"): on the fake broker and a
+made-up chain, in three browsers, and seen by the owner on the fake broker.
+- WB-01 and WB-03 are met and tested (`frontend/e2e/chain.spec.ts`). The row of the open
+  expiration that stays in view is the one whose strikes are in view.
+- WB-02: the columns and the divider are met and tested. The open interest of the daily
+  collection (SUB-06) is part 2's.
+- WB-04 is part 2's.
+- UI-08 and UI-09 hold for this screen; UI-11's icon is in the chain's header, with the legend
+  of what part 1 draws.
 
 ### 4.14 Chart
 

@@ -1,0 +1,616 @@
+import type { Locator, Page } from '@playwright/test'
+import { tableFromIPC } from 'apache-arrow'
+import { expect, logIn, test } from './app.ts'
+import { EXPIRATIONS, nearest45, serveMadeUp, STRIKES, UNDERLYING } from './madeup.ts'
+
+// The option chain of the workbench (WP-1.5 part 1; WB-01 to WB-03, UI-08, UI-09): on the fake
+// broker's SPX, which has 43 expirations of 337 strikes at the suite's date, and on a made-up
+// chain of 60 expirations of 735 strikes with the widest values (`madeup.ts`).
+//
+// The values of the fake broker move every second, so a test here never compares a price with
+// a number. What a streaming value means on the screen (stale, the source of the Greeks, a lost
+// connection) is part 2's.
+
+/** The expiration of SPX nearest 45 days at the suite's date, 2026-11-20: 41 days. */
+const FIRST = 'SPXW:2026-12-31'
+const SPX_EXPIRATIONS = 43
+const SPX_STRIKES = 337
+
+const grid = (page: Page): Locator => page.getByTestId('chain-grid')
+const head = (page: Page, key: string): Locator => page.getByTestId(`head-${key}`)
+const listRow = (page: Page, key: string): Locator => page.getByTestId(`expiration-${key}`)
+const money = (page: Page, key: string): Locator =>
+  page.locator(`[data-expiration="${key}"] [data-testid="money"]`)
+
+async function openWorkbench(page: Page, symbol: string, wire = ''): Promise<void> {
+  await logIn(page, `/${wire}#/workbench?symbol=${symbol}`, 'Workbench')
+}
+
+/** The workbench of SPX, with its first expiration open at the money and quoted. */
+async function openSpx(page: Page, wire = ''): Promise<void> {
+  await openWorkbench(page, 'SPX', wire)
+  await expect(money(page, FIRST)).toBeVisible()
+  await expect(
+    grid(page)
+      .locator('[data-col="call.bid"]')
+      .filter({ hasText: /^\d+\.\d\d$/ })
+      .first(),
+  ).toBeVisible()
+}
+
+/** The strikes of the rows of an expiration that are in view below its head. */
+function strikesInView(page: Page, key: string): Promise<number[]> {
+  return page.evaluate((key) => {
+    const view = document.querySelector('[data-testid="chain-grid"]')?.getBoundingClientRect()
+    const top = document.querySelector(`[data-testid="head-${key}"]`)?.getBoundingClientRect()
+    if (!view || !top) return []
+    const strikes: number[] = []
+    for (const row of Array.from(document.querySelectorAll(`[data-expiration="${key}"]`))) {
+      const box = row.getBoundingClientRect()
+      if (box.bottom > top.bottom + 0.5 && box.top < view.bottom - 0.5) {
+        strikes.push(Number(row.getAttribute('data-strike')))
+      }
+    }
+    return strikes.sort((a, b) => a - b)
+  }, key)
+}
+
+/** The cells and titles in view whose text does not fit them, and the marks of the money that
+ * leave their row. */
+function clipped(page: Page): Promise<string[]> {
+  return page.evaluate(() => {
+    const found = new Set<string>()
+    const root = document.querySelector('[data-testid="chain-grid"]')
+    if (!root) return ['no grid']
+    const view = root.getBoundingClientRect()
+    const inView = (box: DOMRect) =>
+      box.bottom > view.top && box.top < view.bottom && box.width > 0 && box.height > 0
+    const cells = '[role="gridcell"], [role="rowheader"], [role="columnheader"]'
+    for (const cell of Array.from(root.querySelectorAll(cells))) {
+      const box = cell.getBoundingClientRect()
+      if (!inView(box)) continue
+      const range = document.createRange()
+      range.selectNodeContents(cell)
+      const text = range.getBoundingClientRect()
+      if (text.width === 0) continue
+      if (text.left < box.left - 0.5 || text.right > box.right + 0.5) {
+        found.add(`${cell.getAttribute('data-col') ?? 'list'}: ${cell.textContent?.trim()}`)
+      }
+    }
+    for (const mark of Array.from(root.querySelectorAll('[data-testid="money"]'))) {
+      const box = mark.getBoundingClientRect()
+      const row = mark.parentElement?.getBoundingClientRect()
+      if (inView(box) && row && (box.left < row.left || box.right > row.right)) {
+        found.add(`money: ${mark.textContent?.trim()}`)
+      }
+    }
+    return [...found]
+  })
+}
+
+function pageScrolls(page: Page): Promise<boolean[]> {
+  return page.evaluate(() => {
+    const root = document.documentElement
+    return [root.scrollHeight > innerHeight, root.scrollWidth > innerWidth]
+  })
+}
+
+/** The messages of the connection in its JSON form, as the page sent and got them. */
+function frames(page: Page): { sent: string[]; got: string[] } {
+  const seen = { sent: [] as string[], got: [] as string[] }
+  page.on('websocket', (ws) => {
+    ws.on('framesent', (frame) => seen.sent.push(String(frame.payload)))
+    ws.on('framereceived', (frame) => seen.got.push(String(frame.payload)))
+  })
+  return seen
+}
+
+test('the chain opens at the expiration nearest 45 days, with the money in view', async ({
+  page,
+  errors,
+}) => {
+  await openSpx(page)
+  await expect(head(page, FIRST).getByRole('row').first()).toHaveAttribute('aria-expanded', 'true')
+  await expect(head(page, FIRST)).toContainText('41 d')
+  await expect(head(page, FIRST)).toContainText('SPXW')
+  await expect(money(page, FIRST)).toHaveText(/^(Fwd|Spot) \d+\.\d\d$/)
+  // The line lies between two rows, inside the view of the grid and below the head.
+  const [mark, view, top] = await Promise.all([
+    money(page, FIRST).boundingBox(),
+    grid(page).boundingBox(),
+    head(page, FIRST).boundingBox(),
+  ])
+  if (!mark || !view || !top) throw new Error('not laid out')
+  expect(mark.y).toBeGreaterThan(top.y + top.height)
+  expect(mark.y + mark.height).toBeLessThan(view.y + view.height)
+  // The address says what the window shows (UI-01), and the window does not scroll (UI-08).
+  await expect(page).toHaveURL(/symbol=SPX&open=SPXW%3A2026-12-31$/)
+  expect(await pageScrolls(page)).toEqual([false, false])
+  // Every item of the list is counted, though few are in the page: 43 rows, 337 strikes, titles.
+  await expect(grid(page)).toHaveAttribute(
+    'aria-rowcount',
+    String(SPX_EXPIRATIONS + SPX_STRIKES + 1),
+  )
+  expect(await grid(page).getByTestId('strike-row').count()).toBeLessThan(80)
+  expect(errors).toEqual([])
+})
+
+test('the titles and the head of the open expiration stay while its strikes scroll', async ({
+  page,
+}) => {
+  await openSpx(page)
+  const titles = grid(page).getByRole('columnheader', { name: 'Expiration' })
+  const before = await head(page, FIRST).boundingBox()
+  const view = await grid(page).boundingBox()
+  if (!before || !view) throw new Error('not laid out')
+  // The head sits right under the titles of the list.
+  expect(before.y).toBeCloseTo(view.y + 26, 0)
+  const first = (await strikesInView(page, FIRST))[0]
+  await grid(page).hover()
+  await page.mouse.wheel(0, 1200)
+  await expect.poll(async () => (await strikesInView(page, FIRST))[0]).toBeGreaterThan(first)
+  expect((await head(page, FIRST).boundingBox())?.y).toBeCloseTo(before.y, 0)
+  await expect(titles).toBeInViewport()
+  await expect(head(page, FIRST).getByRole('columnheader', { name: 'strike' })).toBeInViewport()
+
+  // At the top of the list the head is where the list has it, below the rows before it.
+  await grid(page).evaluate((element) => (element.scrollTop = 0))
+  await expect(listRow(page, 'SPX:2026-11-20')).toBeInViewport()
+  await expect
+    .poll(async () => (await head(page, FIRST).boundingBox())?.y)
+    .toBeGreaterThan(before.y + 100)
+  // Past its last strike the head has left, and the list goes on.
+  await grid(page).evaluate((element) => (element.scrollTop = element.scrollHeight))
+  await expect(page.getByTestId(/^expiration-SPX:2028/).last()).toBeInViewport()
+  await expect(head(page, FIRST)).not.toBeInViewport()
+  await expect(titles).toBeInViewport()
+})
+
+test('several expirations are open at once, each at its money, and the address keeps them', async ({
+  page,
+}) => {
+  await openSpx(page)
+  const second = 'SPX:2026-12-18'
+  await grid(page).evaluate((element) => (element.scrollTop = 0))
+  // An AM-settled expiration says so, and a PM-settled one says nothing.
+  await expect(listRow(page, second)).toContainText('AM')
+  await expect(listRow(page, 'SPXW:2026-12-18')).not.toContainText('AM')
+  await listRow(page, second).click()
+  await expect(head(page, second).getByRole('row').first()).toHaveAttribute('aria-expanded', 'true')
+  await expect(money(page, second)).toBeInViewport()
+  await expect(page).toHaveURL(/open=SPX%3A2026-12-18,SPXW%3A2026-12-31$/)
+  await expect(grid(page)).toHaveAttribute(
+    'aria-rowcount',
+    String(SPX_EXPIRATIONS + 2 * SPX_STRIKES + 1),
+  )
+
+  // A window opened from the address shows the same again.
+  await page.reload()
+  await expect(money(page, FIRST)).toBeVisible()
+  await expect(page).toHaveURL(/open=SPX%3A2026-12-18,SPXW%3A2026-12-31$/)
+  await grid(page).evaluate((element) => (element.scrollTop = 0))
+  await expect(head(page, second)).toBeInViewport()
+
+  // Closed from its head while scrolled into its strikes: its row stays where the head was.
+  await grid(page).hover()
+  await page.mouse.wheel(0, 2000)
+  await expect(head(page, second)).toBeInViewport()
+  await head(page, second).getByRole('row').first().click()
+  await expect(listRow(page, second)).toHaveAttribute('aria-expanded', 'false')
+  await expect(listRow(page, second)).toBeInViewport()
+  await expect(page).toHaveURL(/open=SPXW%3A2026-12-31$/)
+})
+
+test('the divider reveals open interest, volume, theta and gamma, in that order', async ({
+  page,
+}) => {
+  const seen = frames(page)
+  await openSpx(page, '?wire=json')
+  const columns = () =>
+    grid(page)
+      .getByTestId('strike-row')
+      .first()
+      .locator('[data-col]')
+      .evaluateAll((cells) => cells.map((cell) => cell.getAttribute('data-col')))
+  const middle = [
+    'call.delta',
+    'call.bid',
+    'call.ask',
+    'call.quantity',
+    'strike',
+    'iv',
+    'put.quantity',
+    'put.bid',
+    'put.ask',
+    'put.delta',
+  ]
+  expect(await columns()).toEqual(middle)
+  const divider = page.getByRole('separator', { name: 'Width of the option chain' })
+  const revealed = ['openInterest', 'volume', 'theta', 'gamma']
+  for (let n = 1; n <= revealed.length; n++) {
+    await divider.focus()
+    await page.keyboard.press('ArrowRight')
+    const shown = revealed.slice(0, n)
+    await expect
+      .poll(columns)
+      .toEqual([
+        ...[...shown].reverse().map((name) => `call.${name}`),
+        ...middle,
+        ...shown.map((name) => `put.${name}`),
+      ])
+    expect(await clipped(page)).toEqual([])
+  }
+  await expect(head(page, FIRST).getByRole('columnheader', { name: 'call gamma' })).toBeVisible()
+  // The columns of open interest and volume are shown: the page says so, and their values come.
+  await expect
+    .poll(() => seen.sent.filter((text) => text.includes('"change"')).at(-1))
+    .toContain('"extras":true')
+  await expect(
+    grid(page)
+      .locator('[data-col="put.openInterest"]')
+      .filter({ hasText: /^[\d,]+$/ })
+      .first(),
+  ).toBeVisible()
+  expect(await pageScrolls(page)).toEqual([false, false])
+
+  // The width is the person's choice: a window opened anew has it.
+  await page.reload()
+  await expect(money(page, FIRST)).toBeVisible()
+  expect(await columns()).toHaveLength(middle.length + 2 * revealed.length)
+  // A double click puts the divider back, and Home and End take it to its ends.
+  await divider.dblclick()
+  await expect.poll(columns).toEqual(middle)
+  await divider.focus()
+  await page.keyboard.press('End')
+  await expect.poll(columns).toHaveLength(middle.length + 2 * revealed.length)
+  await page.keyboard.press('Home')
+  await expect.poll(columns).toEqual(middle)
+  await expect
+    .poll(() => seen.sent.filter((text) => text.includes('"change"')).at(-1))
+    .not.toContain('"extras"')
+})
+
+test('a scroll states the rows in view, and their values come without a snapshot', async ({
+  page,
+}) => {
+  const seen = frames(page)
+  await openSpx(page, '?wire=json')
+  const sent = (what: string) =>
+    seen.sent.filter((text) => text.includes('"chain"') && text.includes(`"${what}"`))
+  const stated = () => {
+    const last = sent('change').at(-1)
+    return last === undefined ? null : JSON.parse(last).change.chain
+  }
+  // The subscription asked for the underlying alone; what is in view came as a change of it.
+  expect(sent('subscribe').map((text) => JSON.parse(text).subscribe.chain)).toEqual([
+    { underlying: 'SPX' },
+  ])
+  const inView = await strikesInView(page, FIRST)
+  await expect.poll(stated).toEqual({
+    underlying: 'SPX',
+    window: [{ expiration: FIRST, low: inView[0], high: inView.at(-1) }],
+    listed: [FIRST],
+  })
+
+  const received = seen.got.length
+  await grid(page).hover()
+  await page.mouse.wheel(0, 1500)
+  await expect.poll(async () => (await strikesInView(page, FIRST))[0]).toBeGreaterThan(inView[0])
+  const now = await strikesInView(page, FIRST)
+  await expect
+    .poll(() => stated()?.window)
+    .toEqual([{ expiration: FIRST, low: now[0], high: now.at(-1) }])
+  // The rows that came into view fill, and no snapshot was needed for it.
+  await expect(grid(page).locator(`[data-strike="${now.at(-1)}"] [data-col="put.ask"]`)).toHaveText(
+    /^\d+\.\d\d$/,
+  )
+  const after = seen.got.slice(received).filter((text) => text.includes('"chain"'))
+  expect(after.some((text) => text.includes('"rows"'))).toBe(true)
+  expect(after.filter((text) => text.includes('"snapshot"'))).toEqual([])
+  expect(sent('subscribe')).toHaveLength(1)
+  // The chain's subscription is the one that was changed: every change names its number.
+  const id = JSON.parse(sent('subscribe')[0]).subscribe.id
+  expect(new Set(sent('change').map((text) => JSON.parse(text).change.id))).toEqual(new Set([id]))
+})
+
+test('the workbench builds its own screen and no other', async ({ page }) => {
+  const seen = frames(page)
+  const asked: string[] = []
+  page.on('request', (request) => asked.push(new URL(request.url()).pathname))
+  await openSpx(page, '?wire=json')
+  // The Status screen asks the health and the features and subscribes its quote list.
+  expect(asked.filter((path) => /\/api\/(health|features)/.test(path))).toEqual([])
+  expect(seen.sent.filter((text) => text.includes('"quotes"'))).toEqual([])
+  expect(asked.filter((path) => path.startsWith('/api/chain/'))).toEqual([
+    '/api/chain/SPX/SPXW%3A2026-12-31',
+  ])
+  await expect(page).toHaveTitle('Workbench · Self-3-Trader')
+})
+
+test('the explanation of the chain opens inside the window', async ({ page }) => {
+  await openSpx(page)
+  await page.getByRole('button', { name: 'About Option chain' }).click()
+  const box = page.getByText('At the money: the forward of the expiration')
+  await expect(box).toBeVisible()
+  const at = await page.locator('.info-box:popover-open').boundingBox()
+  const size = page.viewportSize()
+  if (!at || !size) throw new Error('not laid out')
+  expect(at.x).toBeGreaterThanOrEqual(0)
+  expect(at.y).toBeGreaterThanOrEqual(0)
+  expect(at.x + at.width).toBeLessThanOrEqual(size.width)
+  expect(at.y + at.height).toBeLessThanOrEqual(size.height)
+  await page.keyboard.press('Escape')
+  await expect(box).toBeHidden()
+})
+
+test('the grid is one stop of the Tab key, and the arrow keys move in it', async ({ page }) => {
+  await openSpx(page)
+  const focused = () =>
+    page.evaluate(() => {
+      const element = document.activeElement
+      const row = element?.closest('[data-testid="strike-row"]')
+      return {
+        at: element?.getAttribute('data-at') ?? null,
+        strike: row ? Number(row.getAttribute('data-strike')) : null,
+        inGrid: element?.closest('[data-testid="chain-grid"]') !== null,
+      }
+    })
+  // One element of the grid takes the Tab key, however many rows it has.
+  expect(await grid(page).locator('[tabindex="0"]').count()).toBe(1)
+  // From the divider back with the Tab key: WebKit's Tab passes over buttons, so the stops
+  // before the grid are not the same in every engine; the one after it is.
+  await page.getByRole('separator').focus()
+  await page.keyboard.press('Shift+Tab')
+  expect(await focused()).toMatchObject({ at: `${FIRST}||`, inGrid: true })
+
+  // Right from the row of an open expiration: its strike row at the money, in the strike column.
+  await page.keyboard.press('ArrowRight')
+  const start = await focused()
+  expect(start.at).toMatch(/\|strike$/)
+  const forward = Number((await money(page, FIRST).textContent())?.replace(/[^\d.]/g, ''))
+  expect(start.strike).toBeGreaterThanOrEqual(forward)
+  expect(start.strike).toBeLessThan(forward + 30)
+  await page.keyboard.press('ArrowRight')
+  expect((await focused()).at).toMatch(/\|iv$/)
+  await page.keyboard.press('ArrowDown')
+  expect((await focused()).strike).toBeGreaterThan(start.strike ?? 0)
+  await page.keyboard.press('End')
+  expect((await focused()).at).toMatch(/\|put\.delta$/)
+  await page.keyboard.press('Home')
+  expect((await focused()).at).toMatch(/\|call\.delta$/)
+  await page.keyboard.press('PageDown')
+  const paged = await focused()
+  expect(paged.strike).toBeGreaterThan((start.strike ?? 0) + 50)
+  await expect(page.locator(':focus')).toBeInViewport()
+
+  // The position stays in the page while it is scrolled out of view: the focus is not lost,
+  // and the next key brings it back.
+  await grid(page).hover()
+  await page.mouse.wheel(0, -4000)
+  await expect
+    .poll(async () => (await strikesInView(page, FIRST)).at(-1))
+    .toBeLessThan(paged.strike ?? 0)
+  expect(await focused()).toEqual(paged)
+  await page.keyboard.press('ArrowUp')
+  expect((await focused()).strike).toBeLessThan(paged.strike ?? 0)
+  await expect(page.locator(':focus')).toBeInViewport()
+
+  // Left from the first cell: the row of the expiration. Left again closes it; Enter opens it.
+  await page.keyboard.press('ArrowLeft')
+  expect((await focused()).at).toBe(`${FIRST}||`)
+  await page.keyboard.press('ArrowLeft')
+  await expect(listRow(page, FIRST)).toHaveAttribute('aria-expanded', 'false')
+  expect((await focused()).at).toBe(`${FIRST}||`)
+  await page.keyboard.press('ArrowUp')
+  expect((await focused()).at).toBe('SPXW:2026-12-24||')
+  await page.keyboard.press('Enter')
+  await expect(head(page, 'SPXW:2026-12-24').getByRole('row').first()).toHaveAttribute(
+    'aria-expanded',
+    'true',
+  )
+  // The ends of the list, and out of the grid with one Tab.
+  await page.keyboard.press('Control+End')
+  expect((await focused()).at).toBe('SPXW:2028-12-15||')
+  await expect(page.locator(':focus')).toBeInViewport()
+  await page.keyboard.press('Tab')
+  await expect(page.getByRole('separator')).toBeFocused()
+})
+
+test('the table of the backend reads as the page shows it', async ({ page }) => {
+  await openSpx(page)
+  const answer = await page.request.get('/api/chain/SPX/SPXW%3A2026-12-31')
+  expect(answer.status()).toBe(200)
+  expect(answer.headers()['content-type']).toContain('application/vnd.apache.arrow.stream')
+  const table = tableFromIPC(await answer.body())
+  // What pyarrow wrote, read by the Arrow library alone: the columns of the app's reader
+  // (`lib/chain/table.ts`), each of its kind, and the entries of its metadata.
+  const kinds: Record<string, string[]> = { Float64: ['strike', 'iv'], Utf8: [], Bool: [] }
+  for (const side of ['call', 'put']) {
+    for (const name of [
+      'bid',
+      'ask',
+      'bid_size',
+      'ask_size',
+      'quote_us',
+      'iv',
+      'delta',
+      'gamma',
+      'theta',
+      'vega',
+      'volume',
+      'open_interest',
+    ]) {
+      kinds.Float64.push(`${side}_${name}`)
+    }
+    kinds.Utf8.push(`${side}_symbol`, `${side}_source`)
+    kinds.Bool.push(`${side}_stale`)
+  }
+  for (const [kind, names] of Object.entries(kinds)) {
+    for (const name of names) {
+      expect([name, String(table.getChild(name)?.type)]).toEqual([name, kind])
+    }
+  }
+  expect(table.schema.fields).toHaveLength(32)
+  expect(table.schema.metadata.size).toBe(33)
+  expect(table.schema.metadata.get('key')).toBe(FIRST)
+  expect(table.schema.metadata.get('strikes')).toBe(String(SPX_STRIKES))
+  expect(table.numRows).toBe(SPX_STRIKES)
+  const strikes = [...(table.getChild('strike')?.toArray() as Float64Array)]
+
+  // The page read the same bytes in this engine: it has that many rows, they are those strikes
+  // from the first to the last, and it did not refuse the table.
+  await expect(page.getByText('did not come')).toHaveCount(0)
+  const inView = await strikesInView(page, FIRST)
+  const from = strikes.indexOf(inView[0])
+  expect(from).toBeGreaterThan(0)
+  expect(inView).toEqual(strikes.slice(from, from + inView.length))
+  await grid(page).locator('[tabindex="0"]').focus()
+  await page.keyboard.press('ArrowDown')
+  await expect.poll(async () => (await strikesInView(page, FIRST))[0]).toBe(strikes[0])
+  await grid(page).evaluate((element) => {
+    // To the end of the open expiration: its last strikes, and the list going on below them.
+    const group = element.querySelector<HTMLElement>('.group')
+    if (group === null) throw new Error('no open expiration in the page')
+    element.scrollTop = group.offsetTop + group.offsetHeight - element.clientHeight + 60
+  })
+  await expect.poll(async () => (await strikesInView(page, FIRST)).at(-1)).toBe(strikes.at(-1))
+})
+
+test('a symbol that the broker does not know says so', async ({ page, errors }) => {
+  await openWorkbench(page, 'NOPE')
+  await expect(page.getByRole('status').filter({ hasText: /^NOPE: / })).toBeVisible()
+  await expect(grid(page).getByTestId('strike-row')).toHaveCount(0)
+  // Another symbol is another chain.
+  await page.getByLabel('Symbol').fill('spx')
+  await page.keyboard.press('Enter')
+  await expect(money(page, FIRST)).toBeVisible()
+  await expect(page).toHaveURL(/symbol=SPX&open=SPXW%3A2026-12-31$/)
+  await expect(page.getByRole('status').filter({ hasText: /^NOPE: / })).toHaveCount(0)
+  expect(errors).toEqual([])
+})
+
+test.describe('at the smallest window that does not scroll', () => {
+  test.use({ viewport: { width: 1024, height: 600 } })
+
+  test('the chain scrolls inside its area', async ({ page }) => {
+    await openSpx(page)
+    expect(await pageScrolls(page)).toEqual([false, false])
+    expect(await clipped(page)).toEqual([])
+    await expect(money(page, FIRST)).toBeInViewport()
+    await expect(page.getByRole('separator')).toBeVisible()
+    const scrolls = await grid(page).evaluate(
+      (element) => element.scrollHeight > element.clientHeight,
+    )
+    expect(scrolls).toBe(true)
+  })
+})
+
+test.describe('below that size', () => {
+  test.use({ viewport: { width: 800, height: 560 } })
+
+  test('the areas stack and the page scrolls as a whole', async ({ page }) => {
+    await openSpx(page)
+    expect((await pageScrolls(page))[0]).toBe(true)
+    const chain = await grid(page).boundingBox()
+    const right = await page.getByRole('region', { name: /Ticket/ }).boundingBox()
+    if (!chain || !right) throw new Error('not laid out')
+    expect(right.y).toBeGreaterThanOrEqual(chain.y + chain.height)
+    await expect(page.getByRole('separator')).toBeHidden()
+    expect(await clipped(page)).toEqual([])
+    // The chain still scrolls by itself, with its money in view.
+    await expect(money(page, FIRST)).toBeVisible()
+  })
+})
+
+// The layout at the size of a real chain, with the widest values (WP-1.5, instruction of the
+// owner): the made-up chain, served to the page in the wire's forms.
+for (const [width, height] of [
+  [1440, 900],
+  [1024, 600],
+]) {
+  test.describe(`a made-up chain of real size at ${width} by ${height}`, () => {
+    test.use({ viewport: { width, height } })
+
+    test('fits its cells at every width of the chain', async ({ page, errors }) => {
+      const made = await serveMadeUp(page)
+      await openWorkbench(page, UNDERLYING, '?wire=json')
+      const first = nearest45().key
+      await expect(money(page, first)).toBeVisible()
+      await expect(money(page, first)).toHaveText(/^Fwd 250\d\d\.\d\d$/)
+      await expect(grid(page)).toHaveAttribute(
+        'aria-rowcount',
+        String(EXPIRATIONS.length + STRIKES.length + 1),
+      )
+      expect(await pageScrolls(page)).toEqual([false, false])
+      const divider = page.getByRole('separator')
+      const widest = Number(await divider.getAttribute('aria-valuemax'))
+
+      for (let step = 0; step <= 4; step++) {
+        // At the money: halves among the strikes, a side that is not listed, missing bids.
+        await expect(
+          grid(page)
+            .locator('[data-col="call.bid"]')
+            .filter({ hasText: /^\d+\.\d\d$/ })
+            .first(),
+        ).toBeVisible()
+        expect([step, await clipped(page)]).toEqual([step, []])
+        // The first strikes: calls of 13,000 dollars, a volume in millions, the largest count.
+        // By the keyboard: to the row of the expiration, then down to its first strike.
+        const stop = grid(page).locator('[tabindex="0"]')
+        await stop.focus()
+        if (!(await stop.getAttribute('data-at'))?.endsWith('||')) {
+          await page.keyboard.press('Home')
+          await page.keyboard.press('ArrowLeft')
+        }
+        await page.keyboard.press('ArrowDown')
+        await expect(grid(page).locator('[data-strike="12000"] [data-col="call.bid"]')).toHaveText(
+          '13003.77',
+        )
+        if (step >= 2) {
+          await expect(
+            grid(page).locator('[data-strike="12000"] [data-col="call.volume"]'),
+          ).toHaveText('1.23M')
+        }
+        expect([step, await clipped(page)]).toEqual([step, []])
+        // Back to the money, and a step wider while there is room.
+        await page.keyboard.press('ArrowUp')
+        await page.keyboard.press('ArrowRight')
+        await expect(money(page, first)).toBeInViewport()
+        if (Number(await divider.getAttribute('aria-valuenow')) >= widest) break
+        await divider.focus()
+        await page.keyboard.press('ArrowRight')
+      }
+      // A chain of five-digit strikes with halves needs wider columns than the mock-up's: beside
+      // a right side of 380 px, 1440 px of window have room for three of the four revealed
+      // columns, and 1024 px for none.
+      const shown = await grid(page).getByTestId('strike-row').first().locator('[data-col]').count()
+      expect(shown).toBe(width >= 1440 ? 10 + 2 * 3 : 10)
+
+      // The list: 60 rows, two AM expirations of one morning that only their root tells apart,
+      // the broker's figures marked, an adjusted root.
+      await grid(page).evaluate((element) => (element.scrollTop = 0))
+      await expect(listRow(page, 'MADEUP:2026-11-20')).toContainText('MADEUP')
+      await expect(listRow(page, 'MADEUPO:2026-11-20')).toContainText('MADEUPO')
+      await expect(listRow(page, 'MADEUPO:2026-11-20')).toContainText('AM')
+      await expect(listRow(page, EXPIRATIONS[0].key).locator('abbr')).toHaveCount(2)
+      expect(await clipped(page)).toEqual([])
+      expect(await pageScrolls(page)).toEqual([false, false])
+
+      // Whatever was in view, the page stated it within the bounds of the topic.
+      expect(made.topics.length).toBeGreaterThan(2)
+      for (const topic of made.topics) {
+        expect(topic.underlying).toBe(UNDERLYING)
+        expect(topic.window?.length ?? 0).toBeLessThanOrEqual(8)
+        expect(topic.listed?.length ?? 0).toBeLessThanOrEqual(40)
+        for (const window of topic.window ?? []) {
+          const inside = STRIKES.filter(
+            (k) => k >= (window.low ?? Infinity) && k <= (window.high ?? -Infinity),
+          )
+          expect(inside.length).toBeGreaterThan(0)
+          expect(inside.length).toBeLessThanOrEqual(120)
+        }
+      }
+      expect(errors).toEqual([])
+    })
+  })
+}

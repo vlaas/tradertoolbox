@@ -1,6 +1,7 @@
 import { AxeBuilder } from '@axe-core/playwright'
 import type { Page } from '@playwright/test'
 import { expect, fixedQuote, logIn, quoteRow, test } from './app.ts'
+import { nearest45, serveMadeUp, UNDERLYING } from './madeup.ts'
 
 // The accessibility checks of plan 3.5, as the backtester viewer has them: WCAG 2 A and AA, with a
 // contrast of 4.5:1 for text, in both themes, on every screen and state of the shell (decided
@@ -37,6 +38,64 @@ for (const colorScheme of ['dark', 'light'] as const) {
       expect(await violations(page)).toEqual([])
       await page.getByRole('button', { name: 'What the status bar says' }).click()
       await expect(page.getByText('Point at a part of the bar')).toBeVisible()
+      expect(await violations(page)).toEqual([])
+    })
+
+    test('the workbench: a chain, its explanation, its revealed columns', async ({ page }) => {
+      await logIn(page, '/#/workbench?symbol=SPX', 'Workbench')
+      const grid = page.getByTestId('chain-grid')
+      await expect(page.getByTestId('money')).toBeVisible()
+      await expect(
+        grid
+          .locator('[data-col="put.ask"]')
+          .filter({ hasText: /^\d+\.\d\d$/ })
+          .first(),
+      ).toBeVisible()
+      expect(await violations(page)).toEqual([])
+      await page.getByRole('button', { name: 'About Option chain' }).click()
+      await expect(page.getByText('At the money: the forward of the expiration')).toBeVisible()
+      expect(await violations(page)).toEqual([])
+      await page.keyboard.press('Escape')
+      // Every revealed column, the list above the open expiration, and a cell with the focus.
+      await page.getByRole('separator').focus()
+      await page.keyboard.press('End')
+      await expect(page.getByRole('columnheader', { name: 'put gamma' })).toBeVisible()
+      await grid.evaluate((element) => (element.scrollTop = 300))
+      await expect(page.getByTestId('expiration-SPXW:2026-12-18')).toBeInViewport()
+      expect(await violations(page)).toEqual([])
+      await page.keyboard.press('Shift+Tab')
+      await page.keyboard.press('ArrowRight')
+      await expect(page.locator('[data-col="strike"]:focus')).toBeVisible()
+      expect(await violations(page)).toEqual([])
+    })
+
+    test('the workbench: a symbol that is not known', async ({ page }) => {
+      await logIn(page, '/#/workbench?symbol=NOPE', 'Workbench')
+      await expect(page.getByRole('status').filter({ hasText: /^NOPE: / })).toBeVisible()
+      expect(await violations(page)).toEqual([])
+    })
+
+    test('the workbench: a made-up chain of real size, its marks and missing values', async ({
+      page,
+    }) => {
+      await serveMadeUp(page)
+      await logIn(page, `/?wire=json#/workbench?symbol=${UNDERLYING}`, 'Workbench')
+      const grid = page.getByTestId('chain-grid')
+      await expect(page.getByTestId('money')).toBeVisible()
+      await expect(
+        grid
+          .locator('[data-col="call.bid"]')
+          .filter({ hasText: /^\d+\.\d\d$/ })
+          .first(),
+      ).toBeVisible()
+      expect(await violations(page)).toEqual([])
+      // The list: AM marks, roots, the broker's figures, an adjusted root further down.
+      await grid.evaluate((element) => (element.scrollTop = 0))
+      await expect(page.getByTestId('expiration-MADEUPO:2026-11-20')).toBeInViewport()
+      expect(await violations(page)).toEqual([])
+      await page.getByTestId('expiration-MADEUPW:2026-11-27').click()
+      await expect(page.getByTestId('money').first()).toBeInViewport()
+      await expect(page.getByTestId(`head-${nearest45().key}`)).toHaveCount(0)
       expect(await violations(page)).toEqual([])
     })
 

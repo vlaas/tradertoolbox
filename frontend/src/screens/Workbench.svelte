@@ -1,0 +1,249 @@
+<script lang="ts">
+  // The trade workbench (product definition 6.3; WB-01 to WB-03): the option chain on the left, a
+  // divider, and on the right the ticket, the probabilities and the payoff, which are not built
+  // yet (WP-1.6, WP-1.7). Part 1 of WP-1.5: the chain laid out; its values are drawn plainly, and
+  // nothing in it can be clicked into a ticket yet.
+  //
+  // - The address says what the window shows (UI-01): `#/workbench?symbol=SPX&open=SPXW:2026-12-18`,
+  //   the underlying and the open expirations. Without a symbol it is the one used last in this
+  //   browser. The width of the chain is kept in the browser, as a choice of the person.
+  // - A change of the symbol is another chain, with a subscription of its own.
+  // - At laptop size the window does not scroll and the chain scrolls inside its area; below
+  //   1024 by 600 the areas stack and the page scrolls (UI-08).
+  import { untrack } from 'svelte'
+  import Chain from '../components/chain/Chain.svelte'
+  import Divider from '../components/Divider.svelte'
+  import { columnsOf, EXTRA, leastRowWidth, MOST_EXTRAS } from '../lib/chain/cells'
+  import { decimal } from '../lib/format'
+  import { ChainStore } from '../stores/chain.svelte'
+  import { route, setParams } from '../stores/route.svelte'
+
+  const SYMBOL_KEY = 's3t.workbench.symbol'
+  const WIDTH_KEY = 's3t.workbench.chain-width'
+  const DEFAULT_SYMBOL = 'SPY'
+  /** px, as the mock-up has them: the width of the chain as it opens, the least the divider
+   * gives it, what the right side keeps, and the divider itself. */
+  const CHAIN = 540
+  const LOWEST = 420
+  const RIGHT = 380
+  const DIVIDER = 8
+  /** A revealed column on each side. */
+  const STRIDE = 2 * EXTRA
+  /** The chain's border, and the room of a scroll bar. */
+  const EDGE = 18
+
+  function saved(key: string): string | null {
+    try {
+      return localStorage.getItem(key)
+    } catch {
+      return null // no storage: the defaults
+    }
+  }
+
+  function save(key: string, value: string): void {
+    try {
+      localStorage.setItem(key, value)
+    } catch {
+      // kept for this page only
+    }
+  }
+
+  function symbolOf(text: string | null | undefined): string {
+    return (text ?? '').trim().toUpperCase().slice(0, 32)
+  }
+
+  const symbol = $derived(
+    symbolOf(route.params.symbol) || symbolOf(saved(SYMBOL_KEY)) || DEFAULT_SYMBOL,
+  )
+  let typed = $state('')
+  $effect(() => {
+    const now = symbol
+    typed = now
+    save(SYMBOL_KEY, now)
+    untrack(() => {
+      if (route.params.symbol !== now) setParams({ symbol: now })
+    })
+  })
+
+  // One chain per symbol: a change of the underlying is a new subscription.
+  let store = $state.raw<ChainStore>()
+  $effect(() => {
+    const opened = untrack(() => (route.params.open ?? '').split(',').filter((key) => key !== ''))
+    const one = new ChainStore(symbol, opened)
+    store = one
+    return () => one.close()
+  })
+
+  // The open expirations go into the address, once the chain has chosen its first.
+  $effect(() => {
+    if (!store?.started) return
+    const open = store.open.join(',')
+    untrack(() => {
+      if ((route.params.open ?? '') !== open) setParams({ open })
+    })
+  })
+
+  function submit(event: SubmitEvent): void {
+    event.preventDefault()
+    const next = symbolOf(typed)
+    if (next === '' || next === symbol) {
+      typed = symbol
+      return
+    }
+    setParams({ symbol: next, open: '' })
+  }
+
+  let areas = $state<HTMLDivElement>()
+  /** The width that the chain, the divider and the right side share; 0 before it is known. */
+  let room = $state(0)
+  $effect(() => {
+    const element = areas
+    if (!element) return
+    const sizes = new ResizeObserver(() => (room = element.clientWidth))
+    sizes.observe(element)
+    room = element.clientWidth
+    return () => sizes.disconnect()
+  })
+
+  /** The width the person chose with the divider, 0 for none. */
+  let chosen = $state(Number(saved(WIDTH_KEY)) || 0)
+  /** The width at which the default columns of this chain fit: its prices and strikes can be
+   * longer than the mock-up's. Each revealed column needs a stride more. */
+  const base = $derived(
+    Math.max(CHAIN, (store ? leastRowWidth(columnsOf(0), store.widths) : 0) + EDGE),
+  )
+  const lowest = $derived(Math.min(base, LOWEST))
+  const most = $derived(
+    room === 0
+      ? base
+      : Math.max(lowest, Math.min(base + MOST_EXTRAS * STRIDE, room - DIVIDER - RIGHT)),
+  )
+  const width = $derived(Math.max(lowest, Math.min(most, chosen > 0 ? chosen : base)))
+  /** How many of the revealed columns the width shows on each side (WB-02). */
+  const shown = $derived(Math.max(0, Math.min(MOST_EXTRAS, Math.floor((width - base) / STRIDE))))
+
+  function resized(to: number): void {
+    chosen = to
+    save(WIDTH_KEY, String(to))
+  }
+</script>
+
+<div class="workbench">
+  <form class="bar" onsubmit={submit} aria-label="Underlying">
+    <label>
+      <span class="muted">Symbol</span>
+      <input
+        class="symbol"
+        bind:value={typed}
+        autocomplete="off"
+        autocapitalize="characters"
+        spellcheck="false"
+        maxlength="32"
+      />
+    </label>
+    {#if store?.head}
+      <span class="last" data-testid="last">
+        <span class="muted">Last</span>
+        <span class="mono">{decimal(store.head.spot)}</span>
+        {#if store.head.spotSource && store.head.spotSource !== 'none'}
+          <span class="muted">({store.head.spotSource})</span>
+        {/if}
+      </span>
+      {#if store.head.kind}<span class="muted">{store.head.kind}</span>{/if}
+    {/if}
+  </form>
+  <div class="areas" bind:this={areas}>
+    <div class="left" style:flex-basis="{width}px">
+      {#if store}
+        {#key store}
+          <Chain {store} extras={shown} />
+        {/key}
+      {/if}
+    </div>
+    <Divider
+      bind:width={() => width, resized}
+      least={lowest}
+      {most}
+      stride={STRIDE}
+      initial={base}
+      label="Width of the option chain"
+    />
+    <section class="right" aria-label="Ticket, probabilities and payoff">
+      <p class="muted">The ticket, the probabilities and the payoff are not built yet.</p>
+    </section>
+  </div>
+</div>
+
+<style>
+  .workbench {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+    gap: var(--gap);
+    height: 100%;
+  }
+  .bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2) var(--space-5);
+    padding: 0 var(--space-2);
+  }
+  label,
+  .last {
+    display: inline-flex;
+    align-items: baseline;
+    gap: var(--space-3);
+  }
+  .symbol {
+    width: 168px;
+    height: 28px;
+    font-size: 15px;
+    font-weight: 600;
+  }
+  .last .mono {
+    font-size: 15px;
+  }
+  .areas {
+    display: flex;
+    min-width: 0;
+    min-height: 0;
+  }
+  .left {
+    flex: 0 1 540px;
+    min-width: 0;
+    min-height: 0;
+  }
+  .right {
+    flex: 1 1 380px;
+    min-width: 0;
+    min-height: 0;
+    padding: var(--space-4);
+    overflow: auto;
+    border: 1px dashed var(--border);
+    border-radius: 4px;
+  }
+  .right p {
+    margin: 0;
+  }
+  /* Below laptop size the areas stack and the page scrolls (UI-08). The chain keeps a height of
+     its own there: its rows are placed by it. */
+  @media not ((min-width: 1024px) and (min-height: 600px)) {
+    .workbench {
+      height: auto;
+    }
+    .areas {
+      flex-direction: column;
+      gap: var(--gap);
+    }
+    .left {
+      flex: none !important;
+      height: max(420px, 70vh);
+    }
+    .areas :global(.divider) {
+      display: none;
+    }
+    .right {
+      flex: none;
+    }
+  }
+</style>

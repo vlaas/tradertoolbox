@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   CALL_MS,
   CallFailed,
+  chainTable,
   health,
   login,
   logout,
@@ -96,6 +97,33 @@ describe('a call', () => {
     vi.stubGlobal('fetch', async () => json(200, { version: '0.0.1' }))
     expect(await health()).toEqual({ version: '0.0.1' })
     expect(vi.getTimerCount()).toBe(0)
+  })
+})
+
+describe('the table of an expiration', () => {
+  it('is asked by its key and comes as bytes, under the rule of every call', async () => {
+    const asked: string[] = []
+    vi.stubGlobal('fetch', async (path: string) => {
+      asked.push(path)
+      return new Response(new Uint8Array([1, 2, 3]), { status: 200 })
+    })
+    const bytes = await chainTable('SPX', 'SPXW:2026-12-18')
+    expect([...new Uint8Array(bytes)]).toEqual([1, 2, 3])
+    expect(asked).toEqual(['/api/chain/SPX/SPXW%3A2026-12-18'])
+    expect(vi.getTimerCount()).toBe(0)
+
+    vi.stubGlobal('fetch', async () => json(404, { code: 'chain', message: 'no such expiration' }))
+    const e = await failure(chainTable('SPX', 'X:2026-12-18'))
+    expect([e.status, e.code, e.message]).toEqual([404, 'chain', 'no such expiration'])
+
+    vi.stubGlobal('fetch', async () => json(401, { code: 'unauthenticated', message: 'no' }))
+    await failure(chainTable('SPX', 'SPXW:2026-12-18'))
+    expect(out).toBe(1)
+
+    vi.stubGlobal('fetch', silent)
+    const late = failure(chainTable('SPX', 'SPXW:2026-12-18'))
+    await vi.advanceTimersByTimeAsync(CALL_MS)
+    expect((await late).code).toBe('timeout')
   })
 })
 

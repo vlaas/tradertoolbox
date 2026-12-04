@@ -63,12 +63,13 @@ export const test = base.extend<{ control: Control; errors: string[] }>({
 
 export { expect }
 
-/** Logs in through the login screen, at `address`, and waits for the screen to show. */
-export async function logIn(page: Page, address = '/'): Promise<void> {
+/** Logs in through the login screen, at `address`, and waits for the screen of that address to
+ * show: `screen` is its title. */
+export async function logIn(page: Page, address = '/', screen = 'Status'): Promise<void> {
   await page.goto(address)
   await page.getByLabel('Password').fill(PASSWORD)
   await page.getByRole('button', { name: 'Log in' }).click()
-  await expect(page.getByRole('main', { name: 'Status' })).toBeVisible()
+  await expect(page.getByRole('main', { name: screen })).toBeVisible()
 }
 
 /** The row of a symbol in the status screen's quote list. */
