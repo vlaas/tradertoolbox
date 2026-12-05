@@ -1267,6 +1267,9 @@ are the package WP-1.3R. **Decided 2026-11-28 (owner):**
 
 Proposed in the review and not decided: a second reference market for the service tests, with
 numbers computed outside the application.
+**Decided 2026-12-04 (owner):** it is built, as the small package WP-1.4T of the plan: a market of
+made-up numbers that differs from the defaults, with expected values from a generator that
+imports nothing of the application.
 
 **WP-1.3R, part 1 (2026-11-28): the backend's robustness.** The brief of the part is decided
 (plan, section 4). The details below were proposed in the plan of the part and are built so.
