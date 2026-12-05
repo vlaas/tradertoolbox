@@ -13,8 +13,13 @@
  * WP-1.4D): a window per open expiration with strike rows in view, by the strikes of the first
  * and the last of them, and the key of every expiration whose own row is in view. The bounds of
  * the topic hold here: at most 8 windows of at most 120 strikes and at most 40 keys, those
- * nearest the middle of the view. Exactly the rows in view are stated, without a margin (decided
- * 2026-12-04, with the plan of WP-1.5 part 1). */
+ * nearest the middle of the view.
+ *
+ * **A margin of rows beyond the view** (the owner, 2026-12-04; `ChainHead.margin_views`, the
+ * backend's setting, which knows the broker's budget): the windows reach that many views further
+ * up and down, so that a scroll shows values at once and a row that just left is not forgotten.
+ * The margin widens the strike windows only, within their 120 strikes; the rows of the expiration
+ * list are stated as they are in view. Without a margin exactly the rows in view are stated. */
 import { create } from '@bufbuild/protobuf'
 import { type ChainTopic, ChainTopicSchema } from '../../gen/s3t/wire/v1/channel_pb'
 import type { Range } from './book'
@@ -162,18 +167,20 @@ function nearest<T>(all: T[], most: number, distance: (one: T) => number): T[] {
 }
 
 /** What is in view when the list is scrolled to `top` and `height` px of it show, within the
- * bounds of the topic. */
-export function viewOf(layout: Layout, top: number, height: number): View {
+ * bounds of the topic. `margin`: the views that the windows reach beyond the view, each way. */
+export function viewOf(layout: Layout, top: number, height: number, margin = 0): View {
   const bottom = top + height
   const middle = top + height / 2
+  const beyond = Math.max(0, margin) * height
   const segments = layout.between(top, bottom)
   const windows: (Window & { segment: Segment })[] = []
-  for (const segment of segments) {
+  for (const segment of beyond > 0 ? layout.between(top - beyond, bottom + beyond) : segments) {
     if (!segment.open) continue
-    // The head covers the first rows in view of an expiration that is scrolled into.
     const base = segment.offset + HEAD
-    const rowsTop = Math.max(top, segment.offset) + HEAD
-    const rowsBottom = Math.min(bottom, segment.offset + segment.size)
+    // The head covers the first rows in view of an expiration that is scrolled into. With a
+    // margin those rows are asked anyway: they are just above the view.
+    const rowsTop = beyond > 0 ? Math.max(top - beyond, base) : Math.max(top, segment.offset) + HEAD
+    const rowsBottom = Math.min(bottom + beyond, segment.offset + segment.size)
     let from = Math.max(0, Math.floor((rowsTop - base) / STRIKE_ROW))
     let to = Math.min(segment.rows, Math.ceil((rowsBottom - base) / STRIKE_ROW))
     if (to <= from) continue

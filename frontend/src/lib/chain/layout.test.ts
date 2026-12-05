@@ -119,6 +119,55 @@ describe('what is in view', () => {
   })
 })
 
+describe('a margin of rows beyond the view', () => {
+  const layout = new Layout(LIST, new Set(['b', 'd']))
+  const base = LIST_ROW + HEAD
+  const view = HEAD + 10 * STRIKE_ROW
+
+  it('widens the window of an expiration by that many views each way', () => {
+    const top = base + 100 * STRIKE_ROW
+    // Without it: the ten rows below the head.
+    expect(viewOf(layout, top, view).windows).toEqual([{ key: 'b', from: 102, to: 112 }])
+    // With one view: from a view above the top of the view, the rows under the head with them,
+    // to a view below its bottom. The view is 12 rows high.
+    expect(viewOf(layout, top, view, 1)).toEqual({
+      listed: ['b'],
+      windows: [{ key: 'b', from: 88, to: 124 }],
+    })
+    expect(viewOf(layout, top, view, 0.5).windows).toEqual([{ key: 'b', from: 94, to: 118 }])
+  })
+
+  it('ends with the expiration, and asks no row of the list more', () => {
+    expect(viewOf(layout, 0, LIST_ROW + HEAD + 3 * STRIKE_ROW, 1)).toEqual({
+      listed: ['a', 'b'],
+      windows: [{ key: 'b', from: 0, to: 10 }],
+    })
+  })
+
+  it('reaches into an open expiration that is not in view yet', () => {
+    const end = base + 300 * STRIKE_ROW
+    // The last rows of b are in view; c and the head of d follow below the view. The view is
+    // six rows high: twelve rows of b, and what of d lies within a view below.
+    const top = end - HEAD - 4 * STRIKE_ROW
+    const height = HEAD + 4 * STRIKE_ROW
+    expect(viewOf(layout, top, height).windows).toEqual([{ key: 'b', from: 296, to: 300 }])
+    const wide = viewOf(layout, top, height, 1)
+    expect(wide.listed).toEqual(['b'])
+    expect(wide.windows).toEqual([
+      { key: 'b', from: 288, to: 300 },
+      { key: 'd', from: 0, to: 3 },
+    ])
+  })
+
+  it('stays within the strikes of a window, around the middle of the view', () => {
+    const long = new Layout([{ key: 'z', rows: 500 }], new Set(['z']))
+    const [window] = viewOf(long, HEAD + 200 * STRIKE_ROW, HEAD + 60 * STRIKE_ROW, 1).windows
+    expect(window.to - window.from).toBe(MOST_STRIKES)
+    // The middle of the view is at row 231.
+    expect(window).toEqual({ key: 'z', from: 171, to: 291 })
+  })
+})
+
 describe('the topic of a view', () => {
   const strikes: Record<string, Float64Array> = { b: Float64Array.of(590, 595, 600, 602.5, 605) }
 

@@ -94,14 +94,17 @@ export function moneyRow(strike: Float64Array, money: number): number {
   return low
 }
 
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
-
-/** The date of an expiration: `18 Dec`, and with its year when that is not the year of today:
- * `15 Jan 27`. */
-export function dateText(date: string, today: string): string {
-  const [y, m, d] = date.split('-').map(Number)
-  const short = `${d} ${MONTHS[m - 1]}`
-  return date.slice(0, 4) === today.slice(0, 4) ? short : `${short} ${String(y).slice(2)}`
+/** Where an expiration stands against its last trading instant (decided 2026-12-04, item 16):
+ * `closed` after it, `last day` on the New York date of it before it, else null: the row then
+ * says nothing, and the instant is in its details. */
+export function lastTrading(
+  stopsUs: number | undefined,
+  nowUs: number | undefined,
+  today: string,
+): 'closed' | 'last day' | null {
+  if (stopsUs === undefined || nowUs === undefined || Number.isNaN(stopsUs)) return null
+  if (nowUs >= stopsUs) return 'closed'
+  return today !== '' && marketDate(stopsUs) === today ? 'last day' : null
 }
 
 const KINDS: Record<string, string> = {

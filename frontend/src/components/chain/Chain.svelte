@@ -3,21 +3,63 @@
   // (the instructions and the legend share it and take no room of the chain, WB-03), what the
   // topic says of the underlying, and the grid. The area is no `Panel`: the grid scrolls by its
   // own rules.
-  import { NoteKind, RefusalKind } from '../../gen/s3t/wire/v1/channel_pb'
+  //
+  // - **Values that are not current say why** (UI-05; decided 2026-12-04, item 17): the
+  //   connection is lost, the subscription has ended, the page was hidden and its subscription
+  //   is asked again, or it waits for its snapshot. The values stay, muted.
+  // - **The notes** (item 15): of the underlying and of the open expirations as lines, every one
+  //   in the information box, and a mark in the row of an expiration.
+  // - **A word on the working ticket** (WB-04): why a click was not taken, until the next one
+  //   that is, or until it is closed.
+  // - **Where the lines stand.** The notes, the word on the ticket and a table that did not come
+  //   stand below the grid, not above it as the plan had it: they come and go while the chain is
+  //   in use (a note "no forward yet" stands for the first seconds of an expiration), and a line
+  //   above the grid moves every row by its height when it does. What is said while there is no
+  //   row to click stays above: the chain is being read, or has ended before it listed anything.
+  import { RefusalKind } from '../../gen/s3t/wire/v1/channel_pb'
+  import { staleWords } from '../../lib/chain/cells'
+  import { byExpiration, linesOf, shownLines } from '../../lib/chain/notes'
   import type { ChainStore } from '../../stores/chain.svelte'
+  import { connection } from '../../stores/connection.svelte'
+  import type { TicketStore } from '../../stores/ticket.svelte'
   import PanelHeader from '../PanelHeader.svelte'
   import ChainGrid from './ChainGrid.svelte'
 
-  let { store, extras }: { store: ChainStore; extras: number } = $props()
+  let { store, ticket, extras }: { store: ChainStore; ticket: TicketStore; extras: number } =
+    $props()
   const id = $props.id()
 
+  /** The page was hidden since the chain was last current: a hidden page gives up what it
+   * shows, and takes it again when it is shown (WP-1.4D). */
+  let wasHidden = $state(false)
+  $effect(() => {
+    const hidden = () => {
+      if (document.hidden) wasHidden = true
+    }
+    document.addEventListener('visibilitychange', hidden)
+    return () => document.removeEventListener('visibilitychange', hidden)
+  })
+  $effect(() => {
+    if (store.fresh && !document.hidden) wasHidden = false
+  })
+
   /** The values are not those of the subscription as it is now (UI-05): they are shown, muted,
-   * and the header says so. */
+   * and the header says why. */
   const old = $derived(store.started && !store.fresh)
-  const chip = $derived(!old ? '' : store.state === 'refused' ? 'ended' : 'not current')
-  /** What the subscription does not get, and why. A window whose expiration is not open is
-   * left out: it is of an expiration that has just gone from the list, and the store closes it. */
-  const notes = $derived(store.notes.filter((note) => note.kind !== NoteKind.WINDOW))
+  const why = $derived(
+    store.state === 'refused'
+      ? 'ended'
+      : connection.state.phase !== 'open'
+        ? 'connection lost'
+        : wasHidden
+          ? 'paused while hidden'
+          : 'waiting',
+  )
+  const chip = $derived(old ? why : '')
+  /** What the subscription does not get and why, and what the expirations say of themselves. */
+  const lines = $derived(linesOf(store.notes, store.expirations))
+  const marked = $derived(byExpiration(lines))
+  const shown = $derived(shownLines(lines, store.open))
   const failed = $derived(
     [...store.tables].flatMap(([key, state]) =>
       typeof state === 'object' ? [{ key, why: state.failed }] : [],
@@ -34,9 +76,15 @@
         about a second.
       </p>
       <p>
+        Click a bid to sell one contract and an ask to buy one: the leg goes into the working
+        ticket. The mark beside the strike shows the quantity of the leg. Click that place, with a
+        mark or without one, to set the quantity: less and more step through zero from bought to
+        sold, and remove takes the leg away. A held leg is shown muted and is not changed here.
+      </p>
+      <p>
         Drag the divider at the right edge for open interest, volume, theta and gamma. With the
         keyboard: the arrow keys move in the grid, Right and Left open and close an expiration, Page
-        Up and Page Down move a screen.
+        Up and Page Down move a screen, Enter or Space does what a click on the cell does.
       </p>
       <dl class="legend">
         <dt><span class="swatch line"></span></dt>
@@ -48,39 +96,79 @@
         <dd>The expected range of the expiration: the money plus and minus the expected move.</dd>
         <dt><span class="swatch itm"></span></dt>
         <dd>In the money.</dd>
+        <dt><span class="swatch stale"></span></dt>
+        <dd>
+          {staleWords(store.head?.staleAfterS)}. A side is marked, or the row when both sides are.
+        </dd>
+        <dt><span class="swatch sold"></span></dt>
+        <dd>The bid of a leg that is sold, and its quantity.</dd>
+        <dt><span class="swatch bought"></span></dt>
+        <dd>The ask of a leg that is bought, and its quantity.</dd>
         <dt>AM</dt>
         <dd>An AM-settled expiration. The others are PM-settled.</dd>
         <dt>b</dt>
         <dd>
-          The broker's figure: its IV of the expiration, and the expected move from that IV. The
-          other figures are the application's own, from the quotes.
+          The broker's figure: its IV of the expiration and the expected move from that IV, and on a
+          delta the broker's Greeks of that contract. The other figures are the application's own,
+          from the quotes.
         </dd>
+        <dt>!</dt>
+        <dd>A note on the expiration: point at its row.</dd>
         <dt>—</dt>
         <dd>No value.</dd>
       </dl>
+      {#if lines.length > 0}
+        <p class="noted">Notes</p>
+        <ul class="notes">
+          {#each lines as line, i (i)}
+            <li>{line.about}: {line.text}</li>
+          {/each}
+        </ul>
+      {/if}
     {/snippet}
   </PanelHeader>
-  {#if store.state === 'refused' && store.refused}
-    <p class="say error" role="status">
-      {store.refused.kind === RefusalKind.UNAVAILABLE ? 'Not available: ' : ''}{store.refused
-        .reason || 'The chain has ended.'}
+  {#snippet ended(below: boolean)}
+    {#if store.state === 'refused' && store.refused}
+      <p class="say error" class:below role="status">
+        {store.refused.kind === RefusalKind.UNAVAILABLE ? 'Not available: ' : ''}{store.refused
+          .reason || 'The chain has ended.'}
+      </p>
+    {/if}
+  {/snippet}
+  {#if !store.started}{@render ended(false)}{/if}
+  {#if !store.started && store.state !== 'refused'}
+    <p class="say muted" role="status">
+      {store.state === 'current'
+        ? 'No expiration is listed.'
+        : connection.state.phase !== 'open'
+          ? 'The connection is lost: the chain is read when it is back.'
+          : 'Reading the chain…'}
     </p>
   {/if}
-  {#each notes as note (`${note.symbol} ${note.kind}`)}
-    <p class="say" role="status">{note.symbol}: {note.text}</p>
-  {/each}
+  <ChainGrid {store} {ticket} {extras} notes={marked} />
+  <!-- What comes and goes while the chain is in use stands below the grid: a line above it
+       would move every row by its height, under the pointer of a person who is about to click a
+       bid. -->
+  {#if store.started}{@render ended(true)}{/if}
+  {#if ticket.said !== null}
+    <p class="say below error" role="alert" data-testid="ticket-said">
+      {ticket.said}
+      <button type="button" onclick={() => ticket.hush()}>Close</button>
+    </p>
+  {/if}
+  {#if shown.length > 0}
+    <div class="lines" data-testid="chain-notes">
+      {#each shown as line, i (i)}
+        <p class="say below" role="status">{line.about}: {line.text}</p>
+      {/each}
+    </div>
+  {/if}
   {#each failed as one (one.key)}
-    <p class="say error" role="status">
+    <p class="say below error" role="status">
       The strikes of {one.key} did not come: {one.why}
       <button type="button" onclick={() => store.retry(one.key)}>Try again</button>
     </p>
   {/each}
-  {#if !store.started && store.state !== 'refused'}
-    <p class="say muted" role="status">
-      {store.state === 'current' ? 'No expiration is listed.' : 'Reading the chain…'}
-    </p>
-  {/if}
-  <ChainGrid {store} {extras} />
 </section>
 
 <style>
@@ -106,6 +194,24 @@
   }
   .say button {
     margin-left: var(--space-3);
+  }
+  .say.below {
+    border-top: 1px solid var(--grid);
+    border-bottom: none;
+  }
+  /* The notes take at most four lines of the chain's height. */
+  .lines {
+    flex: none;
+    max-height: 104px;
+    overflow: auto;
+  }
+  .noted {
+    margin-top: var(--space-4);
+    font-weight: 600;
+  }
+  .notes {
+    margin: 0;
+    padding-left: var(--space-5);
   }
   .legend {
     display: grid;
@@ -141,5 +247,17 @@
   .swatch.itm {
     background: linear-gradient(90deg, var(--panel) 50%, var(--itm) 50%);
     border: 1px solid var(--border);
+  }
+  .swatch.stale {
+    background: linear-gradient(var(--stale-row), var(--stale-row)), var(--panel);
+    border: 1px solid var(--border);
+  }
+  .swatch.sold {
+    background: linear-gradient(var(--sold), var(--sold)), var(--panel);
+    border: 1px solid var(--loss);
+  }
+  .swatch.bought {
+    background: linear-gradient(var(--bought), var(--bought)), var(--panel);
+    border: 1px solid var(--profit);
   }
 </style>

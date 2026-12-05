@@ -1,13 +1,18 @@
 <script lang="ts">
   // A divider between two areas that is dragged to give the first one another width (WB-02: the
   // chain's divider reveals columns). A separator that takes the focus: the arrow keys move it by
-  // a step, Home and End to its ends, and a double click puts it back.
+  // a step, Home and End to its ends, and a double click puts it back. While it is dragged it is
+  // caught at its initial width from both sides, so that this width is easy to find again (the
+  // owner, 2026-12-04); the keys are not caught.
+  import { caught } from '../lib/divider'
+
   let {
     width = $bindable(),
     least,
     most,
     stride,
     initial,
+    snap = 0,
     label,
   }: {
     /** The width of the area before the divider, in px. */
@@ -18,6 +23,8 @@
     stride: number
     /** The width a double click gives. */
     initial: number
+    /** px each side of the initial width within which a drag is caught; 0 for none. */
+    snap?: number
     label: string
   } = $props()
 
@@ -35,7 +42,7 @@
   }
 
   function move(event: PointerEvent): void {
-    if (from !== null) set(from.width + event.clientX - from.x)
+    if (from !== null) set(caught(from.width + event.clientX - from.x, initial, snap))
   }
 
   function up(): void {

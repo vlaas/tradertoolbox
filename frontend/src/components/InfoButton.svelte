@@ -40,7 +40,19 @@
   aria-label={label}
   title={label}>i</button
 >
-<div bind:this={box} id="info-{id}" class="info-box" popover="auto" onbeforetoggle={place}>
+<!-- A long explanation scrolls inside its box, so the box takes the focus: the keys scroll it
+     (WCAG 2.1.1). -->
+<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+<div
+  bind:this={box}
+  id="info-{id}"
+  class="info-box"
+  popover="auto"
+  role="region"
+  aria-label={label}
+  tabindex="0"
+  onbeforetoggle={place}
+>
   {@render children()}
 </div>
 

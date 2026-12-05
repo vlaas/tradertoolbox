@@ -16,6 +16,13 @@
 // around the money; prices of eight characters, counts of six digits and one of seven; values
 // that are missing, a side that is not listed, an expiration without a forward and one of an
 // adjusted root.
+//
+// With `marks` (WP-1.5 part 2) it also has what a streaming value means on the screen: sides and
+// rows that are stale, Greeks that are the broker's and Greeks that are none, notes of the view
+// and of an expiration, last trading instants, and the day of the open interest. With `streamMs`
+// the rows of what is asked come again at that pace, every one with other values, as the
+// backend's flush sends them. `strikes` gives every expiration other strikes, and `marginViews`
+// is the head's margin of rows.
 import type { Page } from '@playwright/test'
 import { type Column, ipcStream } from './arrowstream.ts'
 
@@ -40,6 +47,32 @@ export const STRIKES: readonly number[] = [
   ...range(27000, 30000, 50),
   ...range(30000, 38250, 250),
 ]
+
+export interface Options {
+  /** Stale sides, the broker's Greeks, notes, last trading instants, the open interest's day. */
+  marks?: boolean
+  /** Send the rows of what is asked again every so many ms, with other values. */
+  streamMs?: number
+  /** The strikes of every expiration; `STRIKES` when not given. */
+  strikes?: readonly number[]
+  /** `ChainHead.margin_views`; none when not given. */
+  marginViews?: number
+}
+
+/** With `marks`: which side of the row of a strike is stale, by its place among the strikes. */
+export function staleOf(i: number): 'call' | 'put' | 'row' | null {
+  return i % 11 === 4 ? 'call' : i % 11 === 6 ? 'put' : i % 11 === 8 ? 'row' : null
+}
+
+/** With `marks`: the calls whose Greeks are the broker's, and the puts that have none. */
+export const brokerCall = (i: number): boolean => i % 13 === 5
+export const noGreeksPut = (i: number): boolean => i % 13 === 7
+
+/** With `marks`: the notes of the view. */
+export const NOTE_TEXT = 'made up: the broker did not answer'
+export const CUT_TEXT = 'made up: 240 pairs over'
+export const SMILE_TEXT = 'made up: the smile is loose'
+export const INTEREST_DAY = '2026-11-19'
 
 export interface MadeUpExpiration {
   index: number
@@ -127,12 +160,31 @@ export function nearest45(): MadeUpExpiration {
 
 const nan = 'NaN'
 
+/** With `marks`: the expiration with a note of the view, the one with a note of its smile, and
+ * the one whose open interest is being collected. */
+export const CUT = EXPIRATIONS[4]
+export const LOOSE = EXPIRATIONS[6]
+export const SWEEPING = EXPIRATIONS[8]
+
+/** With `marks`: the last trading instant of an expiration within a week. A PM expiration trades
+ * until 16:00 New York of its day, an AM one until 16:00 of the day before. */
+export function stopsTradingUs(e: MadeUpExpiration): number | undefined {
+  const day = Date.parse(`${e.date}T21:00:00Z`) - (e.settlement === 'am' ? 86_400_000 : 0)
+  return day - DATA_TIME_US / 1000 > 7 * 86_400_000 ? undefined : day * 1000
+}
+
 /** The figures of an expiration, as proto3 JSON. Every third has no IV of its own and an
  * expected move by the broker's IV; one has no forward. */
-function expirationJson(e: MadeUpExpiration): Record<string, unknown> {
+function expirationJson(e: MadeUpExpiration, options: Options = {}): Record<string, unknown> {
   const own = e.index % 3 !== 0
   const bare = e.index === 5
+  const strikes = options.strikes ?? STRIKES
+  const stops = options.marks ? stopsTradingUs(e) : undefined
   return {
+    ...(stops === undefined ? {} : { stopsTradingAtUs: stops }),
+    ...(options.marks && e.index === nearest45().index ? { openInterestDay: INTEREST_DAY } : {}),
+    ...(options.marks && e.index === SWEEPING.index ? { openInterestSweeping: true } : {}),
+    ...(options.marks && e.index === LOOSE.index ? { smileNote: SMILE_TEXT } : {}),
     index: e.index,
     key: e.key,
     root: e.root,
@@ -142,7 +194,7 @@ function expirationJson(e: MadeUpExpiration): Record<string, unknown> {
     kind: e.kind,
     multiplier: 100,
     standard: e.standard,
-    strikes: STRIKES.length,
+    strikes: strikes.length,
     ...(bare ? { forwardSource: 'none' } : { forward: FORWARD + e.index, forwardSource: 'parity' }),
     ...(own ? { atmIv: 0.1234 + e.index / 1000 } : {}),
     expectedMove: 1234.5 + e.index * 37.25,
@@ -156,46 +208,66 @@ function half(strike: number): boolean {
   return strike % 1 !== 0
 }
 
-/** The rows of the strikes from `low` to `high` of an expiration, as proto3 JSON. */
-function rowsJson(e: MadeUpExpiration, low: number, high: number): Record<string, unknown> {
-  const strikes = STRIKES.filter((k) => k >= low && k <= high)
+/** The rows of the strikes from `low` to `high` of an expiration, as proto3 JSON. `tick`: how
+ * often the rows were sent before; every price and Greek moves with it. */
+function rowsJson(
+  e: MadeUpExpiration,
+  low: number,
+  high: number,
+  options: Options = {},
+  tick = 0,
+): Record<string, unknown> {
+  const all = options.strikes ?? STRIKES
+  const strikes = all.filter((k) => k >= low && k <= high)
+  const moved = (tick % 40) * 0.01
+  const marks = options.marks === true
   const side = (call: boolean) => {
     const listed = (k: number) => call || !half(k)
+    const stale = (i: number) =>
+      marks && (staleOf(i) === 'row' || staleOf(i) === (call ? 'call' : 'put'))
+    const broker = (i: number) => marks && call && brokerCall(i)
+    const none = (i: number) => marks && !call && noGreeksPut(i)
     // `i`: the place of the strike among all strikes, so a row says the same in every window.
     const value = (make: (k: number, i: number) => number | string) =>
-      strikes.map((k) => (listed(k) ? make(k, STRIKES.indexOf(k)) : nan))
+      strikes.map((k) => (listed(k) ? make(k, all.indexOf(k)) : nan))
+    const greek = (make: (k: number, i: number) => number) =>
+      value((k, i) => (none(i) ? nan : make(k, i)))
     return {
       symbol: strikes.map((k) => (listed(k) ? `${e.root} ${call ? 'C' : 'P'}${k}` : '')),
       bid: value((k, i) => {
         if (!call && i % 7 === 3) return nan
         const inside = Math.max(0, call ? FORWARD - k : k - FORWARD)
-        return Math.round((inside + 0.4 + (i % 9) * 0.05) * 100) / 100
+        return Math.round((inside + 0.4 + (i % 9) * 0.05 + moved) * 100) / 100
       }),
       ask: value((k, i) => {
         const inside = Math.max(0, call ? FORWARD - k : k - FORWARD)
-        return Math.round((inside + 0.9 + (i % 9) * 0.05) * 100) / 100
+        return Math.round((inside + 0.9 + (i % 9) * 0.05 + moved) * 100) / 100
       }),
       bidSize: value(() => 10),
       askSize: value(() => 12),
       quoteUs: value(() => DATA_TIME_US),
-      stale: strikes.map(() => false),
-      iv: value((k) => 0.1234 + Math.abs(k - FORWARD) / 100000),
-      delta: value((k) => {
-        const d = 1 / (1 + Math.exp((k - FORWARD) / 400))
+      stale: strikes.map((k) => listed(k) && stale(all.indexOf(k))),
+      iv: greek((k) => 0.1234 + Math.abs(k - FORWARD) / 100000 + moved / 100),
+      delta: greek((k) => {
+        const d = 1 / (1 + Math.exp((k - FORWARD + moved * 100) / 400))
         return call ? d : d - 1
       }),
-      gamma: value(() => 0.0012),
-      theta: value(() => -12.34),
-      vega: value(() => 31.5),
-      source: strikes.map(() => 'GREEKS_SOURCE_OWN'),
-      volume: value((k, i) => (i === 0 ? 1234567 : (k * 7 + i * 131) % 99999)),
+      gamma: greek(() => 0.0012 + moved / 100),
+      theta: greek(() => -12.34 - moved),
+      vega: greek(() => 31.5 + moved),
+      source: strikes.map((k) => {
+        const i = all.indexOf(k)
+        if (!listed(k) || none(i)) return 'GREEKS_SOURCE_NONE'
+        return broker(i) ? 'GREEKS_SOURCE_BROKER' : 'GREEKS_SOURCE_OWN'
+      }),
+      volume: value((k, i) => (i === 0 ? 1234567 : ((k * 7 + i * 131) % 99999) + tick)),
       openInterest: value((k, i) => (i === 1 ? 987654 : (k * 13 + i * 977) % 987654)),
     }
   }
   return {
     expiration: strikes.map(() => e.index),
     strike: strikes,
-    iv: strikes.map((k) => 0.1234 + Math.abs(k - FORWARD) / 100000),
+    iv: strikes.map((k) => 0.1234 + Math.abs(k - FORWARD) / 100000 + moved / 100),
     call: side(true),
     put: side(false),
   }
@@ -203,13 +275,14 @@ function rowsJson(e: MadeUpExpiration, low: number, high: number): Record<string
 
 /** The Arrow stream of an expiration: its strikes and symbols, and no value, as the backend's
  * route gives a chain that nothing holds. */
-export function tableBytes(e: MadeUpExpiration): Uint8Array {
-  const count = STRIKES.length
+export function tableBytes(e: MadeUpExpiration, options: Options = {}): Uint8Array {
+  const strikes = options.strikes ?? STRIKES
+  const count = strikes.length
   const blank = () => new Float64Array(count).fill(Number.NaN)
-  const columns: Record<string, Column> = { strike: Float64Array.from(STRIKES), iv: blank() }
+  const columns: Record<string, Column> = { strike: Float64Array.from(strikes), iv: blank() }
   for (const prefix of ['call', 'put'] as const) {
     const listed = (k: number) => prefix === 'call' || !half(k)
-    columns[`${prefix}_symbol`] = STRIKES.map((k) =>
+    columns[`${prefix}_symbol`] = strikes.map((k) =>
       listed(k) ? `${e.root} ${prefix === 'call' ? 'C' : 'P'}${k}` : '',
     )
     for (const name of [
@@ -228,10 +301,10 @@ export function tableBytes(e: MadeUpExpiration): Uint8Array {
     ]) {
       columns[`${prefix}_${name}`] = blank()
     }
-    columns[`${prefix}_stale`] = STRIKES.map(() => false)
-    columns[`${prefix}_source`] = STRIKES.map(() => 'none')
+    columns[`${prefix}_stale`] = strikes.map(() => false)
+    columns[`${prefix}_source`] = strikes.map(() => 'none')
   }
-  const figures = expirationJson(e)
+  const figures = expirationJson(e, options)
   const text = (name: string) => (figures[name] === undefined ? '' : String(figures[name]))
   return ipcStream(columns, {
     underlying: UNDERLYING,
@@ -243,7 +316,7 @@ export function tableBytes(e: MadeUpExpiration): Uint8Array {
     earnings: '',
     earnings_time: '',
     earnings_estimated: '',
-    margin_views: '0.0',
+    margin_views: String(options.marginViews ?? 0),
     key: e.key,
     root: e.root,
     date: e.date,
@@ -267,10 +340,10 @@ export function tableBytes(e: MadeUpExpiration): Uint8Array {
     smile_rmse: '',
     smile_loose: 'false',
     smile_at_limit: 'false',
-    smile_note: '',
-    stops_trading_at_us: '',
-    open_interest_day: '',
-    open_interest_sweeping: 'false',
+    smile_note: text('smileNote'),
+    stops_trading_at_us: text('stopsTradingAtUs'),
+    open_interest_day: text('openInterestDay'),
+    open_interest_sweeping: String(figures.openInterestSweeping === true),
   })
 }
 
@@ -287,14 +360,24 @@ interface ChainTopic {
   extras?: boolean
 }
 
-function rowsOf(topic: ChainTopic): Record<string, unknown>[] {
+function rowsOf(topic: ChainTopic, options: Options = {}, tick = 0): Record<string, unknown>[] {
   const parts: Record<string, unknown>[] = []
   for (const window of topic.window ?? []) {
     const e = EXPIRATIONS.find((one) => one.key === window.expiration)
     if (e === undefined || window.low === undefined || window.high === undefined) continue
-    parts.push(rowsJson(e, window.low, window.high))
+    parts.push(rowsJson(e, window.low, window.high, options, tick))
   }
   return parts
+}
+
+function notesJson(options: Options): Record<string, unknown> {
+  if (!options.marks) return {}
+  return {
+    note: [
+      { symbol: UNDERLYING, kind: 'NOTE_KIND_UNREACHABLE', text: NOTE_TEXT },
+      { symbol: CUT.key, kind: 'NOTE_KIND_CUT', text: CUT_TEXT },
+    ],
+  }
 }
 
 /** One `ChainRows` of several: the columns put after each other. */
@@ -322,12 +405,14 @@ export interface MadeUp {
   /** The topics that the page stated for the made-up chain, in their order: the `Subscribe`
    * first, then every `Change`. */
   topics: ChainTopic[]
+  /** The messages with rows that were sent, and the rows in them. */
+  sent: { messages: number; rows: number }
 }
 
 /** Serve the made-up chain to a page. Call it before the page is opened, and open the page with
  * `?wire=json`. */
-export async function serveMadeUp(page: Page): Promise<MadeUp> {
-  const made: MadeUp = { topics: [] }
+export async function serveMadeUp(page: Page, options: Options = {}): Promise<MadeUp> {
+  const made: MadeUp = { topics: [], sent: { messages: 0, rows: 0 } }
   await page.route(`**/api/chain/${UNDERLYING}/**`, async (route) => {
     const key = decodeURIComponent(new URL(route.request().url()).pathname.split('/').pop() ?? '')
     const e = EXPIRATIONS.find((one) => one.key === key)
@@ -341,12 +426,32 @@ export async function serveMadeUp(page: Page): Promise<MadeUp> {
     await route.fulfill({
       status: 200,
       contentType: 'application/vnd.apache.arrow.stream',
-      body: Buffer.from(tableBytes(e)),
+      body: Buffer.from(tableBytes(e, options)),
     })
   })
   await page.routeWebSocket(/\/api\/ws/, (ws) => {
     const server = ws.connectToServer()
-    const ours = new Set<number>()
+    /** The topic of each subscription of the made-up chain, as it was stated last. */
+    const ours = new Map<number, ChainTopic>()
+    const rowsTo = (id: number, topic: ChainTopic, tick: number): void => {
+      const rows = joined(rowsOf(topic, options, tick))
+      if (rows === undefined) return
+      made.sent.messages += 1
+      made.sent.rows += (rows.strike as unknown[]).length
+      ws.send(JSON.stringify({ id, chain: { rows } }))
+    }
+    if (options.streamMs !== undefined) {
+      let tick = 0
+      const timer = setInterval(() => {
+        tick += 1
+        for (const [id, topic] of ours) rowsTo(id, topic, tick)
+      }, options.streamMs)
+      // A handler of the close takes the forwarding of it over.
+      ws.onClose((code, reason) => {
+        clearInterval(timer)
+        server.close({ code, reason })
+      })
+    }
     ws.onMessage((message) => {
       const text = typeof message === 'string' ? message : message.toString()
       let read: {
@@ -362,7 +467,7 @@ export async function serveMadeUp(page: Page): Promise<MadeUp> {
       }
       const subscribed = read.subscribe
       if (subscribed?.chain?.underlying === UNDERLYING) {
-        ours.add(subscribed.id)
+        ours.set(subscribed.id, subscribed.chain)
         made.topics.push(subscribed.chain)
         ws.send(
           JSON.stringify({
@@ -376,10 +481,11 @@ export async function serveMadeUp(page: Page): Promise<MadeUp> {
                 spotSource: 'trade',
                 dataTimeUs: DATA_TIME_US,
                 staleAfterS: 120,
+                ...(options.marginViews === undefined ? {} : { marginViews: options.marginViews }),
               },
-              expiration: EXPIRATIONS.map(expirationJson),
-              rows: joined(rowsOf(subscribed.chain)),
-              notes: {},
+              expiration: EXPIRATIONS.map((e) => expirationJson(e, options)),
+              rows: joined(rowsOf(subscribed.chain, options)),
+              notes: notesJson(options),
             },
           }),
         )
@@ -388,10 +494,10 @@ export async function serveMadeUp(page: Page): Promise<MadeUp> {
       const changed = read.change
       if (changed !== undefined && ours.has(changed.id)) {
         const topic = changed.chain ?? {}
+        ours.set(changed.id, topic)
         made.topics.push(topic)
-        const rows = joined(rowsOf(topic))
         // As the backend does: the rows that came in, in a message that is no snapshot.
-        if (rows !== undefined) ws.send(JSON.stringify({ id: changed.id, chain: { rows } }))
+        rowsTo(changed.id, topic, 0)
         return
       }
       if (read.unsubscribe !== undefined && ours.delete(read.unsubscribe.id)) return

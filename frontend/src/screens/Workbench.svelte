@@ -1,13 +1,16 @@
 <script lang="ts">
   // The trade workbench (product definition 6.3; WB-01 to WB-03): the option chain on the left, a
   // divider, and on the right the ticket, the probabilities and the payoff, which are not built
-  // yet (WP-1.6, WP-1.7). Part 1 of WP-1.5: the chain laid out; its values are drawn plainly, and
-  // nothing in it can be clicked into a ticket yet.
+  // yet (WP-1.6, WP-1.7). WP-1.5: the chain, with its streaming values and the clicks that make
+  // the legs of the working ticket (`stores/ticket.svelte.ts`). No panel shows the ticket yet:
+  // its legs are marked in the chain.
   //
   // - The address says what the window shows (UI-01): `#/workbench?symbol=SPX&open=SPXW:2026-12-18`,
   //   the underlying and the open expirations. Without a symbol it is the one used last in this
   //   browser. The width of the chain is kept in the browser, as a choice of the person.
-  // - A change of the symbol is another chain, with a subscription of its own.
+  // - A change of the symbol is another chain, with a subscription of its own, and another
+  //   working ticket: the one the selection names when it is of that symbol, else none until the
+  //   first click. The symbol itself does not follow the selection yet (WP-1.8).
   // - At laptop size the window does not scroll and the chain scrolls inside its area; below
   //   1024 by 600 the areas stack and the page scrolls (UI-08).
   import { untrack } from 'svelte'
@@ -17,6 +20,7 @@
   import { decimal } from '../lib/format'
   import { ChainStore } from '../stores/chain.svelte'
   import { route, setParams } from '../stores/route.svelte'
+  import { TicketStore } from '../stores/ticket.svelte'
 
   const SYMBOL_KEY = 's3t.workbench.symbol'
   const WIDTH_KEY = 's3t.workbench.chain-width'
@@ -29,6 +33,8 @@
   const DIVIDER = 8
   /** A revealed column on each side. */
   const STRIDE = 2 * EXTRA
+  /** px each side of the opening width within which the dragged divider is caught. */
+  const SNAP = 12
   /** The chain's border, and the room of a scroll bar. */
   const EDGE = 18
 
@@ -71,6 +77,14 @@
     const opened = untrack(() => (route.params.open ?? '').split(',').filter((key) => key !== ''))
     const one = new ChainStore(symbol, opened)
     store = one
+    return () => one.close()
+  })
+
+  // One working ticket per symbol.
+  let ticket = $state.raw<TicketStore>()
+  $effect(() => {
+    const one = new TicketStore(symbol)
+    ticket = one
     return () => one.close()
   })
 
@@ -154,9 +168,9 @@
   </form>
   <div class="areas" bind:this={areas}>
     <div class="left" style:flex-basis="{width}px">
-      {#if store}
+      {#if store && ticket && ticket.underlying === store.underlying}
         {#key store}
-          <Chain {store} extras={shown} />
+          <Chain {store} {ticket} extras={shown} />
         {/key}
       {/if}
     </div>
@@ -166,6 +180,7 @@
       {most}
       stride={STRIDE}
       initial={base}
+      snap={SNAP}
       label="Width of the option chain"
     />
     <section class="right" aria-label="Ticket, probabilities and payoff">

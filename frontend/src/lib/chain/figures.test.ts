@@ -12,11 +12,11 @@ import {
   widthsOf,
 } from './cells'
 import {
-  dateText,
   daysBetween,
   fixed,
   ivText,
   kindText,
+  lastTrading,
   marketDate,
   moneyOf,
   moneyRow,
@@ -43,10 +43,20 @@ describe('days and dates', () => {
     expect(daysBetween('2026-11-20', '2026-11-19')).toBe(-1)
   })
 
-  it('writes a date with its year when that is not the year of today', () => {
-    expect(dateText('2026-12-18', '2026-11-20')).toBe('18 Dec')
-    expect(dateText('2027-01-15', '2026-11-20')).toBe('15 Jan 27')
-    expect(dateText('2026-12-04', '2026-11-20')).toBe('4 Dec')
+  it('says where an expiration stands against its last trading instant', () => {
+    // 16:00 New York on 2026-11-20, in winter time.
+    const stops = Date.UTC(2026, 10, 20, 21, 0) * 1000
+    const at = (hour: number, day = 20) => Date.UTC(2026, 10, day, hour, 0) * 1000
+    expect(lastTrading(stops, at(15), '2026-11-20')).toBe('last day')
+    expect(lastTrading(stops, at(21), '2026-11-20')).toBe('closed')
+    expect(lastTrading(stops, at(22), '2026-11-20')).toBe('closed')
+    expect(lastTrading(stops, at(15, 23), '2026-11-23')).toBe('closed')
+    // The day before: the row says nothing.
+    expect(lastTrading(stops, at(20, 19), '2026-11-19')).toBeNull()
+    // Not read, or no time of the data.
+    expect(lastTrading(undefined, at(15), '2026-11-20')).toBeNull()
+    expect(lastTrading(stops, undefined, '2026-11-20')).toBeNull()
+    expect(lastTrading(Number.NaN, at(15), '2026-11-20')).toBeNull()
   })
 
   it('names the kinds of an expiration', () => {

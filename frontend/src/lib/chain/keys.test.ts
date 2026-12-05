@@ -82,7 +82,13 @@ describe('the keys of the grid', () => {
       to: at('b', 5, 'call.delta'),
     })
     expect(step(open, at('b', 5, 'strike'), 'End', false)).toEqual({ to: at('b', 5, 'put.delta') })
-    expect(step(open, at('b', 5, 'strike'), 'Enter', false)).toBeNull()
+    // Enter and Space do what a click on the cell does (WB-04); the grid knows what that is.
+    expect(step(open, at('b', 5, 'call.bid'), 'Enter', false)).toEqual({
+      act: at('b', 5, 'call.bid'),
+    })
+    expect(step(open, at('b', 5, 'put.quantity'), ' ', false)).toEqual({
+      act: at('b', 5, 'put.quantity'),
+    })
   })
 
   it('do nothing from a position that the list no longer has', () => {

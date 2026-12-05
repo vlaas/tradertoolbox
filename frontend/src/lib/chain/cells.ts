@@ -8,6 +8,7 @@
  * The widths: the middle is fixed, every other column takes an equal share and has a least
  * width that its longest text needs. The longest price of a chain is that of an option deep in
  * the money, about the highest strike: its digits and two decimals. */
+import { GreeksSource } from '../../gen/s3t/wire/v1/chain_pb'
 import { count, MISSING } from '../format'
 import { fixed, ivText, strikeText } from './figures'
 import type { Rows, SideNumber } from './table'
@@ -154,4 +155,50 @@ export function cellText(column: Column, rows: Rows, row: number): string {
     return value >= 1e6 ? `${fixed(value / 1e6, 2)}M` : count(value)
   }
   return fixed(value, DECIMALS[column.field] ?? 2)
+}
+
+/** What is to be said of a side of a row beside its values (MKT-06, UI-05; decided 2026-12-04,
+ * items 13 and 14). */
+export interface SideMarks {
+  /** The side has a contract at the strike. A side without one says nothing and does nothing. */
+  listed: boolean
+  /** Its quote is older than the stale age: the side is muted on the stale tint. */
+  stale: boolean
+  /** Its Greeks are the broker's: the delta carries the mark "b". */
+  broker: boolean
+}
+
+export function sideMarks(rows: Rows, side: 'call' | 'put', row: number): SideMarks {
+  const of = rows[side]
+  const listed = of.symbol[row] !== ''
+  return {
+    listed,
+    stale: listed && of.stale[row] === 1,
+    broker: listed && of.source[row] === GreeksSource.BROKER,
+  }
+}
+
+/** A row is stale as a whole when every side it has is stale. */
+export function wholeStale(call: SideMarks, put: SideMarks): boolean {
+  return (call.listed || put.listed) && (call.stale || !call.listed) && (put.stale || !put.listed)
+}
+
+/** The words of the stale mark, for a cell's title and for the legend. */
+export function staleWords(staleAfterS: number | undefined): string {
+  return staleAfterS === undefined || !(staleAfterS > 0)
+    ? 'Stale: the quote is older than the stale age'
+    : `Stale: the quote is older than ${count(staleAfterS)} s`
+}
+
+/** What a click on a cell does (WB-04): a bid sells one, an ask buys one, a quantity mark opens
+ * its control. Null for every other cell. */
+export function actionOf(column: Column): 'sell' | 'buy' | 'quantity' | null {
+  if (column.side === null) return null
+  return column.field === 'bid'
+    ? 'sell'
+    : column.field === 'ask'
+      ? 'buy'
+      : column.field === 'quantity'
+        ? 'quantity'
+        : null
 }

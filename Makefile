@@ -9,6 +9,9 @@
 #                  every run (backend/tests/conftest.py). Before a package is closed, on an
 #                  idle machine
 #   make e2e       build the frontend and run the browser suite in Chromium, Firefox and WebKit
+#   make prf08     the kept measurement of PRF-08: the frames of the chain grid while its cells
+#                  stream, in the three engines one after the other (a quarter of an hour, on an
+#                  idle machine; it prints the load average with its figures)
 #   make licences  the licence check alone
 #   make audit     known vulnerabilities in both lock files (needs the network)
 #
@@ -19,7 +22,7 @@ FRONTEND := cd frontend &&
 
 # The licence policy (QA-07: allow-list and named exceptions) lives in backend/tools/licences.py.
 
-.PHONY: setup gen check lint types test properties gen-check licences audit e2e
+.PHONY: setup gen check lint types test properties gen-check licences audit e2e prf08
 
 setup:
 	$(BACKEND) uv sync --locked
@@ -58,3 +61,7 @@ audit:
 e2e:
 	$(FRONTEND) npm run --silent build
 	$(FRONTEND) npx playwright test
+
+prf08:
+	$(FRONTEND) npm run --silent build
+	$(FRONTEND) npx playwright test -c playwright.measure.config.ts

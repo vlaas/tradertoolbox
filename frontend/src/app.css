@@ -40,6 +40,10 @@
   --atm: var(--warn);
   --range: color-mix(in srgb, var(--accent) 16%, transparent);
   --itm: #1e222c;
+  /* The legs of the working ticket in the chain (WB-04): the bid of a sold leg, the ask of a
+     bought one, and the quantity marks. Text keeps 4.5:1 on each in both themes. */
+  --sold: color-mix(in srgb, var(--loss) 30%, transparent);
+  --bought: color-mix(in srgb, var(--profit) 30%, transparent);
 
   --space-1: 2px;
   --space-2: 4px;

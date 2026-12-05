@@ -43,6 +43,24 @@ export class Control {
   dropStream(): Promise<void> {
     return this.send('POST', '/drop-stream')
   }
+
+  /** The summary of a contract states this open interest from now on. `symbol`: the stream's
+   * name of the contract, `.SPXW261231C6000`. */
+  interest(symbol: string, value: number): Promise<void> {
+    return this.send('POST', `/interest?symbol=${symbol}&value=${value}`)
+  }
+
+  /** The trade of a contract states this volume of the day from now on. */
+  volume(symbol: string, value: number): Promise<void> {
+    return this.send('POST', `/volume?symbol=${symbol}&value=${value}`)
+  }
+}
+
+/** The stream's name of an option of the fake broker: `.SPXW261231C6000`. `key` is the key of
+ * its expiration, `SPXW:2026-12-31`. */
+export function streamSymbol(key: string, right: 'C' | 'P', strike: number): string {
+  const [root, date] = key.split(':')
+  return `.${root}${date.slice(2).replaceAll('-', '')}${right}${strike}`
 }
 
 export const test = base.extend<{ control: Control; errors: string[] }>({

@@ -190,6 +190,19 @@
         view that comes back costs no change (SUB-04). They are among Sent, not among Granted, and
         give way to anything that is asked for.
       </p>
+      <p>
+        Resting: pairs that are asked for and do not count yet, because what asks them still moves
+        (a scroll); they count when they have stood for the rest (SUB-05). Of the released pairs:
+        taken again while held, each of which saved a removal and an addition; aged out after the
+        hold; let go over the bound; let go because a grant needed their room; dropped with a lost
+        session. Many aged and few taken again say that the hold saves little. Over the bound not
+        zero says that the bound was reached.
+      </p>
+      <p>
+        Pages: the pages connected now, and those hidden for their time, whose quotes, chain and
+        ticket have ended until they are shown again. Ended: such endings since the start. The
+        second table is the use by consumer, in the order in which they are served inside a class.
+      </p>
     {/snippet}
     {@const u = s?.subscriptions}
     <dl class="facts">
@@ -207,7 +220,22 @@
           : '—',
         'subs-released',
       )}
-      {@render fact('Taken again', count(u?.released?.takenAgain))}
+      {@render fact('Taken again', count(u?.released?.takenAgain), 'subs-taken-again')}
+      {@render fact(
+        'Released for good',
+        u?.released
+          ? `aged ${count(u.released.aged)}, over the bound ${count(u.released.overBound)}, for the budget ${count(u.released.forBudget)}, dropped ${count(u.released.dropped)}`
+          : '—',
+        'subs-gone',
+      )}
+      {@render fact('Resting', u ? `${count(u.resting)}, for ${u.restS} s` : '—', 'subs-resting')}
+      {@render fact(
+        'Pages',
+        u?.pages
+          ? `${count(u.pages.open)} open, ${count(u.pages.hidden)} hidden; ended ${count(u.pages.ended)}, after ${u.pages.hiddenS} s`
+          : '—',
+        'subs-pages',
+      )}
       {@render fact('Pending', count(u?.pending))}
       {@render fact(
         'Changes, last minute',
@@ -230,6 +258,27 @@
               <td>{count(c.wanted)}</td>
               <td>{count(c.granted)}</td>
               <td>{count(c.counted)}</td>
+            </tr>
+          {/each}
+        </tbody>
+      </table>
+    {/if}
+    {#if u?.consumers.length}
+      <table class="figures" data-testid="subs-consumers">
+        <thead
+          ><tr
+            ><th class="text">Consumer</th><th class="text">Class</th><th>Wanted</th><th>Granted</th
+            ><th class="text">Held when let go</th></tr
+          ></thead
+        >
+        <tbody>
+          {#each u.consumers as c, i (i)}
+            <tr>
+              <td class="text">{c.name}</td>
+              <td class="text">{CLASSES[c.demandClass] ?? 'unknown'}</td>
+              <td>{count(c.wanted)}</td>
+              <td>{count(c.granted)}</td>
+              <td class="text">{yesNo(c.hold)}</td>
             </tr>
           {/each}
         </tbody>

@@ -2952,9 +2952,11 @@ dragged by a test (the owner dragged it); the browser suite ran green once in fu
 finished tree, not ten times.
 
 **WP-1.5, part 2 (2026-12-04 and 05): streaming values, the clicks, open interest once a day.**
-The plan of the part was decided by the owner on 2026-12-04. **The backend and the wire are built
-(2026-12-05); the screen is not.** What the screen is to show is decided below and is the second
-half of the part.
+The plan of the part was decided by the owner on 2026-12-04. **The backend and the wire were built
+first (2026-12-05), then the screen (the same day; below, "WP-1.5, part 2, the screen half").**
+What the screen shows was decided here, before either half. **The part is closed (owner,
+2026-12-05), with one thing carried:** the rule of the day of the open interest, which waits for
+the live check.
 
 **The two side packages** were looked at first (the owner's brief): neither WP-1.4T nor WP-1.4F
 was started, so there was no test of a reference market to keep passing and no finding of the
@@ -2989,7 +2991,8 @@ the plan's numbers are kept:
   comes back has its quotes in its snapshot. 11: the margin as `[chain] margin_views`, read by
   the page with the chain's head. 12: the status message carries what judging the rest, the hold,
   the hidden time and the bound needs. 20: an Arrow fixture written by the backend's builder.
-- *The screen (not built yet).* 13: a stale side is muted on the stale tint, a row with both
+- *The screen (built 2026-12-05; where it was built otherwise, the block of the screen half says
+  so).* 13: a stale side is muted on the stale tint, a row with both
   sides stale as a whole; the word and the age limit are in the cells' titles and the legend.
   14: the broker's Greeks carry the mark "b" on the delta cell; none is the dash. 15: the view's
   notes in the words of their kind; an expiration with a note has a mark in its row, and the
@@ -3134,6 +3137,168 @@ legs' quotes in its second message).
 real expiration, not a contract without an answer, not the turn. The open interest of a stock
 option was not watched through a session. No page shows any of it yet.
 
+**WP-1.5, part 2, the screen half (2026-12-05): the clicks, the marks, PRF-08.** The second half
+of the part above: what a streaming value means on the screen, and everything a click does. Built
+in `frontend/` alone, but for the test control of `backend/tools/e2e_backend.py`; the backend, the
+wire and `proto/` are as the backend half left them. New modules: `lib/ticket/` (`step`,
+`working`), `stores/selection.svelte.ts`, `stores/ticket.svelte.ts`,
+`components/QuantityControl.svelte`, `lib/chain/notes.ts`, `lib/divider.ts`. Tests: the unit tests
+beside the modules, `frontend/e2e/clicks.spec.ts`, `marks.spec.ts`, more of `a11y.spec.ts`, and
+the kept measurement `frontend/e2e/measure/prf08.spec.ts` (`make prf08`). No ticket panel: that is
+WP-1.6's.
+
+**Decided 2026-12-05 (owner, with the plan of the half): every proposal as proposed.** The plan
+listed each with what else it could be. Two were changed later the same day, as marked.
+
+1. **A click while an edit is under way is queued.** The edits go one at a time, in their order,
+   each from the record that the one before it left. A mark follows the record (the answer of a
+   route, then the topic), never the click alone.
+2. **A held leg shows in the chain and is no control of its own.** Its quantity stands beside the
+   strike, muted, and tints nothing. A new leg of the same contract has the mark and the tint, and
+   the cell's title names both. The count of a closed expiration counts both.
+3. **The word to the user is a line of the chain's area,** with a button that closes it; the next
+   edit that succeeds takes it away. It says a 409 after the second try, a 422, a 503 and a call
+   without an answer. Nothing is tried again by itself. *Its place changed while building: below
+   the grid (item 1 of the changes).*
+4. **A ticket that is gone (404) is made anew with the leg of the click alone,** and selected.
+5. **The quantity control stays open after less and more.** The grid holds one control, placed at
+   the mark that opened it. *Changed by the owner at the look: it stays open at zero too (item 3
+   of the changes).*
+6. **Small ones.** The margin (`margin_views`) widens the strike windows only, within their 120
+   strikes; the rows of the expiration list are stated as they are in view. The dragged divider
+   is caught within 12 px each side of the opening width; the keys are not caught. "until 16:00"
+   is written with its zone, "until 16:00 ET" (UI-12). The day of the open interest stands in the
+   head of an open expiration while the column is shown ("OI of 2026-12-04", "OI being
+   collected"), and in the details of the row always.
+7. **PRF-08 is measured at two sizes,** at the backend's flush rate: as used (1440 by 900), and
+   at the requirement's 400 rows, read as the rows the page holds values for (in view and in the
+   margin), in a window of 1440 by 3,840.
+
+**How it is built:**
+
+- **The working ticket** (`lib/ticket/working.ts`, in runes `stores/ticket.svelte.ts`). It is the
+  ticket that the topic `selection` names, when its underlying is the workbench's symbol. Its
+  record is the newest that was told, by the topic `ticket` or by the answer of a route. The
+  page subscribes to `ticket` while it has one, so the backend values it; the whole evaluated
+  ticket is kept for the panels of WP-1.6. The workbench makes one store per symbol.
+- **An edit** is a function from the legs to the legs (`lib/ticket/step.ts`: a step of +1 or −1
+  on the new leg of a contract, zero removes it, a held leg is left alone). The answers: a 409
+  reads the newest ticket and makes the same edit once more; a 404 makes the ticket anew; a 422,
+  a 503 and no answer are a word to the user.
+- **The grid** asks the column of a cell what a click does (`cells.ts`, `actionOf`): a bid sells
+  one, an ask buys one, the place of the quantity opens the control. Enter and Space do the same
+  (`keys.ts`). A cell that acts has a name for a screen reader: "Sell one 6000 call, bid 12.30".
+- **The marks** (`StrikeRow.svelte`, `cells.ts`): a stale side is muted on the stale tint, a row
+  whose sides are all stale as a whole; the title of such a cell says "Stale: the quote is older
+  than 120 s", with the backend's age. Greeks of the broker carry "b" on the delta. The bid of a
+  sold leg and the ask of a bought one are tinted (`--sold`, `--bought`), and the quantity stands
+  beside the strike as "+1" or "−2".
+- **The notes** (`lib/chain/notes.ts`): a note of the view in the words of its kind with the
+  backend's text after them, and the notes of the expirations themselves. An expiration with a
+  note has "!" in its row, with the texts in its title.
+- **The row of an expiration:** the date in numbers; "until 16:00 ET" on its last day and
+  "closed" after its last trading instant, the instant itself in the details; the count of the
+  legs of a closed expiration; the day of the open interest as item 6 has it.
+- **A chain that is not current says why** in its header: "connection lost", "ended", "paused
+  while hidden", "waiting". The values stay, muted.
+- **The margin:** `viewOf` (`lib/chain/layout.ts`) takes it; the store reads it from the chain's
+  head. The book keeps the values of every row it asks, so a row inside the margin comes back as
+  it was.
+- **The Status screen** has the pairs that rest and the rest, the released pairs by why they
+  went, the pages, and the use per consumer.
+- **The test control** of the browser suite's backend fixes an open interest and a volume of a
+  contract and silences a summary (`/interest`, `/volume`, `/no-summary`). The made-up chain of
+  the suite streams, and has stale sides and rows, the broker's Greeks, notes, last trading
+  instants and the day of the open interest (`frontend/e2e/madeup.ts`, `marks`).
+
+**Changed or added while building. Decided 2026-12-05 (owner): every one as built.** Items 1 to 3
+at the look; items 4 to 12 after it, from the list with what else each could be. Most of items 4
+to 12 the look could not show, because the fake market makes no stale quote, no Greeks of the
+broker and no lasting note: they are decided as described, not as seen.
+
+1. **The lines that come and go stand below the grid, not above it** (the plan of 2026-12-04,
+   item 15, and item 3 above had them above). They are the notes, the word on the ticket and a
+   table that did not come. A note of an open expiration ("no forward yet") stands for the first
+   seconds after the backend starts and then goes; above the grid it moved every row by 27 px,
+   under the pointer of a person who is about to click a bid. The browser tests found it: a
+   click landed on another row. What is said while there is no row to click stays above. *The
+   owner, 2026-12-05: below is good.* Else: above, in a strip that is always there.
+2. **The quantity control has keys of its own:** Left and Right between its buttons, Home and
+   End, plus and minus for a step, Delete to remove, Esc to close. Safari does not reach a
+   button with the Tab key unless the person has asked for it. A click on the mark of an open
+   control closes it. *The owner, 2026-12-05: the keyboard is good, also in Safari.*
+3. **The owner's two changes at the look (2026-12-05), built the same day:** the control stays
+   open when its leg reaches zero, and one step more makes the leg on the other side; and the
+   empty place beside the strike opens the control at 0, where a step makes the leg. *The owner
+   tried both: good.*
+4. **Remove closes the control.** At 0 it removes nothing and makes no ticket. Follows from item
+   3. Else: it stays open at 0 as after a step.
+5. **The place of a held leg opens the control at 0, for a new leg of the contract.** Follows
+   from item 3; before it that place did nothing. The held leg is still not changed from the
+   chain. Else: that place does nothing.
+6. **A dash can be clicked; only a side that is not listed does nothing.** A dash is a listed
+   contract without that value. Else: a dash does nothing either.
+7. **A stale cell with a leg has a frame in the leg's colour, not a tint,** and the quantity
+   marks are in the text colour on the tint, with a border. Muted text on the tint, and the
+   profit colour as text in the light theme, are below 4.5:1 (computed by hand).
+8. **The IV of a row is muted only with the whole row,** not with its out-of-the-money side
+   alone; the strike is never muted, because it is no value.
+9. **The information box takes the focus.** With the new instructions it is longer than its
+   height and scrolls; a region that scrolls must be reachable by the keys (WCAG 2.1.1).
+10. **The notes of expirations that are not open** are behind the "!" of their row and in the
+    information box only. The lines of the chain's area take at most four lines of its height.
+11. **The words of a chain that is not current:** "connection lost", "ended", "paused while
+    hidden", "waiting". The plan of 2026-12-04, item 17, said only that each says which.
+12. **The browser tests of the marks and the states are a file of their own,**
+    `e2e/marks.spec.ts`, beside `clicks.spec.ts`.
+
+**The owner's look, 2026-12-05,** on the fake broker, in Safari and with several windows, after
+the half was built. Found good: the feel of a click, the keyboard, the quantity control, a second
+window that follows the ticket, the ticket across symbols, the dates in numbers and "until 16:00
+ET", the open interest (it comes all at once, it is kept, "OI being collected" was seen), the
+Status screen, the loss of the backend and the return without a login. **Asked for, and built:**
+the two changes of item 3. **Said, and nothing changed for it:**
+
+- *The margin of rows* is good for normal roots. For SPX it is better, and some lag is accepted:
+  the chain is that large.
+- *The snap of the divider* works and feels slightly too subtle. Not to be changed before it is
+  tried on other screen sizes (WP-1.9).
+- *"paused while hidden"* was not noticed: the values were back at once. *"no forward yet"* was
+  not seen: it stands only for the first seconds after the backend starts.
+
+**PRF-08, measured** (`make prf08`; `docs/measurements.md`). At 1440 by 900 no frame was late in
+any of the three engines, with 83 rows changed every 0.5 s. At the requirement's size (397 rows
+asked, 148 drawn, 1440 by 3,840) Chromium had 2 late frames, both while scrolling, and Firefox
+none; WebKit had about one late frame for each update. Two trials say that the cost there is the drawing of 148
+rows at once, not the reading of 400. The engines were headless, and the machine was not idle.
+**Decided 2026-12-05 (owner): PRF-08 is closed** by this measurement, for the screen as it is
+used. The 400 drawn rows in WebKit stay a point to watch, and the measurement is taken again on
+an idle machine and in Safari with WP-1.9 (section 4.18).
+
+**Found while building:**
+
+- **The backend takes the selection's ticket away when that ticket is deleted,** so the page
+  learns it from the topic, and a 404 on an edit comes only in a race. The browser test puts the
+  answer in the route's place.
+- **The mark of a first click comes with the answer of the creation;** the selection is set
+  after it. Another window follows a moment later.
+- **The sweep of one expiration of SPX took about 10 s on the fake broker** (674 contracts, four
+  batches; seen in the browser tests, not measured). The figures come when it has ended, and the
+  head says "OI being collected" until then.
+- **The strike of a stale row was muted by a rule of the row's style.** Seen in the session's
+  screenshots, and put right; not seen since.
+- **Firefox and WebKit draw 30 frames a second under Playwright here,** headless, as at part 1.
+- **The backend of the browser suite cannot be logged into with the owner's password:** every
+  start makes a new state file with the suite's own. For the look a configuration with a state
+  file of its own was written into the git-ignored `tmp/`; a password set there stays.
+
+**Not verified:** nothing live and no real quotes. Touch. A stale side, the Greeks of the broker,
+a lasting note, a held leg, and the answers 409, 422, 404 and 503 were seen in the tests and in
+the session's screenshots of the made-up chain, not by the owner. The contrast of the new tints
+passed the accessibility check in both themes; whether that check can judge a colour made with
+`color-mix` was not looked at. Safari itself was not measured for PRF-08. The rule of the day of
+the open interest waits for the live check: carried (plan, section 8).
+
 ## 4. Requirements
 
 ### 4.1 General
@@ -3246,8 +3411,10 @@ nothing of the sweep stays subscribed or held; a second opening and a restart sw
 value collected before the open is collected again after it; a contract without an answer is let
 go. A view asks the trade of its rows alone while the columns are shown: SUB-05's words on open
 interest are replaced by this. Not verified live, and the rule of the day waits for the live
-check (section 3, "WP-1.5, part 2"). **It is closed for R1 with the screen of that part,** which
-shows the column. The marked underlyings and the other functions come with R3.
+check (section 3, "WP-1.5, part 2"). **It is closed for R1 (2026-12-05):** the screen of that part
+shows the column, the day its figures are of and "being collected" while a sweep runs
+(`frontend/e2e/marks.spec.ts`; seen by the owner on the fake broker). The marked underlyings and
+the other functions come with R3.
 
 ### 4.4 Market state and instruments
 
@@ -3264,6 +3431,11 @@ shows the column. The marked underlyings and the other functions come with R3.
 State after WP-1.2 (2026-11-28): MKT-04 to MKT-06 are closed by tests on the synthetic market, and
 MKT-04's measurement is PRF-03 (`docs/measurements.md`). Not verified live: the age of a real quote
 (MKT-06), a real index without a trade (MKT-05).
+
+State after WP-1.5 part 2 (2026-12-05): the chain shows a stale value as such (MKT-06): a stale
+side muted on the stale tint, a row whose sides are all stale as a whole, the word and the age in
+the title of the cell and in the legend. Tested on a made-up chain (`frontend/e2e/marks.spec.ts`);
+the fake market makes no stale quote, so it was not seen on a market.
 
 ### 4.5 Reference data and time
 
@@ -3490,7 +3662,7 @@ The layout is that of the product definition, section 6.3.
 | WB-01 | The option chain lists all strikes of an expiration in a virtual grid; several expirations can be open; the chain opens at the expiration nearest 45 DTE. It fills the height of the window and scrolls inside its panel, with its header, the row of the open expiration and the column titles staying in view, and it opens with the at-the-money line in view. | R1 | T |
 | WB-02 | Default columns are delta, bid and ask per side with strike and IV in the middle. Dragging the divider reveals open interest, volume, theta and gamma, in that order. | R1 | T |
 | WB-03 | The at-the-money position is a line between two rows; the expected range is a tint on the strike and IV cells. Instructions and the legend open from one information icon and take no permanent space. | R1 | T |
-| WB-04 | A click on a bid sells one contract and on an ask buys one. The quantity mark opens a control to raise, lower or remove, in the chain and in the ticket. | R1 | T |
+| WB-04 | A click on a bid sells one contract and on an ask buys one. The quantity mark opens a control to raise, lower or remove, in the chain and in the ticket. In the chain the place of the mark opens it also where there is no leg, at 0, and the control steps through zero from bought to sold (amended 2026-12-05, owner). | R1 | T |
 | WB-05 | A ticket row shows signed quantity, expiration, strike, type, delta, theta, bid, mid and ask. The ticket shows its totals: price at natural and mid, maximum profit and loss, breakevens, buying power, extrinsic value and position Greeks. All breakevens are shown, however many: two to a row, never broken across lines, with the box widening and the type size shrinking as needed. | R1 | T |
 | WB-06 | A ticket can mix expirations. | R1 | T |
 | WB-07 | The payoff panel shows a graph and a table over price and date, with date and volatility controls, and can be maximised to carry the ticket and probability figures. | R1 | T, S |
@@ -3522,6 +3694,18 @@ made-up chain, in three browsers, and seen by the owner on the fake broker.
 - WB-04 is part 2's.
 - UI-08 and UI-09 hold for this screen; UI-11's icon is in the chain's header, with the legend
   of what part 1 draws.
+
+State after WP-1.5 part 2 (2026-12-05; section 3, "WP-1.5, part 2, the screen half"): on the fake
+broker and a made-up chain, in three browsers, and seen by the owner on the fake broker.
+- WB-02 is met: the open interest is that of the daily collection, the volume that of the
+  trade, both while the columns are shown (`frontend/e2e/marks.spec.ts`).
+- WB-04 is met for the chain and tested (`frontend/e2e/clicks.spec.ts`). The control is one
+  component, `QuantityControl.svelte`; its use in the ticket is WP-1.6's.
+- UI-05 holds for this screen: a chain that is not current says why, and its values are muted.
+- UI-09: the quantity control is a native pop-up, drawn above the scrolling grid. UI-11: the
+  instructions for the clicks and the legend of the marks are in the chain's one information
+  box, which lists every note too.
+- Not verified live or on real quotes.
 
 ### 4.14 Chart
 
@@ -3604,7 +3788,7 @@ Targets unless marked measured. Each is measured in the release named and record
 | PRF-05 | A surface fit for one underlying runs in the process pool; the event loop is never blocked for more than 50 ms by numerics. Measured at WP-1.1 on the synthetic market (2026-11-28): the fit runs in a worker, and the longest block of the event loop was 5.6 ms. | R1 | M |
 | PRF-06 | The chart shows 8,000 bars with four moving averages and two indicator panes in under 300 ms after the data has arrived. Measured in the prototype: 50 to 145 ms across three browsers. | R2 | M |
 | PRF-07 | A live candle update costs under 10 ms in the browser and delays no frame at two updates a second. Measured in the prototype: 1 to 5 ms, no late frame. | R2 | M |
-| PRF-08 | The chain grid scrolls and updates without late frames at one update a second for 400 visible-or-buffered rows. | R1 | M |
+| PRF-08 | The chain grid scrolls and updates without late frames at one update a second for 400 visible-or-buffered rows. Measured at WP-1.5 part 2 (2026-12-05), in headless engines, on a machine that was not idle, at two updates a second: at 1440 by 900 no frame was late in Chromium, Firefox or WebKit; with 397 rows asked and 148 drawn Chromium had 2 late frames, both while scrolling, and Firefox none, and WebKit about one for each update, from the drawing of 148 rows at once (`docs/measurements.md`). **Closed 2026-12-05 (owner)** for the screen as it is used; the 400 drawn rows in WebKit stay a point to watch, and the measurement is taken again on an idle machine and in Safari (WP-1.9). | R1 | M |
 | PRF-09 | The backend runs without restart across every session and the weekend, without growth of memory beyond a configured bound. The bound is `[process] memory_bound_mb`, 1,024 MB, observed and not a limit. Measured at R0 over 25 hours (reworded from "a full trading day" and decided 2026-11-27, WP-0.9; section 3, "The live measurements"). Met 2026-11-30 to 12-01: 25 hours, peak memory 215 MB (`docs/measurements.md`). | R0 | M |
 
 ### 4.19 Quality

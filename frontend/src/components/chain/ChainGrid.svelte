@@ -17,9 +17,17 @@
   //   view, so the focus is not lost to a scroll.
   // - **An expiration that is opened shows its money** (decided 2026-12-04): its rows open
   //   scrolled to the line of the money, when its strikes have come.
+  // - **A click makes a leg** (WB-04; decided 2026-12-04, item 18): on a bid it sells one contract
+  //   and on an ask it buys one, on the new leg of that contract in the working ticket
+  //   (`stores/ticket.svelte.ts`). The place of a quantity beside the strike opens its control,
+  //   with a mark or without one: without a leg the control shows 0, and a step makes the leg
+  //   (the owner, 2026-12-05). Enter and Space do the same on the cell of the position. A cell of
+  //   a side that is not listed does nothing; a dash is a contract without that value, and can be
+  //   clicked. The grid holds one control. It stays open when its leg reaches zero, so that a
+  //   bought leg is stepped on into a sold one; it closes on remove and when the list scrolls.
   import { tick, untrack } from 'svelte'
-  import { columnsOf, leastRowWidth, templateOf } from '../../lib/chain/cells'
-  import { moneyOf, moneyRow } from '../../lib/chain/figures'
+  import { actionOf, columnsOf, leastRowWidth, staleWords, templateOf } from '../../lib/chain/cells'
+  import { moneyOf, moneyRow, strikeText } from '../../lib/chain/figures'
   import { type Position, step } from '../../lib/chain/keys'
   import {
     HEAD,
@@ -29,18 +37,28 @@
     STRIKE_ROW,
     STRIKE_TITLES,
   } from '../../lib/chain/layout'
+  import type { Contract } from '../../lib/ticket/step'
+  import { contractId } from '../../lib/ticket/step'
   import { VirtualList } from '../../lib/virtual.svelte'
   import type { ChainStore } from '../../stores/chain.svelte'
+  import type { TicketStore } from '../../stores/ticket.svelte'
+  import QuantityControl from '../QuantityControl.svelte'
   import ExpirationRow from './ExpirationRow.svelte'
   import StrikeRow, { type Figures } from './StrikeRow.svelte'
 
   let {
     store,
+    ticket,
     extras,
+    notes,
   }: {
     store: ChainStore
+    /** The working ticket: its legs are marked, and a click changes it. */
+    ticket: TicketStore
     /** How many of the revealed columns are shown on each side, 0 to 4. */
     extras: number
+    /** The texts of the notes of each expiration, by its key: for the mark in its row. */
+    notes: ReadonlyMap<string, readonly string[]>
   } = $props()
 
   /** Rows in the page beyond the view, on each side. */
@@ -118,9 +136,104 @@
     return out
   })
 
+  const staleTitle = $derived(staleWords(store.head?.staleAfterS))
+
   function look(): void {
     if (!scroller) return
     store.look(scroller.scrollTop, Math.max(0, scroller.clientHeight - LIST_TITLES), extras >= 1)
+  }
+
+  /** The control of a quantity, and the leg it is open for. */
+  let control = $state<QuantityControl>()
+  let controlled = $state.raw<{ at: Position; contract: Contract } | null>(null)
+  /** The mark whose control was open when the pointer went down: that click closes the control
+   * (a click outside a pop-up does), and does not open it again. */
+  let pressed: string | null = null
+  const controlledQuantity = $derived(
+    controlled === null
+      ? 0
+      : (ticket.marks.get(
+          contractId(
+            controlled.contract.expiration,
+            controlled.contract.strike,
+            controlled.contract.right,
+          ),
+        )?.fresh ?? 0),
+  )
+  const controlledWhat = $derived(
+    controlled === null
+      ? ''
+      : `the ${strikeText(controlled.contract.strike)} ${controlled.contract.right} of ${
+          byKey.get(controlled.contract.expiration)?.date ?? controlled.contract.expiration
+        }`,
+  )
+
+  /** The contract of a cell of a strike row and what a click on the cell does; null for a cell
+   * that does nothing. */
+  function cellOf(
+    to: Position,
+  ): { contract: Contract; action: 'sell' | 'buy' | 'quantity' } | null {
+    if (to.row === null) return null
+    const column = columns.find((one) => one.id === to.column)
+    const rows = store.book.rows(to.key)
+    if (column === undefined || column.side === null || rows === undefined) return null
+    const action = actionOf(column)
+    if (action === null || to.row >= rows.strike.length) return null
+    // A side that is not listed at the strike: an empty cell does nothing.
+    if (rows[column.side].symbol[to.row] === '') return null
+    return {
+      contract: { expiration: to.key, strike: rows.strike[to.row], right: column.side },
+      action,
+    }
+  }
+
+  /** Do what a click on a cell does. `byPointer`: it is a click, and not a key. */
+  function act(to: Position, byPointer = false): void {
+    const cell = cellOf(to)
+    if (cell === null) return
+    if (cell.action === 'sell') ticket.step(cell.contract, -1)
+    else if (cell.action === 'buy') ticket.step(cell.contract, 1)
+    else {
+      const { expiration, strike, right } = cell.contract
+      const id = contractId(expiration, strike, right)
+      if (byPointer && pressed === id) return
+      const anchor = elementAt(to)
+      if (anchor === null) return
+      // In one step: a control that has just closed for another mark tells so later, and that
+      // word must find this one open (the browser then says nothing of the closing).
+      controlled = { at: to, contract: cell.contract }
+      control?.open(anchor)
+    }
+  }
+
+  /** Remove the leg of the open control, where it has one, and close the control. */
+  function removed(): void {
+    if (controlled === null) return
+    if (controlledQuantity !== 0) ticket.remove(controlled.contract)
+    control?.close()
+  }
+
+  function controlClosed(): void {
+    const was = controlled
+    if (was === null) return
+    controlled = null
+    // The focus goes back to the cell, unless the person has put it elsewhere (a browser gives
+    // it back by itself when the pop-up held it).
+    const focus = document.activeElement
+    if (focus === null || focus === document.body) elementAt(was.at)?.focus({ preventScroll: true })
+  }
+
+  function pointerdown(): void {
+    if (controlled === null) pressed = null
+    else {
+      const { expiration, strike, right } = controlled.contract
+      pressed = contractId(expiration, strike, right)
+    }
+  }
+
+  function scrolled(): void {
+    look()
+    if (controlled !== null) control?.close()
   }
 
   // Once per scrolling element: what the list reads and writes while it mounts is no reason to
@@ -129,9 +242,9 @@
     const element = scroller
     if (!element) return
     const unmount = untrack(() => list.mount(element))
-    element.addEventListener('scroll', look, { passive: true })
+    element.addEventListener('scroll', scrolled, { passive: true })
     return () => {
-      element.removeEventListener('scroll', look)
+      element.removeEventListener('scroll', scrolled)
       unmount()
     }
   })
@@ -249,6 +362,7 @@
     if (result === null) return
     event.preventDefault()
     if ('toggle' in result) void toggle(result.toggle)
+    else if ('act' in result) void act(result.act)
     else void moveTo(result.to)
   }
 
@@ -256,7 +370,7 @@
     const to = positionOf(event.target)
     if (to === null) return
     if (to.row === null) void toggle(to.key)
-    else void moveTo(to)
+    else void moveTo(to).then(() => act(to, true))
   }
 </script>
 
@@ -274,6 +388,7 @@
   style:--strike-titles="{STRIKE_TITLES}px"
   style:--strike-row="{STRIKE_ROW}px"
   onkeydown={keydown}
+  onpointerdowncapture={pointerdown}
   onclick={click}
 >
   <div class="titles list-titles" role="row" aria-rowindex="1" style:min-width="{rowWidth}px">
@@ -293,7 +408,10 @@
             <ExpirationRow
               {expiration}
               today={store.today}
+              nowUs={store.head?.dataTimeUs}
               open
+              interest={extras >= 1}
+              notes={notes.get(segment.key)}
               index={segment.first}
               active={position?.key === segment.key && position.row === null}
             />
@@ -318,7 +436,10 @@
           <ExpirationRow
             {expiration}
             today={store.today}
+            nowUs={store.head?.dataTimeUs}
             open={false}
+            legs={ticket.counts.get(item.key) ?? 0}
+            notes={notes.get(item.key)}
             root={twins.has(item.key)}
             index={item.index}
             active={position?.key === item.key && position.row === null}
@@ -328,6 +449,8 @@
       {:else}
         <StrikeRow
           {store}
+          {ticket}
+          {staleTitle}
           expiration={item.key}
           row={item.row}
           index={item.index}
@@ -340,6 +463,15 @@
     {/each}
   </div>
 </div>
+<QuantityControl
+  bind:this={control}
+  quantity={controlledQuantity}
+  what={controlledWhat}
+  onless={() => controlled && ticket.step(controlled.contract, -1)}
+  onmore={() => controlled && ticket.step(controlled.contract, 1)}
+  onremove={removed}
+  onclose={controlClosed}
+/>
 
 <style>
   .scroller {

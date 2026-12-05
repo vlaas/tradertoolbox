@@ -10,22 +10,33 @@
   //   broker's IV of the expiration, marked "b": the two are never mixed, so the row says which
   //   it shows. The expected move by the broker's IV is marked the same way (a row that is not
   //   stated has no other; WP-1.4D).
+  // - The date is written in numbers, `2026-12-18` (the owner, 2026-12-04).
+  // - The last trading instant (decided 2026-12-04, item 16) is in the details always; on the
+  //   last day the row says "until 16:00" with its zone, and after that instant "closed".
+  // - A note of the expiration is a mark in its row, with the texts in its title (item 15).
+  // - A closed expiration says how many legs of the working ticket it has (item 18).
+  // - The open interest is collected once a day (SUB-06): the head of an open expiration says of
+  //   which day its figures are, or that they are being collected, while the column is shown.
   import type { ChainExpiration } from '../../gen/s3t/wire/v1/chain_pb'
   import {
-    dateText,
     daysBetween,
     fixed,
     ivText,
     kindText,
     kindWords,
+    lastTrading,
   } from '../../lib/chain/figures'
-  import { dateTime, MISSING } from '../../lib/format'
+  import { dateTime, hmZoned, MISSING } from '../../lib/format'
   import { shownZone } from '../../stores/settings.svelte'
 
   let {
     expiration,
     today,
+    nowUs = undefined,
     open,
+    interest = false,
+    legs = 0,
+    notes = undefined,
     root = false,
     index,
     active,
@@ -34,7 +45,15 @@
     expiration: ChainExpiration
     /** The New York date of the data. */
     today: string
+    /** The time of the data, for the last trading instant. */
+    nowUs?: number
     open: boolean
+    /** The column of the open interest is shown: the row says of which day it is. */
+    interest?: boolean
+    /** The legs of the working ticket in this expiration; shown by a closed one. */
+    legs?: number
+    /** The texts of its notes: its own and those of the view. */
+    notes?: readonly string[]
     /** Show the root in the row: another expiration has the same date and settlement. An open
      * expiration shows it always. */
     root?: boolean
@@ -50,8 +69,19 @@
   const own = $derived(expiration.atmIv !== undefined)
   const iv = $derived(own ? expiration.atmIv : expiration.brokerIv)
   const byBroker = $derived(expiration.expectedMoveMethod === 'broker iv')
+  const trading = $derived(lastTrading(expiration.stopsTradingAtUs, nowUs, today))
+  const collected = $derived(
+    expiration.openInterestSweeping
+      ? 'being collected'
+      : expiration.openInterestDay !== ''
+        ? `of ${expiration.openInterestDay}`
+        : '',
+  )
   const details = $derived.by(() => {
     const parts = [`${expiration.root}, ${expiration.settlement.toUpperCase()}-settled`]
+    if (expiration.stopsTradingAtUs !== undefined) {
+      parts.push(`trades until ${dateTime(expiration.stopsTradingAtUs, shownZone())}`)
+    }
     if (expiration.settlesAtUs !== undefined) {
       parts.push(`settles ${dateTime(expiration.settlesAtUs, shownZone())}`)
     }
@@ -64,8 +94,8 @@
     if (expiration.expectedMove !== undefined) {
       parts.push(`expected move by ${expiration.expectedMoveMethod}`)
     }
-    if (expiration.note) parts.push(expiration.note)
-    if (expiration.smileNote) parts.push(expiration.smileNote)
+    if (collected !== '') parts.push(`open interest ${collected}`)
+    for (const text of notes ?? []) parts.push(text)
     return parts.join(' · ')
   })
 </script>
@@ -90,10 +120,26 @@
     </svg>
   </span>
   <span class="date" role="rowheader">
-    <span>{dateText(expiration.date, today || expiration.date)}</span>
+    <span>{expiration.date}</span>
     {#if expiration.settlement === 'am'}<span class="mark">AM</span>{/if}
     {#if !expiration.standard}<span class="mark">adj</span>{/if}
+    {#if notes !== undefined && notes.length > 0}
+      <span class="mark note" data-testid="note-mark" aria-label="Note: {notes.join('; ')}">!</span>
+    {/if}
+    {#if trading === 'closed'}
+      <span class="mark" data-testid="trading">closed</span>
+    {:else if trading === 'last day'}
+      <span class="mark" data-testid="trading"
+        >until {hmZoned(expiration.stopsTradingAtUs, shownZone())}</span
+      >
+    {/if}
+    {#if !open && legs > 0}
+      <span class="mark legs" data-testid="legs">{legs} {legs === 1 ? 'leg' : 'legs'}</span>
+    {/if}
     {#if open || root}<span class="root">{expiration.root}</span>{/if}
+    {#if open && interest && collected !== ''}
+      <span class="root" data-testid="interest">OI {collected}</span>
+    {/if}
   </span>
   <span class="num" role="gridcell">{days === null ? MISSING : `${days} d`}</span>
   <span class="kind" role="gridcell">{kindText(expiration.kind)}</span>
@@ -154,6 +200,9 @@
     min-width: 0;
     overflow: hidden;
   }
+  .date > * {
+    flex: none;
+  }
   .mark {
     padding: 0 4px;
     font-size: 10px;
@@ -163,10 +212,25 @@
     border: 1px solid var(--border);
     border-radius: 3px;
   }
+  .note {
+    color: var(--warn);
+    border-color: var(--warn);
+  }
+  .legs {
+    color: var(--fg);
+    border-color: var(--accent);
+  }
   .root {
     font-size: 11px;
     font-weight: 400;
     color: var(--muted);
+  }
+  /* What gives way first when the row is narrow. */
+  .root:last-child {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .num {
     text-align: right;

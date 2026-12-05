@@ -1,8 +1,8 @@
 /** The keyboard in the chain's grid (WCAG 2.1.1; plan section 8, from WP-0.8: the grid needs its
  * own answer for the keyboard).
  *
- * The grid is one stop of the Tab key, whatever it holds: a chain has hundreds of rows, and in
- * part 2 two buttons a row. Inside it the arrow keys move a position, as in a tree grid: the row
+ * The grid is one stop of the Tab key, whatever it holds: a chain has hundreds of rows, and
+ * six cells of each can be clicked. Inside it the arrow keys move a position, as in a tree grid: the row
  * of an expiration, or a cell of a strike row.
  *
  * | Key | On the row of an expiration | On a cell of a strike row |
@@ -13,7 +13,7 @@
  * | Left | open: closes it | the cell to the left; from the first cell to the expiration's row |
  * | Home, End | | the first, the last cell of the row |
  * | Ctrl+Home, Ctrl+End | the first, the last item of the list | the same |
- * | Enter, Space | opens or closes it | (part 2: the cell's action) |
+ * | Enter, Space | opens or closes it | what a click on the cell does (WB-04): sells one on a bid, buys one on an ask, opens the control on a quantity mark |
  *
  * The position is an expiration and a row, not a place in the page: it stays what it is when an
  * expiration above it opens or closes, and its row stays in the page while it is scrolled out of
@@ -34,6 +34,8 @@ export type Step =
   | { to: Position }
   /** Open or close an expiration. */
   | { toggle: string }
+  /** Do what a click on the cell of a strike row does. */
+  | { act: Position }
   | null
 
 export interface Keyboard {
@@ -100,6 +102,9 @@ export function step(board: Keyboard, at: Position, key: string, ctrl: boolean):
       return cell(0)
     case 'End':
       return cell(columns.length - 1)
+    case 'Enter':
+    case ' ':
+      return { act: at }
   }
   return null
 }

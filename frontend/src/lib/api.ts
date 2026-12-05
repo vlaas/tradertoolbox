@@ -14,8 +14,15 @@ export type Health = components['schemas']['Health']
 export type Features = components['schemas']['FeaturesReport']
 export type SessionReport = components['schemas']['SessionReport']
 export type ApiError = components['schemas']['ApiError']
+export type TicketRecord = components['schemas']['TicketRecord']
+export type TicketBody = components['schemas']['BodyRecord']
+export type TicketLeg = components['schemas']['LegRecord']
+export type SelectionRecord = components['schemas']['SelectionRecord']
 
 type LoginBody = paths['/api/login']['post']['requestBody']['content']['application/json']
+type CreateBody = paths['/api/tickets']['post']['requestBody']['content']['application/json']
+type ReplaceBody =
+  paths['/api/tickets/{ticket_id}']['put']['requestBody']['content']['application/json']
 
 /** The answer of a call that did not succeed: the status (0 when the backend did not answer),
  * the backend's error, and the wait it asked for. */
@@ -136,6 +143,44 @@ export function chainTable(underlying: string, expiration: string): Promise<Arra
     encodeURIComponent(expiration),
   )
   return call(path, { bytes: true })
+}
+
+function sent(method: 'POST' | 'PUT', body: unknown): RequestInit {
+  return { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }
+}
+
+const TICKET = '/api/tickets/{ticket_id}' satisfies keyof paths
+
+function ticketPath(id: string): string {
+  return TICKET.replace('{ticket_id}', encodeURIComponent(id))
+}
+
+/** A new working ticket of an underlying, with these legs (WB-04). The answers of the ticket
+ * routes: 422 for what is no ticket, 503 while the broker's data is not there. */
+export function ticketCreate(underlying: string, body: TicketBody): Promise<TicketRecord> {
+  const request: CreateBody = { underlying, body }
+  return call('/api/tickets' satisfies keyof paths, sent('POST', request))
+}
+
+/** The record of a working ticket; 404 when it is gone. */
+export function ticketRead(id: string): Promise<TicketRecord> {
+  return call(ticketPath(id))
+}
+
+/** Put a body in place of the one of `revision`. 409 when the ticket was changed since; 404 when
+ * it is gone. */
+export function ticketReplace(
+  id: string,
+  revision: number,
+  body: TicketBody,
+): Promise<TicketRecord> {
+  const request: ReplaceBody = { revision, body }
+  return call(ticketPath(id), sent('PUT', request))
+}
+
+/** Set what the windows follow (API-07). With a ticket, the symbol is its underlying. */
+export function selectionSet(selection: SelectionRecord): Promise<SelectionRecord> {
+  return call('/api/selection' satisfies keyof paths, sent('PUT', selection))
 }
 
 export function health(): Promise<Health> {

@@ -7,10 +7,21 @@
   //   row below it, with a mark that says what the money is.
   // - The expected range is a tint on the strike and IV cells only.
   // - The side in the money is shaded: the calls below the money, the puts above it.
+  // - A side whose quote is stale is muted on the stale tint, and a row whose sides are all stale
+  //   as a whole, but for its strike, which is no value (MKT-06, UI-05). The title of such a cell
+  //   says the word and the age.
+  // - Greeks that are the broker's carry "b" on the delta (decided 2026-12-04, item 14).
+  // - The legs of the working ticket (WB-04): the bid of a sold leg and the ask of a bought one
+  //   are tinted, and the cell beside the strike holds the quantity. A held leg shows its quantity
+  //   muted and tints nothing: it is not changed from the chain. A click and the keys are the
+  //   grid's (`ChainGrid.svelte`): the cell of the quantity opens the control, with a mark or
+  //   without one.
   import { onDestroy, untrack } from 'svelte'
-  import { cellText, type Column } from '../../lib/chain/cells'
-  import { fixed } from '../../lib/chain/figures'
+  import { actionOf, cellText, type Column, sideMarks, wholeStale } from '../../lib/chain/cells'
+  import { fixed, strikeText } from '../../lib/chain/figures'
+  import { contractId, signed } from '../../lib/ticket/step'
   import type { ChainStore } from '../../stores/chain.svelte'
+  import type { TicketStore } from '../../stores/ticket.svelte'
 
   /** What a row needs of its expiration, as plain values. */
   export interface Figures {
@@ -29,6 +40,7 @@
 
   let {
     store,
+    ticket,
     expiration,
     row,
     index,
@@ -36,8 +48,10 @@
     columns,
     figures,
     active,
+    staleTitle,
   }: {
     store: ChainStore
+    ticket: TicketStore
     /** The key of the expiration. */
     expiration: string
     row: number
@@ -48,6 +62,8 @@
     figures: Figures | undefined
     /** The column of the keyboard's position when it is on this row. */
     active: string | null
+    /** The title of a stale cell: the word and the age. */
+    staleTitle: string
   } = $props()
 
   // A row is of one strike of one expiration for as long as it is in the page (the grid keys its
@@ -65,12 +81,27 @@
     void whole.version
     return store.book.rows(expiration)?.strike[row]
   })
-  const texts = $derived.by(() => {
+  const values = $derived.by(() => {
     void changed.version
     void whole.version
     const rows = store.book.rows(expiration)
     if (rows === undefined || row >= rows.strike.length) return null
-    return columns.map((column) => cellText(column, rows, row))
+    const call = sideMarks(rows, 'call', row)
+    const put = sideMarks(rows, 'put', row)
+    return {
+      texts: columns.map((column) => cellText(column, rows, row)),
+      call,
+      put,
+      old: wholeStale(call, put),
+    }
+  })
+  /** What the working ticket holds of the two contracts of the row. */
+  const legs = $derived.by(() => {
+    const marks = ticket.marks
+    if (strike === undefined || marks.size === 0) return null
+    const call = marks.get(contractId(expiration, strike, 'call'))
+    const put = marks.get(contractId(expiration, strike, 'put'))
+    return call === undefined && put === undefined ? null : { call, put }
   })
 
   const money = $derived(figures?.money ?? null)
@@ -92,21 +123,64 @@
     if (strike === undefined || money === null || column.field === 'quantity') return false
     return column.side === 'call' ? strike < money : column.side === 'put' && strike > money
   }
+
+  /** The name of a cell that a click acts on, for a screen reader; undefined for the others,
+   * whose text is their name. */
+  function nameOf(column: Column, text: string): string | undefined {
+    const action = actionOf(column)
+    if (action === null || column.side === null || strike === undefined) return undefined
+    if (!values?.[column.side].listed) return undefined
+    const contract = `${strikeText(strike)} ${column.side}`
+    const stale = values[column.side].stale ? ', stale' : ''
+    if (action === 'sell') return `Sell one ${contract}, bid ${text}${stale}`
+    if (action === 'buy') return `Buy one ${contract}, ask ${text}${stale}`
+    const mark = legs?.[column.side]
+    const fresh = mark === undefined || mark.fresh === 0 ? '0' : signed(mark.fresh)
+    const held = mark === undefined || mark.held === 0 ? '' : `, held ${signed(mark.held)}`
+    return `Quantity of the ${contract}: ${fresh}${held}; Enter changes it`
+  }
+
+  function titleOf(column: Column, old: boolean): string | undefined {
+    if (column.field === 'quantity' && column.side !== null) {
+      const mark = legs?.[column.side]
+      if (mark === undefined) return undefined
+      const parts: string[] = []
+      if (mark.fresh !== 0)
+        parts.push(`new leg ${signed(mark.fresh)}: click to change or remove it`)
+      if (mark.held !== 0) {
+        parts.push(`held ${signed(mark.held)}: not changed from the chain; click for a new leg`)
+      }
+      return parts.join('; ')
+    }
+    return old ? staleTitle : undefined
+  }
 </script>
 
 <div
   class="row"
   class:above
   class:below
+  class:old={values?.old}
   role="row"
   aria-level="2"
   aria-rowindex={index + 2}
   data-testid="strike-row"
   data-expiration={expiration}
   data-strike={strike}
+  data-stale={values?.old
+    ? 'row'
+    : values?.call.stale
+      ? 'call'
+      : values?.put.stale
+        ? 'put'
+        : undefined}
   style:transform="translateY({top}px)"
 >
   {#each columns as column, c (column.id)}
+    {@const side = column.side === null ? undefined : values?.[column.side]}
+    {@const mark = column.side === null ? undefined : legs?.[column.side]}
+    {@const old = values?.old ? column.field !== 'strike' : (side?.stale ?? false)}
+    {@const text = values?.texts[c] ?? ''}
     <!-- The cell at the keyboard's position is the grid's one stop of the Tab key, the strike
          (a row header) as any other cell: the pattern of a grid. -->
     <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
@@ -115,12 +189,30 @@
       class:price={column.price}
       class:itm={inTheMoney(column)}
       class:range={column.side === null && inRange}
+      class:old
+      class:acts={side?.listed && (column.price || column.field === 'quantity')}
+      class:sold={column.field === 'bid' && mark !== undefined && mark.fresh < 0}
+      class:bought={column.field === 'ask' && mark !== undefined && mark.fresh > 0}
       role={column.field === 'strike' ? 'rowheader' : 'gridcell'}
       tabindex={active === column.id ? 0 : undefined}
+      title={titleOf(column, old)}
+      aria-label={nameOf(column, text)}
       data-col={column.id}
       data-at="{expiration}|{row}|{column.id}"
     >
-      {texts?.[c] ?? ''}
+      {#if column.field === 'quantity'}
+        {#if mark !== undefined && mark.fresh !== 0}
+          <span class="mark" class:plus={mark.fresh > 0} data-testid="quantity"
+            >{signed(mark.fresh)}</span
+          >
+        {:else if mark !== undefined && mark.held !== 0}
+          <span class="mark held" data-testid="quantity-held">{signed(mark.held)}</span>
+        {/if}
+      {:else}
+        {text}{#if column.field === 'delta' && side?.broker}<abbr title="the broker's Greeks"
+            >b</abbr
+          >{/if}
+      {/if}
     </div>
   {/each}
   {#if (above || below) && money !== null}
@@ -221,5 +313,78 @@
   }
   .range {
     background: var(--range);
+  }
+  /* Stale (MKT-06, UI-05): a side, or the row as a whole. Muted text keeps 4.5:1 on the stale
+     tint and on nothing darker, so the tint takes the place of the shade and of the range. */
+  .cell.old {
+    color: var(--muted);
+    background: var(--stale-row);
+  }
+  .row.old {
+    background: var(--stale-row);
+  }
+  .row.old .old {
+    background: none;
+  }
+  abbr {
+    margin-left: 2px;
+    font-size: 10px;
+    color: var(--muted);
+    text-decoration: none;
+  }
+  /* The legs of the working ticket (WB-04). */
+  .acts {
+    cursor: pointer;
+  }
+  .sold {
+    color: var(--fg);
+    background: var(--sold);
+  }
+  .bought {
+    color: var(--fg);
+    background: var(--bought);
+  }
+  /* A stale side keeps its muted text: the leg is then a frame, not a tint. */
+  .old.sold,
+  .row.old .old.sold {
+    color: var(--muted);
+    background: var(--stale-row);
+    box-shadow: inset 0 0 0 2px var(--loss);
+  }
+  .old.bought,
+  .row.old .old.bought {
+    color: var(--muted);
+    background: var(--stale-row);
+    box-shadow: inset 0 0 0 2px var(--profit);
+  }
+  .row.old .old.sold,
+  .row.old .old.bought {
+    background: none;
+  }
+  .quantity {
+    justify-content: center;
+    padding: 0 2px;
+  }
+  .mark {
+    min-width: 26px;
+    padding: 0 3px;
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 18px;
+    text-align: center;
+    color: var(--fg);
+    background: var(--sold);
+    border: 1px solid var(--loss);
+    border-radius: 3px;
+  }
+  .mark.plus {
+    background: var(--bought);
+    border-color: var(--profit);
+  }
+  .mark.held {
+    font-weight: 400;
+    color: var(--muted);
+    background: none;
+    border: 1px dashed var(--border);
   }
 </style>

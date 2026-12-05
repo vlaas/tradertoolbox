@@ -22,6 +22,11 @@ routes does not see it. It answers with no body:
   reconnects (BRK-06). 204.
 - ``POST /quote?symbol=SPY&bid=111.11&ask=111.13``: the fake broker's next tick sends that bid and
   ask (``FakeDxLink.fixed_quotes``). ``DELETE /quote?symbol=SPY``: the market's quote again. 204.
+- ``POST /interest?symbol=.SPXW261231C6000&value=1234``: the summary of that contract, by the
+  stream's name of it, states this open interest (``FakeDxLink.fixed_interest``).
+  ``POST /volume?symbol=...&value=77``: its trade states this volume of the day
+  (``fixed_volume``). ``POST /no-summary?symbol=...``: its summary is not answered
+  (``no_summary``). ``DELETE`` of each: the market's again. 204.
 - ``POST /age?hours=47``: the wall clock of the backend is that much later from now on, and stays
   so over a restart. It is the clock of the login, so a session ages by it (SEC-01: 48 hours
   after its last use). The fake broker keeps the true clock: the market does not jump, and its
@@ -111,6 +116,18 @@ class Control:
             self._fake().dxlink.fixed_quotes[query["symbol"]] = (bid, ask)
         elif (method, path) == ("DELETE", "/quote"):
             self._fake().dxlink.fixed_quotes.pop(query["symbol"], None)
+        elif (method, path) == ("POST", "/interest"):
+            self._fake().dxlink.fixed_interest[query["symbol"]] = float(query["value"])
+        elif (method, path) == ("DELETE", "/interest"):
+            self._fake().dxlink.fixed_interest.pop(query["symbol"], None)
+        elif (method, path) == ("POST", "/volume"):
+            self._fake().dxlink.fixed_volume[query["symbol"]] = float(query["value"])
+        elif (method, path) == ("DELETE", "/volume"):
+            self._fake().dxlink.fixed_volume.pop(query["symbol"], None)
+        elif (method, path) == ("POST", "/no-summary"):
+            self._fake().dxlink.no_summary.add(query["symbol"])
+        elif (method, path) == ("DELETE", "/no-summary"):
+            self._fake().dxlink.no_summary.discard(query["symbol"])
         else:
             raise Refused("404 Not Found")
         return "204 No Content"

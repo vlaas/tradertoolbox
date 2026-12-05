@@ -20,7 +20,9 @@
  *   its topic. It does so 200 ms after the last scroll, and at once when an expiration closes
  *   (decided 2026-12-04, with the plan of WP-1.5 part 1). Only the newest change counts
  *   for the backend, and the feed lets a need rest for a second, so a faster pace would ask
- *   nothing sooner.
+ *   nothing sooner. The windows reach a margin beyond the view, which the backend sets with
+ *   the chain's head (`margin_views`): the book keeps the values of every row it asks, so a
+ *   row inside the margin comes back as it was.
  * - A change of the underlying is another store: the screen builds one per symbol. */
 import { create, equals } from '@bufbuild/protobuf'
 import type { ChainExpiration, ChainHead } from '../gen/s3t/wire/v1/chain_pb'
@@ -222,7 +224,7 @@ export class ChainStore {
     if (this.first !== null && this.tables.get(this.first) === 'loading') return
     this.first = null
     const { top, height, extras } = this.view
-    const view = viewOf(this.layout, top, height)
+    const view = viewOf(this.layout, top, height, this.book.head?.marginViews ?? 0)
     const asked = topicOf(this.underlying, view, (key) => this.book.rows(key)?.strike, extras)
     if (equals(ChainTopicSchema, asked.topic, this.stated)) return
     this.stated = asked.topic

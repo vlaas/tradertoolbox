@@ -9,12 +9,17 @@ import { EXPIRATIONS, nearest45, serveMadeUp, STRIKES, UNDERLYING } from './made
 //
 // The values of the fake broker move every second, so a test here never compares a price with
 // a number. What a streaming value means on the screen (stale, the source of the Greeks, a lost
-// connection) is part 2's.
+// connection) is in `marks.spec.ts`, and the clicks are in `clicks.spec.ts` (part 2).
 
 /** The expiration of SPX nearest 45 days at the suite's date, 2026-11-20: 41 days. */
 const FIRST = 'SPXW:2026-12-31'
 const SPX_EXPIRATIONS = 43
 const SPX_STRIKES = 337
+/** px: a strike row, the head of an open expiration, the titles of the list
+ * (`lib/chain/layout.ts`). */
+const STRIKE_ROW = 27
+const HEAD = 54
+const LIST_TITLES = 26
 
 const grid = (page: Page): Locator => page.getByTestId('chain-grid')
 const head = (page: Page, key: string): Locator => page.getByTestId(`head-${key}`)
@@ -285,21 +290,50 @@ test('a scroll states the rows in view, and their values come without a snapshot
   expect(sent('subscribe').map((text) => JSON.parse(text).subscribe.chain)).toEqual([
     { underlying: 'SPX' },
   ])
-  const inView = await strikesInView(page, FIRST)
+  // The rows in view and a margin of one view each way, which is the backend's setting
+  // (`[chain] margin_views`, 1 by default): the rows under the head are within it.
+  const answer = await page.request.get(`/api/chain/SPX/${encodeURIComponent(FIRST)}`)
+  const strikes = [
+    ...(tableFromIPC(await answer.body())
+      .getChild('strike')
+      ?.toArray() ?? []),
+  ]
+  const window = async () => {
+    const view = await strikesInView(page, FIRST)
+    // In rows: where the view starts among the strikes of the open expiration, and its height.
+    const { top, rows } = await grid(page).evaluate(
+      (element, [row, head, titles]) => {
+        const group = element.querySelector<HTMLElement>('.group')
+        if (group === null) throw new Error('no open expiration in the page')
+        return {
+          top: (element.scrollTop - group.offsetTop - head) / row,
+          rows: (element.clientHeight - titles) / row,
+        }
+      },
+      [STRIKE_ROW, HEAD, LIST_TITLES],
+    )
+    // From a view above the top of the view to a view below its bottom, in whole rows.
+    const low = strikes[Math.max(0, Math.floor(top - rows))]
+    const high = strikes[Math.min(strikes.length, Math.ceil(top + 2 * rows)) - 1]
+    expect(low).toBeLessThan(view[0])
+    expect(high).toBeGreaterThan(view.at(-1) ?? 0)
+    return { view, asked: [{ expiration: FIRST, low, high }] }
+  }
+  const before = await window()
   await expect.poll(stated).toEqual({
     underlying: 'SPX',
-    window: [{ expiration: FIRST, low: inView[0], high: inView.at(-1) }],
+    window: before.asked,
     listed: [FIRST],
   })
+  const inView = before.view
 
   const received = seen.got.length
   await grid(page).hover()
   await page.mouse.wheel(0, 1500)
   await expect.poll(async () => (await strikesInView(page, FIRST))[0]).toBeGreaterThan(inView[0])
-  const now = await strikesInView(page, FIRST)
-  await expect
-    .poll(() => stated()?.window)
-    .toEqual([{ expiration: FIRST, low: now[0], high: now.at(-1) }])
+  const after_ = await window()
+  const now = after_.view
+  await expect.poll(() => stated()?.window).toEqual(after_.asked)
   // The rows that came into view fill, and no snapshot was needed for it.
   await expect(grid(page).locator(`[data-strike="${now.at(-1)}"] [data-col="put.ask"]`)).toHaveText(
     /^\d+\.\d\d$/,

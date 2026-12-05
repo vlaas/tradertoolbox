@@ -16,6 +16,8 @@ const port = (i: number) => first + 2 * i
 
 export default defineConfig({
   testDir: 'e2e',
+  // The kept measurements have a configuration of their own (playwright.measure.config.ts).
+  testIgnore: 'measure/**',
   timeout: 30_000,
   expect: { timeout: 10_000 },
   workers: engines.length,

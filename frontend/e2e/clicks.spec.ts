@@ -1,0 +1,512 @@
+import type { APIResponse, Locator, Page } from '@playwright/test'
+import { expect, logIn, test } from './app.ts'
+
+// The clicks of the option chain (WP-1.5 part 2; WB-04; decided 2026-12-04, items 18 and 19): a
+// click on a bid sells one contract and a click on an ask buys one, on the working ticket; the
+// mark of the quantity opens its control; the keyboard does the same; and what the page does with
+// each answer of the ticket's routes. On the fake broker's SPX, against the real backend: the
+// ticket is read back over its routes, and edited from outside the page over them.
+//
+// The backend of an engine keeps its tickets and its selection from test to test, so every test
+// starts by selecting nothing.
+
+const FIRST = 'SPXW:2026-12-31'
+
+interface Leg {
+  quantity: number
+  expiration: string
+  strike: number
+  right: 'call' | 'put'
+  held: boolean
+  cost?: number | null
+}
+
+interface Ticket {
+  id: string
+  revision: number
+  body: { legs: Leg[]; basis: string; name: string | null; limit: number | null }
+}
+
+const grid = (page: Page): Locator => page.getByTestId('chain-grid')
+const row = (page: Page, strike: number): Locator =>
+  grid(page).locator(`[data-expiration="${FIRST}"][data-strike="${strike}"]`)
+const cell = (page: Page, strike: number, column: string): Locator =>
+  row(page, strike).locator(`[data-col="${column}"]`)
+const control = (page: Page): Locator => page.getByTestId('quantity-control')
+
+/** The routes of the backend, asked from outside the page with the page's session. */
+class Api {
+  private readonly page: Page
+  private readonly origin: string
+
+  constructor(page: Page, baseURL: string) {
+    this.page = page
+    this.origin = new URL(baseURL).origin
+  }
+
+  private async ok(answer: APIResponse): Promise<APIResponse> {
+    if (!answer.ok()) throw new Error(`${answer.url()}: ${answer.status()} ${await answer.text()}`)
+    return answer
+  }
+
+  private get headers(): Record<string, string> {
+    return { origin: this.origin }
+  }
+
+  async select(ticket: string | null): Promise<void> {
+    await this.ok(
+      await this.page.request.put('/api/selection', {
+        data: { symbol: null, ticket },
+        headers: this.headers,
+      }),
+    )
+  }
+
+  async selected(): Promise<string | null> {
+    const answer = await this.ok(await this.page.request.get('/api/selection'))
+    return ((await answer.json()) as { ticket: string | null }).ticket
+  }
+
+  async ticket(id: string): Promise<Ticket> {
+    return (await (
+      await this.ok(await this.page.request.get(`/api/tickets/${id}`))
+    ).json()) as Ticket
+  }
+
+  /** The working ticket of the selection. `not`: the selection as it was before the click that
+   * makes a ticket; the page marks the leg when the ticket is made and selects it then, so the
+   * selection is waited for. */
+  async working(not?: string | null): Promise<Ticket> {
+    if (not !== undefined) await expect.poll(() => this.selected()).not.toBe(not)
+    const id = await this.selected()
+    if (id === null) throw new Error('no ticket is selected')
+    return this.ticket(id)
+  }
+
+  async replace(ticket: Ticket, legs: Leg[]): Promise<Ticket> {
+    const answer = await this.page.request.put(`/api/tickets/${ticket.id}`, {
+      data: { revision: ticket.revision, body: { ...ticket.body, legs } },
+      headers: this.headers,
+    })
+    return (await (await this.ok(answer)).json()) as Ticket
+  }
+
+  async create(underlying: string, legs: Leg[]): Promise<Ticket> {
+    const answer = await this.page.request.post('/api/tickets', {
+      data: { underlying, body: { legs, basis: 'cost' } },
+      headers: this.headers,
+    })
+    return (await (await this.ok(answer)).json()) as Ticket
+  }
+
+  async delete(id: string): Promise<void> {
+    await this.ok(await this.page.request.delete(`/api/tickets/${id}`, { headers: this.headers }))
+  }
+}
+
+/** The legs of a ticket as the tests name them: `−1 6000 call`. */
+function legs(ticket: Ticket): string[] {
+  return ticket.body.legs.map(
+    (leg) => `${leg.quantity} ${leg.strike} ${leg.right}${leg.held ? ' held' : ''}`,
+  )
+}
+
+/** The workbench of SPX with nothing selected, its first expiration open at the money and
+ * quoted. Gives the routes, and two strikes in view: below and above the middle. */
+async function open(page: Page, baseURL: string | undefined) {
+  await logIn(page, '/#/workbench?symbol=SPX', 'Workbench')
+  const api = new Api(page, baseURL ?? '')
+  await api.select(null)
+  await expect(page.getByTestId('money')).toBeVisible()
+  await expect(
+    grid(page)
+      .locator('[data-col="call.bid"]')
+      .filter({ hasText: /^\d+\.\d\d$/ })
+      .first(),
+  ).toBeVisible()
+  await expect(grid(page).getByTestId('quantity')).toHaveCount(0)
+  const strikes = await page.evaluate((key) => {
+    const view = document.querySelector('[data-testid="chain-grid"]')?.getBoundingClientRect()
+    const top = document.querySelector(`[data-testid="head-${key}"]`)?.getBoundingClientRect()
+    if (!view || !top) return []
+    const found: number[] = []
+    for (const one of Array.from(document.querySelectorAll(`[data-expiration="${key}"]`))) {
+      const box = one.getBoundingClientRect()
+      if (box.top > top.bottom + 30 && box.bottom < view.bottom - 30) {
+        found.push(Number(one.getAttribute('data-strike')))
+      }
+    }
+    return found.sort((a, b) => a - b)
+  }, FIRST)
+  expect(strikes.length).toBeGreaterThan(8)
+  return { api, low: strikes[2], high: strikes[strikes.length - 3] }
+}
+
+test('a click on a bid sells one contract and a click on an ask buys one', async ({
+  page,
+  baseURL,
+  errors,
+}) => {
+  const { api, low, high } = await open(page, baseURL)
+  // A cell says what a click on it does.
+  await expect(cell(page, low, 'call.bid')).toHaveAccessibleName(
+    new RegExp(`^Sell one ${low} call, bid `),
+  )
+  await expect(cell(page, high, 'put.ask')).toHaveAccessibleName(
+    new RegExp(`^Buy one ${high} put, ask `),
+  )
+
+  // The first click makes the working ticket and selects it.
+  expect(await api.selected()).toBeNull()
+  await cell(page, low, 'call.bid').click()
+  await expect(cell(page, low, 'call.quantity')).toHaveText('−1')
+  await expect(cell(page, low, 'call.bid')).toHaveClass(/sold/)
+  await expect(cell(page, low, 'call.ask')).not.toHaveClass(/bought/)
+  const made = await api.working(null)
+  expect(legs(made)).toEqual([`-1 ${low} call`])
+  expect(made.body.legs[0].expiration).toBe(FIRST)
+
+  // Two clicks on an ask: two contracts of one leg, on the same ticket.
+  await cell(page, high, 'put.ask').click()
+  await cell(page, high, 'put.ask').click()
+  await expect(cell(page, high, 'put.quantity')).toHaveText('+2')
+  await expect(cell(page, high, 'put.ask')).toHaveClass(/bought/)
+  await expect(cell(page, high, 'put.quantity')).toHaveAccessibleName(
+    `Quantity of the ${high} put: +2; Enter changes it`,
+  )
+  expect(legs(await api.working())).toEqual([`-1 ${low} call`, `2 ${high} put`])
+  expect((await api.working()).id).toBe(made.id)
+
+  // A leg that reaches zero is removed.
+  await cell(page, low, 'call.ask').click()
+  await expect(cell(page, low, 'call.quantity')).toHaveText('')
+  await expect(cell(page, low, 'call.bid')).not.toHaveClass(/sold/)
+  expect(legs(await api.working())).toEqual([`2 ${high} put`])
+
+  // The strike, the IV and a Greek do nothing.
+  await cell(page, low, 'strike').click()
+  await cell(page, low, 'call.delta').click()
+  await cell(page, low, 'iv').click()
+  await expect(grid(page).getByTestId('quantity')).toHaveCount(1)
+  expect((await api.working()).revision).toBe(4)
+
+  // A closed expiration says how many legs it has.
+  await page.getByTestId(`head-${FIRST}`).getByRole('row').first().click()
+  await expect(page.getByTestId(`expiration-${FIRST}`).getByTestId('legs')).toHaveText('1 leg')
+  expect(errors).toEqual([])
+})
+
+test('the mark of a quantity opens its control: less, more and remove', async ({
+  page,
+  baseURL,
+  errors,
+}) => {
+  const { api, high } = await open(page, baseURL)
+  const mark = cell(page, high, 'put.quantity')
+  const what = `the ${high} put of 2026-12-31`
+  const less = control(page).getByRole('button', { name: `One less of ${what}` })
+  const more = control(page).getByRole('button', { name: `One more of ${what}` })
+  const shown = control(page).getByRole('status')
+  // Without a leg the place of the mark opens the control at 0 (the owner, 2026-12-05). Remove
+  // has nothing to remove there: it closes the control, and no ticket is made for it.
+  await expect(mark).toHaveAccessibleName(`Quantity of the ${high} put: 0; Enter changes it`)
+  await mark.click()
+  await expect(control(page)).toBeVisible()
+  await expect(control(page)).toBeInViewport({ ratio: 1 })
+  await expect(shown).toHaveText('0')
+  await expect(control(page)).toHaveAccessibleName(`Quantity of ${what}`)
+  await control(page)
+    .getByRole('button', { name: `Remove ${what}` })
+    .click()
+  await expect(control(page)).toBeHidden()
+  expect(await api.selected()).toBeNull()
+  // A step from 0 makes the leg, and the ticket with it.
+  await mark.click()
+  await more.click()
+  await expect(shown).toHaveText('+1')
+  await expect(mark).toHaveText('+1')
+  await api.working(null)
+
+  // It stays open after more and less.
+  await more.click()
+  await expect(shown).toHaveText('+2')
+  await expect(mark).toHaveText('+2')
+  await less.click()
+  await expect(mark).toHaveText('+1')
+  await expect(control(page)).toBeVisible()
+  expect(legs(await api.working())).toEqual([`1 ${high} put`])
+
+  // Esc closes it, and the focus is on the cell again.
+  await page.keyboard.press('Escape')
+  await expect(control(page)).toBeHidden()
+  await expect(mark).toBeFocused()
+
+  // A click on the mark closes the control that it opened.
+  await mark.click()
+  await expect(control(page)).toBeVisible()
+  await mark.click()
+  await expect(control(page)).toBeHidden()
+
+  // A leg that reaches zero is removed, and its control stays: one step more is the other side
+  // (the owner, 2026-12-05).
+  await mark.click()
+  await less.click()
+  await expect(shown).toHaveText('0')
+  await expect(mark).toHaveText('')
+  await expect(control(page)).toBeVisible()
+  expect(legs(await api.working())).toEqual([])
+  await less.click()
+  await expect(shown).toHaveText('−1')
+  await expect(mark).toHaveText('−1')
+  await expect(cell(page, high, 'put.bid')).toHaveClass(/sold/)
+  expect(legs(await api.working())).toEqual([`-1 ${high} put`])
+  await more.click()
+  await more.click()
+  await expect(mark).toHaveText('+1')
+  await expect(cell(page, high, 'put.ask')).toHaveClass(/bought/)
+  await less.click()
+  await expect(shown).toHaveText('0')
+  await page.keyboard.press('Escape')
+  await expect(control(page)).toBeHidden()
+  expect(legs(await api.working())).toEqual([])
+
+  // Remove takes the leg whatever its quantity, and closes the control.
+  await cell(page, high, 'put.bid').click()
+  await cell(page, high, 'put.bid').click()
+  await expect(mark).toHaveText('−2')
+  await mark.click()
+  await control(page)
+    .getByRole('button', { name: `Remove ${what}` })
+    .click()
+  await expect(control(page)).toBeHidden()
+  await expect(mark).toHaveText('')
+  expect(legs(await api.working())).toEqual([])
+
+  // A scroll of the chain closes it: the mark has moved away from under it.
+  await cell(page, high, 'put.ask').click()
+  await mark.click()
+  await expect(control(page)).toBeVisible()
+  await grid(page).hover()
+  await page.mouse.wheel(0, 200)
+  await expect(control(page)).toBeHidden()
+  expect(errors).toEqual([])
+})
+
+test('Enter and Space do what a click does', async ({ page, baseURL, errors }) => {
+  const { api, low } = await open(page, baseURL)
+  // The strike takes the position and does nothing; three cells to the right is the put's bid.
+  await cell(page, low, 'strike').click()
+  await expect(cell(page, low, 'strike')).toBeFocused()
+  for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowRight')
+  await expect(cell(page, low, 'put.bid')).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(cell(page, low, 'put.quantity')).toHaveText('−1')
+  await page.keyboard.press('ArrowRight')
+  await page.keyboard.press(' ')
+  await expect(cell(page, low, 'put.quantity')).toHaveText('', { timeout: 10_000 })
+  await page.keyboard.press('Enter')
+  await expect(cell(page, low, 'put.quantity')).toHaveText('+1')
+
+  // The control from the keyboard: it takes the focus, and gives it back.
+  await page.keyboard.press('ArrowLeft')
+  await page.keyboard.press('ArrowLeft')
+  await expect(cell(page, low, 'put.quantity')).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(control(page)).toBeVisible()
+  await expect(control(page).getByRole('button', { name: /^One less/ })).toBeFocused()
+  // Not the Tab key: Safari does not reach a button with it. The arrow keys move in the control.
+  await page.keyboard.press('ArrowRight')
+  await expect(control(page).getByRole('button', { name: /^One more/ })).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(cell(page, low, 'put.quantity')).toHaveText('+2')
+  await page.keyboard.press('+')
+  await expect(cell(page, low, 'put.quantity')).toHaveText('+3')
+  await page.keyboard.press('-')
+  await expect(cell(page, low, 'put.quantity')).toHaveText('+2')
+  await page.keyboard.press('End')
+  await expect(control(page).getByRole('button', { name: /^Remove/ })).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(control(page)).toBeHidden()
+  await expect(cell(page, low, 'put.quantity')).toBeFocused()
+  expect(legs(await api.working())).toEqual([`2 ${low} put`])
+  // The page did not scroll for the Space.
+  expect(await page.evaluate(() => document.documentElement.scrollTop)).toBe(0)
+  expect(errors).toEqual([])
+})
+
+test('the working ticket is the one of the selection, and follows what is done elsewhere', async ({
+  page,
+  baseURL,
+  context,
+  errors,
+}) => {
+  const { api, low, high } = await open(page, baseURL)
+  // A ticket of SPX that is selected elsewhere, with a held leg: the chain marks its legs.
+  const held: Leg = {
+    quantity: 3,
+    expiration: FIRST,
+    strike: high,
+    right: 'call',
+    held: true,
+    cost: 1.5,
+  }
+  const sold: Leg = { quantity: -1, expiration: FIRST, strike: low, right: 'put', held: false }
+  const ticket = await api.create('SPX', [held, sold])
+  await api.select(ticket.id)
+  await expect(cell(page, low, 'put.quantity')).toHaveText('−1')
+  await expect(cell(page, low, 'put.bid')).toHaveClass(/sold/)
+  // A held leg shows its quantity and tints nothing. Its place opens the control for a new leg
+  // of the contract, at 0: the held one is not changed from the chain.
+  await expect(cell(page, high, 'call.quantity').getByTestId('quantity-held')).toHaveText('+3')
+  await expect(cell(page, high, 'call.ask')).not.toHaveClass(/bought/)
+  await expect(cell(page, high, 'call.quantity')).toHaveAccessibleName(
+    `Quantity of the ${high} call: 0, held +3; Enter changes it`,
+  )
+  await cell(page, high, 'call.quantity').click()
+  await expect(control(page).getByRole('status')).toHaveText('0')
+  await page.keyboard.press('Escape')
+  await expect(control(page)).toBeHidden()
+  // A click beside a held leg makes the new leg of the contract, and leaves the held one.
+  await cell(page, high, 'call.bid').click()
+  await expect(cell(page, high, 'call.quantity').getByTestId('quantity')).toHaveText('−1')
+  await expect(cell(page, high, 'call.quantity')).toHaveAttribute('title', /held \+3/)
+  expect(legs(await api.working())).toEqual([
+    `3 ${high} call held`,
+    `-1 ${low} put`,
+    `-1 ${high} call`,
+  ])
+  expect((await api.working()).id).toBe(ticket.id)
+
+  // A second window of the session shows the same ticket, and a click there shows here.
+  const second = await context.newPage()
+  await second.goto('/#/workbench?symbol=SPX')
+  await expect(cell(second, low, 'put.quantity')).toHaveText('−1')
+  await cell(second, low, 'put.bid').click()
+  await expect(cell(second, low, 'put.quantity')).toHaveText('−2')
+  await expect(cell(page, low, 'put.quantity')).toHaveText('−2')
+  await second.close()
+
+  // A selection of another underlying: this workbench has no working ticket.
+  const other = await api.create('SPY', [])
+  await api.select(other.id)
+  await expect(grid(page).getByTestId('quantity')).toHaveCount(0)
+  await expect(grid(page).getByTestId('quantity-held')).toHaveCount(0)
+  // Its first click makes one of its own and selects it.
+  await cell(page, low, 'call.ask').click()
+  await expect(cell(page, low, 'call.quantity')).toHaveText('+1')
+  const own = await api.working(other.id)
+  expect(own.id).not.toBe(other.id)
+  expect(own.id).not.toBe(ticket.id)
+  expect(legs(own)).toEqual([`1 ${low} call`])
+  expect(errors).toEqual([])
+})
+
+test('an older revision is answered by the newest ticket and the same step once more', async ({
+  page,
+  baseURL,
+  errors,
+}) => {
+  const { api, low, high } = await open(page, baseURL)
+  await cell(page, low, 'call.ask').click()
+  await expect(cell(page, low, 'call.quantity')).toHaveText('+1')
+  await api.working(null)
+  // The next edit of the page waits at the door while the ticket is edited from elsewhere, so
+  // the page names an older revision.
+  let conflicts = 0
+  await page.route('**/api/tickets/*', async (route) => {
+    if (route.request().method() !== 'PUT' || conflicts > 0) return route.continue()
+    conflicts += 1
+    const now = await api.working()
+    await api.replace(now, [
+      ...now.body.legs,
+      { quantity: -3, expiration: FIRST, strike: high, right: 'put', held: false },
+    ])
+    const answer = await route.fetch()
+    expect(answer.status()).toBe(409)
+    await route.fulfill({ response: answer })
+  })
+  await cell(page, low, 'call.ask').click()
+  await expect(cell(page, low, 'call.quantity')).toHaveText('+2')
+  await expect(cell(page, high, 'put.quantity')).toHaveText('−3')
+  expect(conflicts).toBe(1)
+  expect(legs(await api.working())).toEqual([`2 ${low} call`, `-3 ${high} put`])
+  await expect(page.getByTestId('ticket-said')).toHaveCount(0)
+  // A browser reports the 409 as an error of the console: it is the answer that was looked for.
+  expect(errors.filter((text) => !/409/.test(text))).toEqual([])
+})
+
+test('a ticket that is gone is made anew with the leg of the click alone', async ({
+  page,
+  baseURL,
+  errors,
+}) => {
+  const { api, low, high } = await open(page, baseURL)
+  await cell(page, low, 'call.ask').click()
+  await cell(page, high, 'put.bid').click()
+  await expect(cell(page, high, 'put.quantity')).toHaveText('−1')
+  const first = await api.working(null)
+
+  // Deleted elsewhere: the selection has no ticket any more, and the marks go.
+  await api.delete(first.id)
+  await expect(grid(page).getByTestId('quantity')).toHaveCount(0)
+  await cell(page, high, 'put.ask').click()
+  await expect(cell(page, high, 'put.quantity')).toHaveText('+1')
+  const second = await api.working(null)
+  expect(second.id).not.toBe(first.id)
+  expect(legs(second)).toEqual([`1 ${high} put`])
+
+  // Gone at the moment of the edit (404): the same, with the leg of that click.
+  let gone = 0
+  await page.route('**/api/tickets/*', async (route) => {
+    if (route.request().method() !== 'PUT' || gone > 0) return route.continue()
+    gone += 1
+    await route.fulfill({ status: 404, json: { code: 'ticket', message: 'no such ticket' } })
+  })
+  await cell(page, low, 'call.bid').click()
+  await expect(cell(page, low, 'call.quantity')).toHaveText('−1')
+  await expect(cell(page, high, 'put.quantity')).toHaveText('')
+  const third = await api.working(second.id)
+  expect(third.id).not.toBe(second.id)
+  expect(legs(third)).toEqual([`-1 ${low} call`])
+  await expect(page.getByTestId('ticket-said')).toHaveCount(0)
+  expect(errors.filter((text) => !/404/.test(text))).toEqual([])
+})
+
+test('an answer that the page cannot mend is said, and the ticket stays as it was', async ({
+  page,
+  baseURL,
+}) => {
+  const { api, low } = await open(page, baseURL)
+  await cell(page, low, 'call.ask').click()
+  await expect(cell(page, low, 'call.quantity')).toHaveText('+1')
+  const said = page.getByTestId('ticket-said')
+
+  let answer: { status: number; json: { code: string; message: string } } | null = {
+    status: 422,
+    json: { code: 'invalid', message: 'two legs of one contract: add their quantities' },
+  }
+  await page.route('**/api/tickets/*', async (route) => {
+    if (route.request().method() !== 'PUT' || answer === null) return route.continue()
+    await route.fulfill(answer)
+  })
+  await cell(page, low, 'call.ask').click()
+  await expect(said).toContainText(
+    'The ticket was not changed: two legs of one contract: add their quantities',
+  )
+  await expect(said).toHaveRole('alert')
+  await expect(cell(page, low, 'call.quantity')).toHaveText('+1')
+  await said.getByRole('button', { name: 'Close' }).click()
+  await expect(said).toHaveCount(0)
+
+  // 503: the broker's data is not there.
+  answer = { status: 503, json: { code: 'unavailable', message: "the broker's data is not there" } }
+  await cell(page, low, 'call.ask').click()
+  await expect(said).toContainText("The ticket was not changed: the broker's data is not there")
+  await expect(cell(page, low, 'call.quantity')).toHaveText('+1')
+  // Nothing was tried again; the next click that is taken takes the word away.
+  answer = null
+  await cell(page, low, 'call.ask').click()
+  await expect(cell(page, low, 'call.quantity')).toHaveText('+2')
+  await expect(said).toHaveCount(0)
+  expect(legs(await api.working())).toEqual([`2 ${low} call`])
+})
