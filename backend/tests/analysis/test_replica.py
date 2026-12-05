@@ -425,3 +425,76 @@ def test_the_worker_needs_only_the_pricing_core() -> None:
         ),
         Simulated,
     )
+
+
+# --- the marks, after the review of 2026-12-05 (WP-1.5R) ------------------------------------------
+
+
+def test_the_small_cvar_is_judged_per_unit_of_the_order() -> None:
+    """`tt` took the 300 dollars on orders of one contract (all 15 small values), and found the
+    CVaR proportional to the quantity. Ten units of a tail of about 100 dollars are as little
+    checked as one: until 2026-12-05 the mark was taken on the whole order, and went at ten."""
+    cheap = quote(1.6, 1.8, broker=0.27)
+    one = evaluate(ticket(opt(-1, 460.0, "put"), limit=1.7), context(cheap), TASTY, replica=RULES)
+    ten = evaluate(ticket(opt(-10, 460.0, "put"), limit=1.7), context(cheap), TASTY, replica=RULES)
+    small, large = outcome_of(one, context(cheap))[2], outcome_of(ten, context(cheap))[2]
+    assert small.value is not None and large.value is not None
+    assert large.value == pytest.approx(10 * small.value)
+    assert 30 < abs(small.value) < 300 < abs(large.value)
+    assert small.unreliable and "below about 300 dollars" in small.notes[-1]
+    assert large.unreliable and "below about 300 dollars a unit" in large.notes[-1]
+    # The maximum loss is exact at any size: ten narrow spreads end 800 dollars down.
+    spread = ticket(opt(-10, 470.0, "put"), opt(10, 469.0, "put"), limit=0.2)
+    quotes = (quote(3.4, 3.6, broker=0.26), quote(3.2, 3.4, broker=0.262))
+    found = evaluate(spread, context(*quotes), TASTY, replica=RULES)
+    cvar = outcome_of(found, context(*quotes))[2]
+    assert cvar.value is not None and abs(cvar.value + 800.0) <= 30.0 and not cvar.unreliable
+
+
+def test_an_ex_dividend_date_inside_the_life_is_not_checked() -> None:
+    """`tt/FINDINGS.md`: no ticket of its captures has an ex-dividend date inside its life, and
+    dividends inside the simulation are "unknown". The application's schedule marks the
+    numbers; it is no input: they are the same with and without it."""
+    ex = date(2026, 12, 10)
+    paying = context(PUT_QUOTE, expiries={KEY: expiry(ex_dividends=((ex, 1.80, True),))})
+    plain = evaluate(PUT, context(PUT_QUOTE), TASTY, replica=RULES)
+    found = evaluate(PUT, paying, TASTY, replica=RULES)
+    gathered = replica.gather(found.legs, found.totals, paying, found.estimated)
+    assert gathered.inputs is not None
+    result = simulate(gathered.inputs, RULES)
+    outcome = Outcome(1, gathered.inputs, paying.iv_at, False, (), result, None, gathered.unchecked)
+    marked = replica.with_simulation(found.probabilities, outcome, 1, RULES, found.payoff)
+    unmarked = outcome_of(plain, context(PUT_QUOTE))
+    assert [p.value for p in marked] == [p.value for p in unmarked]
+    for p in marked:
+        assert p.unreliable, p.kind
+        assert any("goes ex on 2026-12-10" in note and "not checked" in note for note in p.notes)
+    assert not unmarked[0].unreliable
+    # A date that is past, or today's, is not inside the life.
+    past = context(PUT_QUOTE, expiries={KEY: expiry(ex_dividends=((TODAY, 1.80, False),))})
+    assert not numbers(evaluate(PUT, past, TASTY, replica=RULES))["pop"].unreliable
+
+
+def test_a_cvar_from_the_mid_needs_a_mid() -> None:
+    """With ``cvar_start = "mid"`` and a limit entered on a leg without a mid, the CVaR was NaN:
+    no value, no reason, and a run every 30 s, because a signature with NaN in it never equals
+    itself (found 2026-12-05)."""
+    from_mid = Rules(paths=500, cvar_start="mid")
+    no_mid = quote(math.nan, 3.6)
+    market = context(no_mid)
+    found = evaluate(PUT, market, TASTY, replica=from_mid)
+    assert math.isnan(found.totals.mid) and found.totals.limit == 3.5
+    gathered = replica.gather(found.legs, found.totals, market, found.estimated)
+    assert gathered.inputs is not None and replica.simulation_need(gathered) is None
+    # Every evaluation makes its NaN anew: it is not the same object the next time.
+    again = replace(gathered.inputs, mid=float("nan"))
+    sign = replica.signature(gathered.inputs, from_mid, 300.0)
+    assert sign == replica.signature(again, from_mid, 300.0)  # no new run for the same inputs
+    _, p50, cvar = outcome_of(found, market, from_mid)
+    assert p50.value is not None  # the P50 does not count from it
+    assert cvar.value is None
+    assert cvar.reason == "the ticket has no mid, and the CVaR is counted from the mid"
+    # From the limit it has its value.
+    limit = Rules(paths=500)
+    found = evaluate(PUT, market, TASTY, replica=limit)
+    assert outcome_of(found, market, limit)[2].value is not None

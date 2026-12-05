@@ -595,3 +595,37 @@ def test_a_call_less_a_put_less_the_shares_is_a_line(strike, sigma, index) -> No
     x = np.linspace(60.0, 140.0, 41)
     before = pnl_grid(made, carry, [10 / 365], x)[0]
     assert np.allclose(np.diff(before, 2), 0.0, atol=1e-7)
+
+
+# ---------------------------------------------------------------------- the dividends of stock
+
+
+def test_a_stock_leg_is_paid_the_dividends_that_go_ex_up_to_a_date() -> None:
+    """Decided 2026-12-05 (owner, WP-1.5R). The forward has the dividends taken out, so the
+    distribution of the price has them out too; until then the stock leg was charged the fall
+    and not paid the cash. A dividend counts from its ex-date on, at its face value."""
+    legs = [stock(100, 100.0), call(-1, 105, 1.50)]
+    ex = 10 / 365
+    made, carry = build(legs, dividends=((ex, 1.80),))
+    times = [0.0, 9 / 365, ex, 30 / 365]
+    v = values(made, carry, times, [100.0, 90.0])[0]
+    assert v.tolist() == [[100.0, 90.0], [100.0, 90.0], [101.8, 91.8], [101.8, 91.8]]
+    # The covered call at its expiry: every figure is better by the dividend.
+    plain = payoff(*build(legs))
+    paid = payoff(made, carry)
+    assert plain.breakevens == pytest.approx((98.5,)) and paid.breakevens == pytest.approx((96.7,))
+    assert paid.max_profit == pytest.approx(plain.max_profit + 180.0)
+    assert paid.at_zero == pytest.approx(plain.at_zero + 180.0)
+    # The grid steps up on the ex-date, at every price.
+    grid = pnl_grid(made, carry, times, [100.0, 90.0])
+    bare = pnl_grid(*build(legs, forwards=(float(carry.forward[0]),)), times, [100.0, 90.0])
+    assert (grid - bare)[2:, :] == pytest.approx(np.full((2, 2), 180.0), abs=0.5)
+    # Short stock owes it.
+    short = [stock(-100, 100.0), put(-1, 95, 1.20)]
+    owed = payoff(*build(short, dividends=((ex, 1.80),)))
+    assert owed.max_profit == pytest.approx(payoff(*build(short)).max_profit - 180.0)
+    # A dividend after the horizon is not in the payoff, and one that is not ahead is not paid.
+    late = payoff(*build(legs, dividends=((31 / 365, 1.80),)))
+    assert late.breakevens == pytest.approx(plain.breakevens)
+    gone = values(*build(legs, dividends=((0.0, 1.80),)), [0.0, 30 / 365], [100.0])[0]
+    assert gone.tolist() == [[100.0], [100.0]]

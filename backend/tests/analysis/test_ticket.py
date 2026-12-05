@@ -609,3 +609,50 @@ def test_the_greeks_of_a_ticket_are_summed_over_its_legs_by_hand() -> None:
     double = (opt(4, 95.0, "put"), opt(-2, 105.0, "call"), shares(200, held=True, cost=99.0))
     t2 = evaluate(ticket(*double), context(*quotes), TASTY).totals
     assert (t2.delta, t2.gamma, t2.theta, t2.vega) == pytest.approx((-10.0, 0.8, -3.0, 14.0))
+
+
+# ---------------------------------------------------------------------- the dividends of stock
+
+
+def test_a_stock_leg_is_credited_with_its_dividends_and_the_ticket_says_so() -> None:
+    """Decided 2026-12-05 (owner, WP-1.5R): 100 shares and a short call across one dividend."""
+    legs = (shares(100), opt(-1, 105.0, "call"))
+    quotes = (stock_quote(99.99, 100.01), quote(1.48, 1.52, delta=0.25))
+    ex = date(2026, 12, 4)
+    paying = expiry(
+        DEC, dividends=(((ex - TODAY).days / 365, 1.80),), ex_dividends=((ex, 1.80, True),)
+    )
+    plain = evaluate(ticket(*legs), context(*quotes), TASTY)
+    found = evaluate(ticket(*legs), context(*quotes, dec=paying), TASTY)
+    assert plain.payoff is not None and found.payoff is not None
+    assert plain.payoff.breakevens == pytest.approx((98.50,))
+    assert found.payoff.breakevens == pytest.approx((96.70,))
+    assert found.payoff.max_profit == pytest.approx(plain.payoff.max_profit + 180.0)
+    assert found.payoff.at_zero == pytest.approx(plain.payoff.at_zero + 180.0)
+    note = (
+        "payoff: the stock is credited with a dividend of 1.8 a share that goes ex on "
+        "2026-12-04, projected from the last payment"
+    )
+    assert note in found.notes and not any("dividend" in n for n in plain.notes)
+    assert found.dividends == ((ex, 1.80, True),) and plain.dividends == ()
+    # What counts now does not move: the price, the P/L, the Greeks, the margin.
+    assert found.totals == plain.totals and found.margin == plain.margin
+    # The grid has it from the ex-date on.
+    request = GridRequest(low=90.0, high=110.0, prices=3, dates=29)
+    before, after = (
+        grid(ticket(*legs), context(*quotes), request),
+        grid(ticket(*legs), context(*quotes, dec=paying), request),
+    )
+    assert after.values[-1][0] == pytest.approx(before.values[-1][0] + 180.0, abs=0.01)
+    assert after.values[0][0] == pytest.approx(before.values[0][0], abs=1.0)
+    # Short stock owes it, and the ticket says that.
+    short = (shares(-100), opt(-1, 95.0, "put"))
+    owed = evaluate(ticket(*short), context(*quotes, dec=paying), TASTY)
+    assert any("the short stock is debited with a dividend of 1.8 a share" in n for n in owed.notes)
+    # A dividend that goes ex today is not ahead: the price has it out already.
+    today = expiry(DEC, dividends=((0.0, 1.80),), ex_dividends=((TODAY, 1.80, False),))
+    same = evaluate(ticket(*legs), context(*quotes, dec=today), TASTY)
+    assert same.payoff == plain.payoff and same.notes == plain.notes
+    # A ticket without stock says nothing of it.
+    call = evaluate(ticket(opt(-1, 105.0, "call")), context(quotes[1], dec=paying), TASTY)
+    assert not any("credited" in n for n in call.notes)

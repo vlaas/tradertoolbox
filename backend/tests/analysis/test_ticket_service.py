@@ -335,8 +335,16 @@ async def test_stock_and_a_held_leg(tmp_path: Path) -> None:
         assert t.delta == pytest.approx(100 - 100 * call.delta)
         assert found.strategy == "Covered call"
         p = found.payoff
-        assert p is not None and p.breakevens == pytest.approx((cost - call.mid,))
-        assert p.max_profit == pytest.approx(100 * (strike - cost + call.mid))
+        # The shares are paid the dividend that goes ex before the expiration (decided
+        # 2026-12-05, WP-1.5R; until then the payoff had the price alone): AAPL's 0.26.
+        paid = 0.26
+        assert p is not None and p.breakevens == pytest.approx((cost - call.mid - paid,))
+        assert p.max_profit == pytest.approx(100 * (strike - cost + call.mid + paid))
+        assert any(
+            "payoff: the stock is credited with a dividend of 0.26 a share that goes ex on" in n
+            and n.endswith("projected from the last payment")
+            for n in found.notes
+        ), found.notes
         # From now: the shares count from today's price.
         await rig.service.replace(made.id, 1, Body(body.legs, basis="now"))
         now = await rig.until(view, lambda e: e.ticket.revision == 2)

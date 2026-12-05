@@ -28,8 +28,9 @@ the broker interface under neutral names (``MarketMetrics.iv_index``, ``Expirati
 **What is marked.** ``estimated``: the ticket has a leg that the pricing model values, or the
 underlying has no two-sided quote and its last trade stands in for the mid. ``unreliable``, by
 ``tt/FINDINGS.md``: a simulation run at a weekend (the platform starts at the next trading
-day), a horizon beyond a year, and a CVaR below about 300 dollars that is not the ticket's
-maximum loss.
+day), a horizon beyond a year, a CVaR below about 300 dollars a unit of the order that is not
+the ticket's maximum loss, and an ex-dividend date inside the life of the ticket (per unit and
+the ex-dividend date since 2026-12-05, WP-1.5R).
 
 **The simulation** runs in the process pool on its own cadence (``s3t.analysis.tickets``), so a
 P50 or a CVaR has its own time of data. Until the first run of a revision it says "not computed
@@ -48,12 +49,12 @@ from s3t.analysis.replica_task import PLATFORM_ZONE, Inputs, Rules, Simulated, p
 from s3t.pricing import tastytrade_replica as rules_of
 
 if TYPE_CHECKING:
-    from s3t.analysis.ticket import Context, LegMark, PayoffFigures, Totals
+    from s3t.analysis.ticket import Context, Expiry, LegMark, PayoffFigures, Totals
 
 MODEL, VERSION = rules_of.MODEL, rules_of.VERSION
 NOT_YET = "not computed yet"
 MAX_LOSS_WITHIN = 3.0
-"""Dollars: a CVaR this near the maximum loss is the maximum loss."""
+"""Dollars a unit of the order: a CVaR this near the maximum loss is the maximum loss."""
 
 
 @dataclass(frozen=True)
@@ -68,6 +69,8 @@ class Outcome:
     result: Simulated
     session_open: datetime | None = None
     """The open of the session that was under way when the run's inputs were taken."""
+    unchecked: tuple[str, ...] = ()
+    """What of the run's ticket the replica was not checked on (:attr:`Gathered.unchecked`)."""
 
 
 @dataclass(frozen=True)
@@ -84,6 +87,9 @@ class Gathered:
     estimated: bool
     notes: tuple[str, ...]
     """What is to be said of the inputs."""
+    unchecked: tuple[str, ...] = ()
+    """What of this ticket the replica was not checked on against the platform: every number
+    of it is ``unreliable``. An ex-dividend date inside the life (WP-1.5R)."""
 
 
 def gather(
@@ -145,7 +151,30 @@ def gather(
     )
     symbols = tuple(m.symbol or "a leg" for m in marks)
     return Gathered(
-        inputs, None, symbols, context.kind == "index", context.iv_at, estimated, tuple(notes)
+        inputs,
+        None,
+        symbols,
+        context.kind == "index",
+        context.iv_at,
+        estimated,
+        tuple(notes),
+        _ex_dividend(expiry, context.today),
+    )
+
+
+def _ex_dividend(expiry: "Expiry", today: date) -> tuple[str, ...]:
+    """What is to be said of an ex-dividend date inside the life of the ticket (WP-1.5R).
+    ``tt/FINDINGS.md``: no captured ticket has one, but the one-year tickets, and "dividends
+    inside the simulation" are unknown. The schedule is the application's (the broker's last
+    payment, repeated): it marks the numbers and is no input of the replica, as the session of
+    :func:`_old_figures` is none. A holiday on a weekday is not marked: the findings state it
+    as an ordinary weekday of the platform, seen on three captures."""
+    ahead = sorted(day for day, _, _ in expiry.ex_dividends if day > today)
+    if not ahead:
+        return ()
+    return (
+        f"a dividend goes ex on {ahead[0].isoformat()}, inside the life of the ticket: "
+        "dividends were not checked against the platform",
     )
 
 
@@ -174,7 +203,11 @@ def signature(inputs: Inputs, rules: Rules, clock_step: float) -> tuple[object, 
     step: int = -1
     if at.weekday() < 5 and at.hour < 16:
         step = int((at.hour * 3600 + at.minute * 60 + at.second) // clock_step)
-    start = inputs.mid if rules.cvar_start == "mid" else inputs.limit
+    start: float | None = inputs.mid if rules.cvar_start == "mid" else inputs.limit
+    if start != start:
+        # No mid: NaN never equals itself, and the run was made again at every turn (found
+        # 2026-12-05).
+        start = None
     return (
         inputs.legs,
         start,
@@ -308,7 +341,7 @@ def probabilities(
     except ValueError:
         reason = "the platform's clock is past 16:00 New York on the expiration day"
         return (_number("pop", found, rules, at=at, reason=reason), *waiting)
-    weak = (*_far(inputs), *_old_figures(found.iv_at, context.session_open))
+    weak = (*_far(inputs), *_old_figures(found.iv_at, context.session_open), *found.unchecked)
     first = _number("pop", found, rules, at=at, value=value, unreliable=weak, iv_at=found.iv_at)
     return (first, *waiting)
 
@@ -378,7 +411,11 @@ def with_simulation(
         return numbers
     result, inputs = outcome.result, outcome.inputs
     found = Gathered(inputs, None, (), False, outcome.iv_at, outcome.estimated, outcome.notes)
-    weak = [*_far(inputs), *_old_figures(outcome.iv_at, outcome.session_open)]
+    weak = [
+        *_far(inputs),
+        *_old_figures(outcome.iv_at, outcome.session_open),
+        *outcome.unchecked,
+    ]
     if _today(inputs.now).weekday() >= 5:
         weak.append(
             "computed at a weekend: the platform starts its simulation at the next trading day"
@@ -393,13 +430,21 @@ def with_simulation(
             reason = "the legs cancel: the replica has no reference price"
             out.append(_number(number.kind, found, rules, at=inputs.now, reason=reason))
             continue
+        if number.kind == "cvar" and rules.cvar_start == "mid" and not math.isfinite(inputs.mid):
+            reason = "the ticket has no mid, and the CVaR is counted from the mid"
+            out.append(_number(number.kind, found, rules, at=inputs.now, reason=reason))
+            continue
         marks = list(weak)
-        if number.kind == "cvar" and abs(value) < rules_of.UNRELIABLE_CVAR:
+        # Per unit of the order (decided 2026-12-05, WP-1.5R): the findings took the limit on
+        # orders of one contract and found the CVaR proportional to the quantity. Until then
+        # it was taken on the whole order: -108 at one unit was marked, -1,077 at ten was not.
+        units = max(inputs.quantity, 1)
+        if number.kind == "cvar" and abs(value) / units < rules_of.UNRELIABLE_CVAR:
             worst = None if figures is None or figures.loss_unlimited else figures.max_loss
-            if worst is None or abs(value - worst) > MAX_LOSS_WITHIN:
+            if worst is None or abs(value - worst) / units > MAX_LOSS_WITHIN:
                 marks.append(
-                    "below about 300 dollars the replica's CVaR is not reliable, unless it is "
-                    "the maximum loss"
+                    "below about 300 dollars a unit the replica's CVaR is not reliable, unless "
+                    "it is the maximum loss"
                 )
         out.append(
             _number(

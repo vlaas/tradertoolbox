@@ -599,6 +599,12 @@ These decide later defaults. Each runs on the T3 store or the `volcalc` lake.
    earnings, where they would be most useful. The study reports event windows separately.
 3. **Path count and model accuracy** for the path numbers of section 6.4.
 4. **Broker IV series against own IV** on more roots, and the two checks left open in 6.5.
+5. **How reliable the probability numbers are** (added 2026-12-05, owner). The POP, the P50
+   and the CVaR of each model against what happened, over different market conditions: calm
+   and stressed markets, short and long lives, an ex-dividend date inside the life, earnings.
+   Today a number is called reliable or unreliable from the platform's captures and from the
+   model's assumptions, not from outcomes. The replica of the platform is a usable version
+   and not a settled one: its rules change as new captures come in.
 
 To-do outside the studies: the margin dry-run test; the API terms of use; API checks in
 regular hours.

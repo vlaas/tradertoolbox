@@ -12,6 +12,19 @@ current summary (note B). A batch is let go when each of its contracts has answe
 asked. A contract that gave no answer has no value, and is asked again when its expiration is
 opened ``retry_s`` later or more.
 
+**When an expiration is swept again** (2026-12-05, WP-1.5R; the review of that day). A view
+states its expirations at every look, some seconds apart, so what a sweep leaves behind decides
+whether the next look starts another:
+
+- a batch that the feed did not send within ``SEND_S`` (the stream is away, the budget cuts it)
+  is given up, and its expiration is **not collected**: it waits, and is swept again when it is
+  stated ``SEND_S`` later or more. Until then it was marked collected for the day without a
+  value, against the decision that its contracts are asked again;
+- an expiration whose sweep ended and whose values are **not the day's** (its contracts state
+  an earlier day than another summary did) is not swept again within ``retry_s``. Until then it
+  was swept at every look, 5 s apart, for as long as the two days stood side by side: 58 sweeps
+  and nearly the whole change budget a minute on the synthetic feed.
+
 Its consumer of the feed, ``interest``, is in the class of the views and is not held after its
 release, as no sweep is. It is registered when a sweep starts and closed when it ends, so it
 stands behind the consumers of the chain and of the surface, which were there before it: a short
@@ -107,6 +120,11 @@ class OpenInterest:
         """The expirations swept, with the time of the sweep and the day of their values."""
         self._silent: dict[str, datetime] = {}
         """The contracts that gave no answer, with the time of that sweep."""
+        self._again: dict[Name, datetime] = {}
+        """The expirations that are not swept again before a time: one whose batch was never
+        sent, one whose values were not the day's when its sweep ended."""
+        self._unsent: set[Name] = set()
+        """Of them, those that wait because a batch was never sent: not collected."""
         self._queue: dict[Name, tuple[str, ...]] = {}
         self._sweeping: Name | None = None
         self._task: asyncio.Task[None] | None = None
@@ -158,9 +176,10 @@ class OpenInterest:
         return done[1]
 
     def sweeping(self, underlying: str, key: str) -> bool:
-        """Whether the expiration is swept now or waits for its sweep."""
+        """Whether the expiration is swept now or waits for its sweep: in the queue, or until a
+        batch of it that was never sent is asked again."""
         name = (underlying, key)
-        return name == self._sweeping or name in self._queue
+        return name == self._sweeping or name in self._queue or name in self._unsent
 
     def want(self, underlying: str, key: str, streams: Sequence[str]) -> None:
         """A view shows the open interest of this expiration, whose contracts these are. It is
@@ -171,6 +190,12 @@ class OpenInterest:
         if name == self._sweeping or name in self._queue:
             return
         now = self._now()
+        again = self._again.get(name)
+        if again is not None:
+            if now < again:
+                return  # swept a moment ago, to no end: not before its pause is over
+            del self._again[name]
+            self._unsent.discard(name)
         since = self._turn(now)
         done = self._done.get(name)
         if done is not None and self._swept(done, since) and not self._retry(streams, now):
@@ -212,6 +237,7 @@ class OpenInterest:
     async def aclose(self) -> None:
         self._closed = True
         self._queue.clear()
+        self._unsent.clear()
         if self._task is not None:
             self._task.cancel()
             await asyncio.gather(self._task, return_exceptions=True)
@@ -328,6 +354,7 @@ class OpenInterest:
 
         pump = asyncio.create_task(read(), name="interest-reader")
         unanswered: list[str] = []
+        unsent = False
         try:
             for first in range(0, len(streams), config.batch):
                 part = [s for s in streams[first : first + config.batch] if s not in answers]
@@ -349,6 +376,8 @@ class OpenInterest:
                     await self._wait(got, POLL_S)
                 if sent is not None:
                     unanswered += [s for s in part if s not in answers]
+                elif any(s not in answers for s in part):
+                    unsent = True  # given up before the connection held it
         finally:
             demand.close()
             reader.close()
@@ -363,7 +392,18 @@ class OpenInterest:
             if self._latest is None or row.day > self._latest:
                 self._latest = row.day
         days = [row.day for row in answers.values()]
-        self._done[name] = (started, max(days, default=None))
+        if unsent:
+            # Not collected: its contracts are asked again, and not at the next look.
+            self._done.pop(name, None)
+            self._again[name] = ended + timedelta(seconds=SEND_S)
+            self._unsent.add(name)
+        else:
+            done = (started, max(days, default=None))
+            self._done[name] = done
+            if not self._swept(done, self._turn(ended)):
+                # Its contracts state an earlier day than another summary did: the same
+                # sweep at the next look would bring the same.
+                self._again[name] = ended + timedelta(seconds=self._config.retry_s)
         self._sweeps += 1
         self._asked += len(streams)
         self._unanswered += len(unanswered)
@@ -379,6 +419,9 @@ class OpenInterest:
             del self._silent[stream]
         for name in [n for n, done in self._done.items() if not self._swept(done, since)]:
             del self._done[name]
+        for name in [n for n, until in self._again.items() if until <= at]:
+            if name not in self._unsent:
+                del self._again[name]
         if self._store is None:
             return
         source, latest = self._source, self._latest

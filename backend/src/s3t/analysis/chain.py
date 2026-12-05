@@ -426,6 +426,12 @@ class DateFacts:
     earnings: date | None
     """The day of an earnings report between the expirations around the date (or between now
     and the first one); None when the broker states none there."""
+    at: datetime | None = None
+    """UTC, the time of the data these facts were taken at."""
+    old_after_s: float = math.inf
+    """The age of a fit, in seconds, from which a number read from it says so (WP-1.5R)."""
+    not_live: int = 0
+    """The quotes of the smiles around the date that the current session had not confirmed."""
 
 
 @dataclass(frozen=True)
@@ -454,6 +460,11 @@ class ExpirationPricing:
     smile_why: str | None = None
     """Why there is no smile to read: the expiration is not in use, its quotes are still
     coming, the budget cuts them."""
+    smile_not_live: int = 0
+    """The quotes of that smile that the current session of the stream had not confirmed when
+    the fit took them (WP-1.5R; for the live rule of the page, UI-05)."""
+    smile_old_after_s: float = math.inf
+    """The age of a fit, in seconds, from which a number read from it says so."""
 
 
 @dataclass(frozen=True)
@@ -587,6 +598,9 @@ class _Book:
         their Greeks are asked of the broker (``broker_greeks = "failed"``)."""
         self.needs: tuple[frozenset[str], frozenset[str], frozenset[str]] | None = None
         """What the watch of the surface was told last: rows, smiles, resting."""
+        self.whys: dict[str, str | None] = {}
+        """Of the expirations in use, why no smile could be read when the surface last had
+        news: a view is told when that changes (WP-1.5R)."""
         self.awaited: dict[str, int] = {}
         """The contracts whose quotes would give an expiration its own expected move, where
         its row shows the broker's figure for want of them: by stream symbol, the index of the
@@ -713,6 +727,8 @@ class ChainView:
             smile=book.slices.get(key) if why is None else None,
             smile_at=None if book.fit is None else book.fit.at,
             smile_why=why,
+            smile_not_live=0 if book.fit is None else book.fit.not_live_of.get(key, 0),
+            smile_old_after_s=self._service._surface.old_after_s,
         )
 
     def around(self, when: datetime) -> tuple[str, ...]:
@@ -778,7 +794,18 @@ class ChainView:
             before = max((s for s in settled if s < when), default=at)
             if max(before, at) < out <= (nearest.settles or when):
                 earnings = report[0]
-        return DateFacts(when, tau, tau_fit, forward, around, fit.at, earnings)
+        return DateFacts(
+            when,
+            tau,
+            tau_fit,
+            forward,
+            around,
+            fit.at,
+            earnings,
+            at,
+            service._surface.old_after_s,
+            sum(fit.not_live_of.get(key, 0) for key in keys),
+        )
 
     def snapshot(self) -> Part:
         self._resolve()
@@ -1049,6 +1076,7 @@ class ChainService:
                 self._start(self._watch(self._reader), "chain-cuts")
             book = self._books[underlying] = _Book(underlying)
             book.watch = self._surface.watch(underlying)
+            book.watch.listen(lambda book=book: self._surface_told(book))
             book.task = self._start(self._run(book), f"chain:{underlying}")
         self._views += 1
         view = ChainView(self, book, asked, self._views)
@@ -1296,11 +1324,52 @@ class ChainService:
             watch.ask(rows=needs[0], smiles=needs[1], resting=needs[2])
 
     def _smile_why(self, book: _Book, key: str) -> str | None:
-        """Why no smile of an expiration may be read; None when one may."""
+        """Why no smile of an expiration may be read; None when one may: the surface allows
+        it, and the expiration was whole in the fit that this book holds. The surface speaks
+        of its latest fit and the book gives the slices of the one it took last; where the two
+        differ, the slice of the earlier fit can be a core without wings (found 2026-12-05,
+        WP-1.5R: a ``below`` or a grid read it for up to a flush)."""
         watch = book.watch
         if watch is None:
             return f"no smile of {key}: the surface is not watched"
-        return watch.why(key)
+        why = watch.why(key)
+        if why is None and (book.fit is None or key not in book.fit.whole):
+            return f"the smile of {key} is being fitted: its quotes have come"
+        return why
+
+    def _surface_told(self, book: _Book) -> None:
+        """The surface has news of this underlying: a fit ended, or what may be read changed
+        (a cut by the budget). The book takes it in the same turn of the loop, as its timer's
+        look would later: the fit with its forwards, the figures of the expirations, and a
+        mark on every expiration in use whose reason changed, so that a ticket is evaluated
+        now. Until 2026-12-05 (WP-1.5R) a fit waited for the next flush of the market state or
+        for the timer: 1.5 s on a moving market, 4.6 s on a closed one."""
+        if self._books.get(book.symbol) is not book or not book.ready.is_set():
+            return
+        if book.security is None:
+            return
+        try:
+            at = self._now()
+            number = book.fit_number
+            self._flush({}, at, [book])
+            changed = set() if book.fit_number != number else set(self._infos(book, at))
+            in_use = book.needs[1] if book.needs is not None else frozenset()
+            whys = {key: self._smile_why(book, key) for key in in_use}
+            for key, why in whys.items():
+                x = book.by_key.get(key)
+                if x is not None and (key not in book.whys or book.whys[key] != why):
+                    changed.add(x.index)
+            book.whys = whys
+            for view in book.views:
+                view._mark_expirations(changed)
+        except Exception:
+            self._errors += 1
+            if self._errors % LOG_EVERY == 1:
+                LOG.exception(
+                    "chain: the news of the surface of %s failed (%d so far)",
+                    book.symbol,
+                    self._errors,
+                )
 
     def _cells(self, book: _Book) -> None:
         wanted: dict[str, None] = {}

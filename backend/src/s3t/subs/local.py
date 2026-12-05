@@ -52,6 +52,11 @@ on 2026-11-23 (requirements, section 3):
   them) or it is granted already. Until then it is not part of the demand that the budget
   sees, so nobody is cut for it and nothing is told. The worker computes the grant again when
   the first of them is due.
+- **A send that a notice overtook is in doubt** (2026-12-05, WP-1.5R). The fake stream answers
+  inside the send, a real one does not: a notice that arrives while a chunk is being sent may be
+  about it. The chunk's pairs are then in doubt, like those sent a moment before.
+- **It tells a consumer of its own pairs** (``Demand.own``; the same package): the exceptions
+  among them, from the last grant and from what the connection holds.
 - **It says where it is** (BRK-06): :class:`FillState` ``resubscribing`` when a session
   opens and something is granted, ``resubscribed`` when all of it was sent.
 - **It reports its use** (SUB-07): :meth:`LocalFeed.status`.
@@ -93,11 +98,13 @@ from s3t.broker.limits import ChangePacer, Clock, Sleep
 from s3t.config import SubscriptionsConfig
 from s3t.subs.budget import EMPTY, Grant, Limits, Wanted, allocate
 from s3t.subs.feed import (
+    NOTHING,
     Demand,
     FeedItem,
     FeedStatus,
     FillState,
     Lost,
+    Own,
     Priority,
     Reader,
     Reduction,
@@ -126,6 +133,8 @@ class _Demand:
         self.since: dict[Sub, float] = {}
         """The marked pairs, each with the time since which it stands in the demand."""
         self.closed = False
+        self.known: tuple[int, Own] | None = None
+        """What :meth:`own` gave last, with the feed's count of moves it was made at."""
 
     @property
     def name(self) -> str:
@@ -156,6 +165,9 @@ class _Demand:
             self.since = {}
         self.subs = tuple(subs)
         self._feed._demand_changed()
+
+    def own(self) -> Own:
+        return self._feed._own(self)
 
     def close(self) -> None:
         if not self.closed:
@@ -261,6 +273,9 @@ class LocalFeed:
         self._sent: dict[Sub, int] = {}
         """What the connection holds for certain, each pair with the number of its send."""
         self._sends = 0
+        self._moves = 0
+        """Rises whenever a demand, the grant or what the connection holds changes: what a
+        consumer was told of its own pairs holds until then (:meth:`_own`)."""
         self._doubt: set[Sub] = set()
         """Pairs of a change that may not have counted. Held or not: not known."""
         self._released = Released(config.hold_s, config.most_released)
@@ -276,6 +291,13 @@ class LocalFeed:
         Their removals go after the additions."""
         self._plan: deque[_Chunk] = deque()
         self._version = 0
+        self._session = 0
+        """Rises with every state of the stream: a send that began under another number was of
+        a session that is gone."""
+        self._sending: _Chunk | None = None
+        """The chunk whose send is under way."""
+        self._overtaken = False
+        """A notice of the server took that chunk back while it was being sent."""
         self._recent: deque[tuple[float, _Chunk]] = deque()
         # the worker
         self._wake = asyncio.Event()
@@ -368,7 +390,37 @@ class LocalFeed:
 
     # ------------------------------------------------------------------ demand
 
+    def _own(self, demand: _Demand) -> Own:
+        """The exceptions among a consumer's own pairs (``s3t.subs.feed.Own``), from the last
+        grant and from what the connection holds now. Not from ``_dirty``, ``_plan`` or
+        ``_resting``: those are of the whole feed, and a consumer that waited for them waited
+        for every other consumer (found 2026-12-05). The answer is kept until something moves;
+        one with resting pairs is made anew, because their rest ends by the clock alone."""
+        known = demand.known
+        if known is not None and known[0] == self._moves:
+            return known[1]
+        subs = demand.subs
+        sent, granted = self._sent, self._granted
+        cut = frozenset(self._told.get(demand.name, ())).intersection(subs)
+        resting: frozenset[Sub] = frozenset()
+        if demand.since:
+            now, rest = self._clock(), self._rest
+            resting = frozenset(
+                sub
+                for sub, at in demand.since.items()
+                if at + rest > now and sub not in sent and sub not in granted and sub not in cut
+            )
+        unsent = frozenset(
+            sub
+            for sub in subs
+            if not (sub in granted and sub in sent) and sub not in cut and sub not in resting
+        )
+        found = Own(cut, resting, unsent) if cut or resting or unsent else NOTHING
+        demand.known = None if resting else (self._moves, found)
+        return found
+
     def _demand_changed(self) -> None:
+        self._moves += 1
         self._dirty = True
         self._settled.clear()
         self._regranted.clear()
@@ -398,6 +450,7 @@ class LocalFeed:
                 over = Reduction(at, use.name, use.priority, use.wanted, use.granted, ())
                 self._publish(over)
         self._told = {name: reduction.cut for name, reduction in cuts.items()}
+        self._moves += 1
         self._blocked = False
         self._release(before, cuts.values())
         self._replan()
@@ -528,6 +581,8 @@ class LocalFeed:
                 self._on_refusal(item, item.event)
 
     def _on_state(self, state: StreamState) -> None:
+        self._moves += 1
+        self._session += 1
         self._sent.clear()
         self._doubt.clear()
         self._recent.clear()
@@ -594,6 +649,11 @@ class LocalFeed:
         go before it was sent again, it was never removed, and where the server had taken it,
         it stayed until the next session."""
         now, taken = self._clock(), 0
+        sending = self._sending
+        if sending is not None and event in (None, sending[1]):
+            # The chunk that is being sent: the worker puts it in doubt when its send returns.
+            self._overtaken = True
+            taken += len(sending[2])
         for at, (kind, sent_event, subs) in self._recent:
             if now - at > RESEND_WINDOW_S or event not in (None, sent_event):
                 continue
@@ -649,12 +709,13 @@ class LocalFeed:
                     self._settled.set()  # a pair that rests is asked for and not sent yet
                 await self._until(min((t for t in (due, rested) if t is not None), default=None))
                 continue
-            version = self._version
+            version, session = self._version, self._session
             kind, event, subs = chunk = self._plan[0]
             if not await self._turn(len(subs), rested):
                 continue  # something changed during the wait: decide again
             if version != self._version or self._dirty:
                 continue  # the demand or the connection changed during the wait
+            self._sending, self._overtaken = chunk, False
             try:
                 if kind == "add":
                     await self._stream.subscribe(subs)
@@ -663,12 +724,30 @@ class LocalFeed:
             except StreamRefused as e:
                 self._refused(e, kind, len(subs))
                 continue
-            if version != self._version:
+            finally:
+                self._sending = None
+            if session != self._session:
                 continue  # the session was lost while sending: nothing of it counts
-            self._plan.popleft()
+            if self._overtaken:
+                # A notice of the server came while the chunk was being sent, and it may be
+                # about this chunk: it went out, and whether it counted is not known. Its pairs
+                # are in doubt, as those of a chunk sent a moment before would be
+                # (:meth:`_take_back`). Until 2026-12-05 (WP-1.5R) the chunk was left out of
+                # the count instead, because the notice had made the plan anew: a removal's
+                # pair stayed held for certain here and was gone at the server, so asked again
+                # it cost no change and never had a value; an addition's pair, let go before it
+                # was sent again, stayed at the server.
+                self._overtaken = False
+                if kind == "add":
+                    self._released.drop(subs)
+                self._not_held(subs)
+                self._doubt.update(subs)
+                self._replan()
+                continue
             self._doubt.difference_update(subs)
             if kind == "add":
                 self._sends += 1
+                self._moves += 1
                 self._sent.update(dict.fromkeys(subs, self._sends))
             else:
                 self._not_held(subs)
@@ -678,6 +757,12 @@ class LocalFeed:
             self._recent.append((now, chunk))
             while self._recent and now - self._recent[0][0] > RESEND_WINDOW_S:
                 self._recent.popleft()
+            if version == self._version:
+                self._plan.popleft()
+            else:
+                # A notice about another event type made the plan anew while this chunk was
+                # being sent: it counted, and the plan is made once more with it.
+                self._replan()
 
     async def _until(self, at: float | None) -> None:
         """Wait until the worker is woken, or until a time of its clock when one is given."""
@@ -718,6 +803,7 @@ class LocalFeed:
             await asyncio.gather(*waits, return_exceptions=True)
 
     def _not_held(self, subs: Collection[Sub]) -> None:
+        self._moves += 1
         for sub in subs:
             self._sent.pop(sub, None)
 

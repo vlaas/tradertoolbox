@@ -39,6 +39,7 @@ the effect of the new legs: the requirement of all, less that of the held legs a
 cash the new legs bring, less the value of new stock. Both are estimates and are named so.
 """
 
+import logging
 import math
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -49,7 +50,16 @@ import numpy as np
 
 from s3t.analysis import implied as market
 from s3t.analysis import replica as platform
-from s3t.analysis.probability import Assignment, Probability
+from s3t.analysis.probability import (
+    FAILED,
+    NO_NUMBER,
+    Assignment,
+    Kind,
+    Probability,
+    no_number,
+    sound,
+)
+from s3t.analysis.replica import Outcome
 from s3t.analysis.replica_task import Rules
 from s3t.analysis.strategy import Option, Position
 from s3t.analysis.strategy import name as strategy_name
@@ -79,6 +89,9 @@ MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", 
 OWN, BROKER, SURFACE, NONE = "own", "broker", "surface", "none"
 SURFACE_LOOSE = "surface_loose"
 """The source of an IV read from a smile that is marked as loose (``Slice.loose``)."""
+
+LOG = logging.getLogger(__name__)
+LOG_EVERY = 100
 
 type Right = Literal["call", "put"]
 type Basis = Literal["cost", "now"]
@@ -325,6 +338,12 @@ class Expiry:
     smile_why: str | None = None
     """Why there is no smile to read, where there is none: the expiration's quotes are still
     coming, or the subscription budget cuts them (WP-1.4D)."""
+    smile_not_live: int = 0
+    """The quotes of the smile that the current session of the stream had not confirmed when
+    the fit took them (WP-1.5R)."""
+    smile_old_after_s: float = math.inf
+    """The age of the fit, in seconds, from which a number read from it says so: the surface
+    should have fitted again by then (``[surface] max_age_s``; WP-1.5R)."""
     ex_dividends: tuple[tuple[date, float, bool], ...] = ()
     """The ex-dates up to the expiration, each with its cash a share and whether it is
     projected from the last payment: for the assignment flag."""
@@ -464,6 +483,11 @@ class Evaluation:
     market-implied model's come first, then the replica of the platform's."""
     assignments: tuple[Assignment, ...] = ()
     """The early-assignment flag of each short option that can be exercised early (PRB-06)."""
+    dividends: tuple[tuple[date, float, bool], ...] = ()
+    """The dividends that the payoff pays the stock of the ticket (a short one owes them): the
+    ex-date, the cash a share, and whether it is projected from the last payment. Those that go
+    ex after today and up to the first expiration (decided 2026-12-05, WP-1.5R). In the notes
+    in words; kept here for the wire of part 2."""
 
 
 @dataclass(frozen=True)
@@ -725,12 +749,18 @@ def _arrays(
             if not (math.isfinite(x.forward) and math.isfinite(x.df)):
                 raise NotValued(f"no forward for {x.key}")
     n = len(chosen)
-    most = max((len(x.dividends) for _, x in option), default=0)
+    # The schedule of the last expiration holds every ex-date while the ticket lives.
+    longest = max((x.dividends for _, x in option), key=len, default=())
+    most = len(longest)
     tau, df, forward = np.full(n, _NAN), np.full(n, _NAN), np.full(n, _NAN)
     proportional = np.zeros(n, dtype=bool)
     ex_time, ex_amount = np.full((n, most), np.inf), np.zeros((n, most))
     for row, m in enumerate(chosen):
         if m.leg.stock:
+            # The shares are paid the dividends that go ex (2026-12-05, WP-1.5R;
+            # ``s3t.pricing.payoff``): until then these rows were empty.
+            for j, (years, cash) in enumerate(longest):
+                ex_time[row, j], ex_amount[row, j] = years, cash
             continue
         x = _expiry(m.leg, context)
         tau[row], df[row], forward[row], proportional[row] = x.tau, x.df, x.forward, x.proportional
@@ -781,6 +811,18 @@ def _payoff(
             legs, carry, kept = _arrays(marks, context, model=True)
     except NotValued as e:
         return None, str(e), None
+    left_out = len(marks) - len(kept)
+    if not math.isfinite(adjust):
+        # An entered limit counts from the mid of the new legs, and one of them has none: it
+        # has settled (a leg without a price that has not is refused above). Found 2026-12-05:
+        # the line was NaN at every price, and a root search on it raised.
+        if left_out:
+            return (
+                None,
+                "the limit covers a leg that has settled: nothing is left to count it from",
+                None,
+            )
+        return None, "the limit has no mid of the new legs to count from", None
     with np.errstate(all="ignore"):  # one expiration needs no IV and no forward: NaN is not read
         line = payoff_line(legs, carry, adjust)
     found = payoff_figures(line)
@@ -796,8 +838,28 @@ def _payoff(
         breakevens=found.breakevens,
         at_zero=found.at_zero,
     )
-    left_out = len(marks) - len(kept)
     return figures, f"{left_out} settled legs are left out" if left_out else None, line
+
+
+def _credited(
+    marks: Sequence[LegMark], context: Context, figures: PayoffFigures | None
+) -> tuple[tuple[tuple[date, float, bool], ...], list[str]]:
+    """The dividends that the payoff pays the stock of the ticket, and what is said of them:
+    those that go ex after today and up to the first expiration, each with its cash a share
+    and whether it is projected (decided 2026-12-05, WP-1.5R). None for a ticket whose shares
+    sum to nothing."""
+    shares = sum(m.leg.quantity for m in marks if m.leg.stock)
+    if not shares or figures is None or figures.horizon is None:
+        return (), []
+    expiry = context.expiries.get(figures.horizon)
+    ahead = tuple(d for d in (expiry.ex_dividends if expiry else ()) if d[0] > context.today)
+    what = "the stock is credited" if shares > 0 else "the short stock is debited"
+    said = [
+        f"{what} with a dividend of {cash:g} a share that goes ex on {day.isoformat()}"
+        + (", projected from the last payment" if projected else "")
+        for day, cash, projected in ahead
+    ]
+    return ahead, said
 
 
 def _series(leg: Leg, mark: LegMark, context: Context) -> Series:
@@ -985,6 +1047,68 @@ def _assignments(marks: Sequence[LegMark], context: Context) -> tuple[Assignment
     return tuple(out)
 
 
+_failures = 0
+
+
+def model_failures() -> int:
+    """How often a model's numbers could not be made since the process started."""
+    return _failures
+
+
+def _model_failed(model: str, error: Exception) -> str:
+    """Count and log an error of a model, and give the reason that its numbers carry."""
+    global _failures
+    _failures += 1
+    if _failures % LOG_EVERY == 1:
+        LOG.error(
+            "ticket: the model %s failed (%d failures so far)", model, _failures, exc_info=error
+        )
+    return f"{FAILED} ({type(error).__name__})"
+
+
+def _numbers(
+    model: str,
+    version: str,
+    kinds: Sequence[Kind],
+    at: datetime,
+    make: Callable[[], Sequence[Probability]],
+) -> tuple[Probability, ...]:
+    """One model's numbers, made apart from everything else of the ticket (the rule of the
+    evaluation, WP-1.5R): an error gives each of the model's main numbers with no value and the
+    reason, and a value that is not finite does not leave it."""
+    try:
+        return sound(make())
+    except Exception as e:
+        reason = _model_failed(model, e)
+        return tuple(no_number(model, version, kind, at, reason) for kind in kinds)
+
+
+MARKET_KINDS: tuple[Kind, ...] = ("pop", "expected_pl", "cvar")
+PLATFORM_KINDS: tuple[Kind, ...] = ("pop", "p50", "cvar")
+
+
+def with_run(
+    numbers: tuple[Probability, ...],
+    outcome: Outcome | None,
+    revision: int,
+    rules: Rules,
+    figures: PayoffFigures | None,
+) -> tuple[Probability, ...]:
+    """The numbers with the latest run of the platform's simulation in them
+    (``s3t.analysis.replica.with_simulation``), under the same rule: an error leaves every other
+    number, and the two that waited for the run say that the model failed."""
+    try:
+        return sound(platform.with_simulation(numbers, outcome, revision, rules, figures))
+    except Exception as e:
+        reason = _model_failed(platform.MODEL, e)
+        return tuple(
+            no_number(p.model, p.version, p.kind, p.at, reason)
+            if p.model == platform.MODEL and p.reason == platform.NOT_YET
+            else p
+            for p in numbers
+        )
+
+
 def evaluate(
     ticket: Ticket,
     context: Context,
@@ -1005,6 +1129,8 @@ def evaluate(
     notes = list(context.notes)
     if payoff_note is not None:
         notes.append(f"payoff: {payoff_note}")
+    credited, said = _credited(marks, context, figures)
+    notes += [f"payoff: {line_}" for line_ in said]
     estimated = sum(m.estimated for m in marks)
     if estimated:
         legs = "1 leg has" if estimated == 1 else f"{estimated} legs have"
@@ -1030,17 +1156,39 @@ def evaluate(
             *(
                 ()
                 if implied is None
-                else market.probabilities(
-                    marks, context, line, figures, payoff_note, bool(estimated), implied
+                else _numbers(
+                    market.MODEL,
+                    market.VERSION,
+                    MARKET_KINDS,
+                    context.at,
+                    lambda: market.probabilities(
+                        marks,
+                        context,
+                        line,
+                        figures,
+                        payoff_note,
+                        bool(estimated),
+                        implied,
+                        credited=credited,
+                    ),
                 )
             ),
             *(
                 ()
                 if replica is None
-                else platform.probabilities(marks, totals, context, bool(estimated), replica)
+                else _numbers(
+                    platform.MODEL,
+                    platform.VERSION,
+                    PLATFORM_KINDS,
+                    context.at,
+                    lambda: platform.probabilities(
+                        marks, totals, context, bool(estimated), replica
+                    ),
+                )
             ),
         ),
         assignments=_assignments(marks, context),
+        dividends=credited,
     )
 
 
@@ -1160,6 +1308,18 @@ def shown_date(context: Context, expiry: Expiry | None, request: BelowRequest) -
     return instants[index]
 
 
+def _column(model: str, when: datetime, make: Callable[[], market.Column]) -> market.Column:
+    """One column of one model, under the rule of the evaluation: an error, or a value that is
+    not finite, is a column without values and the reason."""
+    try:
+        found = make()
+    except Exception as e:
+        return market.no_column(when, _model_failed(model, e))
+    if found.values is not None and not all(map(math.isfinite, found.values)):
+        return market.no_column(when, NO_NUMBER)
+    return found
+
+
 def below(
     ticket: Ticket,
     context: Context,
@@ -1198,14 +1358,22 @@ def below(
                 else market.no_column(when, "the underlying has no price")
             )
         else:
-            columns.append(market.date_column(when, prices, dated(when)))
+            columns.append(
+                _column(
+                    market.MODEL,
+                    when,
+                    lambda when=when: market.date_column(when, prices, dated(when)),
+                )
+            )
     if replica_model:
         if replica is None:
             columns.append(market.no_column(last, "the platform mode is not configured"))
         else:
-            values, reason, weak = platform.below(prices, context, key, replica)
-            columns.append(
-                market.Column(
+            rules = replica
+
+            def of_platform() -> market.Column:
+                values, reason, weak = platform.below(prices, context, key, rules)
+                return market.Column(
                     last,
                     values,
                     reason,
@@ -1216,9 +1384,12 @@ def below(
                     weak if values is not None else (),
                     platform.BELOW_ASSUMPTIONS if values is not None else (),
                 )
-            )
+
+            columns.append(_column(platform.MODEL, last, of_platform))
     else:
-        columns.append(market.expiration_column(last, prices, expiry))
+        columns.append(
+            _column(market.MODEL, last, lambda: market.expiration_column(last, prices, expiry, at))
+        )
     version = platform.VERSION if replica_model else market.VERSION
     return Below(request.model, version, at, context.spot, key, prices, tuple(columns))
 

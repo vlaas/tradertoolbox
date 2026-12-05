@@ -1,7 +1,7 @@
 """Fixtures for the tests of the surface service: the whole backend on the fake broker and a virtual
 clock, with the fits run in place of the process pool, so that a test is the same on every run."""
 
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Callable, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import datetime
@@ -15,8 +15,9 @@ from s3t.analysis.surface import SurfaceFit, SurfaceService, Watch, WatchedStatu
 from s3t.broker.fake.clock import VirtualClock
 from s3t.broker.fake.market import UNDERLYINGS
 from s3t.broker.fake.ticks import RATE
+from s3t.broker.interface import Sub
 from s3t.pricing import tau_cal
-from s3t.subs.feed import ConsumerUse
+from s3t.subs.feed import ConsumerUse, Feed, Priority
 from system.conftest import anyio_backend  # noqa: F401
 
 NY = ZoneInfo("America/New_York")
@@ -44,6 +45,42 @@ class InPlace:
         if self.error is not None:
             raise self.error
         return fn(*args, **kwargs)
+
+
+class Slow(InPlace):
+    """A pool whose task takes time, as one in a worker process does: the caller waits on the
+    virtual clock and everything else goes on meanwhile. The plain pool of these tests answers
+    inside the call, so a fit and the look that asked for it are one step, and nothing can
+    come between them (the review of 2026-12-05)."""
+
+    def __init__(self, seconds: float = 0.13) -> None:
+        super().__init__()
+        self._clock: VirtualClock | None = None
+        """Given by :func:`surfaces`, which makes the clock."""
+        self.seconds = seconds
+
+    async def run(self, fn: Callable[..., Any], /, *args: Any, **kwargs: Any) -> Any:
+        assert self._clock is not None
+        await self._clock.sleep(self.seconds)
+        return await super().run(fn, *args, **kwargs)
+
+
+async def restating(
+    feed: Feed, clock: VirtualClock, subs: Sequence[Sub], *, every: float = 0.07, width: int = 40
+) -> None:
+    """A consumer that states another window of ``subs`` again and again, on a timer of its own
+    that is off the quarter second of the services: a page that scrolls. It runs until it is
+    cancelled."""
+    demand = feed.consumer("scroll", Priority.VIEWS)
+    try:
+        step = 0
+        while True:
+            first = (step * 10) % max(len(subs) - width, 1)
+            demand.set(subs[first : first + width])
+            step += 1
+            await clock.sleep(every)
+    finally:
+        demand.close()
 
 
 @dataclass
@@ -132,8 +169,11 @@ async def surfaces(
 ) -> AsyncIterator[SurfaceRig]:
     """The backend on the fake broker, its session up. ``more`` goes on after the section of the
     broker in the configuration. ``pool`` is a pool of the test's own in place of the plain one."""
+    clock = VirtualClock(start)
     pool = pool or InPlace()
+    if isinstance(pool, Slow) and pool._clock is None:  # made before the clock was
+        pool._clock = clock
     config = make_config(tmp_path, 'source = "fake"\n' + more)
-    async with running(config, VirtualClock(start), fits=pool) as api:
+    async with running(config, clock, fits=pool) as api:
         await api.up()
         yield SurfaceRig(api, pool)

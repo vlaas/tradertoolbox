@@ -177,6 +177,9 @@ state_file = "../data/state.sqlite"
 # Optional. The surface fit of an underlying that a view watches (PRC-06).
 # Seconds from one fit to the next. A fit is skipped when no quote of its set has changed.
 # refresh_s = 30.0
+# Seconds after which a fit is made again though no quote changed: the time to the settlement
+# has moved, and on a closed market nothing else does.
+# max_age_s = 300.0
 # Which expirations are asked is no setting: a view says which rows it shows (five strikes
 # each) and which expirations are in use (the strikes below). max_dte is gone: a file that
 # still sets it is refused.

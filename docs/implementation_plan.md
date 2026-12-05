@@ -70,7 +70,7 @@ names its split point.
 | WP-1.4F | What the platform's stream carries: a study of the owner's capture | S | not started. Proposed as a package on 2026-12-04; the question was parked on 2026-12-03 (section 8, "From WP-1.4G and a look at SPXO") |
 | WP-1.4T | A reference market for the service tests | S | not started. Decided as a small package by the owner on 2026-12-04; proposed in the review of 2026-11-28 (section 8) |
 | WP-1.5 | Option chain grid | L | part 1 (the chain laid out) done 2026-12-04, in the frontend alone: the workbench screen with its address, the list of expirations, several open at once, the strikes from the Arrow route (`apache-arrow` 21.2.0), the virtual rows (`@tanstack/virtual-core` 3.19.11) with the pinned titles and head, opening at the expiration nearest 45 days and at the money, the divider with the four revealed columns, the line of the money, the tint and the shade, the keyboard, the accessibility checks, and the rows in view stated with `Change`. The plan of the part, with its twelve proposals, was decided by the owner the same day; ten details changed while building are proposals, to be decided with the plan of part 2 (requirements, section 3, "WP-1.5, part 1"). On the fake broker and on a made-up chain of 60 expirations of 735 strikes, in three browsers; looked at by the session in the three engines at three window sizes, and by the owner on the fake broker, who found it good and asked for four things, none urgent (section 8). WB-01 and WB-03 are met; PRF-08 is not measured. Not verified live or on real quotes. Three things waited for the backend or the wire: the last trading instant of an expiration, an Arrow fixture written by the backend, the IV rank. Part 2 (streaming values, the clicks, open interest once a day, PRF-08): **done 2026-12-05, both halves; closed by the owner the same day with one thing carried, the rule of the day of the open interest, which waits for a live check that ends 2026-12-08 (section 8).** The backend half: the plan of the part was decided by the owner on 2026-12-04, with it the open details of part 1, every one as built (requirements, section 3, "WP-1.5, part 2"). Built: the open interest collected once a day by a sweep of an opened expiration and kept in the state file (SUB-06 for R1, on the fake broker); `extras` asks the trade alone; the last trading instant of an expiration; a row of the list has its own figure a flush after its quotes; a view that comes back has its quotes in its snapshot; the margin of rows as a setting on the wire; the status message with what judging the rest, the hold, the hidden time and the bound needs; the Arrow fixture. Twelve details changed while building were decided by the owner on 2026-12-05, every one as built. The screen half (2026-12-05, in the frontend alone): the working ticket read from the topics `selection` and `ticket` and edited over REST, one edit at a time, with the answers 409, 422, 404 and 503; a click on a bid sells one and on an ask buys one; the quantity control, one component for WP-1.6 too; Enter and Space; stale sides and rows; the source of the Greeks; the notes; the last trading instant; the day of the open interest and "being collected"; the dates in numbers; the snap of the divider; the margin of rows from `margin_views`; why a chain is not current; the new figures of the Status screen. The plan of the half, with its seven proposals, was decided by the owner the same day. Looked at by the session in the three engines, and by the owner on the fake broker, in Safari and with several windows: found good, two changes to the quantity control asked for and built (it stays open at zero and steps through; the empty place opens it at 0). Twelve details changed while building were decided by the owner the same day, every one as built: three at the look (the lines below the grid, the keys of the control, the two changes), nine after it (requirements, section 3, "WP-1.5, part 2, the screen half"). WB-02 and WB-04 (for the chain) are met; SUB-06 is closed for R1. **PRF-08 is measured and closed (owner, 2026-12-05) for the screen as it is used:** no late frame at 1440 by 900 in the three engines; at the requirement's 400 rows Chromium and Firefox keep it and WebKit does not, about one late frame for each update when 148 rows are drawn, which stays a point to watch (`docs/measurements.md`; headless, the machine not idle; again with WP-1.9). A stated live check of when the feed's open interest turns runs until 2026-12-08, 09:40 New York; its result is not in: the rule of the day and the addendum to note B wait for it. On the fake broker and a made-up chain, in three browsers. Not verified live or on real quotes |
-| WP-1.5R | Fixes from the review of 2026-12-05 | M | not started. Proposed as a package on 2026-12-05 (section 8, "From the review of 2026-12-05") |
+| WP-1.5R | Fixes from the review of 2026-12-05 | M | part 1 (the backend) done 2026-12-05: the rule of the evaluation (an error of one model stays on its numbers), the replica's marks, the dividends of a stock leg, the feed's fact about a consumer's own pairs (`Demand.own`) and a notice inside a send, the surface on its own pairs (a cut that comes later, a fill that other pages cannot delay, the rest of a date, a fit told to the chain, the fit by age), the open interest's unsent batch and its pause, the margin property. The plan's four decisions were taken by the owner the same day, each as proposed (requirements, section 3, "WP-1.5R, part 1"); the twelve details as built were decided by the owner the same day, every one as built, with three more: the cost of a change of a view is left until a package adds standing pairs, the sweeps of the open interest get half of the change budget at most (to build with the rule of the day), and SUB-01 and PRC-08 are reworded. Each fix from a test that failed for the reason found. The wire and the page are not changed: part 2, with the fields listed there. Carried: the latest day of the open interest per underlying, with the rule of the day, after the live check that ends 2026-12-08. On the fake broker and made-up inputs: not verified live or on real quotes. Part 2 (the wire and the page) not started. Proposed as a package on 2026-12-05 (section 8, "From the review of 2026-12-05") |
 | WP-1.6 | Ticket and probability panels | M | not started; after WP-1.5R |
 | WP-1.7 | Payoff panel | M | not started; after WP-1.5R |
 | WP-1.8 | Symbols, watchlists, windows | S | not started; can start (WP-1.4D is done) |
@@ -953,7 +953,10 @@ only: a difference it finds is reported, not repaired in passing)
   the chain, the rest of a date with the list in view); the open interest (the day by
   underlying, a pause before a second sweep, a batch that was never sent), together with the
   rule of the day once the live check of 2026-12-08 is read; the removal under a notice.
-- *Part 2, the wire and the page (one change of the wire, with part 1's fields):* a live rule
+  **Done 2026-12-05** (requirements, section 3, "WP-1.5R, part 1"; section 8, "From WP-1.5R,
+  part 1"), but the day by underlying and the rule of the day, which wait for the live check.
+- *Part 2, the wire and the page (one change of the wire, with part 1's fields: requirements,
+  section 3, "WP-1.5R, part 1", "Fields for part 2"):* a live rule
   for the chain and the ticket (UI-05), the view's bounds in the chain's head and a refused
   window that mends itself, the working ticket after an await, a table that is read again,
   the mark of a broker's IV, a `Change` that was never served, the control that closes itself,
@@ -3071,7 +3074,9 @@ Found but not planned into a package yet.
     `tools/interest_check.py --summary` on its file in `<data_dir>/measurements/`, the rule of
     the day (`OpenInterest._turn`) as a proposal to the owner, the addendum to note B, and the
     row in `docs/measurements.md`. No other live call. It belongs to no package: the session
-    that starts after the check has ended does it first.
+    that starts after the check has ended does it first. **With it (2026-12-05, WP-1.5R,
+    part 1): the latest day per underlying, and the sweeps' share of the change budget (half,
+    a setting; decided by the owner the same day).**
   - **Found, not done:**
     - **An edit of the working ticket is a function of the legs alone.** The panel of WP-1.6
       needs edits of the limit, the name and the basis through the same queue.
@@ -3114,7 +3119,10 @@ Found but not planned into a package yet.
     200 shares at 451.26: twice the position has a maintenance requirement of 52,403.25, and
     twice the requirement is 52,423.25. It fails on every run with that example (kept in
     `backend/.hypothesis`). The ticket shows the initial requirement, which passes. The ported
-    model or its ported property is wrong by 20 dollars; not looked into.
+    model or its ported property is wrong by 20 dollars; not looked into. **Done 2026-12-05
+    (WP-1.5R, part 1; decided by the owner): the model is at fault, and it is the source's own.
+    Two pairings tie on the initial requirement and differ in the maintenance; the property is
+    restated and the example pinned. Below, "From WP-1.5R, part 1".**
   - **The numbers at the edges of time** (reviewer; scripts on made-up inputs):
     - **An old fit is read with today's time and its IV kept** (`pricing/surface.py`,
       `Marginal.at`; `analysis/implied.py`). The surface fits again only when a quote of its
@@ -3122,20 +3130,42 @@ Found but not planned into a package yet.
       POP 85.9 on a fresh fit, 96.9 on Sunday from Friday's fit, 85.9 when the same quotes are
       fitted anew on Sunday; CVaR -871 against -101. No mark, and the number's time is now.
       `smile_at` and `not_live` are carried and read by nothing. Run again by the planning
-      session. A test pins the rule for a fit that is minutes old.
+      session. A test pins the rule for a fit that is minutes old. **Done 2026-12-05 (decided
+      by the owner): the surface fits again by age (`[surface] max_age_s = 300`), a number
+      carries the time of its fit and the count of quotes that were not live, and a fit that
+      could not be made again is said on the number. Tests:
+      `test_on_a_closed_market_the_fit_is_made_again_by_its_age`,
+      `test_an_old_fit_read_with_its_iv_kept_is_not_what_its_quotes_price`,
+      `test_a_number_carries_the_time_of_its_fit_and_an_old_fit_is_said`.**
     - **A settled leg with an entered limit makes every evaluation of the ticket fail**
       (`analysis/ticket.py`, `pricing/implied.py`): the limit's adjustment is NaN and the root
       finder raises, so the window keeps the last values from before the settlement. An error
       in one model's numbers takes the prices, the Greeks and the payoff with it. Without a
       limit the market-implied numbers describe the legs that are left, with no mark on them.
+      **Done 2026-12-05: reproduced (the root search raises `ValueError`); the rule of the
+      evaluation, a model's error stays on its numbers; the payoff says that the limit covers a
+      settled leg; without a limit the numbers are marked and say so
+      (`tests/analysis/test_evaluation_rule.py`).**
     - **The replica's marks:** "CVaR below 300 dollars" is taken on the whole order and not
       per unit (-108 at quantity 1 is marked, -1,077 at quantity 10 is not); a holiday on a
       weekday and an ex-dividend date inside the life are not marked, though `tt`'s findings
       call both unchecked; with `cvar_start = "mid"` a CVaR can be NaN with no value and no
-      reason, and the simulation then runs again every 30 s.
+      reason, and the simulation then runs again every 30 s. **Done 2026-12-05: per unit
+      (decided by the owner); an ex-dividend date inside the life marks the three numbers; no
+      mid gives the reason and no run every 30 s (`tests/analysis/test_replica.py`, the last
+      three tests). The holiday is not marked, and the finding does not hold there:
+      `tt/FINDINGS.md` states a holiday as an ordinary weekday of the platform, seen on three
+      captures, and calls only dividends unchecked.**
     - **A stock leg is not credited with its dividends,** while the distribution has them
       taken out: 100 shares and a short call across one dividend of 1.80 lose 3.7 points of POP
-      and 124 dollars of expected P/L to it. A test holds the behaviour.
+      and 124 dollars of expected P/L to it. A test holds the behaviour. **Done 2026-12-05
+      (decided by the owner: credited): the payoff pays a stock leg the dividends that go ex up
+      to a date, so the figures, the grid and the market-implied numbers have them
+      (`test_a_stock_leg_is_paid_the_dividends_that_go_ex_up_to_a_date`,
+      `test_a_stock_leg_is_credited_with_its_dividends_and_the_ticket_says_so`,
+      `test_a_covered_call_across_a_dividend_is_not_charged_for_it`). In the tests the expected
+      P/L and the CVaR rise by the whole dividend, 180 dollars for 100 shares, and the POP by 2
+      to 6 points on a made-up smile; the review's 124 dollars were of its own script.**
     - **Clean:** the port equals `tt_replica.py` on 300 random tickets; the sums of the
       market-implied numbers agree with the reviewer's own integration for 13 structures; no
       input of one model in the other; a run is published for the revision it was made of;
@@ -3145,29 +3175,57 @@ Found but not planned into a package yet.
       `short` is computed while the set fills only; read by the planning session). With a
       budget of 70 pairs a chain page took 8 of a smile's 45 pairs; the smile stayed "whole"
       and was fitted without its put wing, with no reason. Against the rule "never a value
-      from a smile without wings".
+      from a smile without wings". **Done 2026-12-05: reproduced; the cut is judged at every
+      look from the consumer's own pairs, and a reduction wakes the look
+      (`test_a_cut_that_comes_after_a_smile_was_whole_takes_the_smile`,
+      `test_a_view_is_told_when_a_cut_takes_its_smile`).**
     - **Whether a smile becomes whole depends on what other pages do:** the fill is judged
       from the whole feed, and any change by any consumer starts the count of quiet looks
       anew. One contract without a quote: readable after 8.5 s alone, not after 90 s beside a
-      page that scrolls. A sweep of the open interest does the same.
+      page that scrolls. A sweep of the open interest does the same. **Done 2026-12-05:
+      reproduced (7.25 s alone, not within 40 s beside a scroll and a sweep); the fill is
+      judged per expiration from its own pairs, on the feed's new fact `Demand.own`
+      (`test_a_smile_with_a_silent_contract_is_whole_whatever_other_pages_do`,
+      `tests/subs/test_feed_own.py`).**
     - **The chain learns of a new fit at its own next flush:** the first whole smile reached a
       ticket after 1.5 s on a moving market and 4.6 s on a closed one, with a fit of 0.13 s in
-      a worker. The recorded 0.5 s is of the tests' pool, which fits in place.
+      a worker. The recorded 0.5 s is of the tests' pool, which fits in place. **Done
+      2026-12-05: the surface tells the chain of a fit in the same turn of the loop
+      (`test_a_ticket_has_its_number_when_the_fit_is_back`, on a pool that takes 0.13 s, moving
+      and closed). Measured with the real pool: the part of the wait after the fit was back
+      fell from 0.93 s (moving) and 3.05 s (closed) to 0.006 s (`docs/measurements.md`). The
+      recorded 0.54 s was of the real pool too: the tool opens the backend with its own. What
+      it lacked was the closed market and the part after the fit.**
     - **A date control does not rest when the list's row of the expiration is in view:** 271
       changes for a date moved across 16 positions in 4 s, none with the list hidden. The
-      workbench shows the list beside the payoff panel.
+      workbench shows the list beside the payoff panel. **Done 2026-12-05: reproduced (540
+      changes for 16 positions); a row that turns into a smile rests again
+      (`test_a_date_that_moves_over_listed_rows_asks_nothing_of_the_broker`).**
     - **The open interest.** One summary with a later day ends the kept values of every
       underlying (one latest day for the process), and an expiration that still states the
       earlier day is then swept again every 5 s without a pause: 58 sweeps and 7,994 of 8,000
       changes a minute for 5 minutes on the fake. It needs two days at one moment on the feed,
       which is not measured. A batch that was never sent (the stream away, a cut, a pause)
       marks its expiration collected for the day, against the decision that it is asked
-      again; read by the planning session.
+      again; read by the planning session. **Done 2026-12-05, but the day by underlying:
+      a batch that was never sent leaves its expiration waiting, and it is swept again 30 s
+      later; an expiration whose sweep ended with values that are not the day's is not swept
+      again within `retry_s` (reproduced: 12 sweeps in a minute;
+      `test_a_batch_that_was_never_sent_is_asked_again`,
+      `test_an_expiration_that_states_an_earlier_day_is_not_swept_without_a_pause`).
+      Carried: the latest day per underlying, with the rule of the day, after the live check
+      of 2026-12-08.**
     - **A notice that arrives while a removal is sent** leaves the pair held at the manager
-      and gone at the server (a made-up stream; the fake's send cannot show it).
+      and gone at the server (a made-up stream; the fake's send cannot show it). **Done
+      2026-12-05: reproduced on a made-up stream whose send waits, for a removal and for an
+      addition; such a chunk's pairs are in doubt
+      (`test_a_send_that_a_notice_overtook_is_in_doubt`).**
     - **The cost of a change of a view grows with the pairs the feed holds:** the grant is
       computed whole each time, 15 ms at 9,000 pairs, twice a scroll step; no single block of
-      tens of milliseconds. To decide before a recorder adds standing pairs.
+      tens of milliseconds. To decide before a recorder adds standing pairs. **Measured again
+      2026-12-05 (`tools/timings.py grant`): 2.3 ms at 1,240 pairs, 14.2 ms at 9,240, about
+      1.5 ms for every 1,000 pairs. Not built. Proposed: decide with the package that adds
+      standing pairs (requirements, section 3, "WP-1.5R, part 1").**
   - **The workbench screen** (reviewer; read, not run):
     - **The chain and the ticket have no live rule** (UI-05). A side carries the time of its
       quote and a stale mark by age (120 s); nothing says whether the value is of the current
@@ -3192,7 +3250,59 @@ Found but not planned into a package yet.
   - **What the tests cannot show:** the pool of the service tests fits in place and every
     timer fires on a quarter of a second, so orderings never vary; the fake stream answers
     inside its send; the made-up chain of the browser tests sends every row at every tick;
-    every contract of the fake answers a summary at once with one day.
+    every contract of the fake answers a summary at once with one day. **Part 1 (2026-12-05)
+    gave its tests a pool that takes time, a consumer on a timer of its own and a stream whose
+    send waits, each where a fault needed it; the plain tools are as they were. The made-up
+    chain of the browser tests is part 2's.**
+
+- From WP-1.5R, part 1 (2026-12-05):
+  - **The plan's four decisions were taken by the owner on 2026-12-05,** each as proposed: the
+    fit by age, the dividends credited, the CVaR mark per unit, the margin property
+    (requirements, section 3, "WP-1.5R, part 1"). **The twelve details as built were decided
+    by the owner the same day, every one as built,** five of them one by one: the ticket with
+    a settled leg, the mark of an ex-dividend date, which dividends a stock leg is paid, what
+    an expiration says whose batch was never sent, and the bound for the mark of an old fit.
+  - **Decided with them (owner, 2026-12-05):**
+    - **The replica is a usable version, not a settled one.** Its rules change as `tt` gets
+      new captures; a new version is ported again. **To do at some point: backtest how
+      reliable the POP, the P50 and the CVaR really are over different market conditions,**
+      the effect of an ex-dividend date among them (product definition, 11.2, item 5).
+    - **The cost of a change of a view is not built now.** Decided with the package that adds
+      standing pairs; 5 ms at 3,000 pairs is the figure to watch.
+    - **The sweeps of the open interest take at most half of the change budget,** a setting,
+      to start with. **Carried, not built:** with the rule of the day and the latest day per
+      underlying, after the live check of 2026-12-08, as one change of the sweep.
+    - **SUB-01 and PRC-08 are reworded** (the consumer's own pairs; the dividends of stock).
+  - **The one failure of `tests/analysis/test_independence.py` (2026-12-05) is explained, and
+    not by the surface's fill.** The test waited for a moment in which nothing of the whole
+    feed was pending. Its views show the columns, so 16 expirations of SPX and AAPL are swept:
+    the feed stood at 7,990 of its 8,000 changes a minute until about 95 s. A quiet moment
+    first came after 72.5 s, 72.5 s and 50.5 s in three runs of a probe, against the 90 s of
+    the wait; the instant moves with the state file's own thread, which the sweeps write
+    through. The failure itself was not seen again. The test now waits for its own views'
+    pairs, with `Demand.own`, and passed five times of five in 17 s each.
+  - **Found, not done:**
+    - **A sweep of the open interest of many expirations uses the whole change budget.** Two
+      pages of eight windows with the columns shown: 16 sweeps, 95 s at the change budget (the
+      probe above, fake broker). The quotes of a view are planned before the summaries, but
+      share the 60 s window. **Decided 2026-12-05 (owner): half of the change budget at most;
+      carried, above.**
+    - **Sweeps go on for expirations whose views were closed:** the queue is not cut.
+    - **A lasting cut keeps the surface looking every 2 s,** and fitting as often on a moving
+      market: a set with cut pairs counts as filling. As before this part.
+    - **An expiration whose batch was never sent says "being collected" until a view states
+      it again,** also when none does. Decided as built; whether the page needs a third
+      state is part 2's to propose.
+    - **The count of model failures is in no status:** the API is not changed in this part.
+    - **The service tests step the virtual clock while a real thread works** (the state
+      file): an instant can differ from run to run. Seen in the probe above.
+    - **For `backtester`:** the maintenance of `margin_model.py` hangs on the solver's choice
+      between pairings of the same initial requirement (the example of the property above,
+      IBKR rules). The source's own property should fail on it; not run there. Nothing was
+      changed in `backtester`.
+  - **Not verified:** nothing live, no real quotes, no page. The fit by age ran for a minute
+    of a synthetic closed market, not over a weekend. A notice inside a send was shown on a
+    made-up stream. Two days of open interest at one moment were set by hand in the test.
 
 ## 9. Starting a package in a fresh session
 

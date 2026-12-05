@@ -21,7 +21,7 @@ from _margin_account import (  # tests/pricing is on sys.path (pytest prepend mo
     marks_from,
     spx,
 )
-from hypothesis import given, settings
+from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
 from s3t.pricing.margin import (
@@ -740,11 +740,45 @@ def test_shares_zero_is_the_options_only_path_and_maint_equals_initial(legs, U):
         assert price_group_maint(dec, U, marks, cfg) == price_group(dec, U, marks, cfg)
 
 
+def _cover(dec) -> dict:
+    """How the pairing covered and protected the stock: units by what each lot is written
+    against."""
+    found: dict = {}
+    for piece in _stock_pieces(dec):
+        key = (
+            (piece.long, None, None, True)
+            if isinstance(piece, _OddLot)
+            else (piece.long, piece.covered_by, piece.protected_by, False)
+        )
+        found[key] = found.get(key, 0) + (
+            piece.shares if isinstance(piece, _OddLot) else piece.units
+        )
+    return found
+
+
+TIED = ([(410.0, True, -1), (500.0, True, -1), (510.0, True, -1)], 451.26138323245675, 2, 2)
+"""Found by ``make properties`` on 2026-12-05: three short calls against 200 shares. The 500
+and the 510 call both sit on the 10 % floor of the naked requirement, and under the IBKR rules
+the add-on of a covered call is its mark, so leaving either naked costs the same initial
+requirement. The solver takes the 510 at one size and one of each at twice the size."""
+
+
 @given(_spy_legs, _U, st.integers(min_value=-3, max_value=3), st.integers(min_value=1, max_value=3))
+@example(*TIED)
 @settings(max_examples=200)
 def test_stock_requirement_is_homogeneous_in_lots(legs, U, lots, k):
-    """Scaling shares (in full units) and every option by ``k`` scales both
-    figures by ``k``: the assignment, cover and protection all replicate."""
+    """Scaling shares (in full units) and every option by ``k`` scales the initial requirement
+    by ``k``, and the maintenance wherever the pairing repeats.
+
+    The source's property (``backtester``, tests/unit/test_margin_model.py) asserted both
+    figures always, with the reason "the assignment, cover and protection all replicate". They
+    do not where two pairings have the same initial requirement: the pairing minimises the
+    initial requirement alone, the solver takes either, and the maintenance differs between
+    them (a naked call carries its mark into it, a covered one does not). So the model's
+    maintenance is not a function of the position alone there. Found by this property on
+    2026-12-05 and decided the same day (owner, WP-1.5R): the ported model stays as its source
+    has it, the application shows the initial requirement only, and the property says what the
+    model gives. The fault is the source's, and is written down for it."""
     pos = _spy_book(legs)
     shares = 100 * lots
     if not pos and shares == 0:
@@ -752,10 +786,35 @@ def test_stock_requirement_is_homogeneous_in_lots(legs, U, lots, k):
     marks = _spy_marks(pos, U)
     scaled = {s: q * k for s, q in pos.items()}
     for cfg in (IBKR, TASTY):
-        i1, m1 = _both(pos, U, marks, cfg, shares)
-        ik, mk = _both(scaled, U, marks, cfg, shares * k)
+        one = pair_group(pos, U, marks, cfg, shares)
+        many = pair_group(scaled, U, marks, cfg, shares * k)
+        i1, m1 = price_group(one, U, marks, cfg), price_group_maint(one, U, marks, cfg)
+        ik, mk = price_group(many, U, marks, cfg), price_group_maint(many, U, marks, cfg)
         assert ik == pytest.approx(k * i1, rel=1e-9, abs=PRICE_TOL)
-        assert mk == pytest.approx(k * m1, rel=1e-9, abs=PRICE_TOL)
+        if _cover(many) == {key: units * k for key, units in _cover(one).items()}:
+            assert mk == pytest.approx(k * m1, rel=1e-9, abs=PRICE_TOL)
+
+
+def test_the_maintenance_hangs_on_the_solvers_choice_between_tied_pairings():
+    """The example itself, so that a change of the model that settles the tie says so here:
+    the initial requirement scales, the maintenance is 20 dollars off, the difference of the
+    two tied calls' marks times 100."""
+    legs, U, lots, k = TIED
+    pos = _spy_book(legs)
+    marks = _spy_marks(pos, U)
+    scaled = {s: q * k for s, q in pos.items()}
+    i1, m1 = _both(pos, U, marks, IBKR, 100 * lots)
+    ik, mk = _both(scaled, U, marks, IBKR, 100 * lots * k)
+    assert ik == pytest.approx(k * i1, abs=PRICE_TOL)
+    tied = [s for s in pos if s.strike in (500.0, 510.0)]
+    spread = abs(marks[tied[0]] - marks[tied[1]]) * 100
+    assert spread == pytest.approx(20.0) and abs(mk - k * m1) == pytest.approx(
+        spread, abs=PRICE_TOL
+    )
+    # Under the tastytrade rules, which the application runs, the two do not tie.
+    i1, m1 = _both(pos, U, marks, TASTY, 100 * lots)
+    ik, mk = _both(scaled, U, marks, TASTY, 100 * lots * k)
+    assert (ik, mk) == (pytest.approx(k * i1, abs=PRICE_TOL), pytest.approx(k * m1, abs=PRICE_TOL))
 
 
 @given(

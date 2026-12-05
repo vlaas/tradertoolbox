@@ -362,6 +362,12 @@ class SurfaceConfig(_Section):
     refresh_s: float = Field(default=30.0, ge=5, le=3600)
     """Seconds from one fit of an underlying to the next, while a view watches it. A fit is
     skipped when no quote of its set has changed."""
+    max_age_s: float = Field(default=300.0, ge=5, le=86400)
+    """Seconds after which a fit is made again though no quote of its set changed (decided
+    2026-12-05, WP-1.5R). A fit is read with its IV kept and the time of now, which is right
+    for seconds. On a closed market no quote changes, so without this a smile was read days
+    later with a fraction of its time. A market-implied number whose fit is older than this
+    and two turns of ``refresh_s`` is marked: the fit could not be made again."""
     core_strikes: int = Field(default=6, ge=3, le=50)
     """Strikes each side of the money, calls and puts, of an expiration in use: for the
     forward."""

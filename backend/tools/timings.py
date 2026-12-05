@@ -11,7 +11,8 @@ PRF-01), the replica's simulation (WP-1.4), and the counts of the subscription d
     uv run python tools/timings.py grid [--runs 200] [--seconds 60] [--config PATH]
     uv run python tools/timings.py simulation [--runs 10] [--config PATH]
     uv run python tools/timings.py ingest [--runs 200]
-    uv run python tools/timings.py demand [--runs 3] [--config PATH]
+    uv run python tools/timings.py demand [--runs 3] [--config PATH] [--closed]
+    uv run python tools/timings.py grant [--runs 200]
 
 Each prints the machine, then the median, the 95th percentile and the maximum, with the load
 average before and after, for ``docs/measurements.md``. Each timing has its CPU time beside its
@@ -58,7 +59,12 @@ A timing on a loaded machine is not a measurement: look at the load first.
   expiration list with one and eight expirations in use and a closed list, and the wait of a
   ticket for its first market-implied POP (``tools/demand_timings.py``). On the fake broker with
   the real clock and pool, a backend per case: no broker and no network. With ``--config``, its
-  ``[numerics]``, ``[surface]``, ``[chain]``, ``[subscriptions]`` and ``[ticket]``.
+  ``[numerics]``, ``[surface]``, ``[chain]``, ``[subscriptions]`` and ``[ticket]``. Of each
+  wait it prints the part after the fit was back from its worker. ``--closed`` takes the two
+  waits alone on a synthetic market that does not move (WP-1.5R).
+- ``grant``: the manager's step for one change of a view, and the grant alone, by the pairs that
+  the feed holds, 1,000 to 9,000 (WP-1.5R; ``tools/grant_timings.py``). Made-up pairs: no
+  broker, no stream and no network.
 """
 
 import argparse
@@ -74,6 +80,7 @@ from typing import Any
 
 import chain_timings
 import demand_timings
+import grant_timings
 import ingest_timings
 import replica_timings
 import surface_timings
@@ -321,6 +328,7 @@ def main() -> int:
             "simulation",
             "ingest",
             "demand",
+            "grant",
         ),
     )
     parser.add_argument("name", nargs="?", help="the recording, for reader and chain")
@@ -332,6 +340,11 @@ def main() -> int:
     parser.add_argument("--config", help="the configuration file (default: the usual search)")
     parser.add_argument(
         "--seconds", type=float, help="for chain and grid: how long the market moves"
+    )
+    parser.add_argument(
+        "--closed",
+        action="store_true",
+        help="for demand: the two waits alone, on a synthetic market that does not move",
     )
     args = parser.parse_args()
     if args.what == "calendar":
@@ -385,12 +398,19 @@ def main() -> int:
             return ingest_timings.ingest(args.runs or 200, show)
         finally:
             print(f"load after: {load()}")
+    if args.what == "grant":
+        print_machine()
+        print(f"load before: {load()}")
+        try:
+            return grant_timings.grant(args.runs or 200, show)
+        finally:
+            print(f"load after: {load()}")
     if args.what == "demand":
         own = load_config(args.config) if args.config else None
         print_machine()
         print(f"load before: {load()}")
         try:
-            return asyncio.run(demand_timings.demand(own, args.runs or 3, show))
+            return asyncio.run(demand_timings.demand(own, args.runs or 3, show, closed=args.closed))
         finally:
             print(f"load after: {load()}")
     config = load_config(args.config)

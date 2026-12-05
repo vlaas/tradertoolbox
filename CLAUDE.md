@@ -133,8 +133,10 @@ cd backend && uv run python tools/timings.py simulation
 cd backend && uv run python tools/timings.py ingest
 # what a chain window, a ticket and an expiration list ask of the broker (pairs and subscription
 # changes), and the wait of a ticket for its first market-implied POP (SUB-05): on the fake broker,
-# a backend per case, about two minutes
+# a backend per case, about two minutes. --closed: the two waits alone, on a market that does not move
 cd backend && uv run python tools/timings.py demand
+# the feed's step for one change of a view, by the pairs it holds (1,000 to 9,000): made-up pairs
+cd backend && uv run python tools/timings.py grant
 
 # the application's payoff figures at expiry for structures with typed entry prices (the comparison
 # with OptionStrat, docs/acceptance/R1.md): no broker, no market; --markdown gives a table

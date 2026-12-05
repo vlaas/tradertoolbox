@@ -33,6 +33,13 @@ Everything outside ``s3t.subs`` and ``s3t.broker`` reaches the stream through a
   knows what it holds, and keeps the clock: a marked pair that the connection holds, held
   after a release or granted to anyone, costs no change and is granted at once. A resting
   pair is no demand yet: it is in no class, and it is not cut.
+- **A consumer is told of its own pairs** (:meth:`Demand.own`; proposed and built 2026-12-05,
+  WP-1.5R). The status is of the whole feed: its ``pending``, ``resting`` and ``changing`` say
+  that something of somebody is under way. A consumer that judged its own pairs by them waited
+  for other consumers: a page that scrolls, a sweep. :class:`Own` names the exceptions among a
+  consumer's own pairs, at this moment: cut by the budget, resting, not held by the connection.
+  A pair of its demand in none of the three is granted and held, so its value can come. Plain
+  data, no callback and no question per pair, so a socket can carry it.
 - **One queueing rule.** Each reader has a bounded queue. A full queue loses the newest
   batch, counts it and tells the reader with a :class:`Lost` item. States, gaps, notices
   and the feed's own items are never lost.
@@ -42,7 +49,7 @@ REST stays outside it.
 """
 
 from collections.abc import AsyncIterator, Collection, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from enum import IntEnum
 from typing import Literal, Protocol
@@ -110,6 +117,30 @@ class Lost:
 
 type FeedItem = StreamItem | FillState | Reduction | Lost
 
+_NO_PAIRS: frozenset[Sub] = frozenset()
+
+
+@dataclass(frozen=True)
+class Own:
+    """What the feed does with one consumer's own pairs at this moment: the exceptions. A pair
+    of its demand that is in none of the three sets is granted and the connection holds it for
+    certain, so its events come. No pair is in two of them."""
+
+    cut: frozenset[Sub] = field(default=_NO_PAIRS)
+    """Counted and not granted: the budget cuts them, as the consumer's last
+    :class:`Reduction` says. A pair that was stated since the last grant is not here yet."""
+    resting: frozenset[Sub] = field(default=_NO_PAIRS)
+    """Marked as following a control that moves, and not counting yet: they have not stood in
+    the demand for the rest, and the connection does not hold them."""
+    unsent: frozenset[Sub] = field(default=_NO_PAIRS)
+    """Every other pair that the connection does not hold for certain: stated since the last
+    grant, granted and not sent yet, in doubt after a notice of the server, refused, or of a
+    session that was lost. No value of such a pair can have come from the current holding."""
+
+
+NOTHING = Own()
+"""No exception: every pair of the demand is granted and held."""
+
 
 class Demand(Protocol):
     """A consumer's handle on its demand."""
@@ -130,6 +161,11 @@ class Demand(Protocol):
         stated before. Returns at once. ``resting`` names the pairs among them that follow a
         control that moves: each is granted once it has stood in this demand for the rest
         without a break, or at once when the connection holds it."""
+        ...
+
+    def own(self) -> Own:
+        """What the feed does with this consumer's own pairs now. :data:`NOTHING` itself when
+        every pair is granted and held. Cheap to ask at every look."""
         ...
 
     def close(self) -> None:

@@ -8,7 +8,9 @@ from, which need not be the time of the ticket's evaluation: a simulation runs o
 cadence.
 """
 
-from dataclasses import dataclass
+import math
+from collections.abc import Iterable
+from dataclasses import dataclass, replace
 from datetime import date, datetime
 from typing import Literal
 
@@ -50,6 +52,43 @@ class Probability:
     """What that price is in the ticket: a short strike or a breakeven."""
     horizon: datetime | None = None
     """UTC. The instant such a number is about: the settlement of an expiration."""
+    fit_at: datetime | None = None
+    """UTC. The time of the data of the surface fit that a market-implied number was read
+    from; None for a number without a value, and for a model that reads no fit. ``at`` is the
+    time of the marks, which is later: the fit's IV is kept and the time is that of ``at``
+    (WP-1.5R; kept here for the wire of part 2)."""
+    not_live: int | None = None
+    """The quotes of that fit's smile that the current session of the stream had not
+    confirmed when the fit took them; None where ``fit_at`` is."""
+
+
+NO_NUMBER = "the model gives no number here"
+FAILED = "the model failed here"
+"""The reason on a model's numbers when making them raised an error; the error's name follows
+in brackets. The rule of the evaluation (WP-1.5R; ``s3t.analysis.ticket``): an error in one
+model's numbers is said on those numbers, and the ticket's prices, Greeks and payoff and the
+other model's numbers stand."""
+
+
+def no_number(model: str, version: str, kind: Kind, at: datetime, reason: str) -> Probability:
+    """A number that is not shown, with nothing but its reason."""
+    return Probability(model, version, kind, None, reason, at, None, False, False, (), ())
+
+
+def sound(numbers: Iterable[Probability]) -> tuple[Probability, ...]:
+    """The numbers as they may leave a model: a value that is not finite, and a number with
+    neither a value nor a reason, becomes no value and a reason, without marks and notes. One
+    place for every model (WP-1.5R: a CVaR of the platform mode could be NaN, and went out with
+    no value and no reason)."""
+    out: list[Probability] = []
+    for p in numbers:
+        missing = p.value is None and p.reason is None
+        if missing or (p.value is not None and not math.isfinite(p.value)):
+            p = replace(
+                p, value=None, reason=NO_NUMBER, estimated=False, unreliable=False, notes=()
+            )
+        out.append(p)
+    return tuple(out)
 
 
 @dataclass(frozen=True)

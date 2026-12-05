@@ -40,6 +40,7 @@ from s3t.analysis.ticket import (
     Evaluation,
     Expiry,
     Leg,
+    Quote,
     TicketInvalid,
     below,
     check_below,
@@ -636,3 +637,116 @@ def test_what_a_question_below_a_price_may_ask() -> None:
     where = market(quote(5.0, 5.2, own=0.2), quote(11.0, 11.4, own=0.21))
     assert ask(calendar, where).expiration == KEY
     assert ask(calendar, where, expiration=LATER).expiration == LATER
+
+
+# --- the dividends of a stock leg (WP-1.5R) -------------------------------------------------------
+
+
+def test_a_covered_call_across_a_dividend_is_not_charged_for_it() -> None:
+    """The review of 2026-12-05: the distribution has the dividend taken out (the forward is
+    lower by it), and the stock leg was not paid it. 100 shares and a short call across one
+    dividend of 1.80 lost some points of POP and the dividend's dollars of expected P/L."""
+    covered = ticket(Leg(100), opt(-1, 510.0, "call"))
+    share = Quote("SPY", 1.0, 499.99, 500.01, math.nan, "none", 1.0, 0.0, 0.0, 0.0, "own", False)
+    ex = date(2026, 12, 8)
+    schedule = (((ex - TODAY).days / 365, 1.80),)
+    # The same market either way: a forward below the spot by the dividend.
+    forward = 498.4
+    bare = {KEY: expiry(forward=forward, smile=smile(forward=forward), dividends=schedule)}
+    paying = {
+        KEY: expiry(
+            forward=forward,
+            smile=smile(forward=forward),
+            ex_dividends=((ex, 1.80, False),),
+            dividends=schedule,
+        )
+    }
+    quotes = (share, quote(2.9, 3.1))
+    # Without the ex-date in the context the stock rows had no dividend to be paid.
+    before = by_kind(
+        own(covered, market(*quotes, expiries={KEY: replace(bare[KEY], dividends=())}))
+    )
+    after = by_kind(own(covered, market(*quotes, expiries=paying)))
+    assert value(after["expected_pl"]) == pytest.approx(value(before["expected_pl"]) + 180.0)
+    assert 2.0 < value(after["pop"]) - value(before["pop"]) < 6.0
+    assert value(after["cvar"]) == pytest.approx(value(before["cvar"]) + 180.0)
+    assert not after["pop"].estimated
+    # A projected dividend is an estimate, and the numbers say so.
+    projected = replace(paying[KEY], ex_dividends=((ex, 1.80, True),))
+    marked = by_kind(own(covered, market(*quotes, expiries={KEY: projected})))
+    assert all(p.estimated for p in marked.values())
+    assert all(
+        "the stock is credited with a dividend that is projected from the last payment" in p.notes
+        for p in marked.values()
+    )
+    assert value(marked["pop"]) == value(after["pop"])
+
+
+# --- the time of the fit on a number (WP-1.5R) ----------------------------------------------------
+
+
+def test_an_old_fit_read_with_its_iv_kept_is_not_what_its_quotes_price() -> None:
+    """The finding in numbers, on a flat smile: a put that expires in three days, fitted on
+    Friday. On Sunday the quotes are the same, so the same prices are fitted with a day of time
+    left: the IV is higher and the distribution at the settlement is the one of Friday. Friday's
+    fit read on Sunday with its IV kept has a third of the variance, and another POP. That is
+    why the surface fits again by age, and why an old fit is said on the number."""
+    key = "SPY:2026-12-04"
+    put = ticket(opt(-1, 495.0, "put", key), limit=1.0)
+    friday = expiry(key, tau=3 / 365, smile=smile(key))
+    fresh = value(by_kind(own(put, market(quote(0.9, 1.1), expiries={key: friday})))["pop"])
+    assert friday.smile is not None
+    # The same prices fitted anew a day before the settlement: the total variance is the same.
+    more = friday.smile.tau / (1 / 365)
+    kept = replace(
+        friday.smile,
+        tau=1 / 365,
+        x=(SIGMA**2 * more, 0.0, 0.0, 0.0, 0.1),
+        atm_iv=SIGMA * math.sqrt(more),
+    )
+    again = expiry(key, tau=1 / 365, smile=kept)
+    anew = value(by_kind(own(put, market(quote(0.9, 1.1), expiries={key: again})))["pop"])
+    assert anew == pytest.approx(fresh, abs=0.3)
+    # Friday's fit, read on Sunday.
+    stale = expiry(key, tau=1 / 365, smile=friday.smile)
+    read = value(by_kind(own(put, market(quote(0.9, 1.1), expiries={key: stale})))["pop"])
+    assert read - fresh > 5.0, (fresh, read)
+
+
+def test_a_number_carries_the_time_of_its_fit_and_an_old_fit_is_said() -> None:
+    fitted = AT - timedelta(seconds=40)
+    young = {KEY: expiry(smile_at=fitted, smile_not_live=3, smile_old_after_s=360.0)}
+    found = own(where=market(PUT_QUOTE, expiries=young))
+    plain = numbers(own())
+    for p, q in zip(numbers(found), plain, strict=True):
+        assert p.fit_at == fitted and p.not_live == 3, p.kind
+        assert p.at == AT and (p.unreliable, p.notes) == (q.unreliable, q.notes)
+    # A fit that should have been made again and was not: the value stays, and is marked.
+    long_ago = AT - timedelta(minutes=23)
+    old = {KEY: expiry(smile_at=long_ago, smile_old_after_s=360.0)}
+    aged = own(where=market(PUT_QUOTE, expiries=old))
+    for p, q in zip(numbers(aged), plain, strict=True):
+        assert p.value == q.value and p.unreliable and p.fit_at == long_ago, p.kind
+        assert any(
+            "was fitted at 15:07:00 UTC, 23 minutes before these marks" in note for note in p.notes
+        ), p.notes
+    # The platform's numbers rest on no fit.
+    platform = evaluate(PUT, market(PUT_QUOTE, expiries=old), TASTY, replica=RULES)
+    assert all(p.fit_at is None and p.not_live is None for p in platform.probabilities)
+    # A number without a value has the reason and nothing else.
+    none = own(where=market(PUT_QUOTE, expiries={KEY: expiry(smile=None, smile_at=long_ago)}))
+    assert all(p.value is None and p.fit_at is None for p in numbers(none))
+
+
+def test_a_column_at_a_date_says_an_old_fit_too() -> None:
+    surface = Surface((smile(), smile(LATER)), None)
+    when = AT + timedelta(days=20)
+    tau = 20 / 365
+    facts = DateFacts(when, tau, tau, FORWARD, surface, AT - timedelta(minutes=23), None)
+    young = implied.date_column(when, [480.0, 500.0], facts)
+    assert young.values is not None and not young.unreliable
+    told = replace(facts, at=AT, old_after_s=360.0, not_live=2)
+    aged = implied.date_column(when, [480.0, 500.0], told)
+    assert aged.values == young.values and aged.unreliable
+    assert any("23 minutes before these marks" in note for note in aged.notes)
+    assert aged.fit_at == facts.fit_at and aged.not_live == 2

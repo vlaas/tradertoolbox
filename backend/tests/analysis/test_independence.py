@@ -32,6 +32,7 @@ from s3t.analysis.implied import MODEL
 from s3t.analysis.probability import Probability
 from s3t.analysis.ticket import BelowRequest, Body, Leg
 from s3t.pricing.surface import Settings, Slice, SliceInput, fit_slices
+from s3t.subs.feed import NOTHING
 
 from .conftest import SMALL, InPlace
 from .test_ticket_needs import number
@@ -62,9 +63,17 @@ async def _others(rig: TicketRig, key: str) -> None:
         await rig.call(wide[-1].ready())
 
     def sent() -> bool:
-        # Past the rest, and the broker has them all: the feed sends at its own pace.
-        status = backend.feed.status()
-        return status.sent == status.granted > 1000 and not (status.resting or status.pending)
+        # Past the rest, and the broker has the pairs of these views: the feed sends at its own
+        # pace. Their own pairs, not "nothing of the feed is pending" (until 2026-12-05): the
+        # columns of these views start a sweep of the open interest of 16 expirations since
+        # WP-1.5, which keeps the feed at its change budget for a minute and a half. A moment
+        # in which nothing was pending first came after 50 to 72 s of the 90 that this wait
+        # has (measured, WP-1.5R), at an instant that the state file's own thread moves from
+        # run to run: the one failure of this test, in a full run of 2026-12-05.
+        feed = backend.feed
+        consumers = feed._consumers  # type: ignore[attr-defined]
+        mine = [consumers[name].own() for name in ("chain", "surface") if name in consumers]
+        return feed.status().granted > 1000 and len(mine) == 2 and all(o is NOTHING for o in mine)
 
     await rig.surface.until(sent)
     for view in wide:

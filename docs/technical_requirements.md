@@ -3302,6 +3302,214 @@ passed the accessibility check in both themes; whether that check can judge a co
 `color-mix` was not looked at. Safari itself was not measured for PRF-08. The rule of the day of
 the open interest waits for the live check: carried (plan, section 8).
 
+**WP-1.5R, part 1 (2026-12-05): the backend's fixes from the review of 2026-12-05.** The findings
+are in the plan, section 8, "From the review of 2026-12-05". Each fix began with a test that
+failed for the reason found; where the tests' own tools hid a fault, the test got what it needed
+to show it (below, "Test tools"). The wire, the API and the page are not changed: part 2 does
+that, with the fields listed at the end of this block. On the fake broker and on made-up inputs:
+nothing live, no real quotes, no page.
+
+**Decided 2026-12-05 (owner), with the plan of the part: the four decisions below, each as
+proposed.**
+
+1. **A market-implied number on a closed market: the surface fits again by age.** A fit is read
+   with its IV kept and the time of now (`Marginal.at`; "WP-1.4, part 2", item 11), which is
+   right for seconds. The surface fitted again only when a quote of its set had changed, so on a
+   closed market Friday's fit was read on Sunday with a third of its time: a short put that
+   expires on Monday had a POP of 96.9 where its quotes price 85.9 (the review's example). A
+   distribution at an expiration hangs on the prices, not on the time that has passed. Now a
+   look skips only while the latest fit is younger than `[surface] max_age_s = 300`: the same
+   quotes are fitted again with the time of now. Every market-implied number carries the time
+   of its fit and the count of the quotes of its smile that the current session had not
+   confirmed (`Probability.fit_at`, `not_live`; `smile_at` and `not_live` were carried and read
+   by nothing). A number whose fit is older than `max_age_s` and two turns of `refresh_s` (360 s
+   by default) keeps its value and is `unreliable`, with the fit's time in its note: the fit
+   could not be made again. Not taken: reading an old fit with its total variance kept, which
+   would change the reading rule for every reader and leave the fit's time old.
+2. **A stock leg is credited with its dividends.** The forward has the dividends taken out, and
+   so has every distribution read from the options; the stock leg's P/L was the price alone.
+   Now the value of a share at a date is the price and the cash of every dividend of the
+   schedule that goes ex after today and up to that date, at face value, no interest
+   (`s3t.pricing.payoff.values`). So the payoff's line and figures, the grid from each ex-date
+   on and the market-implied numbers agree. Short stock is debited. A note on the ticket names
+   each dividend; a projected one makes the market-implied numbers `estimated`. The replica has
+   no rule for a stock leg and is not touched. PRC-08 and WB-13 are met as before; the figures
+   of a ticket with stock across an ex-date are better by the dividend.
+3. **The mark "CVaR below 300 dollars" is taken per unit of the order,** and the exception "it
+   is the maximum loss, within 3 dollars" per unit too. `tt` took the limit on orders of one
+   contract (all 15 small values) and found the CVaR proportional to the quantity. "WP-1.4,
+   part 1", item 12 is changed in this.
+4. **The failed property of the margin model: the model is at fault, and it is the source's
+   own.** Model and property are `backtester`'s text (commit 0a296d2). The pairing minimises
+   the initial requirement; where two pairings cost the same the solver takes either, and the
+   maintenance differs between them. Under the IBKR rules any two short calls on the 10 % floor
+   tie. Computed 2026-12-05: three short calls (410, 500, 510) against 200 shares at 451.2613,
+   IBKR rules: the maintenance per size is 26,211.62, 26,201.62 and 26,198.29 at 1, 2 and 3
+   times the position, the initial 54,079.83 each time. Under the tastytrade rules, which the
+   application runs, the two do not tie in this example, and nothing in `s3t` reads the
+   maintenance. The ported model stays as its source has it. The property asserts the initial
+   requirement always and the maintenance where the pairing repeats; the example is pinned
+   (`tests/pricing/test_margin.py`). Nothing was changed in `backtester`; the finding is
+   written down for it (plan, section 8).
+
+**The rule of the evaluation** (owner's instruction for the part). An error in one model's
+numbers does not take the ticket with it. `evaluate` makes each model's numbers inside a guard:
+an error gives that model's three main numbers with no value and the reason "the model failed
+here (ErrorName)", is counted and logged, and the legs, the totals, the Greeks, the payoff, the
+margin and the other model's numbers stand. The same holds for the merge of the simulation's
+run and for each model's column of P(below). A value that is not finite never leaves a model:
+one function (`s3t.analysis.probability.sound`) turns it into no value and the reason. The test
+makes each model raise, and return NaN and infinities, and compares the rest of the evaluation
+with the one without the fault.
+
+**The feed tells a consumer of its own pairs** (`Demand.own() -> Own`; proposed in the plan,
+built). Three sets of exceptions among the pairs of its demand, at this moment: `cut` (the
+budget cuts them, as its `Reduction` says), `resting` (marked and not counting yet), `unsent`
+(every other pair that the connection does not hold for certain: stated since the last grant,
+not sent yet, in doubt after a notice, refused, of a lost session). A pair in none of them is
+granted and held: its value can come. Plain data, no callback, no question per pair, so a
+socket can carry it; no flag for "a change waits", because the surface states one demand for
+all its underlyings and such a flag would let one page delay another again. `FeedStatus` is
+unchanged. SUB-01 names the fact since 2026-12-05 (section 4.3).
+
+**Built on it, in the surface service:**
+
+- **A cut that comes later is seen.** The cut is judged at every look, with no wait between it
+  and the taking of the quotes, and a `Reduction` of the consumer wakes the look of every
+  underlying: a smile stops being whole within the feed's gathering time. An expiration that
+  was cut loses "was whole once" and "has its values": when the cut ends it waits for its
+  quotes again, because the market state does not keep the values of a cut pair. The cut was
+  also forgotten at every look that found the feed changing; that is gone.
+- **A fill that other pages cannot delay.** An expiration counts its quiet looks by itself;
+  only its own sending, its own new values and new strikes of its own start the count anew.
+  Nothing of `FeedStatus` is read for it. A lost session changes nothing for a set that has its
+  values, as before.
+- **The rest of a date with the list's row in view.** An expiration that turns from a row into
+  a smile rests again where its watch marks it. A row that only got back the pairs it had at
+  the last fit starts no fit.
+- **A new fit is told to the chain** (`Watch.listen`): the chain takes it in the same turn of
+  the loop, and marks every expiration in use whose reason changed, so a ticket is evaluated
+  when the fit is back and when a cut takes its smile.
+- **The chain gives a smile only of an expiration that was whole in the fit it holds.** Found by
+  the design check of the plan and reproduced: between a new fit of the surface and the chain's
+  taking of it, the chain paired the permission of the new fit with the slice of the one
+  before, which can be a core without wings (seen: a slice with no fitted quote).
+
+**The feed, a notice inside a send.** A notice of the server that arrives while a chunk is being
+sent may be about that chunk. The chunk was left out of the count, because the notice had made
+the plan anew: a removal's pair stayed "held for certain" and was gone at the server; an
+addition's pair, let go before it was sent again, stayed at the server. Now such a chunk's pairs
+are in doubt, as those sent a moment before are. A notice about another event type leaves the
+chunk counted, and the plan is made once more.
+
+**The open interest, what does not hang on the rule of the day.**
+
+- **A batch that was never sent** (the stream is away, the budget cuts it) leaves its expiration
+  not collected: it counts as waiting and is swept again when it is stated 30 s later or more.
+  "WP-1.5, part 2", item 5 of the details ("an expiration counts as collected when its sweep has
+  ended") holds for a sweep whose batches were sent.
+- **A pause before an expiration is swept again:** an expiration whose sweep ended with values
+  that are not the day's (its contracts state an earlier day than another summary did) is not
+  swept again within `retry_s`. The first sweep after a later day is at once, as decided.
+- **Carried, with the rule of the day:** the latest day per underlying. The live check ends on
+  2026-12-08, 09:40 New York.
+
+**Details, as built. Decided 2026-12-05 (owner): every one as built,** five of them one by one
+(1, 3, 5, 9 and 12), the others together.
+
+1. A ticket with a settled leg and an entered limit has no payoff, and says "the limit covers a
+   leg that has settled: nothing is left to count it from". With a settled leg and no limit its
+   market-implied numbers are `estimated`, with the note "n settled legs are left out: the
+   number is of the legs that are left".
+2. The count of a model's failures is kept in the process and logged every hundredth time. It
+   is in no status yet: the API is not changed in this part.
+3. An ex-dividend date inside the life of a ticket marks the replica's three numbers
+   `unreliable` (`tt/FINDINGS.md`: dividends inside the simulation are "unknown"). The
+   application's schedule marks; it is no input. **A holiday on a weekday is not marked:** the
+   findings state it as an ordinary weekday of the platform, seen on three captures. The
+   review's line on it does not hold. *The owner, 2026-12-05:* marked and shown is right for
+   now. What an ex-dividend date really does to the numbers is to be backtested, and this part
+   of the replica is not settled (below, "The replica is a usable version").
+4. With `cvar_start = "mid"` and no mid of the new legs, the CVaR has no value and the reason
+   "the ticket has no mid, and the CVaR is counted from the mid"; the P50 has its value. The
+   signature of a run takes a missing start as one value, so the simulation is not run again
+   every 30 s.
+5. The dividends that a stock leg is paid are those of the schedule of the ticket's last
+   expiration; the note names those up to the first one, which the payoff has. A dividend that
+   goes ex today is not ahead. A ticket of stock alone has no expiration and so no schedule: it
+   is paid none. Shares that sum to nothing get no note.
+6. `Own` is kept per consumer until a demand, the grant or what the connection holds changes;
+   an answer with resting pairs is made anew, because their rest ends by the clock.
+7. The reader of the surface's reductions lives with its consumer: no task without a watch.
+8. `[surface] max_age_s` is 5 to 86,400 s. The age is that of the data time of the latest fit.
+9. An expiration whose batch was never sent says "being collected" until a view states it
+   again, also when no view does. Whether the page needs a third state ("not collected: the
+   stream was away"), which needs a field, is part 2's to propose.
+10. `tools/timings.py demand` prints the part of each wait that came after the fit was back,
+    and has `--closed`; `tools/timings.py grant` is new.
+11. The test of the independence of a number waits for its own views' pairs to be held, with
+    `Demand.own`, in place of a moment in which nothing of the feed is pending.
+12. The bound for the mark of an old fit is `max_age_s` and two turns of `refresh_s` (360 s by
+    default). The mark is `unreliable`, and the number keeps its value.
+
+**The replica is a usable version, not a settled one** (owner, 2026-12-05). The rules behind
+`tt` are still worked on and change as new captures come in; `tt` on this machine is updated
+with them, and a new version is ported again, as decided ("WP-1.4, part 1", item 1). So the
+marks here say what the present version was not checked on, and are no last word. **To do at
+some point (owner, 2026-12-05): backtest how reliable the POP, the P50 and the CVaR really are
+over different market conditions,** each model's, the effect of an ex-dividend date inside the
+life among them. It is a study on historical data (product definition, 11.2, item 5); until
+then "reliable" and "unreliable" are judgements from captures and from the models' assumptions,
+not from outcomes.
+
+**Test tools** (what each test needed, and no more): a pool whose task waits on the virtual
+clock before it computes (`tests/analysis/conftest.py`, `Slow`); a consumer that states its
+demand on a timer of its own, off the quarter second (`restating`); a consumer of a higher
+class that takes the room of a small budget; a made-up stream whose send waits where the test
+says (`tests/subs/test_feed_own.py`); one knob of the fake stream, `no_quote`, beside
+`no_summary`. The later day of the open interest is set by hand in its test: the fake states
+one day for every contract.
+
+**Measured 2026-12-05** (`docs/measurements.md`). The wait of a ticket for its first
+market-implied POP, on the synthetic market with the real clock and the real pool: with
+nothing open 2.98 s before and 1.91 s after on a moving market, 5.12 s before and 1.91 s after
+on a closed one; the part after the fit was back 0.93 s and 3.05 s before, 0.006 s after. With
+a window open and settled: 0.66 s and 0.79 s before, 0.29 s after. The recorded 0.54 s of
+2026-12-04 was taken with the real pool too; what it lacked was the closed market and the part
+after the fit. The manager's step for one change of a view: 2.3 ms at 1,240 pairs, 5.2 at
+3,240, 9.7 at 6,240, 14.2 at 9,240 (medians), of which the grant alone is a little over half.
+
+**The cost of a change of a view. Decided 2026-12-05 (owner): not built now.** The step grows
+by about 1.5 ms for every 1,000 pairs held, and a scroll step costs two of them. With what the
+screens ask today (a ticket and a chain: some hundred pairs) it is under 2 ms. It is left until
+a recorder or a watchlist sweep adds standing pairs, and decided with that package between two
+changes:
+the grant only of the consumer that changed, where the whole demand fits the budget; and a plan
+made from that consumer's difference. Until then the figure to watch is 5 ms at 3,000 pairs.
+
+**Fields for part 2** (kept ready in the backend; the wire is unchanged in part 1):
+
+- `Probability`: the time of the fit (`fit_at`), and the count of quotes of its smile that were
+  not live at that fit (`not_live`).
+- `ChainExpiration`: the time of the fit that its figures are of, and the same count
+  (`ExpirationPricing.smile_at`, `smile_not_live`).
+- The columns of P(below): the same two (`Column.fit_at`, `not_live`).
+- The ticket: the dividends credited to its stock, each with its ex-date, its cash and whether
+  it is projected (`Evaluation.dividends`); today they are in the notes, in words.
+- The status: the count of model failures (`s3t.analysis.ticket.model_failures`).
+
+**Found while building, not done** (plan, section 8): a sweep of the open interest of many
+expirations uses the whole change budget; sweeps go on for expirations whose views were closed;
+a lasting cut keeps the surface looking every 2 s. **Decided 2026-12-05 (owner) for the first:
+the sweeps take at most a share of the change budget, half of it to start with, as a setting.**
+Not built yet: it is built with the rule of the day and the latest day per underlying, after
+the live check of 2026-12-08, as one change of the sweep.
+
+**Not verified:** nothing live, no real quotes, no page. The fit by age was run on the
+synthetic closed market for a minute, not over a weekend. A notice inside a send was shown on a
+made-up stream, not on the broker's. Two days of open interest at one moment were set by hand.
+The margin example was computed here and not run in `backtester`.
+
 ## 4. Requirements
 
 ### 4.1 General
@@ -3338,7 +3546,7 @@ the open interest waits for the live check: carried (plan, section 8).
 
 | ID | Requirement | Release | Verify |
 |---|---|---|---|
-| SUB-01 | The rest of the backend reaches the stream only through the feed interface: declarative demand (the full wanted set with a priority), data as plain batches, connection state in the stream. | R0 | R, T |
+| SUB-01 | The rest of the backend reaches the stream only through the feed interface: declarative demand (the full wanted set with a priority), data as plain batches, connection state in the stream, and for each consumer what the feed does with its own pairs: which the budget cuts, which rest, which the connection does not hold yet. Reworded 2026-12-05 (WP-1.5R; owner): the consumer's own pairs added. | R0 | R, T |
 | SUB-02 | The subscription manager is the only caller of subscribe and unsubscribe. It keeps the session inside the configured subscription limit (10,000 granted and a hard cap of 11,000 by default, decided 2026-11-23; 25,000 are published), 100 candle subscriptions and the change-rate limit, with a configured reserve. | R0 | T |
 | SUB-03 | Demand has priority classes, the most important first: open positions and alerts, visible views, the recorder, background work. When the budget is short the classes give way from the end: background work is delayed first; then the recorder is reduced; then the views; open positions and alerts last. The consumer is told. Background work is not delayed without end: a piece of it that has waited for its time (15 minutes by default) is granted ahead of the recorder, and of the recorder alone. A day on which the recorder was reduced says so in its metadata: every time span in which it had fewer pairs than it asked for, with the pairs asked and granted. Its data can be bought again, as long as the gap is known. Whether the views come before the positions and alerts is a setting; they do not by default. Two kinds of pair are in no class and nobody is reduced for them: pairs that the feed holds after a release (SUB-04), which give way first, and pairs that rest. A pair rests when its consumer marked it as following a control that moves (a scroll, a date) and it has stood in the demand for less than a configured time (1 s by default); it is granted at once when the connection holds it already. A number whose quotes the budget cuts has no value and says so. Reworded 2026-12-04 (owner): the order of the classes, which was recorder, positions and alerts, views, background; the rest; the bound of the delay; the recorder's mark; the setting. | R0; the bound of the delay with R3, the setting with R5, the recorder's mark with the Recorder release | T |
 | SUB-04 | A pair that left every demand stays subscribed for a hold (15 s by default) when its consumer asked for that at its registration, so that a view, a ticket or a list that comes back costs no subscription change and has its values without a wait for the broker. The feed holds such pairs for every consumer, at most a configured number (1,000 by default), the oldest going first, and never beyond the budget. A page that stays hidden for a configured time (10 s by default) gives up what it shows: its quotes, chain and ticket subscriptions end, their pairs go into the hold, and they are asked again when the page is shown. Reworded 2026-12-04 (WP-1.4D; owner): the hidden page added. | R1 | T |
@@ -3467,7 +3675,7 @@ The conventions are those of the product definition, section 11.1.
 | PRC-05 | The forward per expiry comes from put-call parity over quoted strikes. | R1 | T |
 | PRC-06 | A volatility surface is fitted per snapshot: SVI per expiry, free-gamma SSVI as fallback for thin expiries, with a check for butterfly arbitrage and a fit status per slice. | R1 | T |
 | PRC-07 | The surface gives a risk-neutral density and cumulative probability per expiry in closed form. | R1 | T |
-| PRC-08 | Payoff, breakevens, maximum profit and maximum loss are computed for any ticket, including stock legs and legs of several expirations, with the first expiry as horizon. Unlimited profit or loss is reported as such, not as a number. | R1 | T |
+| PRC-08 | Payoff, breakevens, maximum profit and maximum loss are computed for any ticket, including stock legs and legs of several expirations, with the first expiry as horizon. A stock leg is paid the dividends that go ex up to the horizon, and short stock owes them. Unlimited profit or loss is reported as such, not as a number. Reworded 2026-12-05 (WP-1.5R; owner): the dividends of stock added. | R1 | T |
 | PRC-09 | A P/L grid over price and date is computed for a ticket in one call. | R1 | T, M |
 | PRC-10 | In-the-money values of American options use the European formula plus the assignment flag until an American pricer exists; the app says so where it matters. | R1 | R |
 | PRC-11 | Buying power is a Reg-T estimate from the margin model taken from `backtester`, labelled as an estimate. | R1 | T |

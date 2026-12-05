@@ -67,7 +67,6 @@ from s3t.analysis.replica import (
     gather,
     signature,
     simulation_need,
-    with_simulation,
 )
 from s3t.analysis.replica_task import Rules
 from s3t.analysis.ticket import (
@@ -101,6 +100,7 @@ from s3t.analysis.ticket import (
     shown_date,
     snapshot,
     to_json,
+    with_run,
 )
 from s3t.broker.instruments import Security
 from s3t.broker.interface import BrokerError, EventType, ForbiddenCall, NotFound
@@ -916,7 +916,7 @@ class TicketService:
         """The evaluation with the last run of the simulation in its numbers."""
         if self._rules is None or shown.outcome is None:
             return found
-        numbers = with_simulation(
+        numbers = with_run(
             shown.base, shown.outcome, found.ticket.revision, self._rules, found.payoff
         )
         return found if numbers == found.probabilities else replace(found, probabilities=numbers)
@@ -977,6 +977,7 @@ class TicketService:
                 found.notes,
                 result,
                 self._session_open(found.inputs.now),
+                found.unchecked,
             )
             current = shown.evaluation
             if current is not None and current.ticket.revision == revision:
@@ -1029,6 +1030,8 @@ class TicketService:
                 smile=pricing.smile,
                 smile_at=pricing.smile_at,
                 smile_why=pricing.smile_why,
+                smile_not_live=pricing.smile_not_live,
+                smile_old_after_s=pricing.smile_old_after_s,
                 ex_dividends=ahead,
             )
         spot = math.nan if head is None else head.spot

@@ -355,6 +355,7 @@ def test_the_sections_of_the_surface_package(tmp_path: Path) -> None:
     assert config.dividends.default_frequency == 2 and config.numerics.workers == 4
     assert config.surface.model_dump() == {
         "refresh_s": 60.0,
+        "max_age_s": 300.0,  # the default: a fit is made again by its age (WP-1.5R)
         "core_strikes": 8,
         "wing_strikes": 40,
         "wing_deviations": 2.5,

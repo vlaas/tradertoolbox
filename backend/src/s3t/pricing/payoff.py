@@ -20,6 +20,14 @@ expiration would then have, at the contract's own IV (sticky strike; product def
   the share that is still unpaid at t follows the dividend schedule; without a schedule it falls
   in a line to nothing at the settlement.
 
+**Stock is paid its dividends** (decided 2026-12-05, owner; WP-1.5R). The value of a share at a
+date is the price and the cash of every dividend of its row of the schedule that went ex after
+today and up to that date, at its face value, no interest. The forward has those dividends taken
+out, and so has every distribution of the price that is read from the options; until then a
+stock leg was charged the fall of the price on the ex-date and not paid the cash, which cost a
+covered call across one dividend of 1.80 some points of its probability of profit. Short stock
+owes them: the quantity is signed.
+
 So the column of today at today's price is each contract's price at its IV, and its slope is the
 spot delta of ``escrowed.py`` or ``carry.py``. From its settlement instant on an option is worth
 its intrinsic value at the price of the underlying.
@@ -77,7 +85,7 @@ class Legs(NamedTuple):
 
 class Carry(NamedTuple):
     """Today's pricing facts of each leg's expiration, one entry per leg. A stock leg reads
-    none of them."""
+    its row of the dividends and nothing else."""
 
     spot: float
     """The price of the underlying now."""
@@ -90,7 +98,8 @@ class Carry(NamedTuple):
     proportional: np.ndarray
     """True for an index: its forward moves in proportion to its level."""
     ex_time: np.ndarray | None = None
-    """Legs by dividends: years from now to each ex-date of the leg's schedule."""
+    """Legs by dividends: years from now to each ex-date of the leg's schedule. Of a stock leg:
+    the dividends its shares are paid, and one that is not ahead (zero or less) is not."""
     ex_amount: np.ndarray | None = None
     """Legs by dividends: the cash per share; zero where a row has fewer dividends."""
 
@@ -128,6 +137,12 @@ def values(legs: Legs, carry: Carry, times, prices, shift: float | np.ndarray = 
     prices = np.atleast_1d(np.asarray(prices, dtype=np.float64))
     out = np.empty((n, times.size, prices.size))
     out[stock] = prices
+    if stock.any() and carry.ex_time is not None and carry.ex_amount is not None:
+        # The shares have been paid the dividends that went ex by then.
+        ex = np.asarray(carry.ex_time, dtype=np.float64)[stock][:, None, :]
+        cash = np.asarray(carry.ex_amount, dtype=np.float64)[stock][:, None, :]
+        paid = (cash * ((ex > 0.0) & (ex <= times[None, :, None]))).sum(axis=2)  # legs by dates
+        out[stock] = prices[None, None, :] + paid[:, :, None]
     opt = np.flatnonzero(~stock)
     if not opt.size:
         return out

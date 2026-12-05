@@ -318,3 +318,65 @@ def test_what_is_not_collected_has_no_value() -> None:
     status = kept.status()
     assert (status.contracts, status.expirations, status.sweeps) == (0, 0, 0)
     assert Sub(".SPY261218C600", EventType.SUMMARY)  # the pair a sweep would ask
+
+
+# --- after the review of 2026-12-05 (WP-1.5R) -----------------------------------------------------
+
+
+async def test_a_batch_that_was_never_sent_is_asked_again(tmp_path: Path) -> None:
+    """The stream is away while an expiration is swept: no batch reaches the connection. The
+    sweep gave up after 30 s and marked the expiration collected for the day, with no value,
+    against the decision that its contracts are asked again."""
+    async with chains(tmp_path) as rig:
+        fake = rig.surface.api.fake.dxlink
+        key, e, streams = await expiration(rig)
+        shown = Window(key, e.strikes[100], e.strikes[104])
+        view = await rig.open("SPY", shown)
+        fake.refuse_connects = 10_000
+        fake.drop()
+        await rig.surface.api.pass_time(1)
+        view.change(Asked(windows=(shown,), extras=True))
+        await rig.surface.until(  # each of its batches waits 30 s to be sent
+            lambda: interest(rig).status().sweeps >= 1 and interest(rig).status().sweeping is None,
+            150,
+        )
+        status = interest(rig).status()
+        assert (status.sweeps, status.asked, status.unanswered) == (1, len(streams), 0)
+        assert all(math.isnan(v) for v in interest(rig).values(streams))
+        # Not collected: it has no day, and it waits to be asked again.
+        assert interest(rig).day("SPY", key) is None
+        assert interest(rig).sweeping("SPY", key)
+        assert interest(rig).status().expirations == 0
+
+        fake.refuse_connects = 0  # the stream comes back
+        await rig.surface.until(lambda: interest(rig).day("SPY", key) == FRIDAY, 120)
+        assert interest(rig).values(streams) == figures(rig, streams, FRIDAY)
+        assert not interest(rig).sweeping("SPY", key)
+        # And while it was away, the sweeps did not run one after the other.
+        assert interest(rig).status().sweeps <= 4
+        view.close()
+
+
+async def test_an_expiration_that_states_an_earlier_day_is_not_swept_without_a_pause(
+    tmp_path: Path,
+) -> None:
+    """One summary with a later day ends the kept values. An expiration whose contracts still
+    state the earlier day was then swept again at every look of its view, 5 s apart: 58 sweeps
+    and 7,994 of 8,000 changes a minute on the fake. Two days at one moment the fake does not
+    make (every contract states the same day), so the later day is set by hand here."""
+    more = CHAIN + "[interest]\nretry_s = 120.0\n"
+    async with chains(tmp_path, more) as rig:
+        key, e, streams = await expiration(rig)
+        view = await rig.open("SPY", Window(key, e.strikes[100], e.strikes[104]), extras=True)
+        await swept(rig)
+        assert interest(rig).day("SPY", key) == FRIDAY
+        interest(rig)._latest = date(2026, 11, 23)  # as from a summary of another underlying
+        await rig.surface.api.pass_time(60)
+        # Once more at once, as decided: its values are not the day's any more. It states
+        # Friday again, and is then left alone for the pause.
+        assert interest(rig).status().sweeps == 2
+        assert interest(rig).day("SPY", key) is None
+        await rig.surface.api.pass_time(70)
+        await swept(rig, 3)
+        assert interest(rig).status().sweeps == 3
+        view.close()

@@ -21,7 +21,12 @@ seconds are counted to the start of those three.
 
 The wait for the first number is taken ``runs`` times, each in a fresh backend. What the ticket
 says of the number before it has a value is printed once: it has to be a reason, never a value
-from a smile that is not whole.
+from a smile that is not whole. Of each wait, the part after the fit was back from its worker
+is printed too (WP-1.5R): the review of 2026-12-05 found 1.5 s there on a moving market and
+4.6 s on a closed one, because the chain took a fit at its next flush or timer.
+
+``--closed`` takes the two waits alone, on a synthetic market that does not move: it starts on
+a Friday at 17:00 in New York.
 
 Nothing here keeps a price: the output is counts and seconds.
 """
@@ -33,6 +38,7 @@ import time
 from collections.abc import Awaitable, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -118,10 +124,19 @@ def count(backend: Backend, case: str, seconds: float) -> Count:
     )
 
 
+CLOSED_AT = datetime(2026, 11, 20, 22, 0, tzinfo=UTC)
+"""Friday 17:00 in New York: the synthetic market does not move outside the regular session."""
+_start: datetime | None = None
+"""Where the synthetic market of the next backends starts, when not at its usual moment."""
+
+
 @asynccontextmanager
 async def _backend(own: Config | None):
     with tempfile.TemporaryDirectory(prefix="s3t-timings-") as directory:
         config = fake_config(Path(directory), own)
+        if _start is not None:
+            broker = config.broker.model_copy(update={"fake_start": _start})
+            config = config.model_copy(update={"broker": broker})
         if own is not None:
             sections = {"chain": own.chain, "subscriptions": own.subscriptions}
             config = config.model_copy(update={**sections, "ticket": own.ticket})
@@ -141,10 +156,22 @@ async def _condor(backend: Backend) -> tuple[str, Ticket]:
     return key, await backend.tickets.create("SPY", Body(legs))
 
 
-async def _first_number(backend: Backend, ticket: Ticket) -> tuple[float, list[str]]:
-    """Open the ticket and wait for its first market-implied POP. Returns the seconds, and what
-    the number said before it had a value, each reason once and with its counts left out. The
-    view is left open: the caller counts with it."""
+def _after_fit(backend: Backend, symbol: str) -> float:
+    """Seconds, on the clock of the data, from the moment the fit that the chain holds was back
+    from its worker until now: what a number waited for after its smile was there."""
+    book = backend.chain._books.get(symbol)  # type: ignore[attr-defined]  # a measuring tool
+    fit = None if book is None else book.fit
+    if fit is None:
+        return float("nan")
+    back = fit.at + timedelta(seconds=fit.gather_s + fit.took_s)
+    return (backend.market.now() - back).total_seconds()
+
+
+async def _first_number(backend: Backend, ticket: Ticket) -> tuple[float, list[str], float]:
+    """Open the ticket and wait for its first market-implied POP. Returns the seconds, what
+    the number said before it had a value, each reason once and with its counts left out, and
+    the seconds of the wait that came after its fit was back. The view is left open: the caller
+    counts with it."""
     started = time.monotonic()
     view = await backend.tickets.open(ticket.id)
     await view.ready()
@@ -156,7 +183,7 @@ async def _first_number(backend: Backend, ticket: Ticket) -> tuple[float, list[s
             None,
         )
         if pop is not None and pop.value is not None:
-            return time.monotonic() - started, said
+            return time.monotonic() - started, said, _after_fit(backend, ticket.underlying)
         if pop is not None and pop.reason is not None:
             reason = _COUNTS.sub("(n of m)", pop.reason)
             if reason not in said:
@@ -188,7 +215,7 @@ async def _window(own: Config | None) -> Count:
         return found
 
 
-async def _ticket(own: Config | None, *, window: bool) -> tuple[float, list[str], Count]:
+async def _ticket(own: Config | None, *, window: bool) -> tuple[float, list[str], Count, float]:
     async with _backend(own) as backend:
         key, ticket = await _condor(backend)
         view = None
@@ -197,13 +224,13 @@ async def _ticket(own: Config | None, *, window: bool) -> tuple[float, list[str]
             await view.ready()
             await stand(backend, time.monotonic())
         started = time.monotonic()
-        wait, said = await _first_number(backend, ticket)
+        wait, said, after = await _first_number(backend, ticket)
         seconds = await stand(backend, started)
         case = "a ticket of four legs of SPY" + (" with one chain window" if window else " alone")
         found = count(backend, case, seconds)
         if view is not None:
             view.close()
-        return wait, said, found
+        return wait, said, found, after
 
 
 async def _listed(own: Config | None, symbol: str, in_use: int, case: str) -> Count:
@@ -222,32 +249,41 @@ async def _listed(own: Config | None, symbol: str, in_use: int, case: str) -> Co
         return found
 
 
-async def _each(runs: int, work: Callable[[], Awaitable[tuple[float, list[str], Count]]]):
+async def _each(runs: int, work: Callable[[], Awaitable[tuple[float, list[str], Count, float]]]):
     waits: list[float] = []
+    afters: list[float] = []
     said: list[str] = []
     last: Count | None = None
     for _ in range(runs):
-        wait, reasons, last = await work()
+        wait, reasons, last, after = await work()
         waits.append(wait)
+        afters.append(after)
         said += [reason for reason in reasons if reason not in said]
     assert last is not None
-    return waits, said, last
+    return waits, said, last, afters
 
 
-async def demand(own: Config | None, runs: int, show: Show) -> int:
-    print("the synthetic market, the real clock and the real pool; a backend of its own per case")
-    counts = [await _window(own)]
-    with_window, said_with, found = await _each(runs, lambda: _ticket(own, window=True))
+async def demand(own: Config | None, runs: int, show: Show, *, closed: bool = False) -> int:
+    global _start
+    _start = CLOSED_AT if closed else None
+    market = "that does not move (Friday 17:00 New York)" if closed else "that moves"
+    print(f"the synthetic market {market}, the real clock and the real pool;")
+    print("a backend of its own per case")
+    counts = [] if closed else [await _window(own)]
+    with_window, said_with, found, after_with = await _each(runs, lambda: _ticket(own, window=True))
     counts.append(found)
-    alone, said_alone, found = await _each(runs, lambda: _ticket(own, window=False))
+    alone, said_alone, found, after_alone = await _each(runs, lambda: _ticket(own, window=False))
     counts.append(found)
-    counts.append(await _listed(own, "SPY", 1, "the list of SPY"))
-    counts.append(await _listed(own, "SPY", 8, "the list of SPY"))
-    counts.append(await _listed(own, "SPX", 0, "a closed list of SPX"))
+    if not closed:
+        counts.append(await _listed(own, "SPY", 1, "the list of SPY"))
+        counts.append(await _listed(own, "SPY", 8, "the list of SPY"))
+        counts.append(await _listed(own, "SPX", 0, "a closed list of SPX"))
     for found in counts:
         print(found.line())
     show("first market-implied POP, a window open and settled", with_window, "s")
+    show("  of it, after its fit was back from the worker", after_with, "s")
     show("first market-implied POP, nothing open", alone, "s")
+    show("  of it, after its fit was back from the worker", after_alone, "s")
     for case, said in (("a window open", said_with), ("nothing open", said_alone)):
         print(f"until then, {case}, the number had no value and said:")
         for reason in said or ["nothing: it had its value in the first evaluation"]:

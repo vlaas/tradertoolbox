@@ -32,6 +32,7 @@ Scenarios (implementation plan 3.3), each an attribute or a method:
 - ``fixed_interest`` and ``fixed_volume``: the open interest of a symbol's summary and the
   day's volume of its trade, set by a test in the same way. ``no_summary``: symbols whose
   summary never comes, as a contract that the feed does not answer (SUB-06; WP-1.5).
+  ``no_quote``: symbols whose quote never comes, as a contract without a market (WP-1.5R).
   ``ticks.interest_turn`` is the time of day at which the summaries turn to the new day.
 - ``candle_gaps`` and ``candle_suspects``: history with a hole, and with a bar whose high is
   ten times too large. A clock change needs no switch: bars are stamped in UTC, so the
@@ -326,6 +327,7 @@ class FakeDxLink:
         self.fixed_interest: dict[str, float] = {}
         self.fixed_volume: dict[str, float] = {}
         self.no_summary: set[str] = set()
+        self.no_quote: set[str] = set()
         self.index_without_quote = False
         self.candle_gaps: dict[str, tuple[datetime, datetime]] = {}
         self.candle_suspects: dict[str, datetime] = {}
@@ -422,6 +424,8 @@ class FakeDxLink:
             symbols = [s for s in symbols if getattr(UNDERLYINGS.get(s), "kind", "") != "index"]
         docs = self.ticks.events(event, symbols, at)
         if event == "Quote":
+            if self.no_quote:
+                docs = [doc for doc in docs if doc["eventSymbol"] not in self.no_quote]
             for doc in docs:
                 if doc["eventSymbol"] in self.no_bid:
                     doc["bidPrice"], doc["bidSize"] = 0.0, NAN

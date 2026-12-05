@@ -46,7 +46,7 @@ No percentage chance of early assignment, no Kelly fraction and no edge exist as
 import math
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -139,6 +139,10 @@ class _Smile:
     """The prices between which the fit saw quotes."""
     weak: tuple[str, ...]
     assumptions: tuple[str, ...]
+    fit_at: datetime | None = None
+    """UTC, the time of the data of the fit the smile is of."""
+    not_live: int = 0
+    """The quotes of the smile that were not live at that fit."""
 
     def outside(self) -> tuple[float, float]:
         return model.outside(self.marginal, self.low, self.high)
@@ -155,13 +159,31 @@ class _Smile:
         )
 
 
+def _old_fit(name: str, fit_at: datetime | None, at: datetime | None, limit: float) -> list[str]:
+    """What is to be said of a smile whose fit is older than it should be (WP-1.5R). The
+    surface fits again when a quote changed and, since 2026-12-05, when the fit has reached an
+    age; a fit beyond that age and its margin could not be made again (the fit fails, the pool
+    is gone). Its IV is kept and the time is today's, which is wrong by the share of the time
+    that has passed: the number stays, and says so."""
+    if fit_at is None or at is None or not math.isfinite(limit):
+        return []
+    age = (at - fit_at).total_seconds()
+    if age <= limit:
+        return []
+    minutes = round(age / 60)
+    return [
+        f"the smile of {name} was fitted at {fit_at:%H:%M:%S} UTC, {minutes} minutes before "
+        "these marks, and could not be fitted again: its IV is kept and the time is today's"
+    ]
+
+
 def _prices(forward: float, k_min: float, k_max: float) -> tuple[float, float]:
     low = forward * math.exp(k_min) if math.isfinite(k_min) else 0.0
     high = forward * math.exp(k_max) if math.isfinite(k_max) else math.inf
     return low, high
 
 
-def _at_expiration(expiry: "Expiry", smile: Slice) -> _Smile:
+def _at_expiration(expiry: "Expiry", smile: Slice, at: datetime | None = None) -> _Smile:
     marginal = smile.marginal()
     assert marginal is not None
     source = "the surface's shape (SSVI)" if smile.model == SSVI else "its own fit (SVI)"
@@ -183,8 +205,10 @@ def _at_expiration(expiry: "Expiry", smile: Slice) -> _Smile:
         marginal.at(expiry.tau, expiry.forward),
         low,
         high,
-        tuple(_weak(smile)),
+        (*_weak(smile), *_old_fit(expiry.key, expiry.smile_at, at, expiry.smile_old_after_s)),
         assumptions,
+        expiry.smile_at,
+        expiry.smile_not_live,
     )
 
 
@@ -212,9 +236,10 @@ def at_date(facts: "DateFacts") -> tuple[_Smile | None, str | None]:
     marginal = found.at(facts.tau, facts.forward)
     parts = [part for _, part in marginal.parts]
     weak = [said for part in parts for said in _weak(part)]
+    names = " and ".join(p.key for p in parts)
+    weak += _old_fit(names, facts.fit_at, facts.at, facts.old_after_s)
     k_min = max((p.k_min for p in parts if math.isfinite(p.k_min)), default=math.nan)
     k_max = min((p.k_max for p in parts if math.isfinite(p.k_max)), default=math.nan)
-    names = " and ".join(p.key for p in parts)
     if len(parts) == 2 and k_max > k_min:
         # The slice's own calendar flag looks six deviations out, into both extrapolations
         # (set on half the slices of real chains): here it is asked where both fits saw quotes.
@@ -250,13 +275,24 @@ def at_date(facts: "DateFacts") -> tuple[_Smile | None, str | None]:
     )
     low, high = _prices(facts.forward, k_min, k_max)
     smile = _Smile(
-        day, facts.when, facts.tau, facts.forward, marginal, low, high, tuple(weak), assumptions
+        day,
+        facts.when,
+        facts.tau,
+        facts.forward,
+        marginal,
+        low,
+        high,
+        tuple(weak),
+        assumptions,
+        facts.fit_at,
+        facts.not_live,
     )
     return smile, None
 
 
-def _smile(expiry: "Expiry | None") -> tuple[_Smile | None, str | None]:
-    """The distribution at an expiration, or why there is none."""
+def _smile(expiry: "Expiry | None", at: datetime | None = None) -> tuple[_Smile | None, str | None]:
+    """The distribution at an expiration, or why there is none. ``at`` is the time of the
+    marks: with it a fit that is older than it should be is said."""
     if expiry is None:
         return None, "the expiration is not open"
     if expiry.settled:
@@ -276,7 +312,7 @@ def _smile(expiry: "Expiry | None") -> tuple[_Smile | None, str | None]:
     )
     if not usable:
         return None, f"no forward or no time to the settlement of {expiry.key}"
-    return _at_expiration(expiry, smile), None
+    return _at_expiration(expiry, smile, at), None
 
 
 @dataclass(frozen=True)
@@ -296,6 +332,10 @@ class Column:
     unreliable: bool
     notes: tuple[str, ...]
     assumptions: tuple[str, ...]
+    fit_at: datetime | None = None
+    """UTC, the time of the data of the fit the column was read from; None without values."""
+    not_live: int | None = None
+    """The quotes of its smiles that were not live at that fit."""
 
 
 def no_column(at: datetime, reason: str) -> Column:
@@ -316,11 +356,16 @@ def column(at: datetime, prices: Sequence[float], found: _Smile, interpolated: b
         bool(found.weak),
         found.weak,
         found.assumptions,
+        found.fit_at,
+        found.not_live,
     )
 
 
-def expiration_column(at: datetime, prices: Sequence[float], expiry: "Expiry | None") -> Column:
-    found, reason = _smile(expiry)
+def expiration_column(
+    at: datetime, prices: Sequence[float], expiry: "Expiry | None", now: datetime | None = None
+) -> Column:
+    """``now`` is the time of the marks, where the column is asked for a later instant."""
+    found, reason = _smile(expiry, now)
     if found is None:
         return no_column(at, reason or "no smile")
     return column(at, prices, found, False)
@@ -351,7 +396,9 @@ def _number(
     level: float | None = None,
     level_of: LevelOf | None = None,
     horizon: datetime | None = None,
+    of: _Smile | None = None,
 ) -> Probability:
+    """``of`` is the smile the number was read from: it gives the time of its fit."""
     if value is not None and not math.isfinite(value):
         value, reason = None, "the model gives no number here"
     shown = value is not None
@@ -370,6 +417,8 @@ def _number(
         level=level,
         level_of=level_of,
         horizon=horizon,
+        fit_at=of.fit_at if shown and of is not None else None,
+        not_live=of.not_live if shown and of is not None and of.fit_at is not None else None,
     )
 
 
@@ -408,9 +457,13 @@ def probabilities(
     why_not: str | None,
     estimated: bool,
     tail: float,
+    *,
+    credited: Sequence[tuple[date, float, bool]] = (),
 ) -> tuple[Probability, ...]:
     """The market-implied numbers of a ticket. ``line`` and ``figures`` are the payoff at the
-    first expiration; without them ``why_not`` says why the ticket has no payoff."""
+    first expiration; without them ``why_not`` says why the ticket has no payoff. ``credited``
+    are the dividends that the payoff pays the stock of the ticket, each with its ex-date, its
+    cash and whether it is projected: a projected one makes the numbers ``estimated``."""
     at = context.at
 
     def none(reason: str) -> tuple[Probability, ...]:
@@ -420,7 +473,7 @@ def probabilities(
         return none(why_not or "the ticket has no payoff yet")
     if figures.horizon is None:
         return none("no option leg: the distribution is that of an expiration")
-    first, reason = _smile(context.expiries.get(figures.horizon))
+    first, reason = _smile(context.expiries.get(figures.horizon), at)
     if first is None:
         return none(reason or "no smile")
     if not line.exact:
@@ -429,8 +482,15 @@ def probabilities(
             return none(reason)
 
     common: list[str] = []
+    if why_not is not None:
+        # The payoff has figures and something to say of them: settled legs are left out.
+        common.append(f"{why_not}: the number is of the legs that are left")
     if estimated:
         common.append("a leg of the ticket is valued by the pricing model")
+    if any(projected for _, _, projected in credited):
+        common.append(
+            "the stock is credited with a dividend that is projected from the last payment"
+        )
     if not line.exact:
         common.append(
             "legs of a later expiration: their value at the first one is the pricing model's, "
@@ -455,6 +515,7 @@ def probabilities(
         unreliable=weak,
         assumptions=first.assumptions,
         horizon=horizon,
+        of=first,
     )
 
     whole = model.part(marginal, line, low=first.low, high=first.high)
@@ -473,6 +534,7 @@ def probabilities(
         notes=(NO_EDGE,),
         assumptions=first.assumptions,
         horizon=horizon,
+        of=first,
     )
 
     worst = model.cvar(marginal, line, tail, low=first.low, high=first.high)
@@ -494,6 +556,7 @@ def probabilities(
         notes=said,
         assumptions=first.assumptions,
         horizon=horizon,
+        of=first,
     )
     return (pop, mean, risk, *_at_levels(marks, context, figures, first, common))
 
@@ -510,7 +573,7 @@ def _at_levels(
     out: list[Probability] = []
     for key, price, what in _levels(marks, figures):
         if key not in smiles:
-            smiles[key] = _smile(context.expiries.get(key))
+            smiles[key] = _smile(context.expiries.get(key), at)
         smile, reason = smiles[key]
         if smile is None:
             for kind in ("below", "touch"):
@@ -532,6 +595,7 @@ def _at_levels(
                 level=price,
                 level_of=what,
                 horizon=horizon,
+                of=smile,
             )
         )
         sigma = float(smile.marginal.iv(price))
@@ -558,6 +622,7 @@ def _at_levels(
                 level=price,
                 level_of=what,
                 horizon=horizon,
+                of=smile,
             )
         )
     return out
