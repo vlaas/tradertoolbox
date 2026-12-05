@@ -8,6 +8,7 @@ from typing import Any, get_args
 
 import pytest
 
+from s3t.analysis import ticket as ticket_module
 from s3t.api import status as wire
 from s3t.api.channel import PagesUse
 from s3t.api.topics import REFRESH_S
@@ -262,6 +263,29 @@ async def test_the_snapshot(rig: ApiRig) -> None:
     assert detail["Token renews from"].HasField("at_us")
     assert (status.stream.loop_errors, status.subscriptions.refused_messages) == (0, 0)
     assert status.HasField("live_since_us")
+
+
+async def test_a_models_failures_are_in_the_status_and_in_the_health_route(
+    rig: ApiRig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The rule of the evaluation (WP-1.5R, part 1): an error of a model stays on its numbers
+    and is counted. The count was in no status. It is one figure of the process: the status of
+    the app and the health route say the same, and a change of it is a change of the status."""
+    await rig.log_in()
+    socket = await rig.socket()
+    number = socket.subscribe(status={})
+    await rig.clock.settle()
+    before = ticket_module.model_failures()  # of the process: other tests make models fail
+    assert socket.of(number)[-1].status.model_failures == before
+    assert (await rig.http.get("/api/health")).json()["tickets"]["model_failures"] == before
+    seen = len(socket.of(number))
+    monkeypatch.setattr(ticket_module, "_failures", before + 3)
+    await rig.pass_time(6)
+    told = socket.of(number)[seen:]
+    assert told and told[-1].status.model_failures == before + 3
+    health = (await rig.http.get("/api/health")).json()
+    assert health["tickets"]["model_failures"] == before + 3
+    await socket.close()
 
 
 async def test_the_use_per_class_follows_the_demand(rig: ApiRig) -> None:

@@ -3510,6 +3510,142 @@ synthetic closed market for a minute, not over a weekend. A notice inside a send
 made-up stream, not on the broker's. Two days of open interest at one moment were set by hand.
 The margin example was computed here and not run in `backtester`.
 
+**WP-1.5R, part 2, the wire half (2026-12-05 and 06): one change of the wire.** The second part of
+the package mends the workbench screen (plan, section 8, "The workbench screen"). It was cut in
+two at the wire: this half is the backend, `proto/` and the generated code, with the tests; the
+page half is not built (plan, section 4, WP-1.5R, "Part 2, the wire half, for the page half").
+The page works on the new wire as it did before: it reads none of the new fields yet. On the fake
+broker: nothing live, no real quotes.
+
+**Decided 2026-12-05 (owner, with the plan of the part): the three decisions, each as proposed.**
+
+1. **The live rule of the chain and the ticket is the quote list's, from the same two facts**
+   (UI-05). A value is live when the page's connection is open and the `status` came on it, the
+   subscription that brought it is current, and the backend received what it is made of at
+   `live_since_us` or later. Every topic states receipt times and the page judges, in one
+   place. Not taken: a `live` flag made by the backend, which needs every row sent again at a
+   drop and gives two forms of one rule.
+   - A side of the chain carried the quote's own time (`quote_us`), which stays old for a quiet
+     contract that the feed confirms again. So the wire has the receipt: per side, for the
+     price of the underlying, per leg of a ticket.
+   - **A derived value is as old as the oldest of what it is made of.** A side whose IV and
+     Greeks are the broker's states the older of its quote and its Greeks event. A leg whose
+     mid is read from the smile states the time of that fit. A stock leg states the receipt of
+     the price.
+   - **On the screen, the chain:** while the stream has no session the whole chain is muted and
+     its header says "no stream"; after the return a side is muted, as a stale side is, until
+     the feed confirms it, with "Not confirmed since the stream came back at HH:MM:SS ET" in
+     its title. The IV of a row follows its out-of-the-money side. The price in the bar is
+     muted with the chain and by its own receipt. The figures of an expiration's row that come
+     from the fit are muted while the fit is older than the session or counted quotes that
+     were not live; the row's details name the fit's time.
+   - **A ticket with a leg that is not live:** the leg's row is not live, by its own quote; a
+     leg without a quote is neither. The totals have one state for the block: not live when
+     any leg or the price is not, the values kept and muted, with one line ("1 of 4 legs not
+     confirmed since the stream came back at HH:MM:SS ET"). A market-implied number is judged
+     by the time of its fit, as its receipt, and `not_live == 0`. A number of the replica goes
+     with the totals. The store says all this; the panel of WP-1.6 draws it.
+   - **Two consequences, by the rule:** after every return of the stream a market-implied
+     number is not live until the next fit, about `refresh_s` (30 s; read in the code, to be
+     measured); and a quote of its smile that the feed never confirms again keeps the number
+     not live. Proposed, not built (it is the surface's rule): a fit due at the return.
+2. **A symbol keeps its working ticket, and the page finds it again.** The working ticket of a
+   symbol is the one the selection names when it is of that symbol; else the newest working
+   ticket of the symbol (`GET /api/tickets?underlying=`, by `updated_at`). Opening a symbol
+   writes no selection; the first edit selects the ticket. So a ticket of a symbol that was
+   left is reached again, and the next click adds to it. Starting afresh is the panel's
+   (WP-1.6: delete, through the store's queue). Tickets orphaned before stay in the state
+   file. Not taken: deleting the ticket when its symbol is left.
+3. **The open interest of an expiration has one more state, "not collected, asked again".**
+   An expiration that no view asked says nothing, as before. One whose sweep could not be sent
+   (the stream away, the budget's cut) said "being collected": it now has a field of its own
+   (`open_interest_unsent`), and the page's words for it are "OI not collected, asked again",
+   in the head while the column is shown and in the row's details. The rule of `sweeping` is
+   part 1's and unchanged. A sweep that no contract answered is not told apart from "no view
+   asked".
+
+**The rule of a change** (`channel.proto`, `Change`; API-03; for every topic that takes one).
+Until now a `Change` was never answered. The page dropped the rows it no longer asked when it
+sent the change; when the backend never took that change up, rows stayed empty until their
+next quote.
+
+1. A statement has a number. The `Subscribe` and every `Change` carry one that the client
+   chooses, rising within the subscription. Every message names the statement it is made with
+   (`ServerMessage.statement`).
+2. Only the newest change counts. One that is overtaken is never served and never named.
+3. Every change that the backend takes up is answered: the next message of the subscription
+   names it, and is sent also when nothing else changed.
+4. That message brings, whole, everything that came into the statement since the client was
+   last told: at least what the named statement has and the one named before it had not, and
+   anything the backend let go of in between.
+5. The client changes what it holds when the number comes, not when it sends.
+6. A change that cannot be served ends the subscription as `INVALID`, as before.
+
+**Found with it, and mended:** the chain view kept the rows that wait to be sent by their place
+among its rows, and a change makes the places anew. A row that was marked before a change was
+another row after it, or none. Reproduced: after two changes, three of ten rows were never
+sent (`tests/analysis/test_chain_statement.py`). The rows are kept by the key of their
+expiration and their strike.
+
+**The fields** (one `make gen`):
+
+| Message | Field | Holds |
+|---|---|---|
+| `Subscribe`, `Change` | `statement` | the client's number of what it states |
+| `ServerMessage` | `statement` | the number of the statement the message is made with |
+| `ChainHead` | `spot_received_us` | the receipt of the event that the price is of |
+| `ChainHead` | `most_windows`, `most_strikes`, `most_listed` | the bounds of a view, from `[chain]` |
+| `ChainExpiration` | `smile_at_us`, `smile_not_live` | the fit that its figures are of; unset without a slice |
+| `ChainExpiration` | `open_interest_unsent` | decision 3 |
+| `ChainRows` | `iv_source` | whose IV the row's is: the source of its out-of-the-money side |
+| `ChainSide` | `received_us` | the receipt of what the side shows |
+| `TicketLeg` | `received_us` | the receipt of what the leg shows |
+| `Ticket` | `spot_received_us`, `dividend` | the price's receipt; the dividends credited to its stock |
+| `Probability` | `fit_at_us`, `not_live` | of a market-implied number; unset for the replica's |
+| `Status` | `model_failures` | the count of the process |
+| REST `BelowColumn` | `fit_at`, `not_live` | the same two, for the payoff panel |
+| REST `Health.tickets` | `model_failures` | the same figure as the status |
+
+The Arrow table has the same columns (`iv_source`, `call_received_us`, `put_received_us`) and
+entries (the receipt of the price, the bounds, the fit, the unsent sweep).
+
+**Part 1's list of fields, against what was needed.** Its five fields were right in what they
+mean. `ExpirationPricing.smile_at` was on what a ticket is given, not on the chain's list: it
+is carried to `ExpirationInfo` from the fit. Not on the list, and added: the receipts, the
+source of a row's IV, the bounds, the unsent sweep, the statement's number. No rule and no
+number of part 1 was changed.
+
+**Details, as built. To be decided by the owner with the page half.**
+
+1. The price of the underlying is told again when its event comes again unchanged: the head
+   of the chain is sent for a new receipt. On a market that does not move it is otherwise
+   confirmed by nothing after a drop. A ticket is evaluated again for it.
+2. A client that numbers nothing (statement 0) is not answered where a change changed
+   nothing. Every other change is answered as the rule says.
+3. A change that is refused leaves the view's statement as it was.
+4. The count of model failures is read from the process in both places
+   (`s3t.analysis.ticket.model_failures`), so the status and the health route cannot differ.
+   A change of it is a change of the status and is sent at once.
+5. An estimated leg states the time of its fit also when that fit counted quotes that were
+   not live. The count is on the market-implied numbers, not on a leg.
+
+**Test tools.** The fake stream can be held away: `drop(down=5)` accepts no session for 5 s of
+its clock, and the session comes back at its next attempt after that (its waits grow), so the
+stream is away for at least the time asked. The control of the browser suite's backend has
+`POST /drop-stream?down=S` and `/no-quote?symbol=` (the fake's `no_quote` of part 1: the quote
+is not sent again, also not after a reconnect). The hand-made messages of the app's unit tests
+and the made-up chain of the browser suite carry the new columns.
+
+**Found while building** (plan, section 8): a test of part 1 that read "sweeping" in the moment
+the day is set failed one run in three on the unchanged tree at a load average of 16; its wait
+is changed, no rule.
+
+**Not verified:** nothing live and no real quotes. The page reads none of the new fields. A
+change that is overtaken was forced on a socket of the tests, not from a browser. How long a
+market-implied number stays not live after a drop was read in the code and not measured. The
+chain's flush with the new columns was not timed: a figure from before the change exists, at a
+load average of 15, which is no measurement.
+
 ## 4. Requirements
 
 ### 4.1 General

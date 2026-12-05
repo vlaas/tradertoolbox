@@ -37,6 +37,16 @@ message ChainHead {
   // How much the page asks beyond the rows it has in view, in views on each side: a setting of
   // the backend, which knows what its broker allows. 0: exactly the rows in view.
   double margin_views = 10;
+  // When the backend received the event that `spot` is of: the quote or the trade that
+  // `spot_source` names. Unset without a price. The page judges by it whether the price is
+  // live, as it judges a row of the quote list (UI-05; `Status.live_since_us`).
+  optional double spot_received_us = 11;
+  // The bounds of what a subscription may state, settings of the backend (`[chain]`): the
+  // windows of a `ChainTopic`, the strikes of a window, the rows of the list. A page states its
+  // view within them (2026-12-05, WP-1.5R: it read them as constants).
+  uint32 most_windows = 12;
+  uint32 most_strikes = 13;
+  uint32 most_listed = 14;
 }
 
 message ChainExpiration {
@@ -95,6 +105,18 @@ message ChainExpiration {
   string open_interest_day = 27;
   // Its open interest is being collected, or waits for its turn.
   bool open_interest_sweeping = 28;
+  // A sweep of its open interest could not be sent: the stream was away, or the budget cut it.
+  // It is asked again when a view states the expiration, 30 s later or more.
+  // `open_interest_sweeping` is set too. For people: not collected and asked again, which is
+  // not "being collected" (decided 2026-12-05, WP-1.5R).
+  bool open_interest_unsent = 29;
+  // The time of the data of the fit that the forward, the at-the-money IV and the smile of the
+  // expiration are of. Unset while it has no slice of a fit. The page judges those figures by
+  // it as by a receipt (UI-05).
+  optional double smile_at_us = 30;
+  // How many quotes of the expiration that fit took which the session of the stream had not
+  // confirmed. Above 0 the figures are not live, whatever the fit's time.
+  uint32 smile_not_live = 31;
 }
 
 enum GreeksSource {
@@ -118,6 +140,8 @@ message ChainRows {
   repeated double iv = 3;
   ChainSide call = 4;
   ChainSide put = 5;
+  // Whose IV `iv` is: the source of the side it is taken from. The broker's is shown marked.
+  repeated GreeksSource iv_source = 6;
 }
 
 // The contracts of one side of the rows. Where a side is not listed its symbol is empty and its
@@ -139,4 +163,10 @@ message ChainSide {
   repeated GreeksSource source = 13;
   repeated double volume = 14;
   repeated double open_interest = 15;
+  // When the backend received what the side shows: its quote, and where the IV and the Greeks
+  // are the broker's (`source`), the older of the quote and the Greeks event. NaN without
+  // either. A side is live when this is `Status.live_since_us` or later (UI-05): after a drop
+  // of the stream a side keeps its values and is not live until the feed sends it again.
+  // `quote_us` is the quote's own time and says nothing of that.
+  repeated double received_us = 16;
 }

@@ -44,6 +44,8 @@ message Subscribe {
     TicketTopic ticket = 5;
     SelectionTopic selection = 6;
   }
+  // The client's number of what it states here (see `Change`). 0 where it numbers nothing.
+  uint32 statement = 7;
 }
 
 message Unsubscribe {
@@ -54,20 +56,39 @@ message Unsubscribe {
 //
 // - The subscription keeps its number. What it asks from now on is this message, whole: it
 //   replaces what the `Subscribe` and the changes before it asked.
-// - No snapshot follows. The rows that came in are in the next message, each whole. A row that
-//   went is not told: the client drops the rows that it no longer asks for.
-// - Only the newest change counts: one that the backend has not taken up when the next comes is
-//   never served.
-// - A change that cannot be served ends the subscription as `INVALID`: one of another topic than
-//   the subscription's, of another underlying, or out of the bounds of a `Subscribe`.
+// - No snapshot follows. A row that went is not told.
 // - A change for a number that is not running is ignored: the subscription may have ended by
 //   itself.
+//
+// The rule of a change, for every topic that takes one (decided 2026-12-05, WP-1.5R; until then
+// a change was never answered, and a client that dropped what it no longer asked when it sent
+// the change held gaps when the change was never served):
+//
+// 1. **A statement has a number.** The `Subscribe` and every `Change` are statements of what
+//    the subscription asks. Each carries a number that the client chooses, rising within the
+//    subscription. Every message of the subscription names the statement it is made with
+//    (`ServerMessage.statement`).
+// 2. **Only the newest change counts.** One that the backend has not taken up when the next
+//    comes is never served, and no message names it.
+// 3. **Every change that the backend takes up is answered:** the next message of the
+//    subscription names it, and is sent also when nothing else changed.
+// 4. **That message brings, whole, everything that came into the statement since the client
+//    was last told:** at least what the named statement has and the one named before it had
+//    not, and anything that the backend let go of in between. It is never counted from a
+//    change that the client cannot know was taken up.
+// 5. **The client changes what it holds when the number comes, not when it sends:** what the
+//    named statement does not ask is dropped then.
+// 6. A change that cannot be served ends the subscription as `INVALID`: one of another topic
+//    than the subscription's, of another underlying, or out of the bounds of a `Subscribe`.
 message Change {
   uint32 id = 1;
   // The field numbers of `Subscribe`. A topic that is not here takes no change.
   oneof topic {
     ChainTopic chain = 4;
   }
+  // The client's number of this statement: above that of the `Subscribe` and of every change
+  // before it on this subscription.
+  uint32 statement = 7;
 }
 
 // Whether the page of this connection is hidden: a tab in the background, a minimised window
@@ -143,6 +164,10 @@ message ServerMessage {
     Ticket ticket = 9;
     Selection selection = 10;
   }
+  // The number of the statement that this message is made with: the `Subscribe`'s, or that of
+  // the newest `Change` that the backend has taken up (the rule is at `Change`). 0 where the
+  // client numbers nothing, and on a heartbeat and a `Bye`.
+  uint32 statement = 11;
 }
 
 message Quotes {

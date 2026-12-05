@@ -70,7 +70,7 @@ names its split point.
 | WP-1.4F | What the platform's stream carries: a study of the owner's capture | S | not started. Proposed as a package on 2026-12-04; the question was parked on 2026-12-03 (section 8, "From WP-1.4G and a look at SPXO") |
 | WP-1.4T | A reference market for the service tests | S | not started. Decided as a small package by the owner on 2026-12-04; proposed in the review of 2026-11-28 (section 8) |
 | WP-1.5 | Option chain grid | L | part 1 (the chain laid out) done 2026-12-04, in the frontend alone: the workbench screen with its address, the list of expirations, several open at once, the strikes from the Arrow route (`apache-arrow` 21.2.0), the virtual rows (`@tanstack/virtual-core` 3.19.11) with the pinned titles and head, opening at the expiration nearest 45 days and at the money, the divider with the four revealed columns, the line of the money, the tint and the shade, the keyboard, the accessibility checks, and the rows in view stated with `Change`. The plan of the part, with its twelve proposals, was decided by the owner the same day; ten details changed while building are proposals, to be decided with the plan of part 2 (requirements, section 3, "WP-1.5, part 1"). On the fake broker and on a made-up chain of 60 expirations of 735 strikes, in three browsers; looked at by the session in the three engines at three window sizes, and by the owner on the fake broker, who found it good and asked for four things, none urgent (section 8). WB-01 and WB-03 are met; PRF-08 is not measured. Not verified live or on real quotes. Three things waited for the backend or the wire: the last trading instant of an expiration, an Arrow fixture written by the backend, the IV rank. Part 2 (streaming values, the clicks, open interest once a day, PRF-08): **done 2026-12-05, both halves; closed by the owner the same day with one thing carried, the rule of the day of the open interest, which waits for a live check that ends 2026-12-08 (section 8).** The backend half: the plan of the part was decided by the owner on 2026-12-04, with it the open details of part 1, every one as built (requirements, section 3, "WP-1.5, part 2"). Built: the open interest collected once a day by a sweep of an opened expiration and kept in the state file (SUB-06 for R1, on the fake broker); `extras` asks the trade alone; the last trading instant of an expiration; a row of the list has its own figure a flush after its quotes; a view that comes back has its quotes in its snapshot; the margin of rows as a setting on the wire; the status message with what judging the rest, the hold, the hidden time and the bound needs; the Arrow fixture. Twelve details changed while building were decided by the owner on 2026-12-05, every one as built. The screen half (2026-12-05, in the frontend alone): the working ticket read from the topics `selection` and `ticket` and edited over REST, one edit at a time, with the answers 409, 422, 404 and 503; a click on a bid sells one and on an ask buys one; the quantity control, one component for WP-1.6 too; Enter and Space; stale sides and rows; the source of the Greeks; the notes; the last trading instant; the day of the open interest and "being collected"; the dates in numbers; the snap of the divider; the margin of rows from `margin_views`; why a chain is not current; the new figures of the Status screen. The plan of the half, with its seven proposals, was decided by the owner the same day. Looked at by the session in the three engines, and by the owner on the fake broker, in Safari and with several windows: found good, two changes to the quantity control asked for and built (it stays open at zero and steps through; the empty place opens it at 0). Twelve details changed while building were decided by the owner the same day, every one as built: three at the look (the lines below the grid, the keys of the control, the two changes), nine after it (requirements, section 3, "WP-1.5, part 2, the screen half"). WB-02 and WB-04 (for the chain) are met; SUB-06 is closed for R1. **PRF-08 is measured and closed (owner, 2026-12-05) for the screen as it is used:** no late frame at 1440 by 900 in the three engines; at the requirement's 400 rows Chromium and Firefox keep it and WebKit does not, about one late frame for each update when 148 rows are drawn, which stays a point to watch (`docs/measurements.md`; headless, the machine not idle; again with WP-1.9). A stated live check of when the feed's open interest turns runs until 2026-12-08, 09:40 New York; its result is not in: the rule of the day and the addendum to note B wait for it. On the fake broker and a made-up chain, in three browsers. Not verified live or on real quotes |
-| WP-1.5R | Fixes from the review of 2026-12-05 | M | part 1 (the backend) done 2026-12-05: the rule of the evaluation (an error of one model stays on its numbers), the replica's marks, the dividends of a stock leg, the feed's fact about a consumer's own pairs (`Demand.own`) and a notice inside a send, the surface on its own pairs (a cut that comes later, a fill that other pages cannot delay, the rest of a date, a fit told to the chain, the fit by age), the open interest's unsent batch and its pause, the margin property. The plan's four decisions were taken by the owner the same day, each as proposed (requirements, section 3, "WP-1.5R, part 1"); the twelve details as built were decided by the owner the same day, every one as built, with three more: the cost of a change of a view is left until a package adds standing pairs, the sweeps of the open interest get half of the change budget at most (to build with the rule of the day), and SUB-01 and PRC-08 are reworded. Each fix from a test that failed for the reason found. The wire and the page are not changed: part 2, with the fields listed there. Carried: the latest day of the open interest per underlying, with the rule of the day, after the live check that ends 2026-12-08. On the fake broker and made-up inputs: not verified live or on real quotes. Part 2 (the wire and the page) not started. Proposed as a package on 2026-12-05 (section 8, "From the review of 2026-12-05") |
+| WP-1.5R | Fixes from the review of 2026-12-05 | M | part 1 (the backend) done 2026-12-05: the rule of the evaluation (an error of one model stays on its numbers), the replica's marks, the dividends of a stock leg, the feed's fact about a consumer's own pairs (`Demand.own`) and a notice inside a send, the surface on its own pairs (a cut that comes later, a fill that other pages cannot delay, the rest of a date, a fit told to the chain, the fit by age), the open interest's unsent batch and its pause, the margin property. The plan's four decisions were taken by the owner the same day, each as proposed (requirements, section 3, "WP-1.5R, part 1"); the twelve details as built were decided by the owner the same day, every one as built, with three more: the cost of a change of a view is left until a package adds standing pairs, the sweeps of the open interest get half of the change budget at most (to build with the rule of the day), and SUB-01 and PRC-08 are reworded. Each fix from a test that failed for the reason found. The wire and the page are not changed: part 2, with the fields listed there. Carried: the latest day of the open interest per underlying, with the rule of the day, after the live check that ends 2026-12-08. On the fake broker and made-up inputs: not verified live or on real quotes. **Part 2 was cut in two at the wire (owner, 2026-12-06). The wire half is done 2026-12-06:** the plan's three decisions taken by the owner on 2026-12-05, each as proposed (the live rule of the chain and the ticket from receipt times, as the quote list's; a symbol keeps its working ticket; a state of its own for a sweep of the open interest that was never sent); one change of the wire with part 1's fields, the receipts, the bounds of a view, the source of a row's IV and the count of model failures; the rule of a `Change`, with a statement's number on every message; the chain view's waiting rows kept by key (a fault found with it); a drop of the fake stream that can be held. The page reads none of it yet (requirements, section 3, "WP-1.5R, part 2, the wire half"). **The page half is not started:** its brief is in section 4. Proposed as a package on 2026-12-05 (section 8, "From the review of 2026-12-05") |
 | WP-1.6 | Ticket and probability panels | M | not started; after WP-1.5R |
 | WP-1.7 | Payoff panel | M | not started; after WP-1.5R |
 | WP-1.8 | Symbols, watchlists, windows | S | not started; can start (WP-1.4D is done) |
@@ -963,6 +963,103 @@ only: a difference it finds is reported, not repaired in passing)
   the price in the bar; the browser tests that would have shown these.
 - *Done when:* `make check` and `make properties` pass twice in a row, and every finding has
   its test or a line that says why it is carried.
+
+- *Part 2, the wire half (done 2026-12-06; requirements, section 3, "WP-1.5R, part 2, the wire
+  half"), for the page half:*
+  - **Read first:** that block, with the three decisions (taken 2026-12-05, each as proposed),
+    the rule of a change and the table of fields; section 8, "From the review of 2026-12-05",
+    "The workbench screen", and "From WP-1.5R, part 2, the wire half"; the screen half of
+    WP-1.5 in the requirements. Then the code: `lib/connection.ts`, `lib/topic.ts`,
+    `lib/live.ts`, `lib/chain/book.ts`, `stores/chain.svelte.ts`, `lib/ticket/working.ts`,
+    `stores/ticket.svelte.ts`.
+  - **The wire is settled: no `.proto` file is to be changed and `make gen` is not to be run
+    again** without saying why first. The page works on the new wire as before and reads none
+    of the new fields. `lib/chain/table.ts` does not read the new columns and entries of the
+    Arrow table yet.
+  - **The owner's instructions for the part hold for the page half** (2026-12-05): each fix
+    begins with a test that fails for the reason found; a row that is not sent again or that
+    keeps an old value is tested on the suite's real backend or on a made-up chain that sends
+    only what changed; part 1's rules and numbers stay; look at the screen in three engines,
+    with a drop of the stream and with a hidden page, say what was seen, then stop for the
+    owner's look before the part is closed.
+  - **To build, the base of the topic stores:**
+    - `lib/live.ts`: the rule as it is, and the reason that a store's values are not live as a
+      whole ("connection lost", "no stream", "ended", "paused while hidden", "waiting"), which
+      is in `Chain.svelte` today.
+    - `lib/topic.ts` and `stores/topic.svelte.ts`: `state`, `refused`, `fresh`,
+      `live(receivedUs)`, `rowState(received)`, the reason, and `change(topic)` giving the
+      statement's number. The basis (connection open, status fresh, `live_since_us`) through a
+      small module that the status store writes, so that the base does not import the status
+      store.
+    - `ChainStore`, `TicketStore` and `SelectionStore` come onto that base (they are on
+      `TopicFeed` directly, each with a state of its own). `Status.svelte` reads the rule from
+      its store.
+  - **To build, the rule of a change on the page:**
+    - `lib/connection.ts`: a statement's number per subscription entry, one rising sequence
+      whether a statement goes out as a `Change` or inside a `Subscribe`, now or after a
+      reconnect. `Handle.change` returns it. The backend echoes it, so nothing is mapped.
+    - `lib/chain/book.ts`: `ask` only records the windows of a number; `apply` empties the rows
+      outside the windows of the statement that the message names. The rows of a closed
+      expiration are kept aside until a statement without it is named, and come back when it
+      is opened again before that. `setTable` on an expiration that is held carries the values
+      over by strike, keeps what is filled, and places the rows that had no place in the old
+      table. The grid stays drawn while a table is read again (`ChainStore.read` sets
+      "loading" today).
+  - **To build, the chain's other fixes** (each finding is in section 8):
+    - the bounds of the head in `viewOf` and `topicOf` (`lib/chain/layout.ts` has them as
+      constants); on `INVALID`, once per stated view: subscribe the underlying alone, read the
+      open tables again, state the view by the new head; a second refusal is shown as today.
+      The first subscription is the underlying alone already, so the bounds are known before
+      a view is stated;
+    - "b" on the IV of a row from `iv_source` (`cells.ts`, `StrikeRow.svelte`);
+    - the quantity control that closes at once: the scroll that the page made itself
+      (`ChainGrid.svelte`, `moveTo` then `scrolled`) must not close it;
+    - the price in the bar muted with the chain and by its own receipt (`Workbench.svelte`);
+    - the words of the open interest with `open_interest_unsent` (`ExpirationRow.svelte`);
+    - the live state of a side beside `stale` (`cells.ts`, `StrikeRow.svelte`), the chip
+      (`Chain.svelte`), the fit's state in the row of an expiration.
+  - **To build, the working ticket** (`lib/ticket/working.ts`, `stores/ticket.svelte.ts`,
+    `lib/api.ts`):
+    - *Look again after every await, as a rule of the module:* the module reaches the routes
+      only through one guard made in its constructor. The answer of every call is dropped with
+      a signal when the store is closed or follows another ticket than at the call; a change
+      of the followed ticket that the edit made itself does not count. The queue's runner is
+      the one place that takes the signal. `TicketStore.sync` opens no subscription after
+      `close` (today `fed` is not reset and a late answer can open one). The test: every call,
+      at every place it is awaited, with the store closed or the selection moved while it is
+      under way.
+    - *One queue:* `Edit` becomes a function of the body; the limit, the name and the basis,
+      and load, save and delete go through it. `lib/api.ts` has no wrapper for the routes of
+      list, delete, load, save and the saved tickets; the generated types have them.
+    - *Record and evaluation:* the store says whether the topic's ticket is of an older
+      revision than the record (`Ticket.revision` against `record.revision`).
+    - *Decision 2:* the newest working ticket of the symbol where the selection names none of
+      it; no selection is written until the first edit.
+    - `lib/ticket/live.ts`, pure: the state of a leg, of the totals, of a number (decision 1).
+  - **The test tools that are there:** `POST /drop-stream?down=S` and `/no-quote?symbol=` on
+    the control of the suite's backend (`e2e/app.ts` has no helper for them yet, and none for
+    the hidden page: two specs each make their own). **To build:** a mode of the made-up chain
+    (`frontend/e2e/madeup.ts`) that sends only what changed and follows the rule of a change;
+    that can skip a change, refuse once, state other bounds, list a new strike and hold a
+    receipt back. Today it sends every row at every tick and answers a change with every row.
+  - **The browser tests to write:** the chain across a held drop of the stream with one
+    contract silenced (the suite's backend); bounds of 60 and a refusal that mends; a table
+    read again; a change that is skipped; "b" on an IV; the control on a row half under the
+    head; the bar with the backend away.
+  - **Measure:** the chain's flush with the new columns (`tools/timings.py chain`, fake
+    broker), on a machine that is idle enough to compare; the size of a chain message; how
+    long the chain and a market-implied number are not live after a drop. A figure of the
+    flush from before the change was taken at a load average of 15 and is no measurement (a
+    view's part 7.2 ms in the median, its message encoded 3.2 ms, 480 rows).
+  - **Then:** the look in three engines (`tools/e2e_backend.py` on ports 4186 and 4187: Firefox
+    refuses 4190), the stop for the owner's look (`tmp/look/s3t.toml`), and the closing as
+    the part's brief has it: `make check` and `make properties` twice, `make e2e` in full, the
+    status table, section 8 with each finding done or carried, `docs/measurements.md`, what
+    WP-1.6 and WP-1.7 can read, the five details of the wire half put to the owner.
+  - **The live check** of the open interest runs until 2026-12-08, 09:40 New York. A session
+    after that does its summary first (section 8). Until then: its file in
+    `<data_dir>/measurements/` is not touched, and the Python environment is not synced
+    (`UV_NO_SYNC=1` before `make` and `uv run`).
 
 **WP-1.6 Ticket and probability panels** (M)
 - *Build:* the ticket rows and totals with the breakevens rule; the name with save and load;
@@ -3303,6 +3400,62 @@ Found but not planned into a package yet.
   - **Not verified:** nothing live, no real quotes, no page. The fit by age ran for a minute
     of a synthetic closed market, not over a weekend. A notice inside a send was shown on a
     made-up stream. Two days of open interest at one moment were set by hand in the test.
+
+- From WP-1.5R, part 2, the wire half (2026-12-05 and 06):
+  - **The plan's three decisions were taken by the owner on 2026-12-05, each as proposed**
+    (requirements, section 3, "WP-1.5R, part 2, the wire half"). The part was cut in two at
+    the wire on the owner's word of 2026-12-06, at 40 % of the session's window.
+  - **Of the review's findings on the workbench screen, the backend's side is done:**
+    - *The chain and the ticket have no live rule:* the wire has the receipts. The page's
+      rule is the page half's.
+    - *The bounds of a view:* in the chain's head. The page reads constants still.
+    - *A `Change` that was never served:* the rule of a change, with a statement's number on
+      every message of the chain; every change that is taken up is answered. The page does
+      not number its statements yet, so it is served as before.
+    - *The IV of a row can be the broker's:* the row names its source. No mark yet.
+    - *The count of model failures* (part 1, found, not done): in the status and in the
+      health route.
+    - *An expiration whose batch was never sent says "being collected":* it has a field of
+      its own. The page's words are the page half's.
+    - Not touched, all of the page: a refused window that mends itself, the working ticket
+      after an await, a table that is read again, the control that closes itself, the price
+      in the bar, what the store needs for the panel of WP-1.6.
+  - **Found, and mended: the chain view kept its waiting rows by their place.** Any change of
+    what a view asks while a row waited to be sent made that mark point at another row, or at
+    none: an `IndexError` would have ended the subscription as failed where the new view had
+    fewer rows. Seen in a test: after two changes, three rows of ten were never sent. No
+    earlier test changed a view while a row waited.
+  - **Found, and mended: the price of the underlying was told only when its value changed.**
+    After a drop on a market that does not move it would have stayed not live for the page.
+  - **Found, a test of part 1 that fails under load:**
+    `test_a_batch_that_was_never_sent_is_asked_again` read "sweeping" in the moment the day
+    is set, while the sweep's values are written by the state file's thread. One run in three
+    failed on the unchanged tree at a load average of 16. Its wait covers both now. The same
+    kind as "the service tests step the virtual clock while a real thread works" above.
+  - **Found, not done:**
+    - **After every return of the stream a market-implied number is not live until the next
+      fit,** about `refresh_s` (30 s), by the rule of decision 1. Read in the code, not
+      measured. Proposed: a fit due at the return, which is a change of the surface's rule.
+    - **A sweep of the open interest that no contract answered** reads as "no view asked".
+    - **An estimated leg states the time of its fit** also when that fit counted quotes that
+      were not live.
+    - **The fake has a market that does not move only by its start time,** so the browser
+      suite's backend cannot be given one while it runs. Rows that are not sent again are to
+      be tested on the made-up chain.
+    - **The count of model failures is of the process:** a test that reads it cannot expect
+      0, since other tests make models fail.
+  - **Five details as built are to be decided** with the page half (requirements, the same
+    block).
+  - **The runs of the half (2026-12-06, load average 1.6 to 3.3):** `make check` passed (2,060
+    backend tests, 243 of the app, generated code, licences); `make properties` passed (33
+    tests); `make e2e` passed 183 of 186, and the three that failed were one test in three
+    engines, which counted the columns and entries of the Arrow table (32 and 37; now 35 and
+    44). Its counts were put right and it passed in the three engines by itself; the full
+    suite was not run again after that. Each of the three was run once, not twice: the part
+    is not closed.
+  - **Not verified:** nothing live, no real quotes. The page reads none of the new fields. A
+    change that is overtaken was forced on a socket of the tests. The chain's flush with the
+    new columns was not timed.
 
 ## 9. Starting a package in a fresh session
 

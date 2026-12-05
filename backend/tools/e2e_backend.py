@@ -19,14 +19,18 @@ routes does not see it. It answers with no body:
   1012), stays away S seconds, and starts again on the same port and the same state file, so a
   login survives. 202 at once.
 - ``POST /drop-stream``: the fake broker closes its stream sessions, and the backend's session
-  reconnects (BRK-06). 204.
+  reconnects (BRK-06). 204. ``POST /drop-stream?down=5``: and the fake accepts no session for
+  5 s, so the stream stays away for a time a page can be seen in (the session's next attempt
+  after that; its waits grow).
 - ``POST /quote?symbol=SPY&bid=111.11&ask=111.13``: the fake broker's next tick sends that bid and
   ask (``FakeDxLink.fixed_quotes``). ``DELETE /quote?symbol=SPY``: the market's quote again. 204.
 - ``POST /interest?symbol=.SPXW261231C6000&value=1234``: the summary of that contract, by the
   stream's name of it, states this open interest (``FakeDxLink.fixed_interest``).
   ``POST /volume?symbol=...&value=77``: its trade states this volume of the day
   (``fixed_volume``). ``POST /no-summary?symbol=...``: its summary is not answered
-  (``no_summary``). ``DELETE`` of each: the market's again. 204.
+  (``no_summary``). ``POST /no-quote?symbol=...``: its quote is not sent any more, also not
+  after a reconnect (``no_quote``): the backend keeps the last one, which the new session never
+  confirms (UI-05). ``DELETE`` of each: the market's again. 204.
 - ``POST /age?hours=47``: the wall clock of the backend is that much later from now on, and stays
   so over a restart. It is the clock of the login, so a session ages by it (SEC-01: 48 hours
   after its last use). The fake broker keeps the true clock: the market does not jump, and its
@@ -110,7 +114,7 @@ class Control:
         if (method, path) == ("POST", "/age"):
             self.aged += timedelta(hours=float(query["hours"]))
         elif (method, path) == ("POST", "/drop-stream"):
-            self._fake().dxlink.drop()
+            self._fake().dxlink.drop(float(query.get("down", "0")))
         elif (method, path) == ("POST", "/quote"):
             bid, ask = float(query["bid"]), float(query["ask"])
             self._fake().dxlink.fixed_quotes[query["symbol"]] = (bid, ask)
@@ -124,6 +128,10 @@ class Control:
             self._fake().dxlink.fixed_volume[query["symbol"]] = float(query["value"])
         elif (method, path) == ("DELETE", "/volume"):
             self._fake().dxlink.fixed_volume.pop(query["symbol"], None)
+        elif (method, path) == ("POST", "/no-quote"):
+            self._fake().dxlink.no_quote.add(query["symbol"])
+        elif (method, path) == ("DELETE", "/no-quote"):
+            self._fake().dxlink.no_quote.discard(query["symbol"])
         elif (method, path) == ("POST", "/no-summary"):
             self._fake().dxlink.no_summary.add(query["symbol"])
         elif (method, path) == ("DELETE", "/no-summary"):

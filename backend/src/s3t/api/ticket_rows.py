@@ -74,6 +74,7 @@ def leg_message(mark: LegMark) -> wire.TicketLeg:
         extrinsic=_optional(mark.extrinsic),
         note=mark.note or "",
         estimated=mark.estimated,
+        received_us=_instant(mark.received_at),
     )
 
 
@@ -115,6 +116,8 @@ def probability_message(number: Probability) -> wire.Probability:
         level=number.level,
         level_of=_LEVEL.get(number.level_of, wire.PROBABILITY_LEVEL_UNSPECIFIED),
         horizon_us=_instant(number.horizon),
+        fit_at_us=_instant(number.fit_at),
+        not_live=number.not_live,
     )
 
 
@@ -192,6 +195,11 @@ def ticket_message(found: Evaluation) -> wire.Ticket:
         estimated=found.estimated,
         probability=[probability_message(number) for number in found.probabilities],
         assignment=[assignment_message(flag) for flag in found.assignments],
+        dividend=[
+            wire.TicketDividend(ex_date=ex.isoformat(), cash=cash, projected=projected)
+            for ex, cash, projected in found.dividends
+        ],
+        spot_received_us=_instant(found.spot_received_at),
     )
 
 

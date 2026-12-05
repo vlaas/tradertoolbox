@@ -156,6 +156,7 @@ STATUS_VALUES: dict[str, Any] = {
             ],
         },
         # live_since_us is unset: nothing is live.
+        "model_failures": 2,
     },
 }
 
@@ -166,6 +167,7 @@ STATUS_VALUES: dict[str, Any] = {
 CHAIN_SUBSCRIBE_VALUES: dict[str, Any] = {
     "subscribe": {
         "id": 9,
+        "statement": 4,
         "chain": {
             "underlying": "SPX",
             "window": [
@@ -180,6 +182,7 @@ CHAIN_SUBSCRIBE_VALUES: dict[str, Any] = {
 CHAIN_CHANGE_VALUES: dict[str, Any] = {
     "change": {
         "id": 9,
+        "statement": 5,
         "chain": {
             "underlying": "SPX",
             "window": [{"expiration": "SPXW:2026-12-18", "low": 5950.0, "high": 6150.0}],
@@ -373,6 +376,7 @@ SELECTION_VALUES: dict[str, Any] = {"id": 12, "snapshot": True, "selection": {"s
 CHAIN_FULL_VALUES: dict[str, Any] = {
     "id": 13,
     "snapshot": True,
+    "statement": 5,
     "chain": {
         "head": {
             "underlying": "SPY",
@@ -385,6 +389,10 @@ CHAIN_FULL_VALUES: dict[str, Any] = {
             "earnings_time": "after_close",
             "earnings_estimated": True,
             "margin_views": 1.0,
+            "spot_received_us": 1795186799500000.0,
+            "most_windows": 8,
+            "most_strikes": 120,
+            "most_listed": 40,
         },
         "expiration": [
             {
@@ -416,12 +424,16 @@ CHAIN_FULL_VALUES: dict[str, Any] = {
                 "stops_trading_at_us": 1797627600000000.0,
                 "open_interest_day": "2026-11-20",
                 "open_interest_sweeping": True,
+                "open_interest_unsent": True,
+                "smile_at_us": 1795186790000000.0,
+                "smile_not_live": 3,
             }
         ],
         "rows": {
             "expiration": [7, 7],
             "strike": [595.0, 600.0],
             "iv": [0.157, 0.148],
+            "iv_source": ["GREEKS_SOURCE_OWN", "GREEKS_SOURCE_BROKER"],
             "call": {
                 "symbol": ["SPY 261218C595", "SPY 261218C600"],
                 "bid": [11.1, 8.2],
@@ -429,6 +441,7 @@ CHAIN_FULL_VALUES: dict[str, Any] = {
                 "bid_size": [21.0, 22.0],
                 "ask_size": [31.0, 32.0],
                 "quote_us": [1795186801000000.0, 1795186802000000.0],
+                "received_us": [1795186801100000.0, 1795186802100000.0],
                 "stale": [False, True],
                 "iv": [0.151, 0.148],
                 "delta": [0.61, 0.52],
@@ -446,6 +459,7 @@ CHAIN_FULL_VALUES: dict[str, Any] = {
                 "bid_size": [41.0, 42.0],
                 "ask_size": [51.0, 52.0],
                 "quote_us": [1795186803000000.0, 1795186804000000.0],
+                "received_us": [1795186803100000.0, 1795186804100000.0],
                 "stale": [True, False],
                 "iv": [0.157, 0.149],
                 "delta": [-0.39, -0.48],
@@ -565,6 +579,7 @@ TICKET_FULL_VALUES: dict[str, Any] = {
                 "extrinsic": 0.21,
                 "note": "no bid: the model's value at the smile's IV",
                 "estimated": True,
+                "received_us": 1795186790000000.0,
             },
         ],
         "totals": {
@@ -620,6 +635,8 @@ TICKET_FULL_VALUES: dict[str, Any] = {
                 "level": 462.5,
                 "level_of": "PROBABILITY_LEVEL_BREAKEVEN",
                 "horizon_us": 1797541200000000.0,
+                "fit_at_us": 1795186790000000.0,
+                "not_live": 3,
             }
         ],
         # One flag with a value in every field; a real one has a state or a reason.
@@ -639,6 +656,8 @@ TICKET_FULL_VALUES: dict[str, Any] = {
                 "note": ["the dividend is projected from the last payment"],
             }
         ],
+        "dividend": [{"ex_date": "2026-12-11", "cash": 1.82, "projected": True}],
+        "spot_received_us": 1795186799500000.0,
     },
 }
 FULL_BUT: dict[str, set[str]] = {

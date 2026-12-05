@@ -25,7 +25,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file s3t/wire/v1/chain.proto.
  */
 export const file_s3t_wire_v1_chain: GenFile = /*@__PURE__*/
-  fileDesc("ChdzM3Qvd2lyZS92MS9jaGFpbi5wcm90bxILczN0LndpcmUudjEiggIKCUNoYWluSGVhZBISCgp1bmRlcmx5aW5nGAEgASgJEgwKBGtpbmQYAiABKAkSEQoEc3BvdBgDIAEoAUgAiAEBEhMKC3Nwb3Rfc291cmNlGAQgASgJEhQKDGRhdGFfdGltZV91cxgFIAEoARIVCg1zdGFsZV9hZnRlcl9zGAYgASgBEhAKCGVhcm5pbmdzGAcgASgJEhUKDWVhcm5pbmdzX3RpbWUYCCABKAkSHwoSZWFybmluZ3NfZXN0aW1hdGVkGAkgASgISAGIAQESFAoMbWFyZ2luX3ZpZXdzGAogASgBQgcKBV9zcG90QhUKE19lYXJuaW5nc19lc3RpbWF0ZWQi6gUKD0NoYWluRXhwaXJhdGlvbhINCgVpbmRleBgBIAEoDRILCgNrZXkYAiABKAkSDAoEcm9vdBgDIAEoCRIMCgRkYXRlGAQgASgJEhIKCnNldHRsZW1lbnQYBSABKAkSGgoNc2V0dGxlc19hdF91cxgGIAEoAUgAiAEBEgwKBGtpbmQYByABKAkSEgoKbXVsdGlwbGllchgIIAEoARIQCghzdGFuZGFyZBgJIAEoCBIPCgdzdHJpa2VzGAogASgNEhQKB2ZvcndhcmQYCyABKAFIAYgBARIWCg5mb3J3YXJkX3NvdXJjZRgMIAEoCRITCgZhdG1faXYYDSABKAFIAogBARIaCg1leHBlY3RlZF9tb3ZlGA4gASgBSAOIAQESHAoUZXhwZWN0ZWRfbW92ZV9tZXRob2QYDyABKAkSFgoJYnJva2VyX2l2GBAgASgBSASIAQESEwoLZXhfZGl2aWRlbmQYESADKAkSHQoVZXhfZGl2aWRlbmRfcHJvamVjdGVkGBIgAygIEhcKD2Vhcm5pbmdzX2JlZm9yZRgTIAEoCBIMCgRub3RlGBQgASgJEhMKC3NtaWxlX21vZGVsGBUgASgJEhcKCnNtaWxlX3Jtc2UYFiABKAFIBYgBARITCgtzbWlsZV9sb29zZRgXIAEoCBIWCg5zbWlsZV9hdF9saW1pdBgYIAEoCBISCgpzbWlsZV9ub3RlGBkgASgJEiAKE3N0b3BzX3RyYWRpbmdfYXRfdXMYGiABKAFIBogBARIZChFvcGVuX2ludGVyZXN0X2RheRgbIAEoCRIeChZvcGVuX2ludGVyZXN0X3N3ZWVwaW5nGBwgASgIQhAKDl9zZXR0bGVzX2F0X3VzQgoKCF9mb3J3YXJkQgkKB19hdG1faXZCEAoOX2V4cGVjdGVkX21vdmVCDAoKX2Jyb2tlcl9pdkINCgtfc21pbGVfcm1zZUIWChRfc3RvcHNfdHJhZGluZ19hdF91cyKGAQoJQ2hhaW5Sb3dzEhIKCmV4cGlyYXRpb24YASADKA0SDgoGc3RyaWtlGAIgAygBEgoKAml2GAMgAygBEiQKBGNhbGwYBCABKAsyFi5zM3Qud2lyZS52MS5DaGFpblNpZGUSIwoDcHV0GAUgASgLMhYuczN0LndpcmUudjEuQ2hhaW5TaWRlIpMCCglDaGFpblNpZGUSDgoGc3ltYm9sGAEgAygJEgsKA2JpZBgCIAMoARILCgNhc2sYAyADKAESEAoIYmlkX3NpemUYBCADKAESEAoIYXNrX3NpemUYBSADKAESEAoIcXVvdGVfdXMYBiADKAESDQoFc3RhbGUYByADKAgSCgoCaXYYCCADKAESDQoFZGVsdGEYCSADKAESDQoFZ2FtbWEYCiADKAESDQoFdGhldGEYCyADKAESDAoEdmVnYRgMIAMoARIpCgZzb3VyY2UYDSADKA4yGS5zM3Qud2lyZS52MS5HcmVla3NTb3VyY2USDgoGdm9sdW1lGA4gAygBEhUKDW9wZW5faW50ZXJlc3QYDyADKAEqkQEKDEdyZWVrc1NvdXJjZRIdChlHUkVFS1NfU09VUkNFX1VOU1BFQ0lGSUVEEAASFQoRR1JFRUtTX1NPVVJDRV9PV04QARIYChRHUkVFS1NfU09VUkNFX0JST0tFUhACEhYKEkdSRUVLU19TT1VSQ0VfTk9ORRADEhkKFUdSRUVLU19TT1VSQ0VfU1VSRkFDRRAEYgZwcm90bzM");
+  fileDesc("ChdzM3Qvd2lyZS92MS9jaGFpbi5wcm90bxILczN0LndpcmUudjEi9wIKCUNoYWluSGVhZBISCgp1bmRlcmx5aW5nGAEgASgJEgwKBGtpbmQYAiABKAkSEQoEc3BvdBgDIAEoAUgAiAEBEhMKC3Nwb3Rfc291cmNlGAQgASgJEhQKDGRhdGFfdGltZV91cxgFIAEoARIVCg1zdGFsZV9hZnRlcl9zGAYgASgBEhAKCGVhcm5pbmdzGAcgASgJEhUKDWVhcm5pbmdzX3RpbWUYCCABKAkSHwoSZWFybmluZ3NfZXN0aW1hdGVkGAkgASgISAGIAQESFAoMbWFyZ2luX3ZpZXdzGAogASgBEh0KEHNwb3RfcmVjZWl2ZWRfdXMYCyABKAFIAogBARIUCgxtb3N0X3dpbmRvd3MYDCABKA0SFAoMbW9zdF9zdHJpa2VzGA0gASgNEhMKC21vc3RfbGlzdGVkGA4gASgNQgcKBV9zcG90QhUKE19lYXJuaW5nc19lc3RpbWF0ZWRCEwoRX3Nwb3RfcmVjZWl2ZWRfdXMiygYKD0NoYWluRXhwaXJhdGlvbhINCgVpbmRleBgBIAEoDRILCgNrZXkYAiABKAkSDAoEcm9vdBgDIAEoCRIMCgRkYXRlGAQgASgJEhIKCnNldHRsZW1lbnQYBSABKAkSGgoNc2V0dGxlc19hdF91cxgGIAEoAUgAiAEBEgwKBGtpbmQYByABKAkSEgoKbXVsdGlwbGllchgIIAEoARIQCghzdGFuZGFyZBgJIAEoCBIPCgdzdHJpa2VzGAogASgNEhQKB2ZvcndhcmQYCyABKAFIAYgBARIWCg5mb3J3YXJkX3NvdXJjZRgMIAEoCRITCgZhdG1faXYYDSABKAFIAogBARIaCg1leHBlY3RlZF9tb3ZlGA4gASgBSAOIAQESHAoUZXhwZWN0ZWRfbW92ZV9tZXRob2QYDyABKAkSFgoJYnJva2VyX2l2GBAgASgBSASIAQESEwoLZXhfZGl2aWRlbmQYESADKAkSHQoVZXhfZGl2aWRlbmRfcHJvamVjdGVkGBIgAygIEhcKD2Vhcm5pbmdzX2JlZm9yZRgTIAEoCBIMCgRub3RlGBQgASgJEhMKC3NtaWxlX21vZGVsGBUgASgJEhcKCnNtaWxlX3Jtc2UYFiABKAFIBYgBARITCgtzbWlsZV9sb29zZRgXIAEoCBIWCg5zbWlsZV9hdF9saW1pdBgYIAEoCBISCgpzbWlsZV9ub3RlGBkgASgJEiAKE3N0b3BzX3RyYWRpbmdfYXRfdXMYGiABKAFIBogBARIZChFvcGVuX2ludGVyZXN0X2RheRgbIAEoCRIeChZvcGVuX2ludGVyZXN0X3N3ZWVwaW5nGBwgASgIEhwKFG9wZW5faW50ZXJlc3RfdW5zZW50GB0gASgIEhgKC3NtaWxlX2F0X3VzGB4gASgBSAeIAQESFgoOc21pbGVfbm90X2xpdmUYHyABKA1CEAoOX3NldHRsZXNfYXRfdXNCCgoIX2ZvcndhcmRCCQoHX2F0bV9pdkIQCg5fZXhwZWN0ZWRfbW92ZUIMCgpfYnJva2VyX2l2Qg0KC19zbWlsZV9ybXNlQhYKFF9zdG9wc190cmFkaW5nX2F0X3VzQg4KDF9zbWlsZV9hdF91cyK0AQoJQ2hhaW5Sb3dzEhIKCmV4cGlyYXRpb24YASADKA0SDgoGc3RyaWtlGAIgAygBEgoKAml2GAMgAygBEiQKBGNhbGwYBCABKAsyFi5zM3Qud2lyZS52MS5DaGFpblNpZGUSIwoDcHV0GAUgASgLMhYuczN0LndpcmUudjEuQ2hhaW5TaWRlEiwKCWl2X3NvdXJjZRgGIAMoDjIZLnMzdC53aXJlLnYxLkdyZWVrc1NvdXJjZSKoAgoJQ2hhaW5TaWRlEg4KBnN5bWJvbBgBIAMoCRILCgNiaWQYAiADKAESCwoDYXNrGAMgAygBEhAKCGJpZF9zaXplGAQgAygBEhAKCGFza19zaXplGAUgAygBEhAKCHF1b3RlX3VzGAYgAygBEg0KBXN0YWxlGAcgAygIEgoKAml2GAggAygBEg0KBWRlbHRhGAkgAygBEg0KBWdhbW1hGAogAygBEg0KBXRoZXRhGAsgAygBEgwKBHZlZ2EYDCADKAESKQoGc291cmNlGA0gAygOMhkuczN0LndpcmUudjEuR3JlZWtzU291cmNlEg4KBnZvbHVtZRgOIAMoARIVCg1vcGVuX2ludGVyZXN0GA8gAygBEhMKC3JlY2VpdmVkX3VzGBAgAygBKpEBCgxHcmVla3NTb3VyY2USHQoZR1JFRUtTX1NPVVJDRV9VTlNQRUNJRklFRBAAEhUKEUdSRUVLU19TT1VSQ0VfT1dOEAESGAoUR1JFRUtTX1NPVVJDRV9CUk9LRVIQAhIWChJHUkVFS1NfU09VUkNFX05PTkUQAxIZChVHUkVFS1NfU09VUkNFX1NVUkZBQ0UQBGIGcHJvdG8z");
 
 /**
  * @generated from message s3t.wire.v1.ChainHead
@@ -96,6 +96,34 @@ export type ChainHead = Message<"s3t.wire.v1.ChainHead"> & {
    * @generated from field: double margin_views = 10;
    */
   marginViews: number;
+
+  /**
+   * When the backend received the event that `spot` is of: the quote or the trade that
+   * `spot_source` names. Unset without a price. The page judges by it whether the price is
+   * live, as it judges a row of the quote list (UI-05; `Status.live_since_us`).
+   *
+   * @generated from field: optional double spot_received_us = 11;
+   */
+  spotReceivedUs?: number | undefined;
+
+  /**
+   * The bounds of what a subscription may state, settings of the backend (`[chain]`): the
+   * windows of a `ChainTopic`, the strikes of a window, the rows of the list. A page states its
+   * view within them (2026-12-05, WP-1.5R: it read them as constants).
+   *
+   * @generated from field: uint32 most_windows = 12;
+   */
+  mostWindows: number;
+
+  /**
+   * @generated from field: uint32 most_strikes = 13;
+   */
+  mostStrikes: number;
+
+  /**
+   * @generated from field: uint32 most_listed = 14;
+   */
+  mostListed: number;
 };
 
 /**
@@ -295,6 +323,33 @@ export type ChainExpiration = Message<"s3t.wire.v1.ChainExpiration"> & {
    * @generated from field: bool open_interest_sweeping = 28;
    */
   openInterestSweeping: boolean;
+
+  /**
+   * A sweep of its open interest could not be sent: the stream was away, or the budget cut it.
+   * It is asked again when a view states the expiration, 30 s later or more.
+   * `open_interest_sweeping` is set too. For people: not collected and asked again, which is
+   * not "being collected" (decided 2026-12-05, WP-1.5R).
+   *
+   * @generated from field: bool open_interest_unsent = 29;
+   */
+  openInterestUnsent: boolean;
+
+  /**
+   * The time of the data of the fit that the forward, the at-the-money IV and the smile of the
+   * expiration are of. Unset while it has no slice of a fit. The page judges those figures by
+   * it as by a receipt (UI-05).
+   *
+   * @generated from field: optional double smile_at_us = 30;
+   */
+  smileAtUs?: number | undefined;
+
+  /**
+   * How many quotes of the expiration that fit took which the session of the stream had not
+   * confirmed. Above 0 the figures are not live, whatever the fit's time.
+   *
+   * @generated from field: uint32 smile_not_live = 31;
+   */
+  smileNotLive: number;
 };
 
 /**
@@ -336,6 +391,13 @@ export type ChainRows = Message<"s3t.wire.v1.ChainRows"> & {
    * @generated from field: s3t.wire.v1.ChainSide put = 5;
    */
   put?: ChainSide | undefined;
+
+  /**
+   * Whose IV `iv` is: the source of the side it is taken from. The broker's is shown marked.
+   *
+   * @generated from field: repeated s3t.wire.v1.GreeksSource iv_source = 6;
+   */
+  ivSource: GreeksSource[];
 };
 
 /**
@@ -428,6 +490,17 @@ export type ChainSide = Message<"s3t.wire.v1.ChainSide"> & {
    * @generated from field: repeated double open_interest = 15;
    */
   openInterest: number[];
+
+  /**
+   * When the backend received what the side shows: its quote, and where the IV and the Greeks
+   * are the broker's (`source`), the older of the quote and the Greeks event. NaN without
+   * either. A side is live when this is `Status.live_since_us` or later (UI-05): after a drop
+   * of the stream a side keeps its values and is not live until the feed sends it again.
+   * `quote_us` is the quote's own time and says nothing of that.
+   *
+   * @generated from field: repeated double received_us = 16;
+   */
+  receivedUs: number[];
 };
 
 /**

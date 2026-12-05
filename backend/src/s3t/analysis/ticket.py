@@ -306,6 +306,9 @@ class Quote:
     broker_iv: float = math.nan
     """The broker's IV of the contract, also where ``iv`` is the application's own (WP-1.4): only
     the replica of the platform reads it. NaN where the broker states none, and for stock."""
+    received_at: datetime | None = None
+    """UTC. When the backend received what the quote shows (the chain's ``Side.received_at``);
+    of stock, the event that the price of the underlying is of. None without either."""
 
 
 @dataclass(frozen=True)
@@ -373,6 +376,8 @@ class Context:
     session_open: datetime | None = None
     """UTC. The open of the regular session that is under way; None outside one. A number of
     the platform's that rests on figures from before it is marked (WP-1.4, part 2)."""
+    spot_received_at: datetime | None = None
+    """UTC. When the backend received the event that ``spot`` is of; None without a price."""
 
 
 # ---------------------------------------------------------------------- what comes out
@@ -409,6 +414,10 @@ class LegMark:
     broker_iv: float = math.nan
     """The broker's IV of the contract, beside ``iv`` whatever its source (WP-1.4): what the
     replica of the platform values the leg at. NaN where the broker states none."""
+    received_at: datetime | None = None
+    """UTC. When the backend received what the leg shows, for the live rule of the page
+    (UI-05; WP-1.5R): the quote of an option, the price of the underlying for stock, and for
+    an estimated leg the time of the fit that its smile is of. None where it shows nothing."""
 
 
 @dataclass(frozen=True)
@@ -488,6 +497,8 @@ class Evaluation:
     ex-date, the cash a share, and whether it is projected from the last payment. Those that go
     ex after today and up to the first expiration (decided 2026-12-05, WP-1.5R). In the notes
     in words; kept here for the wire of part 2."""
+    spot_received_at: datetime | None = None
+    """UTC. When the backend received the event that ``spot`` is of (UI-05)."""
 
 
 @dataclass(frozen=True)
@@ -634,6 +645,10 @@ def _marks(ticket: Ticket, context: Context) -> tuple[LegMark, ...]:
                 max(mid - max(inside, 0.0), 0.0) if mid == mid and inside == inside else _NAN
             )
         entry = leg.cost if leg.held and body.basis == "cost" and leg.cost is not None else mid
+        received = quote.received_at
+        if model is not None:
+            # Its mid, its IV and its Greeks are read from the smile: as old as that fit.
+            received = None if expiry is None else expiry.smile_at
         marks.append(
             LegMark(
                 leg=leg,
@@ -657,6 +672,7 @@ def _marks(ticket: Ticket, context: Context) -> tuple[LegMark, ...]:
                 note=note,
                 estimated=model is not None,
                 broker_iv=quote.broker_iv,
+                received_at=received,
             )
         )
     return tuple(marks)
@@ -1189,6 +1205,7 @@ def evaluate(
         ),
         assignments=_assignments(marks, context),
         dividends=credited,
+        spot_received_at=context.spot_received_at,
     )
 
 

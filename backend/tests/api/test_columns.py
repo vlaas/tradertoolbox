@@ -65,6 +65,10 @@ HEAD = Head(
     earnings_time="after_close",
     earnings_estimated=True,
     margin_views=1.0,
+    spot_received_at=AT - timedelta(milliseconds=500),
+    most_windows=8,
+    most_strikes=120,
+    most_listed=40,
 )
 EXPIRATION = ExpirationInfo(
     key="SPY:2026-12-18",
@@ -96,6 +100,9 @@ EXPIRATION = ExpirationInfo(
     stops_trading_at=AT + timedelta(days=28, hours=6),
     open_interest_day=date(2026, 11, 20),
     open_interest_sweeping=True,
+    open_interest_unsent=True,
+    smile_at=AT - timedelta(seconds=10),
+    smile_not_live=3,
 )
 # The message that the builders must make of these records is the fixture `chain_full` of the
 # generator, which the frontend test decodes: one statement of the values for both languages.
@@ -108,6 +115,7 @@ SIDES: dict[str, dict[str, list[Any]]] = {
 }
 STRIKES: list[float] = CHAIN["rows"]["strike"]
 ROW_IV: list[float] = CHAIN["rows"]["iv"]
+ROW_IV_SOURCE: list[str] = [_WORDS[s] for s in CHAIN["rows"]["iv_source"]]
 
 
 def side(name: str, row: int) -> Side:
@@ -128,10 +136,14 @@ def side(name: str, row: int) -> Side:
         source=c["source"][row],
         volume=c["volume"][row],
         open_interest=c["open_interest"][row],
+        received_at=datetime.fromtimestamp(c["received_us"][row] / 1e6, UTC),
     )
 
 
-ROWS = tuple(Row(7, STRIKES[i], ROW_IV[i], side("call", i), side("put", i)) for i in (0, 1))
+ROWS = tuple(
+    Row(7, STRIKES[i], ROW_IV[i], side("call", i), side("put", i), ROW_IV_SOURCE[i])  # type: ignore[arg-type]
+    for i in (0, 1)
+)
 NOTES = (ViewNote("SPY:2026-12-18", "window", "the window is cut to 400 strikes"),)
 
 
@@ -155,14 +167,17 @@ def test_what_a_chain_does_not_have_is_unset_or_nan_and_never_a_number() -> None
         broker_iv=nan, ex_dividends=(), earnings_before=False, note=None,
     )  # fmt: skip
     head = Head("SPX", None, nan, "none", AT, 120.0, None, None, None)
-    row = Row(0, 6000.0, nan, None, side("put", 0)._replace(bid=nan, quote_at=None, source="none"))
+    quiet = side("put", 0)._replace(bid=nan, quote_at=None, source="none", received_at=None)
+    row = Row(0, 6000.0, nan, None, quiet)
     message = chain_message(Part(True, head, ((0, bare),), (row,), None))
-    for name in ("spot", "earnings_estimated"):
+    for name in ("spot", "earnings_estimated", "spot_received_us"):
         assert not message.head.HasField(name), name
     (e,) = message.expiration
     for name in ("settles_at_us", "forward", "atm_iv", "expected_move", "broker_iv", "smile_rmse"):
         assert not e.HasField(name), name
     assert not e.HasField("stops_trading_at_us")  # not read, or the broker states none
+    assert not e.HasField("smile_at_us") and e.smile_not_live == 0  # no slice of a fit
+    assert not e.open_interest_unsent
     assert (e.open_interest_day, e.open_interest_sweeping) == ("", False)  # not collected
     assert (e.note, e.smile_model, e.smile_note, e.smile_loose) == ("", "", "", False)
     assert not message.HasField("notes") and math.isnan(message.rows.iv[0])
@@ -170,6 +185,8 @@ def test_what_a_chain_does_not_have_is_unset_or_nan_and_never_a_number() -> None
     assert call.symbol[0] == "" and call.source[0] == chain_pb2.GREEKS_SOURCE_NONE
     for name in ("bid", "ask", "bid_size", "ask_size", "quote_us", "iv", "delta", "gamma"):
         assert math.isnan(getattr(call, name)[0]), name
+    assert math.isnan(call.received_us[0]) and math.isnan(put.received_us[0])
+    assert message.rows.iv_source[0] == chain_pb2.GREEKS_SOURCE_NONE
     for name in ("theta", "vega", "volume", "open_interest"):
         assert math.isnan(getattr(call, name)[0]), name
     assert math.isnan(put.bid[0]) and math.isnan(put.quote_us[0]) and put.ask[0] == 5.3
@@ -184,7 +201,7 @@ def test_every_column_and_every_entry_of_the_arrow_table() -> None:
     the expiration as the schema's metadata. The metadata has every field of the message's head
     and expiration but the index, which belongs to a view."""
     table = pa.ipc.open_stream(arrow_stream(ExpirationSnapshot(HEAD, EXPIRATION, ROWS))).read_all()
-    expected: dict[str, list[Any]] = {"strike": STRIKES, "iv": ROW_IV}
+    expected: dict[str, list[Any]] = {"strike": STRIKES, "iv": ROW_IV, "iv_source": ROW_IV_SOURCE}
     for name, columns in SIDES.items():
         expected |= {f"{name}_{column}": values for column, values in columns.items()}
     assert set(table.column_names) == set(expected)
@@ -208,6 +225,10 @@ def test_every_column_and_every_entry_of_the_arrow_table() -> None:
         "earnings_time": "after_close",
         "earnings_estimated": "true",
         "margin_views": "1.0",
+        "spot_received_us": repr(US - 0.5e6),
+        "most_windows": "8",
+        "most_strikes": "120",
+        "most_listed": "40",
         "key": "SPY:2026-12-18",
         "root": "SPY",
         "date": "2026-12-18",
@@ -235,6 +256,9 @@ def test_every_column_and_every_entry_of_the_arrow_table() -> None:
         "stops_trading_at_us": repr(US + (28 * 24 + 6) * 3600e6),
         "open_interest_day": "2026-11-20",
         "open_interest_sweeping": "true",
+        "open_interest_unsent": "true",
+        "smile_at_us": repr(US - 10e6),
+        "smile_not_live": "3",
     }
     of_head = {f.name for f in chain_pb2.ChainHead.DESCRIPTOR.fields}
     of_expiration = {f.name for f in chain_pb2.ChainExpiration.DESCRIPTOR.fields} - {"index"}
@@ -270,6 +294,7 @@ LEGS = (
         iv_source="surface_loose", delta=-0.04, gamma=0.002, theta=-0.03, vega=0.12,
         greeks_source="surface", stale=False, entry=0.9, extrinsic=0.21,
         note="no bid: the model's value at the smile's IV", estimated=True,
+        received_at=AT - timedelta(seconds=10),
     ),
 )  # fmt: skip
 TICKET = Ticket(
@@ -337,6 +362,8 @@ EVALUATION = Evaluation(
             level=462.5,
             level_of="breakeven",
             horizon=datetime.fromtimestamp(1797541200, UTC),
+            fit_at=AT - timedelta(seconds=10),
+            not_live=3,
         ),
     ),
     assignments=(
@@ -355,6 +382,8 @@ EVALUATION = Evaluation(
             notes=("the dividend is projected from the last payment",),
         ),
     ),
+    dividends=((date(2026, 12, 11), 1.82, True),),
+    spot_received_at=AT - timedelta(milliseconds=500),
 )
 TICKET_MESSAGE: dict[str, Any] = TICKET_FULL_VALUES["ticket"]
 """The fixture `ticket_full` of the generator: what the builder must make of the evaluation."""

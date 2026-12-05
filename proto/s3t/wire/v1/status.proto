@@ -21,6 +21,10 @@ message Status {
   // nothing is live.
   optional double live_since_us = 7;
   BrokerState broker = 8;
+  // Errors of a probability model that were kept on that model's numbers, since the backend
+  // started: of every ticket and both models (the rule of the evaluation, WP-1.5R). Each such
+  // number has no value and says "the model failed here". 0 is the figure to expect.
+  uint32 model_failures = 9;
 }
 
 enum SourceKind {

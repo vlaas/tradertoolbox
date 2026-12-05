@@ -246,6 +246,7 @@ function rowsJson(
       bidSize: value(() => 10),
       askSize: value(() => 12),
       quoteUs: value(() => DATA_TIME_US),
+      receivedUs: value(() => DATA_TIME_US),
       stale: strikes.map((k) => listed(k) && stale(all.indexOf(k))),
       iv: greek((k) => 0.1234 + Math.abs(k - FORWARD) / 100000 + moved / 100),
       delta: greek((k) => {
@@ -264,12 +265,16 @@ function rowsJson(
       openInterest: value((k, i) => (i === 1 ? 987654 : (k * 13 + i * 977) % 987654)),
     }
   }
+  const call = side(true)
+  const put = side(false)
   return {
     expiration: strikes.map(() => e.index),
     strike: strikes,
     iv: strikes.map((k) => 0.1234 + Math.abs(k - FORWARD) / 100000 + moved / 100),
-    call: side(true),
-    put: side(false),
+    // The IV of a row is its out-of-the-money side's: the call from the forward up.
+    ivSource: strikes.map((k) => (k >= FORWARD ? call : put).source[strikes.indexOf(k)]),
+    call,
+    put,
   }
 }
 
@@ -396,6 +401,7 @@ function joined(parts: Record<string, unknown>[]): Record<string, unknown> | und
     expiration: join((part) => part.expiration),
     strike: join((part) => part.strike),
     iv: join((part) => part.iv),
+    ivSource: join((part) => part.ivSource),
     call: side('call'),
     put: side('put'),
   }

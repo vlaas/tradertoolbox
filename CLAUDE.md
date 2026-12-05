@@ -75,9 +75,9 @@ make check      # ruff, Prettier, pyright, pytest, svelte-check, tsc, vitest, st
 make properties # the property tests with new examples; make check draws the same ones every run
 make e2e        # build the frontend; Playwright in 3 browsers, each against its own backend on the
                 # fake broker (backend/tools/e2e_backend.py, with a test control on the next port:
-                # restart, drop the stream, fix a quote, an open interest or a volume, age the
-                # login's clock; a hidden page gives up its subscriptions after 2 s there, 10 s
-                # by default)
+                # restart, drop the stream and hold it away, fix or silence a quote, fix an open
+                # interest or a volume, age the login's clock; a hidden page gives up its
+                # subscriptions after 2 s there, 10 s by default)
 make prf08      # the kept measurement of PRF-08: the frames of the chain grid while its cells
                 # stream, in the 3 engines one after the other, about a quarter of an hour, on an
                 # idle machine (frontend/e2e/measure/, port 4184); it prints the load average

@@ -5,6 +5,7 @@ follow (API-07), on the fake broker."""
 import asyncio
 import math
 from collections.abc import Callable
+from datetime import datetime
 from typing import Any
 
 import pytest
@@ -426,6 +427,15 @@ async def test_the_route_of_the_probability_below_a_price(rig: ApiRig) -> None:
     for c in (first, last_one):
         assert c["values"] == sorted(c["values"]) and c["assumptions"] and c["reason"] is None
         assert all(0.0 <= v <= 100.0 for v in c["values"])
+    # A column says of which fit it is, as the ticket's own numbers do (WP-1.5R, part 2): the
+    # page judges it by that time. The column of now is read from no fit.
+    fits = {n.fit_at_us for n in found.probability if n.model == "market_implied"}
+    assert all(n.not_live == 0 for n in found.probability if n.HasField("fit_at_us"))
+    assert len(fits) == 1 and found.data_time_us - 60e6 < min(fits) <= found.data_time_us
+    for c in (first, last_one):
+        assert c["not_live"] == 0
+        assert datetime.fromisoformat(c["fit_at"]).timestamp() * 1e6 >= min(fits)
+    assert now["fit_at"] is None and now["not_live"] is None
     # The page shows another column: its date is in use in place of the one before.
     asked = await asked_until(rig, path, {**query, "shown": 3}, 3)
     _, first, _, third, _ = asked["columns"]

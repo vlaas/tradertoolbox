@@ -79,7 +79,7 @@ ASSIGNMENT_STATE_WATCH: AssignmentState
 ASSIGNMENT_STATE_HIGH: AssignmentState
 
 class TicketLeg(_message.Message):
-    __slots__ = ("quantity", "stock", "expiration", "strike", "right", "held", "cost", "symbol", "multiplier", "date", "settles_at_us", "bid", "ask", "mid", "iv", "iv_source", "delta", "gamma", "theta", "vega", "greeks_source", "stale", "entry", "extrinsic", "note", "estimated")
+    __slots__ = ("quantity", "stock", "expiration", "strike", "right", "held", "cost", "symbol", "multiplier", "date", "settles_at_us", "bid", "ask", "mid", "iv", "iv_source", "delta", "gamma", "theta", "vega", "greeks_source", "stale", "entry", "extrinsic", "note", "estimated", "received_us")
     QUANTITY_FIELD_NUMBER: _ClassVar[int]
     STOCK_FIELD_NUMBER: _ClassVar[int]
     EXPIRATION_FIELD_NUMBER: _ClassVar[int]
@@ -106,6 +106,7 @@ class TicketLeg(_message.Message):
     EXTRINSIC_FIELD_NUMBER: _ClassVar[int]
     NOTE_FIELD_NUMBER: _ClassVar[int]
     ESTIMATED_FIELD_NUMBER: _ClassVar[int]
+    RECEIVED_US_FIELD_NUMBER: _ClassVar[int]
     quantity: int
     stock: bool
     expiration: str
@@ -132,7 +133,8 @@ class TicketLeg(_message.Message):
     extrinsic: float
     note: str
     estimated: bool
-    def __init__(self, quantity: _Optional[int] = ..., stock: _Optional[bool] = ..., expiration: _Optional[str] = ..., strike: _Optional[float] = ..., right: _Optional[_Union[TicketRight, str]] = ..., held: _Optional[bool] = ..., cost: _Optional[float] = ..., symbol: _Optional[str] = ..., multiplier: _Optional[float] = ..., date: _Optional[str] = ..., settles_at_us: _Optional[float] = ..., bid: _Optional[float] = ..., ask: _Optional[float] = ..., mid: _Optional[float] = ..., iv: _Optional[float] = ..., iv_source: _Optional[_Union[IvSource, str]] = ..., delta: _Optional[float] = ..., gamma: _Optional[float] = ..., theta: _Optional[float] = ..., vega: _Optional[float] = ..., greeks_source: _Optional[_Union[_chain_pb2.GreeksSource, str]] = ..., stale: _Optional[bool] = ..., entry: _Optional[float] = ..., extrinsic: _Optional[float] = ..., note: _Optional[str] = ..., estimated: _Optional[bool] = ...) -> None: ...
+    received_us: float
+    def __init__(self, quantity: _Optional[int] = ..., stock: _Optional[bool] = ..., expiration: _Optional[str] = ..., strike: _Optional[float] = ..., right: _Optional[_Union[TicketRight, str]] = ..., held: _Optional[bool] = ..., cost: _Optional[float] = ..., symbol: _Optional[str] = ..., multiplier: _Optional[float] = ..., date: _Optional[str] = ..., settles_at_us: _Optional[float] = ..., bid: _Optional[float] = ..., ask: _Optional[float] = ..., mid: _Optional[float] = ..., iv: _Optional[float] = ..., iv_source: _Optional[_Union[IvSource, str]] = ..., delta: _Optional[float] = ..., gamma: _Optional[float] = ..., theta: _Optional[float] = ..., vega: _Optional[float] = ..., greeks_source: _Optional[_Union[_chain_pb2.GreeksSource, str]] = ..., stale: _Optional[bool] = ..., entry: _Optional[float] = ..., extrinsic: _Optional[float] = ..., note: _Optional[str] = ..., estimated: _Optional[bool] = ..., received_us: _Optional[float] = ...) -> None: ...
 
 class TicketTotals(_message.Message):
     __slots__ = ("units", "per", "mid", "natural", "limit", "limit_entered", "pnl", "extrinsic", "delta", "gamma", "theta", "vega")
@@ -197,7 +199,7 @@ class TicketMargin(_message.Message):
     def __init__(self, requirement: _Optional[float] = ..., effect: _Optional[float] = ..., method: _Optional[str] = ..., note: _Optional[str] = ...) -> None: ...
 
 class Probability(_message.Message):
-    __slots__ = ("model", "version", "kind", "value", "reason", "data_time_us", "iv_time_us", "estimated", "unreliable", "note", "assumption", "paths", "seed", "level", "level_of", "horizon_us")
+    __slots__ = ("model", "version", "kind", "value", "reason", "data_time_us", "iv_time_us", "estimated", "unreliable", "note", "assumption", "paths", "seed", "level", "level_of", "horizon_us", "fit_at_us", "not_live")
     MODEL_FIELD_NUMBER: _ClassVar[int]
     VERSION_FIELD_NUMBER: _ClassVar[int]
     KIND_FIELD_NUMBER: _ClassVar[int]
@@ -214,6 +216,8 @@ class Probability(_message.Message):
     LEVEL_FIELD_NUMBER: _ClassVar[int]
     LEVEL_OF_FIELD_NUMBER: _ClassVar[int]
     HORIZON_US_FIELD_NUMBER: _ClassVar[int]
+    FIT_AT_US_FIELD_NUMBER: _ClassVar[int]
+    NOT_LIVE_FIELD_NUMBER: _ClassVar[int]
     model: str
     version: str
     kind: ProbabilityKind
@@ -230,7 +234,9 @@ class Probability(_message.Message):
     level: float
     level_of: ProbabilityLevel
     horizon_us: float
-    def __init__(self, model: _Optional[str] = ..., version: _Optional[str] = ..., kind: _Optional[_Union[ProbabilityKind, str]] = ..., value: _Optional[float] = ..., reason: _Optional[str] = ..., data_time_us: _Optional[float] = ..., iv_time_us: _Optional[float] = ..., estimated: _Optional[bool] = ..., unreliable: _Optional[bool] = ..., note: _Optional[_Iterable[str]] = ..., assumption: _Optional[_Iterable[str]] = ..., paths: _Optional[int] = ..., seed: _Optional[int] = ..., level: _Optional[float] = ..., level_of: _Optional[_Union[ProbabilityLevel, str]] = ..., horizon_us: _Optional[float] = ...) -> None: ...
+    fit_at_us: float
+    not_live: int
+    def __init__(self, model: _Optional[str] = ..., version: _Optional[str] = ..., kind: _Optional[_Union[ProbabilityKind, str]] = ..., value: _Optional[float] = ..., reason: _Optional[str] = ..., data_time_us: _Optional[float] = ..., iv_time_us: _Optional[float] = ..., estimated: _Optional[bool] = ..., unreliable: _Optional[bool] = ..., note: _Optional[_Iterable[str]] = ..., assumption: _Optional[_Iterable[str]] = ..., paths: _Optional[int] = ..., seed: _Optional[int] = ..., level: _Optional[float] = ..., level_of: _Optional[_Union[ProbabilityLevel, str]] = ..., horizon_us: _Optional[float] = ..., fit_at_us: _Optional[float] = ..., not_live: _Optional[int] = ...) -> None: ...
 
 class Assignment(_message.Message):
     __slots__ = ("symbol", "expiration", "strike", "right", "contracts", "state", "reason", "dollars", "extrinsic", "ex_date", "estimated", "note")
@@ -260,8 +266,18 @@ class Assignment(_message.Message):
     note: _containers.RepeatedScalarFieldContainer[str]
     def __init__(self, symbol: _Optional[str] = ..., expiration: _Optional[str] = ..., strike: _Optional[float] = ..., right: _Optional[_Union[TicketRight, str]] = ..., contracts: _Optional[int] = ..., state: _Optional[_Union[AssignmentState, str]] = ..., reason: _Optional[str] = ..., dollars: _Optional[float] = ..., extrinsic: _Optional[float] = ..., ex_date: _Optional[str] = ..., estimated: _Optional[bool] = ..., note: _Optional[_Iterable[str]] = ...) -> None: ...
 
+class TicketDividend(_message.Message):
+    __slots__ = ("ex_date", "cash", "projected")
+    EX_DATE_FIELD_NUMBER: _ClassVar[int]
+    CASH_FIELD_NUMBER: _ClassVar[int]
+    PROJECTED_FIELD_NUMBER: _ClassVar[int]
+    ex_date: str
+    cash: float
+    projected: bool
+    def __init__(self, ex_date: _Optional[str] = ..., cash: _Optional[float] = ..., projected: _Optional[bool] = ...) -> None: ...
+
 class Ticket(_message.Message):
-    __slots__ = ("id", "underlying", "revision", "name", "generated_name", "strategy", "limit", "basis", "created_us", "updated_us", "data_time_us", "spot", "spot_source", "leg", "totals", "payoff", "margin", "european_formula", "note", "estimated", "probability", "assignment")
+    __slots__ = ("id", "underlying", "revision", "name", "generated_name", "strategy", "limit", "basis", "created_us", "updated_us", "data_time_us", "spot", "spot_source", "leg", "totals", "payoff", "margin", "european_formula", "note", "estimated", "probability", "assignment", "dividend", "spot_received_us")
     ID_FIELD_NUMBER: _ClassVar[int]
     UNDERLYING_FIELD_NUMBER: _ClassVar[int]
     REVISION_FIELD_NUMBER: _ClassVar[int]
@@ -284,6 +300,8 @@ class Ticket(_message.Message):
     ESTIMATED_FIELD_NUMBER: _ClassVar[int]
     PROBABILITY_FIELD_NUMBER: _ClassVar[int]
     ASSIGNMENT_FIELD_NUMBER: _ClassVar[int]
+    DIVIDEND_FIELD_NUMBER: _ClassVar[int]
+    SPOT_RECEIVED_US_FIELD_NUMBER: _ClassVar[int]
     id: str
     underlying: str
     revision: int
@@ -306,7 +324,9 @@ class Ticket(_message.Message):
     estimated: bool
     probability: _containers.RepeatedCompositeFieldContainer[Probability]
     assignment: _containers.RepeatedCompositeFieldContainer[Assignment]
-    def __init__(self, id: _Optional[str] = ..., underlying: _Optional[str] = ..., revision: _Optional[int] = ..., name: _Optional[str] = ..., generated_name: _Optional[str] = ..., strategy: _Optional[str] = ..., limit: _Optional[float] = ..., basis: _Optional[_Union[TicketBasis, str]] = ..., created_us: _Optional[float] = ..., updated_us: _Optional[float] = ..., data_time_us: _Optional[float] = ..., spot: _Optional[float] = ..., spot_source: _Optional[str] = ..., leg: _Optional[_Iterable[_Union[TicketLeg, _Mapping]]] = ..., totals: _Optional[_Union[TicketTotals, _Mapping]] = ..., payoff: _Optional[_Union[TicketPayoff, _Mapping]] = ..., margin: _Optional[_Union[TicketMargin, _Mapping]] = ..., european_formula: _Optional[bool] = ..., note: _Optional[_Iterable[str]] = ..., estimated: _Optional[bool] = ..., probability: _Optional[_Iterable[_Union[Probability, _Mapping]]] = ..., assignment: _Optional[_Iterable[_Union[Assignment, _Mapping]]] = ...) -> None: ...
+    dividend: _containers.RepeatedCompositeFieldContainer[TicketDividend]
+    spot_received_us: float
+    def __init__(self, id: _Optional[str] = ..., underlying: _Optional[str] = ..., revision: _Optional[int] = ..., name: _Optional[str] = ..., generated_name: _Optional[str] = ..., strategy: _Optional[str] = ..., limit: _Optional[float] = ..., basis: _Optional[_Union[TicketBasis, str]] = ..., created_us: _Optional[float] = ..., updated_us: _Optional[float] = ..., data_time_us: _Optional[float] = ..., spot: _Optional[float] = ..., spot_source: _Optional[str] = ..., leg: _Optional[_Iterable[_Union[TicketLeg, _Mapping]]] = ..., totals: _Optional[_Union[TicketTotals, _Mapping]] = ..., payoff: _Optional[_Union[TicketPayoff, _Mapping]] = ..., margin: _Optional[_Union[TicketMargin, _Mapping]] = ..., european_formula: _Optional[bool] = ..., note: _Optional[_Iterable[str]] = ..., estimated: _Optional[bool] = ..., probability: _Optional[_Iterable[_Union[Probability, _Mapping]]] = ..., assignment: _Optional[_Iterable[_Union[Assignment, _Mapping]]] = ..., dividend: _Optional[_Iterable[_Union[TicketDividend, _Mapping]]] = ..., spot_received_us: _Optional[float] = ...) -> None: ...
 
 class Selection(_message.Message):
     __slots__ = ("symbol", "ticket")

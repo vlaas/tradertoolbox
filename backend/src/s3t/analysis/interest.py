@@ -181,6 +181,12 @@ class OpenInterest:
         name = (underlying, key)
         return name == self._sweeping or name in self._queue or name in self._unsent
 
+    def unsent(self, underlying: str, key: str) -> bool:
+        """Whether a sweep of the expiration could not be sent and waits to be asked again: it
+        is, when a view states it. :meth:`sweeping` is true of it too (WP-1.5R: the page says
+        "not collected, asked again", not "being collected")."""
+        return (underlying, key) in self._unsent
+
     def want(self, underlying: str, key: str, streams: Sequence[str]) -> None:
         """A view shows the open interest of this expiration, whose contracts these are. It is
         swept unless it was for the day. Cheap to call again."""

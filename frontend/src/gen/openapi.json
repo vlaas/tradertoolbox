@@ -34,6 +34,18 @@
             "title": "At",
             "type": "string"
           },
+          "fit_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fit At"
+          },
           "high": {
             "anyOf": [
               {
@@ -59,6 +71,17 @@
               }
             ],
             "title": "Low"
+          },
+          "not_live": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Not Live"
           },
           "notes": {
             "items": {
@@ -2136,6 +2159,11 @@
           },
           "grids": {
             "title": "Grids",
+            "type": "integer"
+          },
+          "model_failures": {
+            "default": 0,
+            "title": "Model Failures",
             "type": "integer"
           },
           "shown": {

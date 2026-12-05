@@ -37,7 +37,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file s3t/wire/v1/channel.proto.
  */
 export const file_s3t_wire_v1_channel: GenFile = /*@__PURE__*/
-  fileDesc("ChlzM3Qvd2lyZS92MS9jaGFubmVsLnByb3RvEgtzM3Qud2lyZS52MSK/AQoNQ2xpZW50TWVzc2FnZRIrCglzdWJzY3JpYmUYASABKAsyFi5zM3Qud2lyZS52MS5TdWJzY3JpYmVIABIvCgt1bnN1YnNjcmliZRgCIAEoCzIYLnMzdC53aXJlLnYxLlVuc3Vic2NyaWJlSAASJQoGY2hhbmdlGAMgASgLMhMuczN0LndpcmUudjEuQ2hhbmdlSAASIQoEcGFnZRgEIAEoCzIRLnMzdC53aXJlLnYxLlBhZ2VIAEIGCgRib2R5IoACCglTdWJzY3JpYmUSCgoCaWQYASABKA0SKgoGc3RhdHVzGAIgASgLMhguczN0LndpcmUudjEuU3RhdHVzVG9waWNIABIqCgZxdW90ZXMYAyABKAsyGC5zM3Qud2lyZS52MS5RdW90ZXNUb3BpY0gAEigKBWNoYWluGAQgASgLMhcuczN0LndpcmUudjEuQ2hhaW5Ub3BpY0gAEioKBnRpY2tldBgFIAEoCzIYLnMzdC53aXJlLnYxLlRpY2tldFRvcGljSAASMAoJc2VsZWN0aW9uGAYgASgLMhsuczN0LndpcmUudjEuU2VsZWN0aW9uVG9waWNIAEIHCgV0b3BpYyIZCgtVbnN1YnNjcmliZRIKCgJpZBgBIAEoDSJHCgZDaGFuZ2USCgoCaWQYASABKA0SKAoFY2hhaW4YBCABKAsyFy5zM3Qud2lyZS52MS5DaGFpblRvcGljSABCBwoFdG9waWMiFgoEUGFnZRIOCgZoaWRkZW4YASABKAgiDQoLU3RhdHVzVG9waWMiHQoLUXVvdGVzVG9waWMSDgoGc3ltYm9sGAEgAygJImoKCkNoYWluVG9waWMSEgoKdW5kZXJseWluZxgBIAEoCRIoCgZ3aW5kb3cYAiADKAsyGC5zM3Qud2lyZS52MS5DaGFpbldpbmRvdxIOCgZsaXN0ZWQYAyADKAkSDgoGZXh0cmFzGAQgASgIIlcKC0NoYWluV2luZG93EhIKCmV4cGlyYXRpb24YASABKAkSEAoDbG93GAIgASgBSACIAQESEQoEaGlnaBgDIAEoAUgBiAEBQgYKBF9sb3dCBwoFX2hpZ2giGQoLVGlja2V0VG9waWMSCgoCaWQYASABKAkiEAoOU2VsZWN0aW9uVG9waWMi8wIKDVNlcnZlck1lc3NhZ2USCgoCaWQYASABKA0SEAoIc25hcHNob3QYAiABKAgSJQoGc3RhdHVzGAMgASgLMhMuczN0LndpcmUudjEuU3RhdHVzSAASJQoGcXVvdGVzGAQgASgLMhMuczN0LndpcmUudjEuUXVvdGVzSAASJwoHcmVmdXNlZBgFIAEoCzIULnMzdC53aXJlLnYxLlJlZnVzZWRIABIrCgloZWFydGJlYXQYBiABKAsyFi5zM3Qud2lyZS52MS5IZWFydGJlYXRIABIfCgNieWUYByABKAsyEC5zM3Qud2lyZS52MS5CeWVIABIjCgVjaGFpbhgIIAEoCzISLnMzdC53aXJlLnYxLkNoYWluSAASJQoGdGlja2V0GAkgASgLMhMuczN0LndpcmUudjEuVGlja2V0SAASKwoJc2VsZWN0aW9uGAogASgLMhYuczN0LndpcmUudjEuU2VsZWN0aW9uSABCBgoEYm9keSJRCgZRdW90ZXMSJAoEcm93cxgBIAEoCzIWLnMzdC53aXJlLnYxLlF1b3RlUm93cxIhCgVub3RlcxgCIAEoCzISLnMzdC53aXJlLnYxLk5vdGVzIqgBCgVDaGFpbhIkCgRoZWFkGAEgASgLMhYuczN0LndpcmUudjEuQ2hhaW5IZWFkEjAKCmV4cGlyYXRpb24YAiADKAsyHC5zM3Qud2lyZS52MS5DaGFpbkV4cGlyYXRpb24SJAoEcm93cxgDIAEoCzIWLnMzdC53aXJlLnYxLkNoYWluUm93cxIhCgVub3RlcxgEIAEoCzISLnMzdC53aXJlLnYxLk5vdGVzIigKBU5vdGVzEh8KBG5vdGUYASADKAsyES5zM3Qud2lyZS52MS5Ob3RlIkkKBE5vdGUSDgoGc3ltYm9sGAEgASgJEiMKBGtpbmQYAiABKA4yFS5zM3Qud2lyZS52MS5Ob3RlS2luZBIMCgR0ZXh0GAMgASgJIkEKB1JlZnVzZWQSJgoEa2luZBgBIAEoDjIYLnMzdC53aXJlLnYxLlJlZnVzYWxLaW5kEg4KBnJlYXNvbhgCIAEoCSIhCglIZWFydGJlYXQSFAoMZGF0YV90aW1lX3VzGAEgASgBIjkKA0J5ZRIiCgRraW5kGAEgASgOMhQuczN0LndpcmUudjEuQnllS2luZBIOCgZyZWFzb24YAiABKAkqmAEKCE5vdGVLaW5kEhkKFU5PVEVfS0lORF9VTlNQRUNJRklFRBAAEhUKEU5PVEVfS0lORF9VTktOT1dOEAESEQoNTk9URV9LSU5EX0NVVBACEhkKFU5PVEVfS0lORF9VTlJFQUNIQUJMRRADEhYKEk5PVEVfS0lORF9MRUZUX09VVBAEEhQKEE5PVEVfS0lORF9XSU5ET1cQBSq1AQoLUmVmdXNhbEtpbmQSHAoYUkVGVVNBTF9LSU5EX1VOU1BFQ0lGSUVEEAASGAoUUkVGVVNBTF9LSU5EX0lOVkFMSUQQARIeChpSRUZVU0FMX0tJTkRfVU5LTk9XTl9UT1BJQxACEhwKGFJFRlVTQUxfS0lORF9VTkFWQUlMQUJMRRADEhcKE1JFRlVTQUxfS0lORF9GQUlMRUQQBBIXChNSRUZVU0FMX0tJTkRfSElEREVOEAUqVgoHQnllS2luZBIYChRCWUVfS0lORF9VTlNQRUNJRklFRBAAEhoKFkJZRV9LSU5EX1NFU1NJT05fRU5ERUQQARIVChFCWUVfS0lORF9QUk9UT0NPTBACYgZwcm90bzM", [file_s3t_wire_v1_chain, file_s3t_wire_v1_market, file_s3t_wire_v1_status, file_s3t_wire_v1_ticket]);
+  fileDesc("ChlzM3Qvd2lyZS92MS9jaGFubmVsLnByb3RvEgtzM3Qud2lyZS52MSK/AQoNQ2xpZW50TWVzc2FnZRIrCglzdWJzY3JpYmUYASABKAsyFi5zM3Qud2lyZS52MS5TdWJzY3JpYmVIABIvCgt1bnN1YnNjcmliZRgCIAEoCzIYLnMzdC53aXJlLnYxLlVuc3Vic2NyaWJlSAASJQoGY2hhbmdlGAMgASgLMhMuczN0LndpcmUudjEuQ2hhbmdlSAASIQoEcGFnZRgEIAEoCzIRLnMzdC53aXJlLnYxLlBhZ2VIAEIGCgRib2R5IpMCCglTdWJzY3JpYmUSCgoCaWQYASABKA0SKgoGc3RhdHVzGAIgASgLMhguczN0LndpcmUudjEuU3RhdHVzVG9waWNIABIqCgZxdW90ZXMYAyABKAsyGC5zM3Qud2lyZS52MS5RdW90ZXNUb3BpY0gAEigKBWNoYWluGAQgASgLMhcuczN0LndpcmUudjEuQ2hhaW5Ub3BpY0gAEioKBnRpY2tldBgFIAEoCzIYLnMzdC53aXJlLnYxLlRpY2tldFRvcGljSAASMAoJc2VsZWN0aW9uGAYgASgLMhsuczN0LndpcmUudjEuU2VsZWN0aW9uVG9waWNIABIRCglzdGF0ZW1lbnQYByABKA1CBwoFdG9waWMiGQoLVW5zdWJzY3JpYmUSCgoCaWQYASABKA0iWgoGQ2hhbmdlEgoKAmlkGAEgASgNEigKBWNoYWluGAQgASgLMhcuczN0LndpcmUudjEuQ2hhaW5Ub3BpY0gAEhEKCXN0YXRlbWVudBgHIAEoDUIHCgV0b3BpYyIWCgRQYWdlEg4KBmhpZGRlbhgBIAEoCCINCgtTdGF0dXNUb3BpYyIdCgtRdW90ZXNUb3BpYxIOCgZzeW1ib2wYASADKAkiagoKQ2hhaW5Ub3BpYxISCgp1bmRlcmx5aW5nGAEgASgJEigKBndpbmRvdxgCIAMoCzIYLnMzdC53aXJlLnYxLkNoYWluV2luZG93Eg4KBmxpc3RlZBgDIAMoCRIOCgZleHRyYXMYBCABKAgiVwoLQ2hhaW5XaW5kb3cSEgoKZXhwaXJhdGlvbhgBIAEoCRIQCgNsb3cYAiABKAFIAIgBARIRCgRoaWdoGAMgASgBSAGIAQFCBgoEX2xvd0IHCgVfaGlnaCIZCgtUaWNrZXRUb3BpYxIKCgJpZBgBIAEoCSIQCg5TZWxlY3Rpb25Ub3BpYyKGAwoNU2VydmVyTWVzc2FnZRIKCgJpZBgBIAEoDRIQCghzbmFwc2hvdBgCIAEoCBIlCgZzdGF0dXMYAyABKAsyEy5zM3Qud2lyZS52MS5TdGF0dXNIABIlCgZxdW90ZXMYBCABKAsyEy5zM3Qud2lyZS52MS5RdW90ZXNIABInCgdyZWZ1c2VkGAUgASgLMhQuczN0LndpcmUudjEuUmVmdXNlZEgAEisKCWhlYXJ0YmVhdBgGIAEoCzIWLnMzdC53aXJlLnYxLkhlYXJ0YmVhdEgAEh8KA2J5ZRgHIAEoCzIQLnMzdC53aXJlLnYxLkJ5ZUgAEiMKBWNoYWluGAggASgLMhIuczN0LndpcmUudjEuQ2hhaW5IABIlCgZ0aWNrZXQYCSABKAsyEy5zM3Qud2lyZS52MS5UaWNrZXRIABIrCglzZWxlY3Rpb24YCiABKAsyFi5zM3Qud2lyZS52MS5TZWxlY3Rpb25IABIRCglzdGF0ZW1lbnQYCyABKA1CBgoEYm9keSJRCgZRdW90ZXMSJAoEcm93cxgBIAEoCzIWLnMzdC53aXJlLnYxLlF1b3RlUm93cxIhCgVub3RlcxgCIAEoCzISLnMzdC53aXJlLnYxLk5vdGVzIqgBCgVDaGFpbhIkCgRoZWFkGAEgASgLMhYuczN0LndpcmUudjEuQ2hhaW5IZWFkEjAKCmV4cGlyYXRpb24YAiADKAsyHC5zM3Qud2lyZS52MS5DaGFpbkV4cGlyYXRpb24SJAoEcm93cxgDIAEoCzIWLnMzdC53aXJlLnYxLkNoYWluUm93cxIhCgVub3RlcxgEIAEoCzISLnMzdC53aXJlLnYxLk5vdGVzIigKBU5vdGVzEh8KBG5vdGUYASADKAsyES5zM3Qud2lyZS52MS5Ob3RlIkkKBE5vdGUSDgoGc3ltYm9sGAEgASgJEiMKBGtpbmQYAiABKA4yFS5zM3Qud2lyZS52MS5Ob3RlS2luZBIMCgR0ZXh0GAMgASgJIkEKB1JlZnVzZWQSJgoEa2luZBgBIAEoDjIYLnMzdC53aXJlLnYxLlJlZnVzYWxLaW5kEg4KBnJlYXNvbhgCIAEoCSIhCglIZWFydGJlYXQSFAoMZGF0YV90aW1lX3VzGAEgASgBIjkKA0J5ZRIiCgRraW5kGAEgASgOMhQuczN0LndpcmUudjEuQnllS2luZBIOCgZyZWFzb24YAiABKAkqmAEKCE5vdGVLaW5kEhkKFU5PVEVfS0lORF9VTlNQRUNJRklFRBAAEhUKEU5PVEVfS0lORF9VTktOT1dOEAESEQoNTk9URV9LSU5EX0NVVBACEhkKFU5PVEVfS0lORF9VTlJFQUNIQUJMRRADEhYKEk5PVEVfS0lORF9MRUZUX09VVBAEEhQKEE5PVEVfS0lORF9XSU5ET1cQBSq1AQoLUmVmdXNhbEtpbmQSHAoYUkVGVVNBTF9LSU5EX1VOU1BFQ0lGSUVEEAASGAoUUkVGVVNBTF9LSU5EX0lOVkFMSUQQARIeChpSRUZVU0FMX0tJTkRfVU5LTk9XTl9UT1BJQxACEhwKGFJFRlVTQUxfS0lORF9VTkFWQUlMQUJMRRADEhcKE1JFRlVTQUxfS0lORF9GQUlMRUQQBBIXChNSRUZVU0FMX0tJTkRfSElEREVOEAUqVgoHQnllS2luZBIYChRCWUVfS0lORF9VTlNQRUNJRklFRBAAEhoKFkJZRV9LSU5EX1NFU1NJT05fRU5ERUQQARIVChFCWUVfS0lORF9QUk9UT0NPTBACYgZwcm90bzM", [file_s3t_wire_v1_chain, file_s3t_wire_v1_market, file_s3t_wire_v1_status, file_s3t_wire_v1_ticket]);
 
 /**
  * @generated from message s3t.wire.v1.ClientMessage
@@ -123,6 +123,13 @@ export type Subscribe = Message<"s3t.wire.v1.Subscribe"> & {
     value: SelectionTopic;
     case: "selection";
   } | { case: undefined; value?: undefined };
+
+  /**
+   * The client's number of what it states here (see `Change`). 0 where it numbers nothing.
+   *
+   * @generated from field: uint32 statement = 7;
+   */
+  statement: number;
 };
 
 /**
@@ -154,14 +161,30 @@ export const UnsubscribeSchema: GenMessage<Unsubscribe> = /*@__PURE__*/
  *
  * - The subscription keeps its number. What it asks from now on is this message, whole: it
  *   replaces what the `Subscribe` and the changes before it asked.
- * - No snapshot follows. The rows that came in are in the next message, each whole. A row that
- *   went is not told: the client drops the rows that it no longer asks for.
- * - Only the newest change counts: one that the backend has not taken up when the next comes is
- *   never served.
- * - A change that cannot be served ends the subscription as `INVALID`: one of another topic than
- *   the subscription's, of another underlying, or out of the bounds of a `Subscribe`.
+ * - No snapshot follows. A row that went is not told.
  * - A change for a number that is not running is ignored: the subscription may have ended by
  *   itself.
+ *
+ * The rule of a change, for every topic that takes one (decided 2026-12-05, WP-1.5R; until then
+ * a change was never answered, and a client that dropped what it no longer asked when it sent
+ * the change held gaps when the change was never served):
+ *
+ * 1. **A statement has a number.** The `Subscribe` and every `Change` are statements of what
+ *    the subscription asks. Each carries a number that the client chooses, rising within the
+ *    subscription. Every message of the subscription names the statement it is made with
+ *    (`ServerMessage.statement`).
+ * 2. **Only the newest change counts.** One that the backend has not taken up when the next
+ *    comes is never served, and no message names it.
+ * 3. **Every change that the backend takes up is answered:** the next message of the
+ *    subscription names it, and is sent also when nothing else changed.
+ * 4. **That message brings, whole, everything that came into the statement since the client
+ *    was last told:** at least what the named statement has and the one named before it had
+ *    not, and anything that the backend let go of in between. It is never counted from a
+ *    change that the client cannot know was taken up.
+ * 5. **The client changes what it holds when the number comes, not when it sends:** what the
+ *    named statement does not ask is dropped then.
+ * 6. A change that cannot be served ends the subscription as `INVALID`: one of another topic
+ *    than the subscription's, of another underlying, or out of the bounds of a `Subscribe`.
  *
  * @generated from message s3t.wire.v1.Change
  */
@@ -183,6 +206,14 @@ export type Change = Message<"s3t.wire.v1.Change"> & {
     value: ChainTopic;
     case: "chain";
   } | { case: undefined; value?: undefined };
+
+  /**
+   * The client's number of this statement: above that of the `Subscribe` and of every change
+   * before it on this subscription.
+   *
+   * @generated from field: uint32 statement = 7;
+   */
+  statement: number;
 };
 
 /**
@@ -437,6 +468,15 @@ export type ServerMessage = Message<"s3t.wire.v1.ServerMessage"> & {
     value: Selection;
     case: "selection";
   } | { case: undefined; value?: undefined };
+
+  /**
+   * The number of the statement that this message is made with: the `Subscribe`'s, or that of
+   * the newest `Change` that the backend has taken up (the rule is at `Change`). 0 where the
+   * client numbers nothing, and on a heartbeat and a `Bye`.
+   *
+   * @generated from field: uint32 statement = 11;
+   */
+  statement: number;
 };
 
 /**

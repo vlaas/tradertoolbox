@@ -4,6 +4,7 @@ from collections.abc import Mapping
 from datetime import datetime
 from typing import Literal
 
+from s3t.analysis.ticket import model_failures
 from s3t.api.channel import PagesUse
 from s3t.api.rows import micros
 from s3t.broker.interface import (
@@ -171,6 +172,7 @@ def status(backend: Backend, pages: PagesUse | None = None) -> pb.Status:
         ),
         broker=broker(backend.broker.status()),
         live_since_us=_us(backend.market.live_since),
+        model_failures=model_failures(),
     )
 
 

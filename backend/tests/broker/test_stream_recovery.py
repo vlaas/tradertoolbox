@@ -47,6 +47,25 @@ def held_at_server(subs: list[Sub]) -> set[tuple[str, str]]:
     return {(WIRE_NAME[s.event], wire_symbol(s)) for s in subs}
 
 
+async def test_a_drop_that_is_held_keeps_the_stream_away_for_its_time(
+    rig: StreamRig, market: SyntheticMarket
+) -> None:
+    """A switch of the fake for the browser tests (WP-1.5R, part 2): a plain drop is over in
+    under a second, too short for a page to be seen without a stream."""
+    session = await rig.open()
+    await session.subscribe(demand(market))
+    rig.tick_every_second()
+    await rig.clock.advance(3)
+    dropped_at = rig.clock.wall()
+    rig.dxlink.drop(down=5)
+    await rig.clock.advance(4.5)
+    assert "connected" not in rig.phases()[-3:] and session.status().phase != "connected"
+    await rig.clock.advance(20)  # the next attempt after the hold: the wait between them grows
+    assert session.status().phase == "connected"
+    (gap,) = rig.gaps()
+    assert gap.until >= dropped_at + timedelta(seconds=5)
+
+
 async def test_a_dropped_stream_reopens_reports_the_gap_and_is_empty(
     rig: StreamRig, market: SyntheticMarket
 ) -> None:

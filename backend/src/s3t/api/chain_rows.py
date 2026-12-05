@@ -97,6 +97,10 @@ def head_message(head: Head) -> ChainHead:
         earnings_time=head.earnings_time or "",
         earnings_estimated=head.earnings_estimated,
         margin_views=head.margin_views,
+        spot_received_us=(None if head.spot_received_at is None else micros(head.spot_received_at)),
+        most_windows=head.most_windows,
+        most_strikes=head.most_strikes,
+        most_listed=head.most_listed,
     )
 
 
@@ -131,6 +135,9 @@ def expiration_message(index: int, e: ExpirationInfo) -> ChainExpiration:
         stops_trading_at_us=None if e.stops_trading_at is None else micros(e.stops_trading_at),
         open_interest_day=_iso(e.open_interest_day),
         open_interest_sweeping=e.open_interest_sweeping,
+        open_interest_unsent=e.open_interest_unsent,
+        smile_at_us=None if e.smile_at is None else micros(e.smile_at),
+        smile_not_live=e.smile_not_live,
     )
 
 
@@ -139,6 +146,7 @@ def _side_columns(sides: Sequence[Side | None]) -> dict[str, list[Any]]:
     columns: dict[str, list[Any]] = {
         "symbol": [],
         "quote_us": [],
+        "received_us": [],
         "stale": [],
         "source": [],
         **{name: [] for name in _SIDE_NUMBERS},
@@ -148,6 +156,7 @@ def _side_columns(sides: Sequence[Side | None]) -> dict[str, list[Any]]:
         if side is None:
             columns["symbol"].append("")
             columns["quote_us"].append(nan)
+            columns["received_us"].append(nan)
             columns["stale"].append(False)
             columns["source"].append("none")
             for name in _SIDE_NUMBERS:
@@ -155,6 +164,7 @@ def _side_columns(sides: Sequence[Side | None]) -> dict[str, list[Any]]:
             continue
         columns["symbol"].append(side.symbol)
         columns["quote_us"].append(micros(side.quote_at))
+        columns["received_us"].append(micros(side.received_at))
         columns["stale"].append(side.stale)
         columns["source"].append(side.source)
         for name in _SIDE_NUMBERS:
@@ -174,6 +184,7 @@ def rows_message(rows: Sequence[Row]) -> ChainRows:
         iv=[r.iv for r in rows],
         call=side(lambda r: r.call),
         put=side(lambda r: r.put),
+        iv_source=[_SOURCES.get(r.iv_source, GREEKS_SOURCE_NONE) for r in rows],
     )
 
 
@@ -213,6 +224,7 @@ def arrow_columns(
     columns: dict[str, tuple[ColumnType, Sequence[float | str | bool | int]]] = {
         "strike": ("float64", [r.strike for r in rows]),
         "iv": ("float64", [r.iv for r in rows]),
+        "iv_source": ("string", [r.iv_source for r in rows]),
     }
     for prefix, sides in (("call", [r.call for r in rows]), ("put", [r.put for r in rows])):
         side = _side_columns(sides)
@@ -220,6 +232,7 @@ def arrow_columns(
         for name in _SIDE_NUMBERS:
             columns[f"{prefix}_{name}"] = ("float64", side[name])
         columns[f"{prefix}_quote_us"] = ("float64", side["quote_us"])
+        columns[f"{prefix}_received_us"] = ("float64", side["received_us"])
         columns[f"{prefix}_stale"] = ("bool", side["stale"])
         columns[f"{prefix}_source"] = ("string", side["source"])
     return columns
@@ -246,6 +259,12 @@ def arrow_metadata(snapshot: ExpirationSnapshot) -> dict[str, str]:
         "earnings_time": head.earnings_time or "",
         "earnings_estimated": flag(head.earnings_estimated),
         "margin_views": number(head.margin_views),
+        "spot_received_us": (
+            "" if head.spot_received_at is None else number(micros(head.spot_received_at))
+        ),
+        "most_windows": str(head.most_windows),
+        "most_strikes": str(head.most_strikes),
+        "most_listed": str(head.most_listed),
         "key": e.key,
         "root": e.root,
         "date": e.expiration_date.isoformat(),
@@ -275,4 +294,7 @@ def arrow_metadata(snapshot: ExpirationSnapshot) -> dict[str, str]:
         ),
         "open_interest_day": _iso(e.open_interest_day),
         "open_interest_sweeping": flag(e.open_interest_sweeping),
+        "open_interest_unsent": flag(e.open_interest_unsent),
+        "smile_at_us": "" if e.smile_at is None else number(micros(e.smile_at)),
+        "smile_not_live": str(e.smile_not_live),
     }

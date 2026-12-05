@@ -97,6 +97,7 @@ from s3t.analysis.ticket import (
     from_json,
     generated_name,
     grid,
+    model_failures,
     shown_date,
     snapshot,
     to_json,
@@ -218,6 +219,10 @@ class TicketStatus:
     """Of the last run, from handing it to the pool until its numbers were back."""
     simulated_at: datetime | None = None
     """UTC, the time of the data of the last run."""
+    model_failures: int = 0
+    """Errors of a probability model that an evaluation kept on that model's numbers (the rule
+    of the evaluation, WP-1.5R): of the process, every ticket and both models. The status of the
+    app says the same figure."""
 
 
 class _Following:
@@ -641,6 +646,7 @@ class TicketService:
             simulation_cpu_ms_last=None if last is None else round(last[1] * 1000, 3),
             simulation_took_ms_last=None if last is None else round(last[2] * 1000, 3),
             simulated_at=None if last is None else last[3],
+            model_failures=model_failures(),
         )
 
     async def aclose(self) -> None:
@@ -1035,8 +1041,9 @@ class TicketService:
                 ex_dividends=ahead,
             )
         spot = math.nan if head is None else head.spot
+        spot_received = None if head is None else head.spot_received_at
         quotes = tuple(
-            self._stock_quote(shown, spot)
+            self._stock_quote(shown, spot, spot_received)
             if leg.stock
             else self._option_quote(leg, rows, infos, smiles)
             for leg in ticket.body.legs
@@ -1056,6 +1063,7 @@ class TicketService:
             iv_index=None if head is None else head.iv_index,
             iv_at=None if head is None else head.iv_at,
             session_open=self._session_open(at),
+            spot_received_at=spot_received,
         )
 
     def _session_open(self, at: datetime) -> datetime | None:
@@ -1067,7 +1075,7 @@ class TicketService:
             return None
         return session[0]
 
-    def _stock_quote(self, shown: _Shown, spot: float) -> Quote:
+    def _stock_quote(self, shown: _Shown, spot: float, received: datetime | None) -> Quote:
         bid = ask = math.nan
         security = shown.security
         if security is not None and security.kind != "index":
@@ -1089,6 +1097,7 @@ class TicketService:
             OWN,
             False,
             note,
+            received_at=received,
         )
 
     @staticmethod
@@ -1133,6 +1142,7 @@ class TicketService:
             smile_loose=loose,
             smile_note=said,
             broker_iv=side.broker_iv,
+            received_at=side.received_at,
         )
 
 

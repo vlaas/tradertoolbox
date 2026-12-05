@@ -50,7 +50,7 @@ import asyncio
 import logging
 from collections.abc import Callable, Iterable, Mapping, Sequence
 
-from s3t.analysis.chain import Asked, ChainView, Window, WindowRefused
+from s3t.analysis.chain import Asked, ChainView, Part, Window, WindowRefused
 from s3t.analysis.tickets import TicketUnknown
 from s3t.api import status as wire
 from s3t.api.chain_rows import chain_message
@@ -312,6 +312,10 @@ class ChainTopic:
             view = self._backend.chain.open(underlying, _asked(request.chain))
         except WindowRefused as e:
             raise TopicRefused(REFUSAL_KIND_INVALID, str(e)) from None
+        # Every message names the statement it is made with (channel.proto, `Change`). The
+        # view keeps the number and puts it into each part as it makes it: a number read when
+        # the message is sent could be of a change that came after the part was made.
+        view.statement = request.statement
         # Beside the sending, which waits in the view: a change wakes the view, and one that is
         # refused ends the subscription.
         changes = asyncio.create_task(self._follow(view, mailbox), name=f"chain-changes:{name}")
@@ -319,10 +323,9 @@ class ChainTopic:
             await unless(view.ready(), changes)
             # A view that comes back has its quotes in the snapshot (WP-1.5, part 2).
             await unless(view.granted(), changes)
-            await emit(ServerMessage(snapshot=True, chain=chain_message(view.snapshot())))
+            await emit(_message(view.snapshot()))
             while True:
-                part = await unless(view.next(), changes)
-                await emit(ServerMessage(snapshot=part.snapshot, chain=chain_message(part)))
+                await emit(_message(await unless(view.next(), changes)))
         except WindowRefused as e:
             raise TopicRefused(REFUSAL_KIND_INVALID, str(e)) from None
         finally:
@@ -338,9 +341,16 @@ class ChainTopic:
                 reason = "a change keeps the underlying: subscribe to another one anew"
                 raise TopicRefused(REFUSAL_KIND_INVALID, reason)
             try:
-                view.change(_asked(change.chain))
+                # A client that numbers nothing is not answered where nothing changed.
+                view.change(_asked(change.chain), change.statement or None)
             except WindowRefused as e:
                 raise TopicRefused(REFUSAL_KIND_INVALID, str(e)) from None
+
+
+def _message(part: Part) -> ServerMessage:
+    return ServerMessage(
+        snapshot=part.snapshot, chain=chain_message(part), statement=part.statement
+    )
 
 
 def _asked(request: ChainRequest) -> Asked:

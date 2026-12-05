@@ -30,6 +30,7 @@ function side(count: number, base: number): MessageInitShape<typeof ChainSideSch
   return {
     symbol: Array.from({ length: count }, () => 'x'),
     ...Object.fromEntries(SIDE_NUMBERS.map((name) => [name, column()])),
+    receivedUs: column(),
     stale: Array.from({ length: count }, () => true),
     source: Array.from({ length: count }, () => GreeksSource.OWN),
   }
@@ -40,6 +41,7 @@ function rows(index: number[], strikes: number[], base = 1) {
     expiration: index,
     strike: strikes,
     iv: strikes.map((_, i) => base / 100 + i),
+    ivSource: strikes.map(() => GreeksSource.OWN),
     call: side(strikes.length, base),
     put: side(strikes.length, base + 0.5),
   }

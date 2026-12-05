@@ -15,7 +15,8 @@ minute, as `tt` saw them live.
 Scenarios (implementation plan 3.3), each an attribute or a method:
 
 - :meth:`drop`: every session is closed now. ``refuse_connects``: the next N connection
-  attempts fail.
+  attempts fail. ``drop(down=5)``: and none is accepted for 5 s, by the fake's clock: a stream
+  that stays away for a time a page can be seen in (WP-1.5R).
 - ``silent``: connected, keepalive answered, no data (a stalled stream).
 - ``frozen``: connected, nothing sent at all, not even a keepalive.
 - :meth:`expire_tokens`: the tokens issued so far are refused from now on.
@@ -51,7 +52,7 @@ import json
 from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from s3t.broker.fake.market import DXLINK_URL, UNDERLYINGS, SyntheticMarket
@@ -317,6 +318,7 @@ class FakeDxLink:
         self._changes: deque[tuple[datetime, int]] = deque()
         # scenarios
         self.refuse_connects = 0
+        self.away_until: datetime | None = None
         self.silent = False
         self.frozen = False
         self.sub_cap: int | None = 25_000
@@ -343,6 +345,10 @@ class FakeDxLink:
         if self.refuse_connects > 0:
             self.refuse_connects -= 1
             raise ConnectionLost("fake stream: connection refused")
+        if self.away_until is not None:
+            if self.now() < self.away_until:
+                raise ConnectionLost("fake stream: away")
+            self.away_until = None
         session = FakeSession(self, len(self.sessions) + 1)
         self.sessions.append(session)
         return MemoryConnection(session)
@@ -382,7 +388,10 @@ class FakeDxLink:
 
     # ------------------------------------------------------------------ scenarios
 
-    def drop(self) -> None:
+    def drop(self, down: float = 0.0) -> None:
+        """Close every session now. ``down``: and accept none for this many seconds."""
+        if down > 0:
+            self.away_until = self.now() + timedelta(seconds=down)
         for session in self.sessions:
             session.close()
 

@@ -1082,3 +1082,51 @@ async def test_a_failed_simulation_is_counted_and_tried_again(tmp_path: Path) ->
         await rig.until(view, lambda e: platform(e)["p50"].value is not None, seconds=60)
         assert service.status().simulations == 1
         view.close()
+
+
+async def test_a_shown_ticket_states_the_receipt_of_its_legs_and_of_the_price(
+    tmp_path: Path,
+) -> None:
+    """UI-05 (WP-1.5R, part 2). After a drop of the stream the feed sends the quotes again:
+    the ticket is evaluated with their new receipts, also on a market that does not move, where
+    no value changes. A leg whose contract is not sent again keeps its old receipt, and so says
+    that the session has not confirmed it."""
+    async with tickets(tmp_path) as rig:
+        market, fake = rig.surface.api.backend.market, rig.surface.api.fake.dxlink
+        key, (strike, other) = await rig.near("AAPL", 20, 3, 5)
+        body = Body((Leg(100), Leg(-1, key, strike, "call"), Leg(1, key, other, "call")))
+        made = await rig.service.create("AAPL", body)
+        view = await rig.shown(made.id)
+        found = await rig.valued(view)
+        since = market.live_since
+        assert since is not None and found.spot_received_at is not None
+        assert found.legs[0].received_at == found.spot_received_at >= since
+        assert all(m.received_at is not None and m.received_at >= since for m in found.legs)
+
+        e = await rig.expiration("AAPL", 20)
+        silent = e.call_streams[e.strikes.index(other)]
+        assert silent is not None
+        fake.no_quote.add(silent)
+        fake.drop()
+        await rig.surface.api.clock.settle()
+        assert market.live_since is None
+        await rig.surface.until(lambda: market.live_since is not None)
+        back = market.live_since
+        assert back is not None and back > since
+
+        def confirmed(e: Evaluation) -> bool:
+            shares, sold, _ = e.legs
+            return (
+                e.spot_received_at is not None
+                and e.spot_received_at >= back
+                and shares.received_at is not None
+                and shares.received_at >= back
+                and sold.received_at is not None
+                and sold.received_at >= back
+            )
+
+        after = await rig.until(view, confirmed, 30)
+        bought = after.legs[2]
+        assert bought.received_at is not None and bought.received_at < back
+        assert math.isfinite(bought.bid) and (after.spot, bought.bid) == (found.spot, bought.bid)
+        view.close()

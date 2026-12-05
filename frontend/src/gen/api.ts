@@ -367,12 +367,16 @@ export interface components {
              * Format: date-time
              */
             at: string;
+            /** Fit At */
+            fit_at?: string | null;
             /** High */
             high: number | null;
             /** Interpolated */
             interpolated: boolean;
             /** Low */
             low: number | null;
+            /** Not Live */
+            not_live?: number | null;
             /** Notes */
             notes: string[];
             /** Reason */
@@ -1144,6 +1148,11 @@ export interface components {
             grid_ms_median: number | null;
             /** Grids */
             grids: number;
+            /**
+             * Model Failures
+             * @default 0
+             */
+            model_failures: number;
             /** Shown */
             shown: number;
             /** Simulated At */

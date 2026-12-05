@@ -183,8 +183,9 @@ def strikes(socket: Socket, number: int) -> list[float]:
     return list(socket.of(number)[0].chain.rows.strike)
 
 
-def change(socket: Socket, number: int, **asked: object) -> None:
-    socket.send(ClientMessage(change=Change(id=number, chain=ChainTopic(**asked))))  # type: ignore[arg-type]
+def change(socket: Socket, number: int, statement: int = 0, **asked: object) -> None:
+    topic = ChainTopic(**asked)  # type: ignore[arg-type]
+    socket.send(ClientMessage(change=Change(id=number, chain=topic, statement=statement)))
 
 
 async def test_a_change_moves_what_a_subscription_asks(rig: ApiRig) -> None:
@@ -245,6 +246,55 @@ async def test_a_change_moves_what_a_subscription_asks(rig: ApiRig) -> None:
     assert set(methods.values()) == {"broker iv", methods[KEY]}
     # The three rows that went out of view were let go, and the feed holds them for its time.
     assert status.released.pairs == 2 * 3
+    await socket.close()
+
+
+async def test_every_message_names_its_statement_and_a_change_is_answered(rig: ApiRig) -> None:
+    """The rule of a change (channel.proto; WP-1.5R, part 2). The page drops what it no longer
+    asks when the backend names the statement, not when it sends one: so it must be told which
+    statement a message is made with, and be answered also where nothing came in."""
+    await rig.log_in()
+    socket = await rig.socket()
+    probe = socket.subscribe(chain={"underlying": "SPY", "window": [{"expiration": KEY}]})
+    await rig.pass_time(3)
+    around = strikes(socket, probe)
+    assert {m.statement for m in socket.of(probe)} == {0}  # a client that numbers nothing
+    socket.unsubscribe(probe)
+
+    def window(low: int, high: int) -> list[dict[str, object]]:
+        return [{"expiration": KEY, "low": around[low], "high": around[high]}]
+
+    number = socket.subscribe(chain={"underlying": "SPY", "window": window(2, 7)}, statement=3)
+    await rig.pass_time(3)
+    assert socket.of(number)[0].snapshot
+    assert {m.statement for m in socket.of(number)} == {3}
+
+    # A change is named by the first message after it, which has the rows that came in.
+    seen = len(socket.of(number))
+    change(socket, number, 4, underlying="SPY", window=window(5, 14))
+    await rig.pass_time(0.5)
+    first, *later = socket.of(number)[seen:]
+    assert first.statement == 4 and not first.snapshot
+    assert set(around[8:15]) <= set(first.chain.rows.strike)
+    assert all(m.statement == 4 for m in later)
+
+    # One that asks what is asked already is answered too, with nothing in it.
+    seen = len(socket.of(number))
+    change(socket, number, 5, underlying="SPY", window=window(5, 14))
+    await rig.clock.settle()
+    answer = socket.of(number)[seen]
+    assert answer.statement == 5 and len(answer.chain.rows.strike) == 0
+
+    # Two changes at once: the first is overtaken. No message names it, and the message that
+    # names the second has every row that it asks and the statement told last did not, also
+    # the three that the first asked too (the page would have dropped none of them for it).
+    seen = len(socket.of(number))
+    change(socket, number, 6, underlying="SPY", window=window(12, 21))
+    change(socket, number, 7, underlying="SPY", window=window(10, 19))
+    await rig.pass_time(0.5)
+    first, *later = socket.of(number)[seen:]
+    assert first.statement == 7 and all(m.statement == 7 for m in later)
+    assert set(around[15:20]) <= set(first.chain.rows.strike)
     await socket.close()
 
 

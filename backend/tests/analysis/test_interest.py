@@ -347,11 +347,24 @@ async def test_a_batch_that_was_never_sent_is_asked_again(tmp_path: Path) -> Non
         assert interest(rig).day("SPY", key) is None
         assert interest(rig).sweeping("SPY", key)
         assert interest(rig).status().expirations == 0
+        # And its row says that it was not sent, which is not "being collected" (WP-1.5R,
+        # part 2: the page has a word of its own for it).
+        row = info(view.snapshot(), key)
+        assert row.open_interest_unsent and row.open_interest_sweeping
 
         fake.refuse_connects = 0  # the stream comes back
-        await rig.surface.until(lambda: interest(rig).day("SPY", key) == FRIDAY, 120)
+        # The day is set a moment before the sweep is over: its values are written by the
+        # state file's own thread in between (found 2026-12-06, under load: one run in three
+        # read "sweeping" in that moment).
+        await rig.surface.until(
+            lambda: (
+                interest(rig).day("SPY", key) == FRIDAY and not interest(rig).sweeping("SPY", key)
+            ),
+            120,
+        )
         assert interest(rig).values(streams) == figures(rig, streams, FRIDAY)
-        assert not interest(rig).sweeping("SPY", key)
+        row = info(view.snapshot(), key)
+        assert not row.open_interest_unsent and row.open_interest_day == FRIDAY
         # And while it was away, the sweeps did not run one after the other.
         assert interest(rig).status().sweeps <= 4
         view.close()

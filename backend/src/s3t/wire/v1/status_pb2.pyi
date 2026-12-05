@@ -60,7 +60,7 @@ BROKER_PHASE_RETRYING: BrokerPhase
 BROKER_PHASE_REFUSED: BrokerPhase
 
 class Status(_message.Message):
-    __slots__ = ("source", "data_time_us", "account", "stream", "subscriptions", "live_since_us", "broker")
+    __slots__ = ("source", "data_time_us", "account", "stream", "subscriptions", "live_since_us", "broker", "model_failures")
     SOURCE_FIELD_NUMBER: _ClassVar[int]
     DATA_TIME_US_FIELD_NUMBER: _ClassVar[int]
     ACCOUNT_FIELD_NUMBER: _ClassVar[int]
@@ -68,6 +68,7 @@ class Status(_message.Message):
     SUBSCRIPTIONS_FIELD_NUMBER: _ClassVar[int]
     LIVE_SINCE_US_FIELD_NUMBER: _ClassVar[int]
     BROKER_FIELD_NUMBER: _ClassVar[int]
+    MODEL_FAILURES_FIELD_NUMBER: _ClassVar[int]
     source: Source
     data_time_us: float
     account: str
@@ -75,7 +76,8 @@ class Status(_message.Message):
     subscriptions: Subscriptions
     live_since_us: float
     broker: BrokerState
-    def __init__(self, source: _Optional[_Union[Source, _Mapping]] = ..., data_time_us: _Optional[float] = ..., account: _Optional[str] = ..., stream: _Optional[_Union[StreamState, _Mapping]] = ..., subscriptions: _Optional[_Union[Subscriptions, _Mapping]] = ..., live_since_us: _Optional[float] = ..., broker: _Optional[_Union[BrokerState, _Mapping]] = ...) -> None: ...
+    model_failures: int
+    def __init__(self, source: _Optional[_Union[Source, _Mapping]] = ..., data_time_us: _Optional[float] = ..., account: _Optional[str] = ..., stream: _Optional[_Union[StreamState, _Mapping]] = ..., subscriptions: _Optional[_Union[Subscriptions, _Mapping]] = ..., live_since_us: _Optional[float] = ..., broker: _Optional[_Union[BrokerState, _Mapping]] = ..., model_failures: _Optional[int] = ...) -> None: ...
 
 class Source(_message.Message):
     __slots__ = ("kind", "mark", "recorded_on")

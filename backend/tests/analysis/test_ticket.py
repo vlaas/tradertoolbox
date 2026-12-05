@@ -3,7 +3,8 @@ PRC-10, PRC-11, PRB-12, WB-12 to WB-15. No backend: the service is in test_ticke
 
 import json
 import math
-from datetime import UTC, date, datetime
+from dataclasses import replace
+from datetime import UTC, date, datetime, timedelta
 
 import pytest
 
@@ -656,3 +657,22 @@ def test_a_stock_leg_is_credited_with_its_dividends_and_the_ticket_says_so() -> 
     # A ticket without stock says nothing of it.
     call = evaluate(ticket(opt(-1, 105.0, "call")), context(quotes[1], dec=paying), TASTY)
     assert not any("credited" in n for n in call.notes)
+
+
+def test_a_leg_states_when_what_it_shows_was_received() -> None:
+    """UI-05 (WP-1.5R, part 2): the page judges a leg as it judges a row of the quote list, by
+    the receipt of what the leg is made of. An option: its quote. Stock: the price of the
+    underlying. A leg whose mid is the model's value at the smile's IV: the fit of that smile."""
+    earlier, fitted = AT - timedelta(seconds=40), AT - timedelta(seconds=12)
+    seen = replace(quote(0.98, 1.02), received_at=earlier)
+    modelled = replace(no_mid(0.0, 0.52, 0.25), received_at=earlier)
+    legs = (shares(100), opt(-1, 105.0, "call"), opt(1, 115.0, "call"))
+    quotes = (replace(stock_quote(99.9, 100.1), received_at=AT), seen, modelled)
+    market = replace(context(*quotes, dec=expiry(DEC, smile_at=fitted)), spot_received_at=AT)
+    found = evaluate(ticket(*legs), market, TASTY)
+    assert found.spot_received_at == AT
+    assert [leg.received_at for leg in found.legs] == [AT, earlier, fitted]
+    assert found.legs[2].estimated and not found.legs[1].estimated
+    # Without a quote there is nothing that was received.
+    none = evaluate(ticket(opt(-1, 105.0, "call")), context(None), TASTY)
+    assert none.legs[0].received_at is None and none.spot_received_at is None

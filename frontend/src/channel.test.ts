@@ -75,6 +75,7 @@ const chainChange: MessageInitShape<typeof ClientMessageSchema> = {
     case: 'change',
     value: {
       id: 9,
+      statement: 5,
       topic: {
         case: 'chain',
         value: {
@@ -93,6 +94,7 @@ const chainSubscribe: MessageInitShape<typeof ClientMessageSchema> = {
     case: 'subscribe',
     value: {
       id: 9,
+      statement: 4,
       topic: {
         case: 'chain',
         value: {
@@ -244,6 +246,7 @@ const status: MessageInitShape<typeof ServerMessageSchema> = {
           { name: 'Token renews from', atUs: 1795187640000000 },
         ],
       },
+      modelFailures: 2,
     },
   },
 }

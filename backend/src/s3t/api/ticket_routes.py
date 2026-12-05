@@ -165,6 +165,13 @@ class BelowColumn(BaseModel):
     unreliable: bool
     notes: list[str]
     assumptions: list[str]
+    fit_at: datetime | None = None
+    """Of the market-implied model: the time of the data of the fit that the column is read
+    from. The page judges the column by it as by a receipt (UI-05). None for another model,
+    and where there was no fit."""
+    not_live: int | None = None
+    """How many quotes of its smiles the session of the stream had not confirmed when that fit
+    took them. Above 0 the column is not live. None where ``fit_at`` is."""
 
 
 class BelowRecord(BaseModel):
@@ -413,6 +420,8 @@ async def below(ticket_id: str, body: BelowQuery, backend: BackendDep) -> BelowR
                 unreliable=c.unreliable,
                 notes=list(c.notes),
                 assumptions=list(c.assumptions),
+                fit_at=c.fit_at,
+                not_live=c.not_live,
             )
             for c in found.columns
         ],

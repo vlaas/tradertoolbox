@@ -459,7 +459,11 @@ test('the table of the backend reads as the page shows it', async ({ page }) => 
   const table = tableFromIPC(await answer.body())
   // What pyarrow wrote, read by the Arrow library alone: the columns of the app's reader
   // (`lib/chain/table.ts`), each of its kind, and the entries of its metadata.
-  const kinds: Record<string, string[]> = { Float64: ['strike', 'iv'], Utf8: [], Bool: [] }
+  const kinds: Record<string, string[]> = {
+    Float64: ['strike', 'iv'],
+    Utf8: ['iv_source'],
+    Bool: [],
+  }
   for (const side of ['call', 'put']) {
     for (const name of [
       'bid',
@@ -467,6 +471,7 @@ test('the table of the backend reads as the page shows it', async ({ page }) => 
       'bid_size',
       'ask_size',
       'quote_us',
+      'received_us',
       'iv',
       'delta',
       'gamma',
@@ -485,8 +490,11 @@ test('the table of the backend reads as the page shows it', async ({ page }) => 
       expect([name, String(table.getChild(name)?.type)]).toEqual([name, kind])
     }
   }
-  expect(table.schema.fields).toHaveLength(32)
-  expect(table.schema.metadata.size).toBe(37)
+  // With the receipt of each side and the source of the row's IV, and seven entries more: the
+  // receipt of the price, the three bounds of a view, the fit and its count, the unsent sweep
+  // (WP-1.5R, part 2). The page reads none of them yet.
+  expect(table.schema.fields).toHaveLength(35)
+  expect(table.schema.metadata.size).toBe(44)
   expect(table.schema.metadata.get('key')).toBe(FIRST)
   expect(table.schema.metadata.get('strikes')).toBe(String(SPX_STRIKES))
   expect(table.numRows).toBe(SPX_STRIKES)

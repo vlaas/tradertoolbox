@@ -289,6 +289,14 @@ class Head:
     margin_views: float = 0.0
     """How much a page asks beyond its rows in view, in views on each side (``[chain]
     margin_views``): a setting of the backend, which knows what its broker allows."""
+    spot_received_at: datetime | None = None
+    """UTC. When the backend received the event that the price is of, the quote or the trade
+    that ``spot_source`` names; None without a price. For the live rule of the page (UI-05)."""
+    most_windows: int = 0
+    most_strikes: int = 0
+    most_listed: int = 0
+    """The bounds of what a view may state (``[chain]``): windows, strikes of a window, rows of
+    the list. A page states its view within them (WP-1.5R: it read them as constants)."""
 
 
 @dataclass(frozen=True)
@@ -341,6 +349,14 @@ class ExpirationInfo:
     """The day that its open interest is of; None while none was collected for the day."""
     open_interest_sweeping: bool = False
     """Its open interest is being collected, or waits for its sweep."""
+    open_interest_unsent: bool = False
+    """A sweep of it could not be sent (the stream was away, the budget cut it): it is asked
+    again when a view states it, 30 s later or more. ``open_interest_sweeping`` is set too."""
+    smile_at: datetime | None = None
+    """UTC. The time of the fit that its forward, its at-the-money IV and its smile are of;
+    None while it has no slice of a fit."""
+    smile_not_live: int = 0
+    """How many quotes of that fit of this expiration the session had not confirmed."""
 
 
 class Side(NamedTuple):
@@ -367,6 +383,10 @@ class Side(NamedTuple):
     """The broker's IV of the contract, also where ``iv`` is the application's own (WP-1.4): the
     replica of the platform's simulation values a leg at it. NaN where the broker states none,
     and from the settlement on. Not on the wire of the chain."""
+    received_at: datetime | None = None
+    """UTC. When the backend received what the side shows: its quote, and where the IV and the
+    Greeks are the broker's, the older of the quote and the Greeks event. None without either.
+    The page judges by it whether the session of the stream has confirmed the side (UI-05)."""
 
 
 class Row(NamedTuple):
@@ -377,6 +397,8 @@ class Row(NamedTuple):
     """The out-of-the-money side's IV: the call at or above the forward, the put below it."""
     call: Side | None
     put: Side | None
+    iv_source: Source = NONE
+    """Whose IV that is: the source of the side it is taken from."""
 
 
 @dataclass(frozen=True)
@@ -397,6 +419,10 @@ class Part:
     rows: tuple[Row, ...]
     notes: tuple[ViewNote, ...] | None
     """The whole list when it changed; None when it did not."""
+    statement: int = 0
+    """The number of the statement that the part is made with: the client's number of its
+    subscription or of the newest change that the view has taken up (channel.proto, ``Change``).
+    0 where nobody numbers them."""
 
 
 @dataclass(frozen=True)
@@ -587,6 +613,8 @@ class _Book:
         self.cells: dict[str, _Cell] = {}
         self.task: asyncio.Task[None] | None = None
         self.spot, self.spot_source = math.nan, NONE
+        self.spot_received: datetime | None = None
+        """When the event that the price is of was received."""
         self.infos: list[ExpirationInfo] = []
         self.fit_number = 0
         self.slices: dict[str, Slice] = {}
@@ -629,7 +657,14 @@ class ChainView:
         self._window_notes: list[ViewNote] = []
         self._version = -1
         self._event = asyncio.Event()
-        self._rows_changed: set[int] = set()
+        self._rows_changed: set[tuple[str, float]] = set()
+        """The rows that wait to be sent, by the key of their expiration and their strike. Not
+        by their place among the rows: a change of what the view asks makes the places anew
+        (found 2026-12-05, WP-1.5R: a row that waited was another row after a change)."""
+        self._row_at: dict[tuple[str, float], int] = {}
+        self._answer = False
+        """A change was taken up and no part has named it yet: one is sent, also an empty one
+        (channel.proto, ``Change``)."""
         self._exps_changed: set[int] = set()
         self._head_changed = False
         self._notes: tuple[ViewNote, ...] = ()
@@ -641,6 +676,8 @@ class ChainView:
         self._symbol_row: dict[str, int] = {}
         self._rows_key: list[tuple[str, float]] = []
         """The rows by the key of their expiration and their strike."""
+        self.statement = 0
+        """The client's number of what the view asks now (``Part.statement``)."""
         self._closed = False
 
     @property
@@ -666,7 +703,7 @@ class ChainView:
     def leg_quotes(self) -> tuple[str, ...]:
         return self._legs
 
-    def change(self, asked: Asked) -> None:
+    def change(self, asked: Asked, statement: int | None = None) -> None:
         """Ask for something else from now on: other windows, other rows of the list, other
         contracts. The rows that came in are in the next part, each whole; a row that went is
         not told. Raises :class:`WindowRefused` as :meth:`ChainService.open` does, and the
@@ -674,6 +711,10 @@ class ChainView:
         if self._closed:
             raise RuntimeError("the view is closed")
         if asked == self.asked:
+            if statement is not None:
+                # Nothing to do, and still to be answered: the client waits for its number.
+                self.statement, self._answer = statement, True
+                self._event.set()
             return
         self._service._check(asked)
         before, rows = self.asked, set(self._rows_key)
@@ -684,9 +725,12 @@ class ChainView:
             self.asked = before
             self._resolve(again=True)
             raise
-        fresh = [n for n, key in enumerate(self._rows_key) if key not in rows]
-        if fresh:
-            self._rows_changed.update(fresh)
+        # What waits and has gone is not sent; what came in is, also when it came in with a
+        # change before this one that no part has told yet.
+        now = set(self._rows_key)
+        self._rows_changed = (self._rows_changed & now) | (now - rows)
+        if statement is not None:
+            self.statement, self._answer = statement, True
         self._notes_changed = True  # the notes of the windows are of the windows
         self._notes = self._make_notes()
         self._event.set()
@@ -812,7 +856,7 @@ class ChainView:
         self._again = False
         self._rows_changed.clear()
         self._exps_changed.clear()
-        self._head_changed = self._notes_changed = False
+        self._head_changed = self._notes_changed = self._answer = False
         self._event.clear()
         self._notes = self._make_notes()
         self._sent = {}
@@ -825,6 +869,7 @@ class ChainView:
             expirations=tuple(enumerate(book.infos)),
             rows=rows,
             notes=self._notes,
+            statement=self.statement,
         )
 
     async def next(self) -> Part:
@@ -855,12 +900,18 @@ class ChainView:
 
     def _pending(self) -> bool:
         return bool(
-            self._rows_changed or self._exps_changed or self._head_changed or self._notes_changed
+            self._rows_changed
+            or self._exps_changed
+            or self._head_changed
+            or self._notes_changed
+            or self._answer
         )
 
     def _part(self) -> Part:
         book = self._book
-        rows = self._service._rows(book, [self._rows[i] for i in sorted(self._rows_changed)])
+        at = self._row_at
+        places = sorted(at[key] for key in self._rows_changed if key in at)
+        rows = self._service._rows(book, [self._rows[i] for i in places])
         self._remember_stale(rows)
         part = Part(
             snapshot=False,
@@ -868,10 +919,11 @@ class ChainView:
             expirations=tuple((i, book.infos[i]) for i in sorted(self._exps_changed)),
             rows=rows,
             notes=self._notes if self._notes_changed else None,
+            statement=self.statement,
         )
         self._rows_changed.clear()
         self._exps_changed.clear()
-        self._head_changed = self._notes_changed = False
+        self._head_changed = self._notes_changed = self._answer = False
         self._event.clear()
         return part
 
@@ -890,7 +942,7 @@ class ChainView:
             if not stale and at is not None and now - at > limit:
                 row = self._symbol_row.get(symbol)
                 if row is not None:
-                    self._rows_changed.add(row)
+                    self._rows_changed.add(self._rows_key[row])
         notes = self._make_notes()
         if notes != self._notes:
             self._notes, self._notes_changed = notes, True
@@ -900,7 +952,7 @@ class ChainView:
         for stream in streams:
             rows = self._at_row.get(stream)
             if rows:
-                self._rows_changed.update(rows)
+                self._rows_changed.update(self._rows_key[row] for row in rows)
                 found = True
         if found:
             self._event.set()
@@ -978,6 +1030,7 @@ class ChainView:
         by_index = {x.index: x for x in book.exps}
         self._rows = [(by_index[i], k) for i, k in seen]
         self._rows_key = [(exp.key, float(exp.strikes[k])) for exp, k in self._rows]
+        self._row_at = {key: n for n, key in enumerate(self._rows_key)}
         self._at_row, self._symbol_row = {}, {}
         for n, (exp, k) in enumerate(self._rows):
             e = exp.expiration
@@ -1110,9 +1163,7 @@ class ChainService:
             await self._read(book)
             if book.chain is None:
                 raise ChainUnavailable(book.problem or "no chain", unknown=book.unknown)
-            book.spot, book.spot_source = (
-                spot_of(self._market, book.security) if book.security else (math.nan, NONE)
-            )
+            self._update_spot(book)
             self._forwards(book, self._now())
             self._infos(book, self._now())
         exp = book.by_key.get(key)
@@ -1588,8 +1639,16 @@ class ChainService:
         if book.security is None:
             return False
         spot, source = spot_of(self._market, book.security)
-        changed = not (spot == book.spot or (math.isnan(spot) and math.isnan(book.spot)))
-        book.spot, book.spot_source = spot, source
+        received = None
+        if source != NONE:
+            event = _QUOTE if source == "quote" else _TRADE
+            (received,) = self._market.received(event, [book.security.stream_symbol])
+        # A price that came again unchanged is told too: the page judges it by its receipt
+        # (UI-05), and after a drop of the stream it is confirmed by nothing else.
+        changed = received != book.spot_received or not (
+            spot == book.spot or (math.isnan(spot) and math.isnan(book.spot))
+        )
+        book.spot, book.spot_source, book.spot_received = spot, source, received
         return changed
 
     def _forwards(self, book: _Book, at: datetime) -> bool:
@@ -1638,7 +1697,7 @@ class ChainService:
         infos: list[ExpirationInfo] = []
         asked_rows = book.needs[0] if book.needs is not None else frozenset()
         awaited: dict[str, int] = {}
-        interest = self._interest
+        interest, fit = self._interest, book.fit
         for x in book.exps:
             e = x.expiration
             s = book.slices.get(x.key)
@@ -1693,6 +1752,11 @@ class ChainService:
                     stops_trading_at=x.stops,
                     open_interest_day=interest.day(book.symbol, x.key),
                     open_interest_sweeping=interest.sweeping(book.symbol, x.key),
+                    open_interest_unsent=interest.unsent(book.symbol, x.key),
+                    smile_at=None if s is None or fit is None else fit.at,
+                    smile_not_live=(
+                        0 if s is None or fit is None else fit.not_live_of.get(x.key, 0)
+                    ),
                 )
             )
         before = book.infos
@@ -1784,6 +1848,10 @@ class ChainService:
             iv_index=None if book.metrics is None else book.metrics.iv_index,
             iv_at=None if book.metrics is None else book.metrics.iv_updated_at,
             margin_views=self._config.margin_views,
+            spot_received_at=book.spot_received,
+            most_windows=self._config.most_windows,
+            most_strikes=self._config.most_strikes,
+            most_listed=self._config.most_listed,
         )
 
     # ------------------------------------------------------------------ the flush
@@ -1978,6 +2046,7 @@ class ChainService:
         b_gamma, b_theta = column(_GREEKS, "gamma", streams), column(_GREEKS, "theta", streams)
         b_vega = column(_GREEKS, "vega", streams)
         received = market.received(_QUOTE, streams)
+        greeks_received: list[datetime | None] | None = None
         bid_at = market.instants(_QUOTE, "bid_time", streams)
         ask_at = market.instants(_QUOTE, "ask_time", streams)
         now = self._now()
@@ -1994,6 +2063,7 @@ class ChainService:
                 cell = cells.get(stream)
                 own_at = [t for t in (bid_at[j], ask_at[j]) if t is not None]
                 quote_at = max(own_at) if own_at else received[j]
+                side_at = received[j]
                 own = cell is not None and cell.at is not None and cell.fail == FAIL_OK
                 broker = math.isfinite(b_iv[j]) or math.isfinite(b_delta[j])
                 if exp.over:
@@ -2005,6 +2075,12 @@ class ChainService:
                 elif broker:
                     source = BROKER
                     values = (b_iv[j], b_delta[j], b_gamma[j], b_theta[j], b_vega[j])
+                    # As old as the older of what it shows: the quote, the Greeks event.
+                    if greeks_received is None:
+                        greeks_received = market.received(_GREEKS, streams)
+                    their = greeks_received[j]
+                    if their is not None and (side_at is None or their < side_at):
+                        side_at = their
                 else:
                     source, values = NONE, (math.nan,) * 5
                 iv, delta, gamma, theta, vega = (_finite(v) for v in values)
@@ -2026,13 +2102,23 @@ class ChainService:
                         volume=_finite(volume[j]),
                         open_interest=_finite(interest[j]),
                         broker_iv=math.nan if exp.over else _finite(b_iv[j]),
+                        received_at=side_at,
                     )
                 )
             call, put = sides
             strike = e.strikes[k]
             money = exp.forward if math.isfinite(exp.forward) else book.spot
             otm = call if math.isfinite(money) and strike >= money else put
-            rows.append(Row(exp.index, strike, math.nan if otm is None else otm.iv, call, put))
+            rows.append(
+                Row(
+                    exp.index,
+                    strike,
+                    math.nan if otm is None else otm.iv,
+                    call,
+                    put,
+                    NONE if otm is None else otm.source,
+                )
+            )
         return tuple(rows)
 
 

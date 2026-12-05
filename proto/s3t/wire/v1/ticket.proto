@@ -92,6 +92,10 @@ message TicketLeg {
   // strike, inside the quote where there is one. `iv` is then the smile's, and the Greeks are the
   // pricing core's at that IV (2026-11-28).
   bool estimated = 26;
+  // When the backend received what the leg shows, for the live rule (UI-05; `ChainSide`):
+  // the quote of an option, the price of the underlying for stock, and for an estimated leg
+  // the time of the fit that its smile is of. Unset where the leg shows nothing.
+  optional double received_us = 27;
 }
 
 message TicketTotals {
@@ -211,6 +215,13 @@ message Probability {
   // The instant such a number is about, and the others of the market-implied model: the
   // settlement of an expiration. Unset where a number has none.
   optional double horizon_us = 16;
+  // Of a market-implied number: the time of the data of the fit it is read from. The page
+  // judges the number by it as by a receipt (UI-05). Unset for the replica's numbers, and
+  // where there was no fit.
+  optional double fit_at_us = 17;
+  // How many quotes of its smile the session of the stream had not confirmed when that fit
+  // took them. Above 0 the number is not live. Unset where `fit_at_us` is.
+  optional uint32 not_live = 18;
 }
 
 // How likely an early assignment is, as a screen and never as a percentage (PRB-06).
@@ -251,6 +262,16 @@ message Assignment {
   repeated string note = 12;
 }
 
+// A dividend that the payoff pays the stock of a ticket; short stock owes it (PRC-08).
+message TicketDividend {
+  // ISO, `2026-12-04`.
+  string ex_date = 1;
+  // Dollars a share.
+  double cash = 2;
+  // Projected from the last payment, not announced.
+  bool projected = 3;
+}
+
 message Ticket {
   string id = 1;
   string underlying = 2;
@@ -289,6 +310,12 @@ message Ticket {
   repeated Probability probability = 21;
   // One entry per short option that can be exercised early; empty when the ticket has none.
   repeated Assignment assignment = 22;
+  // The dividends that the payoff pays the stock of the ticket: those that go ex after today
+  // and up to the first expiration. Empty without stock, and where none is ahead. The notes
+  // say the same in words.
+  repeated TicketDividend dividend = 23;
+  // When the backend received the event that `spot` is of (`ChainHead.spot_received_us`).
+  optional double spot_received_us = 24;
 }
 
 // What the windows follow (API-07). An empty text is none.
