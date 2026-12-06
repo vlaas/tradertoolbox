@@ -3764,8 +3764,8 @@ loop, at a day turn or a new strike. Not seen on a running backend.
    the panel, and muted text has 4.89:1 on it (computed by hand; the accessibility check
    passes). The same tint marks a row of the quote list.
 
-**Details, as built. Items 10 and 11 decided 2026-12-06 (owner, at the close): as built. Items 1
-to 9 are to be decided by the owner.**
+**Details, as built. Decided 2026-12-06 (owner, at the close and after the commit of the half):
+every one as built.**
 
 1. While nothing of the chain is live, no side is marked by itself: the header says why.
 2. The IV of a row is judged with the side that the page takes as out of the money, by the
