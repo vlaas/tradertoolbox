@@ -3633,6 +3633,15 @@ Found but not planned into a package yet.
     - **The expected P/L of the put spread T1 is marked `estimated`** with the note that 9.2 %
       of the probability lies beyond the fitted strikes "where the P/L still changes with the
       price". A put spread's P/L is flat there. Seen, not looked into.
+      **Looked into on 2026-12-06 (the planning session): a fault of the application, small.**
+      `pricing/implied.py`, `part`, calls a piece of the line sloped when its slope is not
+      exactly zero (`b != 0.0`), and the slope of a flat piece is a quotient of two computed
+      P/L values. Of 4,000 flat pieces of 2,000 made-up put spreads, 576 had a slope that was
+      not zero, 1.1e-13 at most (a one-off script on `pnl_grid`). So the expected P/L, and by
+      the same test the CVaR's note, of a defined-risk ticket is marked `estimated` about one
+      time in four when probability lies beyond the fitted strikes. Not fixed. Proposed: a
+      slope counts when it moves the P/L by more than a cent over the fitted range; with the
+      session that does the open interest's rule of the day, since both are backend fixes.
     - **A ticket on a stock has its first Greeks on the model forward,** for the seconds
       before the first fit: 1e-7 of a delta away from those on the parity forward here.
     - **The fake stream's `no_bid` is undone by a fixed quote of the same contract:** the fixed
