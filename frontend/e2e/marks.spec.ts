@@ -1,21 +1,25 @@
 import type { Locator, Page } from '@playwright/test'
-import { expect, fixedQuote, logIn, streamSymbol, test } from './app.ts'
+import { expect, fixedQuote, hide, logIn, streamSymbol, test } from './app.ts'
 import {
   brokerCall,
   CUT,
   CUT_TEXT,
   EXPIRATIONS,
+  FORWARD,
   INTEREST_DAY,
   LOOSE,
+  LOOSE_FIT,
   nearest45,
   noGreeksPut,
   NOTE_TEXT,
+  OLD_FIT,
   serveMadeUp,
   SMILE_TEXT,
   staleOf,
   STRIKES,
   SWEEPING,
   UNDERLYING,
+  UNSENT,
 } from './madeup.ts'
 
 // What a streaming value means on the screen (WP-1.5 part 2; MKT-06, UI-05, SUB-06; decided
@@ -109,6 +113,7 @@ test('the Greeks of the broker carry their mark, and none are a dash', async ({ 
   const inView = await strikesInView(page, key)
   let broker = 0
   let none = 0
+  let marked = 0
   for (const strike of inView) {
     const i = STRIKES.indexOf(strike)
     const row = strikeRow(page, key, strike)
@@ -121,6 +126,17 @@ test('the Greeks of the broker carry their mark, and none are a dash', async ({ 
     } else {
       await expect(mark).toHaveCount(0)
     }
+    // The IV of a row is its out-of-the-money side's: from the forward up the call's, and then
+    // the broker's where the call's Greeks are (`iv_source`; WP-1.5R).
+    const iv = row.locator('[data-col="iv"] abbr')
+    if (brokerCall(i) && strike >= FORWARD) {
+      marked += 1
+      await expect(iv).toHaveText('b')
+      await expect(iv).toHaveAttribute('title', "the broker's IV")
+      await expect(row.locator('[data-col="iv"]')).toHaveText(/^\d+\.\d\s*b$/)
+    } else {
+      await expect(iv).toHaveCount(0)
+    }
     if (noGreeksPut(i) && strike % 1 === 0) {
       none += 1
       await expect(row.locator('[data-col="put.delta"]')).toHaveText('—')
@@ -130,6 +146,7 @@ test('the Greeks of the broker carry their mark, and none are a dash', async ({ 
   }
   expect(broker).toBeGreaterThan(0)
   expect(none).toBeGreaterThan(0)
+  expect(marked).toBeGreaterThan(0)
   // The rows stream: a price in view changes without anything being done.
   const cell = strikeRow(page, key, inView[3]).locator('[data-col="call.ask"]')
   const before = await cell.textContent()
@@ -230,8 +247,52 @@ test('an expiration says its date in numbers, until when it trades, and the day 
     new RegExp(`open interest of ${INTEREST_DAY}`),
   )
   await grid(page).evaluate((element) => (element.scrollTop = 0))
+  // A sweep that could not be sent is no collecting (decided 2026-12-05): in the details always,
+  // and in the head while the column is shown.
+  await expect(listRow(page, UNSENT.key)).toHaveAttribute(
+    'title',
+    /open interest not collected, asked again/,
+  )
   await listRow(page, SWEEPING.key).click()
   await expect(head(page, SWEEPING.key).getByTestId('interest')).toHaveText('OI being collected')
+  await grid(page).evaluate((element) => (element.scrollTop = 0))
+  await listRow(page, UNSENT.key).click()
+  await expect(head(page, UNSENT.key).getByTestId('interest')).toHaveText(
+    'OI not collected, asked again',
+  )
+  expect(errors).toEqual([])
+})
+
+test('the IV of an expiration is muted while its fit is not of this session of the stream', async ({
+  page,
+  errors,
+}) => {
+  await openMadeUp(page)
+  await grid(page).evaluate((element) => (element.scrollTop = 0))
+  // The cells of a row after its date: the days, the kind, the IV, the expected move.
+  const iv = (key: string) => listRow(page, key).getByRole('gridcell').nth(2)
+  // A fit of this session, of quotes that were all live.
+  const live = EXPIRATIONS[7]
+  await expect(listRow(page, live.key)).toHaveAttribute('data-fit', 'live')
+  await expect(iv(live.key)).not.toHaveClass(/(^| )old( |$)/)
+  await expect(listRow(page, live.key)).toHaveAttribute('title', /fit of \d\d:\d\d:\d\d ET( ·|$)/)
+  // One that was made before the session began.
+  await expect(listRow(page, OLD_FIT.key)).toHaveAttribute('data-fit', 'old')
+  await expect(iv(OLD_FIT.key)).toHaveClass(/(^| )old( |$)/)
+  await expect(listRow(page, OLD_FIT.key)).toHaveAttribute(
+    'title',
+    /fit of \d\d:\d\d:\d\d ET, older than the stream's session/,
+  )
+  // One that counted quotes which the session had not confirmed.
+  await expect(listRow(page, LOOSE_FIT.key)).toHaveAttribute('data-fit', 'unconfirmed')
+  await expect(iv(LOOSE_FIT.key)).toHaveClass(/(^| )old( |$)/)
+  await expect(listRow(page, LOOSE_FIT.key)).toHaveAttribute(
+    'title',
+    /fit of \d\d:\d\d:\d\d ET, with 2 quotes that were not confirmed/,
+  )
+  // An IV that is the broker's is of no fit: the row says nothing of one.
+  await expect(listRow(page, EXPIRATIONS[3].key)).not.toHaveAttribute('data-fit')
+  await expect(iv(EXPIRATIONS[3].key)).not.toHaveClass(/(^| )old( |$)/)
   expect(errors).toEqual([])
 })
 
@@ -359,26 +420,94 @@ test('a chain whose page was hidden says so until it has its values again', asyn
       .filter({ hasText: /^\d+\.\d\d$/ })
       .first(),
   ).toBeVisible()
-  // No engine here can hide its page: the page is made to say so (`live.spec.ts`). The backend
-  // of the suite ends what a hidden page shows after 2 s.
-  const show = (hidden: boolean) =>
-    page.evaluate((hidden) => {
-      Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden })
-      document.dispatchEvent(new Event('visibilitychange'))
-    }, hidden)
-  await show(true)
+  // No engine here can hide its page: the page is made to say so (`app.ts`, `hide`). The backend
+  // of the suite ends what a hidden page shows after 2 s. Until then the chain is current.
+  await hide(page, true)
+  await expect(chain.locator('.chip')).toHaveCount(0)
   await expect(chain.locator('.chip')).toHaveText('paused while hidden')
   await expect(chain).toHaveAttribute('data-old', 'true')
+  await expect(page.getByTestId('last')).toHaveAttribute('data-old', 'true')
   await expect(page.getByTestId('status-connection')).toHaveText('Backend ok')
-  await show(false)
+  await hide(page, false)
   await expect(chain.locator('.chip')).toHaveCount(0)
   await expect(chain).not.toHaveAttribute('data-old')
+  await expect(page.getByTestId('last')).not.toHaveAttribute('data-old')
+  // A page that was hidden for a moment only gives nothing up, and says nothing of it later:
+  // the word is the backend's ending of the subscription, not the page's guess (WP-1.5R).
+  await hide(page, true)
+  await hide(page, false)
+  await page.waitForTimeout(3000)
+  await expect(chain.locator('.chip')).toHaveCount(0)
+})
+
+// The live rule of the chain (UI-05; decided 2026-12-05, WP-1.5R): on the suite's real backend,
+// whose fake market sends every quote again after a drop of its stream, but the one that the
+// test silences.
+test('a chain whose stream is away says so, and then the side that no quote has confirmed', async ({
+  page,
+  control,
+  errors,
+}) => {
+  test.setTimeout(120_000)
+  const key = 'SPXW:2026-12-31'
+  await logIn(page, '/#/workbench?symbol=SPX', 'Workbench')
+  await expect(page.getByTestId('money')).toBeVisible()
+  const chain = page.getByRole('region', { name: 'Option chain' })
+  await expect(
+    grid(page)
+      .locator('[data-col="call.bid"]')
+      .filter({ hasText: /^\d+\.\d\d$/ })
+      .first(),
+  ).toBeVisible()
+  const inView = await strikesInView(page, key)
+  const [silent, other] = [inView[4], inView[8]]
+  await expect(strikeRow(page, key, silent)).not.toHaveAttribute('data-unconfirmed')
+  await expect(page.getByTestId('last')).not.toHaveAttribute('data-old')
+  const symbol = streamSymbol(key, 'C', silent)
+  await control.noQuote(symbol)
+  try {
+    await control.dropStream(4)
+    // No session of the stream: the values stay, muted, and the header says why.
+    await expect(chain.locator('.chip')).toHaveText('no stream')
+    await expect(chain).toHaveAttribute('data-old', 'true')
+    await expect(page.getByTestId('last')).toHaveAttribute('data-old', 'true')
+    await expect(page.getByTestId('last')).toHaveAttribute('title', 'Not live: no stream')
+    // While nothing is live no side is marked by itself.
+    await expect(grid(page).locator('[data-unconfirmed]')).toHaveCount(0)
+    // The stream is back: the chain is live again, and every side with its next quote.
+    await expect(chain.locator('.chip')).toHaveCount(0, { timeout: 30_000 })
+    await expect(chain).not.toHaveAttribute('data-old')
+    const row = strikeRow(page, key, silent)
+    await expect(row).toHaveAttribute('data-unconfirmed', 'call', { timeout: 30_000 })
+    const bid = row.locator('[data-col="call.bid"]')
+    await expect(bid).toHaveClass(/(^| )old( |$)/)
+    await expect(bid).toHaveText(/^\d+\.\d\d$/)
+    await expect(bid).toHaveAttribute(
+      'title',
+      /^Not confirmed since the stream came back at \d\d:\d\d:\d\d ET$/,
+    )
+    await expect(bid).toHaveAccessibleName(/^Sell one \d+ call, bid \d+\.\d\d, not confirmed$/)
+    await expect(row.locator('[data-col="put.bid"]')).not.toHaveClass(/(^| )old( |$)/)
+    await expect(strikeRow(page, key, other)).not.toHaveAttribute('data-unconfirmed')
+    await expect(grid(page).locator('[data-unconfirmed]')).toHaveCount(1)
+    await expect(page.getByTestId('last')).not.toHaveAttribute('data-old')
+  } finally {
+    await control.quoteAgain(symbol)
+  }
+  // Its quote comes again: the side is confirmed.
+  await expect(strikeRow(page, key, silent)).not.toHaveAttribute('data-unconfirmed', {
+    timeout: 30_000,
+  })
+  expect(errors).toEqual([])
 })
 
 test('the status screen has what judging the rest, the hold and the hidden time needs', async ({
   page,
 }) => {
   await logIn(page)
+  // Errors of a probability model since the backend started (WP-1.5R): the figure of the process,
+  // so other tests may have raised it.
+  await expect(page.getByTestId('model-failures')).toHaveText(/^[\d,]+$/)
   await expect(page.getByTestId('subs-resting')).toHaveText(/^\d+, for 1 s$/)
   await expect(page.getByTestId('subs-pages')).toHaveText(
     /^\d+ open, \d+ hidden; ended \d+, after 2 s$/,

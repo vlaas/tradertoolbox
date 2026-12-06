@@ -119,6 +119,7 @@ i9-10850K at 3.6 GHz, 10 cores and 20 threads, 64 GB, macOS 15.7 (recorded 2026-
 | 2026-12-05 | WP-1.5R, part 1 | The feed manager's step for one change of a view (`LocalFeed._regrant`: the pairs that count, the grant, the release, the plan), and the grant alone (`allocate`), while other consumers hold 1,000 to 9,000 pairs: a chain view of 240 pairs moves by 80, 200 steps each | The step: median 2.31, p95 2.79, max 3.03 ms at 1,240 pairs; 5.20, 6.08, 6.65 at 3,240; 9.68, 11.85, 13.08 at 6,240; 14.18, 16.61, 17.67 at 9,240. The grant alone: 1.07, 2.77, 5.38 and 7.99 ms (medians). About 1.5 ms for every 1,000 pairs. A scroll step costs two steps: when the rows are stated, and when their rest is over | 1.55, 1.53, 1.56 before; 1.62, 1.55, 1.56 after | `tools/timings.py grant --runs 200`: made-up pairs, the feed's worker not started, the connection taken to hold what is granted. Wall time of one thread that waits for nothing. The review's figure was 15 ms at 9,000 pairs |
 | 2026-12-05 | WP-1.5R, part 1 | What `tests/analysis/test_independence.py` waited for when it failed once on 2026-12-05: views of 8 expirations each of SPX and AAPL with the columns of open interest shown, on the virtual clock; the first moment in which the feed has sent everything and nothing is pending, and the sweeps meanwhile. Counts and virtual seconds, no timing | Three runs: the first such moment after 72.5, 72.5 and 50.5 s, against the 90 s that the test's wait has. 16 sweeps ran until about 95 s; the feed stood at 7,890 to 7,997 of its 8,000 changes a minute from 50 s to 100 s. The moment differs between runs of the same virtual clock | not taken (counts) | A one-off probe, not kept: the test's own views opened, the feed's status and the open interest's status read every 0.5 s of the virtual clock for 180 s |
 | 2026-12-05 | WP-1.5R, part 1 | `make check` twice and `make properties` twice (the part's definition of done), on the finished tree | `make check`: 2,046 backend tests in 287 and 286 s (2,011 before the part), 243 frontend tests, types, the generated code current and the licences, both times without a failure and without a skip. `make properties`: 33 tests with new examples in 13.4 and 13.3 s, no failing input found; the example that failed on 2026-12-05 is pinned in the margin's property. **A run of `make check` before these two stopped at the type check,** with three type errors in the part's new tests; no test ran in it. `make e2e` was not run: the part changes nothing of the wire or the page | 1.63, 1.80, 1.72 before the first check; 2.31, 2.02, 1.83 after it; 2.0 at both runs of the properties; 2.39, 2.25, 2.01 after the second check | Run with `UV_NO_SYNC=1`, so that the environment was not synced beside the live check that runs from it; `uv.lock` and the generated trees are unchanged. The machine was not idle |
+| 2026-12-06 | WP-1.5R, part 2, the page half | **PRF-08 again,** after the strike row reads the receipts of its sides and the live basis while it draws: the same three cases and the same tool as on 2026-12-05 | **At 1440 by 900: no late frame in Chromium and WebKit; one in Firefox,** on the fake broker's SPX standing still (1 of 1,800 frames, 54.7 ms; none with a scroll, none on the made-up chain, where more rows change). Chromium: 3,600 and 1,800 frames, median 16.7, p95 16.8, max 16.8 ms. Firefox: median 33.3, p95 34.2, max 37.3 ms but for that frame. WebKit: median 33, p95 35, max 38 ms. **At the requirement's size** (397 rows asked, 148 drawn): Chromium no late frame of 3,600 standing still and none of 1,799 scrolling (2 on 2026-12-05); Firefox none (max 37.2 ms); **WebKit 120 of 1,797 standing still (p95 52, max 72 ms) and 60 of 897 scrolling (p95 52, max 71 ms):** as before, about one late frame for each update | 1.0 to 2.7 before and after each of the 18 runs (the 1-minute figure, recorded per run by the tool): not idle, the live check of the open interest ran beside | `make prf08`, as the row of 2026-12-05; one run per case and engine, once. The made-up chain names the statement of every message now and stamps its receipts by the backend's `live_since_us`; it sends every asked row every 0.5 s as before. CPU time not taken |
 
 WP-0.1 has no performance requirement and took no timings.
 
@@ -491,3 +492,25 @@ WP-1.5R, part 1 (2026-12-05): the backend's fixes from the review. What its rows
   was not seen again.** The test now waits for its own views' pairs.
 - **The machine was not idle:** the load average was 1.2 to 2.3 throughout, with the live check
   of the open interest running beside (one session, a request every 30 minutes).
+
+WP-1.5R, part 2, the page half (2026-12-06): PRF-08 again. What its row is and is not:
+
+- **It is a check that the part did not make the drawing slower, not a new measurement of
+  PRF-08.** The part added work to the drawing of a strike row: the receipt of each side is
+  compared with the session's start. The figures are those of 2026-12-05 within what one run
+  shows: no late frame at the size the screen has, but one frame; WebKit late about once for
+  each update at 400 rows asked.
+- **The one late frame in Firefox** (54.7 ms, on SPX standing still, 45 rows drawn) was not
+  looked into. It did not come in the cases that draw more, so the machine is the likelier
+  cause; that is a guess. One run: it was not taken again.
+- **The machine was not idle** (load 1.0 to 2.7), as on 2026-12-05. To be taken again on an
+  idle machine and in Safari with WP-1.9, as decided.
+- **Not measured in this part:** the chain's flush with the new columns (carried from the wire
+  half); how long a market-implied number stays not live after a return of the stream (read
+  in the code as about `refresh_s`, 30 s; no screen shows such a number yet); the count of
+  head messages that the price's receipt adds on a live market (detail 1 of the wire half, to
+  watch in WP-1.9).
+- **The runs of the close** (2026-12-06, load average 1.3 to 2.8): `make check` passed twice
+  (2,061 backend tests and 327 of the app each time, 4 min 42 s each), `make properties`
+  passed twice (33 tests, 13 s each), `make e2e` passed in full (216 of 216 in the three
+  engines, 5.0 minutes).

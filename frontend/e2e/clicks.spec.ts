@@ -23,6 +23,7 @@ interface Leg {
 
 interface Ticket {
   id: string
+  underlying: string
   revision: number
   body: { legs: Leg[]; basis: string; name: string | null; limit: number | null }
 }
@@ -102,6 +103,23 @@ class Api {
   async delete(id: string): Promise<void> {
     await this.ok(await this.page.request.delete(`/api/tickets/${id}`, { headers: this.headers }))
   }
+
+  /** The working tickets of an underlying, the one changed last first. */
+  async list(underlying: string): Promise<Ticket[]> {
+    const answer = await this.ok(
+      await this.page.request.get(`/api/tickets?underlying=${underlying}`),
+    )
+    return ((await answer.json()) as { tickets: Ticket[] }).tickets
+  }
+
+  /** Nothing is selected, and the symbols of these tests have no working ticket: a symbol keeps
+   * its ticket (decided 2026-12-05), also the one that a test before left. */
+  async clear(): Promise<void> {
+    await this.select(null)
+    for (const underlying of ['SPX', 'SPY']) {
+      for (const ticket of await this.list(underlying)) await this.delete(ticket.id)
+    }
+  }
 }
 
 /** The legs of a ticket as the tests name them: `−1 6000 call`. */
@@ -114,9 +132,11 @@ function legs(ticket: Ticket): string[] {
 /** The workbench of SPX with nothing selected, its first expiration open at the money and
  * quoted. Gives the routes, and two strikes in view: below and above the middle. */
 async function open(page: Page, baseURL: string | undefined) {
-  await logIn(page, '/#/workbench?symbol=SPX', 'Workbench')
+  await logIn(page)
   const api = new Api(page, baseURL ?? '')
-  await api.select(null)
+  await api.clear()
+  await page.goto('/#/workbench?symbol=SPX')
+  await expect(page.getByRole('main', { name: 'Workbench' })).toBeVisible()
   await expect(page.getByTestId('money')).toBeVisible()
   await expect(
     grid(page)
@@ -141,6 +161,12 @@ async function open(page: Page, baseURL: string | undefined) {
   expect(strikes.length).toBeGreaterThan(8)
   return { api, low: strikes[2], high: strikes[strikes.length - 3] }
 }
+
+// A symbol keeps its working ticket: what these tests make would mark the chain of the specs
+// that run after them on the same backend.
+test.afterEach(async ({ page, baseURL }) => {
+  await new Api(page, baseURL ?? '').clear().catch(() => {})
+})
 
 test('a click on a bid sells one contract and a click on an ask buys one', async ({
   page,
@@ -292,6 +318,54 @@ test('the mark of a quantity opens its control: less, more and remove', async ({
   expect(errors).toEqual([])
 })
 
+test('the control of a row that is partly out of view opens, and stays open', async ({
+  page,
+  baseURL,
+  errors,
+}) => {
+  // The review of 2026-12-05: a click brings its row into view, which is a scroll that the page
+  // makes itself. The browser tells of it after the control has opened, and every scroll closed
+  // the control: it closed at once.
+  await open(page, baseURL)
+  await grid(page).evaluate((element) => void (element.scrollTop += 13))
+  // The row that the lower edge of the grid cuts, and a point of its put's quantity in view.
+  const cut = await page.evaluate((key) => {
+    const view = document.querySelector('[data-testid="chain-grid"]')?.getBoundingClientRect()
+    if (!view) return null
+    for (const row of Array.from(document.querySelectorAll(`[data-expiration="${key}"]`))) {
+      const box = row.getBoundingClientRect()
+      if (box.top > view.bottom - 5 || box.bottom < view.bottom + 5) continue
+      const mark = row.querySelector('[data-col="put.quantity"]')?.getBoundingClientRect()
+      if (!mark) return null
+      return {
+        strike: Number(row.getAttribute('data-strike')),
+        x: mark.left + mark.width / 2,
+        y: (box.top + view.bottom) / 2,
+      }
+    }
+    return null
+  }, FIRST)
+  if (cut === null) throw new Error('no row is cut by the lower edge of the grid')
+  const top = () => grid(page).evaluate((element) => element.scrollTop)
+  const before = await top()
+  // By the pointer where it is: a click of the test's own would scroll the row into view first.
+  await page.mouse.click(cut.x, cut.y)
+  await expect.poll(top).toBeGreaterThan(before)
+  await expect(control(page)).toBeVisible()
+  await expect(control(page)).toHaveAccessibleName(
+    `Quantity of the ${cut.strike} put of 2026-12-31`,
+  )
+  // The scroll's event has come by now, and more than a frame has passed.
+  await page.waitForTimeout(500)
+  await expect(control(page)).toBeVisible()
+  await expect(control(page)).toBeInViewport({ ratio: 1 })
+  // A scroll by the person closes it, as before.
+  await grid(page).hover()
+  await page.mouse.wheel(0, 200)
+  await expect(control(page)).toBeHidden()
+  expect(errors).toEqual([])
+})
+
 test('Enter and Space do what a click does', async ({ page, baseURL, errors }) => {
   const { api, low } = await open(page, baseURL)
   // The strike takes the position and does nothing; three cells to the right is the put's bid.
@@ -386,18 +460,60 @@ test('the working ticket is the one of the selection, and follows what is done e
   await expect(cell(page, low, 'put.quantity')).toHaveText('−2')
   await second.close()
 
-  // A selection of another underlying: this workbench has no working ticket.
+  // A selection of another underlying: the symbol keeps its working ticket (decided 2026-12-05;
+  // before, this workbench then had none, and its next click made another).
   const other = await api.create('SPY', [])
   await api.select(other.id)
-  await expect(grid(page).getByTestId('quantity')).toHaveCount(0)
-  await expect(grid(page).getByTestId('quantity-held')).toHaveCount(0)
-  // Its first click makes one of its own and selects it.
+  await expect.poll(() => api.selected()).toBe(other.id)
+  await page.waitForTimeout(500)
+  await expect(cell(page, low, 'put.quantity')).toHaveText('−2')
+  await expect(cell(page, high, 'call.quantity')).toHaveAttribute('title', /held \+3/)
+  // The next click adds to it, and selects it.
   await cell(page, low, 'call.ask').click()
   await expect(cell(page, low, 'call.quantity')).toHaveText('+1')
   const own = await api.working(other.id)
-  expect(own.id).not.toBe(other.id)
-  expect(own.id).not.toBe(ticket.id)
-  expect(legs(own)).toEqual([`1 ${low} call`])
+  expect(own.id).toBe(ticket.id)
+  expect(legs(own)).toHaveLength(4)
+  expect(legs(own)).toContain(`1 ${low} call`)
+  expect(await api.list('SPX')).toHaveLength(1)
+  expect(errors).toEqual([])
+})
+
+test('a symbol keeps its working ticket: it is found again, and the next click adds to it', async ({
+  page,
+  baseURL,
+  errors,
+}) => {
+  // The review of 2026-12-05: a ticket of a symbol that was left was reached by no path of the
+  // page, and the next click made another.
+  const { api, low, high } = await open(page, baseURL)
+  await cell(page, low, 'put.bid').click()
+  await expect(cell(page, low, 'put.quantity')).toHaveText('−1')
+  const first = await api.working(null)
+
+  // Another symbol, and a click there: the selection is that symbol's ticket now.
+  await page.goto('/#/workbench?symbol=SPY')
+  await expect(page.getByTestId('money')).toBeVisible()
+  const ask = grid(page)
+    .locator('[data-col="call.ask"]')
+    .filter({ hasText: /^\d+\.\d\d$/ })
+    .first()
+  await ask.click()
+  await expect(grid(page).getByTestId('quantity')).toHaveText('+1')
+  const there = await api.working(first.id)
+  expect(there.underlying).toBe('SPY')
+
+  // Back: the ticket of the symbol is there, and opening the symbol wrote no selection.
+  await page.goto('/#/workbench?symbol=SPX')
+  await expect(cell(page, low, 'put.quantity')).toHaveText('−1')
+  expect(await api.selected()).toBe(there.id)
+  // The next click adds to it and selects it; the symbol has one ticket still.
+  await cell(page, high, 'call.ask').click()
+  await expect(cell(page, high, 'call.quantity')).toHaveText('+1')
+  const again = await api.working(there.id)
+  expect(again.id).toBe(first.id)
+  expect(legs(again)).toEqual([`-1 ${low} put`, `1 ${high} call`])
+  expect(await api.list('SPX')).toHaveLength(1)
   expect(errors).toEqual([])
 })
 

@@ -6,7 +6,7 @@
 // forms, so everything of the page that reads a chain runs as it is:
 //
 // - `GET /api/chain/MADEUP/<key>`: an Arrow stream of the columns of the backend's
-//   `arrow_stream`, with the 37 entries of its metadata.
+//   `arrow_stream`, with the 44 entries of its metadata.
 // - The connection in its JSON form (`?wire=json`): every message goes on to the real backend
 //   but those of a `chain` subscription of `MADEUP`. Such a subscription gets a snapshot with
 //   every expiration, and after a `Change` the rows of its windows, as the backend sends them.
@@ -23,6 +23,16 @@
 // the rows of what is asked come again at that pace, every one with other values, as the
 // backend's flush sends them. `strikes` gives every expiration other strikes, and `marginViews`
 // is the head's margin of rows.
+//
+// **The rule of a change and the receipts (WP-1.5R, part 2).** Every message names the statement
+// it is made with, and every change is answered, also one that brings no row. With `delta` the
+// chain sends as the backend does: after a change the rows that came in since the page was last
+// told, and at a tick only the rows that moved (`moving` of them). The receipts are those of the
+// real backend's session of the stream: the chain reads `live_since_us` from the `status` that
+// passes through, stamps its sides, its price and its fits with it, and sends them again when the
+// session is a new one, as a feed confirms its quotes. The handle that `serveMadeUp` returns can
+// skip a change (one that the next overtakes), refuse a statement, state other bounds, list a new
+// strike and hold the receipt of a contract back.
 import type { Page } from '@playwright/test'
 import { type Column, ipcStream } from './arrowstream.ts'
 
@@ -57,7 +67,22 @@ export interface Options {
   strikes?: readonly number[]
   /** `ChainHead.margin_views`; none when not given. */
   marginViews?: number
+  /** Send only what changed, as the backend does: see the head of this file. */
+  delta?: boolean
+  /** With `delta` and `streamMs`: how many of the asked rows move at a tick; 3 when not given. */
+  moving?: number
+  /** The bounds of a view, in the head: a statement beyond them is refused as `INVALID`. */
+  bounds?: Bounds
 }
+
+/** `ChainHead.most_windows`, `most_strikes`, `most_listed`. */
+export interface Bounds {
+  windows: number
+  strikes: number
+  listed: number
+}
+
+export const BOUNDS: Bounds = { windows: 8, strikes: 120, listed: 40 }
 
 /** With `marks`: which side of the row of a strike is stale, by its place among the strikes. */
 export function staleOf(i: number): 'call' | 'put' | 'row' | null {
@@ -165,6 +190,12 @@ const nan = 'NaN'
 export const CUT = EXPIRATIONS[4]
 export const LOOSE = EXPIRATIONS[6]
 export const SWEEPING = EXPIRATIONS[8]
+/** With `marks`: the expiration whose sweep of the open interest was never sent, the one whose
+ * fit is older than every session of the stream, and the one whose fit counted two quotes that
+ * were not live. The last two have an IV of their own. */
+export const UNSENT = EXPIRATIONS[2]
+export const OLD_FIT = EXPIRATIONS[10]
+export const LOOSE_FIT = EXPIRATIONS[13]
 
 /** With `marks`: the last trading instant of an expiration within a week. A PM expiration trades
  * until 16:00 New York of its day, an AM one until 16:00 of the day before. */
@@ -175,15 +206,24 @@ export function stopsTradingUs(e: MadeUpExpiration): number | undefined {
 
 /** The figures of an expiration, as proto3 JSON. Every third has no IV of its own and an
  * expected move by the broker's IV; one has no forward. */
-function expirationJson(e: MadeUpExpiration, options: Options = {}): Record<string, unknown> {
+function expirationJson(
+  e: MadeUpExpiration,
+  options: Options = {},
+  stamp: number = DATA_TIME_US,
+): Record<string, unknown> {
   const own = e.index % 3 !== 0
   const bare = e.index === 5
   const strikes = options.strikes ?? STRIKES
   const stops = options.marks ? stopsTradingUs(e) : undefined
+  const marked = (one: MadeUpExpiration) => options.marks === true && e.index === one.index
   return {
     ...(stops === undefined ? {} : { stopsTradingAtUs: stops }),
     ...(options.marks && e.index === nearest45().index ? { openInterestDay: INTEREST_DAY } : {}),
-    ...(options.marks && e.index === SWEEPING.index ? { openInterestSweeping: true } : {}),
+    ...(marked(SWEEPING) || marked(UNSENT) ? { openInterestSweeping: true } : {}),
+    ...(marked(UNSENT) ? { openInterestUnsent: true } : {}),
+    // The fit that the figures are of: of this session, but for the one that is marked old.
+    ...(own && !bare ? { smileAtUs: marked(OLD_FIT) ? DATA_TIME_US - 60e6 : stamp } : {}),
+    ...(marked(LOOSE_FIT) ? { smileNotLive: 2 } : {}),
     ...(options.marks && e.index === LOOSE.index ? { smileNote: SMILE_TEXT } : {}),
     index: e.index,
     key: e.key,
@@ -216,6 +256,7 @@ function rowsJson(
   high: number,
   options: Options = {},
   tick = 0,
+  received: (strike: number, call: boolean) => number = () => DATA_TIME_US,
 ): Record<string, unknown> {
   const all = options.strikes ?? STRIKES
   const strikes = all.filter((k) => k >= low && k <= high)
@@ -246,7 +287,7 @@ function rowsJson(
       bidSize: value(() => 10),
       askSize: value(() => 12),
       quoteUs: value(() => DATA_TIME_US),
-      receivedUs: value(() => DATA_TIME_US),
+      receivedUs: value((k) => received(k, call)),
       stale: strikes.map((k) => listed(k) && stale(all.indexOf(k))),
       iv: greek((k) => 0.1234 + Math.abs(k - FORWARD) / 100000 + moved / 100),
       delta: greek((k) => {
@@ -308,7 +349,10 @@ export function tableBytes(e: MadeUpExpiration, options: Options = {}): Uint8Arr
     }
     columns[`${prefix}_stale`] = strikes.map(() => false)
     columns[`${prefix}_source`] = strikes.map(() => 'none')
+    columns[`${prefix}_received_us`] = blank()
   }
+  columns.iv_source = strikes.map(() => 'none')
+  const bounds = options.bounds ?? BOUNDS
   const figures = expirationJson(e, options)
   const text = (name: string) => (figures[name] === undefined ? '' : String(figures[name]))
   return ipcStream(columns, {
@@ -316,6 +360,10 @@ export function tableBytes(e: MadeUpExpiration, options: Options = {}): Uint8Arr
     kind: 'index',
     spot: String(SPOT),
     spot_source: 'trade',
+    spot_received_us: String(DATA_TIME_US),
+    most_windows: String(bounds.windows),
+    most_strikes: String(bounds.strikes),
+    most_listed: String(bounds.listed),
     data_time_us: String(DATA_TIME_US),
     stale_after_s: '120.0',
     earnings: '',
@@ -349,6 +397,9 @@ export function tableBytes(e: MadeUpExpiration, options: Options = {}): Uint8Arr
     stops_trading_at_us: text('stopsTradingAtUs'),
     open_interest_day: text('openInterestDay'),
     open_interest_sweeping: String(figures.openInterestSweeping === true),
+    open_interest_unsent: String(figures.openInterestUnsent === true),
+    smile_at_us: text('smileAtUs'),
+    smile_not_live: String(figures.smileNotLive ?? 0),
   })
 }
 
@@ -363,16 +414,6 @@ interface ChainTopic {
   window?: Window[]
   listed?: string[]
   extras?: boolean
-}
-
-function rowsOf(topic: ChainTopic, options: Options = {}, tick = 0): Record<string, unknown>[] {
-  const parts: Record<string, unknown>[] = []
-  for (const window of topic.window ?? []) {
-    const e = EXPIRATIONS.find((one) => one.key === window.expiration)
-    if (e === undefined || window.low === undefined || window.high === undefined) continue
-    parts.push(rowsJson(e, window.low, window.high, options, tick))
-  }
-  return parts
 }
 
 function notesJson(options: Options): Record<string, unknown> {
@@ -411,14 +452,72 @@ export interface MadeUp {
   /** The topics that the page stated for the made-up chain, in their order: the `Subscribe`
    * first, then every `Change`. */
   topics: ChainTopic[]
+  /** The number of each of those statements; 0 where the page numbered nothing. */
+  statements: number[]
   /** The messages with rows that were sent, and the rows in them. */
   sent: { messages: number; rows: number }
+  /** The next `Change` is not served, as one that the next one overtakes: nothing names it, and
+   * what the chain holds for the page stays as it was. */
+  skip(): void
+  /** The next statements with a window, `Subscribe` or `Change`, are refused as `INVALID`: one,
+   * or so many. */
+  refuse(times?: number): void
+  /** Other bounds from now on: a statement beyond them is refused, and the head of the next
+   * snapshot states them. */
+  bounds(bounds: Bounds): void
+  /** A strike is listed anew: the table has it from now on, and every subscription gets a
+   * snapshot, as when the backend has read the documents again. */
+  list(strike: number): void
+  /** The receipt of a contract is held back: its side keeps the receipt it was last sent with,
+   * also when the session of the stream is a new one. */
+  hold(key: string, strike: number, right: 'call' | 'put'): void
+}
+
+interface Sub {
+  topic: ChainTopic
+  statement: number
+  /** The rows that the page was last told to hold: `<key>|<strike>`. */
+  rows: Set<string>
+  /** How many ticks have moved rows of it. */
+  turn: number
 }
 
 /** Serve the made-up chain to a page. Call it before the page is opened, and open the page with
  * `?wire=json`. */
 export async function serveMadeUp(page: Page, options: Options = {}): Promise<MadeUp> {
-  const made: MadeUp = { topics: [], sent: { messages: 0, rows: 0 } }
+  const strikes = [...(options.strikes ?? STRIKES)]
+  let bounds = options.bounds ?? BOUNDS
+  /** The options as they are now: the strikes and the bounds can change. */
+  const now = (): Options => ({ ...options, strikes, bounds })
+  let skipNext = false
+  let refuseNext = 0
+  const held = new Map<string, number>()
+  /** `live_since_us` of the real backend's last `status`; null before one came, or without. */
+  let since: number | null = null
+  let statusSeen = false
+  const whenStatus: (() => void)[] = []
+  let again: () => void = () => {}
+  let relist: () => void = () => {}
+
+  const made: MadeUp = {
+    topics: [],
+    statements: [],
+    sent: { messages: 0, rows: 0 },
+    skip: () => void (skipNext = true),
+    refuse: (times = 1) => void (refuseNext = times),
+    bounds: (next) => void (bounds = next),
+    list: (strike) => {
+      if (!strikes.includes(strike)) {
+        strikes.push(strike)
+        strikes.sort((a, b) => a - b)
+      }
+      relist()
+    },
+    hold: (key, strike, right) => {
+      held.set(`${key}|${strike}|${right}`, since ?? DATA_TIME_US)
+    },
+  }
+
   await page.route(`**/api/chain/${UNDERLYING}/**`, async (route) => {
     const key = decodeURIComponent(new URL(route.request().url()).pathname.split('/').pop() ?? '')
     const e = EXPIRATIONS.find((one) => one.key === key)
@@ -432,37 +531,167 @@ export async function serveMadeUp(page: Page, options: Options = {}): Promise<Ma
     await route.fulfill({
       status: 200,
       contentType: 'application/vnd.apache.arrow.stream',
-      body: Buffer.from(tableBytes(e, options)),
+      body: Buffer.from(tableBytes(e, now())),
     })
   })
   await page.routeWebSocket(/\/api\/ws/, (ws) => {
     const server = ws.connectToServer()
-    /** The topic of each subscription of the made-up chain, as it was stated last. */
-    const ours = new Map<number, ChainTopic>()
-    const rowsTo = (id: number, topic: ChainTopic, tick: number): void => {
-      const rows = joined(rowsOf(topic, options, tick))
-      if (rows === undefined) return
-      made.sent.messages += 1
-      made.sent.rows += (rows.strike as unknown[]).length
-      ws.send(JSON.stringify({ id, chain: { rows } }))
+    /** The subscriptions of the made-up chain. */
+    const ours = new Map<number, Sub>()
+    const stamp = (): number => since ?? DATA_TIME_US
+    const receipt =
+      (e: MadeUpExpiration) =>
+      (strike: number, call: boolean): number =>
+        held.get(`${e.key}|${strike}|${call ? 'call' : 'put'}`) ?? stamp()
+
+    /** The rows that a topic asks: `<key>|<strike>`, in the order of its windows. */
+    const asked = (topic: ChainTopic): string[] => {
+      const out: string[] = []
+      for (const window of topic.window ?? []) {
+        const { low, high } = window
+        if (low === undefined || high === undefined) continue
+        if (!EXPIRATIONS.some((one) => one.key === window.expiration)) continue
+        for (const k of strikes) if (k >= low && k <= high) out.push(`${window.expiration}|${k}`)
+      }
+      return out
     }
+    const rowsJsonOf = (rows: Iterable<string>, tick: number) => {
+      const parts: Record<string, unknown>[] = []
+      for (const row of rows) {
+        const [key, strike] = row.split('|')
+        const e = EXPIRATIONS.find((one) => one.key === key)
+        if (e === undefined) continue
+        parts.push(rowsJson(e, Number(strike), Number(strike), now(), tick, receipt(e)))
+      }
+      return joined(parts)
+    }
+    const headJson = () => ({
+      underlying: UNDERLYING,
+      kind: 'index',
+      spot: SPOT,
+      spotSource: 'trade',
+      spotReceivedUs: stamp(),
+      dataTimeUs: DATA_TIME_US,
+      staleAfterS: 120,
+      mostWindows: bounds.windows,
+      mostStrikes: bounds.strikes,
+      mostListed: bounds.listed,
+      ...(options.marginViews === undefined ? {} : { marginViews: options.marginViews }),
+    })
+    const send = (id: number, sub: Sub, chain: Record<string, unknown>, snapshot = false): void => {
+      const rows = chain.rows as { strike: unknown[] } | undefined
+      if (rows !== undefined) {
+        made.sent.messages += 1
+        made.sent.rows += rows.strike.length
+      } else delete chain.rows
+      ws.send(
+        JSON.stringify({ id, ...(snapshot ? { snapshot } : {}), statement: sub.statement, chain }),
+      )
+    }
+    const snapshot = (id: number, sub: Sub): void => {
+      sub.rows = new Set(asked(sub.topic))
+      send(
+        id,
+        sub,
+        {
+          head: headJson(),
+          expiration: EXPIRATIONS.map((e) => expirationJson(e, now(), stamp())),
+          rows: rowsJsonOf(sub.rows, sub.turn),
+          notes: notesJson(options),
+        },
+        true,
+      )
+    }
+    /** Why a topic cannot be served, or null. */
+    const beyond = (topic: ChainTopic): string | null => {
+      const windows = topic.window ?? []
+      if (windows.length > bounds.windows) return `a view holds ${bounds.windows} windows at most`
+      if ((topic.listed ?? []).length > bounds.listed) {
+        return `a view lists ${bounds.listed} expirations at most`
+      }
+      for (const { low, high } of windows) {
+        if (low === undefined || high === undefined) continue
+        const count = strikes.filter((k) => k >= low && k <= high).length
+        if (count > bounds.strikes) return `a window holds ${bounds.strikes} at most`
+      }
+      return null
+    }
+    const refused = (id: number, topic: ChainTopic): boolean => {
+      let reason = beyond(topic)
+      if (reason === null && refuseNext > 0 && (topic.window ?? []).length > 0) {
+        refuseNext -= 1
+        reason = 'refused by the test'
+      }
+      if (reason === null) return false
+      ours.delete(id)
+      ws.send(JSON.stringify({ id, refused: { kind: 'REFUSAL_KIND_INVALID', reason } }))
+      return true
+    }
+
+    // The session of the stream is a new one: the feed confirms its quotes, so every side, the
+    // price and the fits come again with the new receipt. A receipt that is held back stays.
+    again = () => {
+      for (const [id, sub] of ours) {
+        send(id, sub, {
+          head: headJson(),
+          expiration: EXPIRATIONS.map((e) => expirationJson(e, now(), stamp())),
+          rows: rowsJsonOf(sub.rows, sub.turn),
+        })
+      }
+    }
+    relist = () => {
+      for (const [id, sub] of ours) snapshot(id, sub)
+    }
+    server.onMessage((message) => {
+      ws.send(message)
+      if (typeof message !== 'string' || !message.includes('"status"')) return
+      let status: { liveSinceUs?: number } | undefined
+      try {
+        status = (JSON.parse(message) as { status?: { liveSinceUs?: number } }).status
+      } catch {
+        return
+      }
+      if (status === undefined) return
+      const next = status.liveSinceUs ?? null
+      const changed = next !== since
+      since = next
+      if (!statusSeen) {
+        statusSeen = true
+        for (const run of whenStatus.splice(0)) run()
+      } else if (changed && next !== null) again()
+    })
+
+    let timer: ReturnType<typeof setInterval> | undefined
     if (options.streamMs !== undefined) {
-      let tick = 0
-      const timer = setInterval(() => {
-        tick += 1
-        for (const [id, topic] of ours) rowsTo(id, topic, tick)
+      const moving = options.moving ?? 3
+      timer = setInterval(() => {
+        for (const [id, sub] of ours) {
+          sub.turn += 1
+          const rows = [...sub.rows]
+          if (rows.length === 0) continue
+          if (!options.delta) {
+            send(id, sub, { rows: rowsJsonOf(rows, sub.turn) })
+            continue
+          }
+          const moved: string[] = []
+          for (let j = 0; j < Math.min(moving, rows.length); j++) {
+            moved.push(rows[(sub.turn * moving + j) % rows.length])
+          }
+          if (moved.length > 0) send(id, sub, { rows: rowsJsonOf(moved, sub.turn) })
+        }
       }, options.streamMs)
-      // A handler of the close takes the forwarding of it over.
-      ws.onClose((code, reason) => {
-        clearInterval(timer)
-        server.close({ code, reason })
-      })
     }
+    // A handler of the close takes the forwarding of it over.
+    ws.onClose((code, reason) => {
+      clearInterval(timer)
+      again = relist = () => {}
+      server.close({ code, reason })
+    })
     ws.onMessage((message) => {
       const text = typeof message === 'string' ? message : message.toString()
       let read: {
-        subscribe?: { id: number; chain?: ChainTopic }
-        change?: { id: number; chain?: ChainTopic }
+        subscribe?: { id: number; chain?: ChainTopic; statement?: number }
+        change?: { id: number; chain?: ChainTopic; statement?: number }
         unsubscribe?: { id: number }
       }
       try {
@@ -473,37 +702,39 @@ export async function serveMadeUp(page: Page, options: Options = {}): Promise<Ma
       }
       const subscribed = read.subscribe
       if (subscribed?.chain?.underlying === UNDERLYING) {
-        ours.set(subscribed.id, subscribed.chain)
-        made.topics.push(subscribed.chain)
-        ws.send(
-          JSON.stringify({
-            id: subscribed.id,
-            snapshot: true,
-            chain: {
-              head: {
-                underlying: UNDERLYING,
-                kind: 'index',
-                spot: SPOT,
-                spotSource: 'trade',
-                dataTimeUs: DATA_TIME_US,
-                staleAfterS: 120,
-                ...(options.marginViews === undefined ? {} : { marginViews: options.marginViews }),
-              },
-              expiration: EXPIRATIONS.map((e) => expirationJson(e, options)),
-              rows: joined(rowsOf(subscribed.chain, options)),
-              notes: notesJson(options),
-            },
-          }),
-        )
+        const topic = subscribed.chain
+        made.topics.push(topic)
+        made.statements.push(subscribed.statement ?? 0)
+        const answer = (): void => {
+          if (refused(subscribed.id, topic)) return
+          const sub: Sub = { topic, statement: subscribed.statement ?? 0, rows: new Set(), turn: 0 }
+          ours.set(subscribed.id, sub)
+          snapshot(subscribed.id, sub)
+        }
+        // The receipts are those of the backend's session: its status first.
+        if (statusSeen) answer()
+        else whenStatus.push(answer)
         return
       }
       const changed = read.change
-      if (changed !== undefined && ours.has(changed.id)) {
+      const sub = changed === undefined ? undefined : ours.get(changed.id)
+      if (changed !== undefined && sub !== undefined) {
         const topic = changed.chain ?? {}
-        ours.set(changed.id, topic)
         made.topics.push(topic)
-        // As the backend does: the rows that came in, in a message that is no snapshot.
-        rowsTo(changed.id, topic, 0)
+        made.statements.push(changed.statement ?? 0)
+        if (skipNext) {
+          skipNext = false
+          return
+        }
+        if (refused(changed.id, topic)) return
+        const before = sub.rows
+        sub.topic = topic
+        sub.statement = changed.statement ?? 0
+        sub.rows = new Set(asked(topic))
+        // As the backend does: the rows that came in since the page was last told, each whole,
+        // in a message that is no snapshot and names the statement; also when there is none.
+        const cameIn = options.delta ? [...sub.rows].filter((row) => !before.has(row)) : sub.rows
+        send(changed.id, sub, { rows: rowsJsonOf(cameIn, sub.turn) })
         return
       }
       if (read.unsubscribe !== undefined && ours.delete(read.unsubscribe.id)) return

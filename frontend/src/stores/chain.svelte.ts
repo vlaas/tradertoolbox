@@ -1,7 +1,7 @@
 /** The store of the topic `chain` (UI-03; WB-01): the option chain of one underlying, for the
- * grid. It is on the base of the topic stores (`lib/topic.ts`: the state of the subscription,
- * the refusal, one rule for every topic), but it does not hold its value as the quote list
- * does (the review of 2026-11-28):
+ * grid. It is on the base of the topic stores (`stores/topic.svelte.ts`: the state of the
+ * subscription, the refusal, the live rule and its reason, one for every topic), but it does not
+ * hold its value as the quote list does (the review of 2026-11-28):
  *
  * - **The value is the book** (`lib/chain/book.ts`): columns that a message is written into, and
  *   the set of what changed. Nothing of it is deep state.
@@ -23,6 +23,21 @@
  *   nothing sooner. The windows reach a margin beyond the view, which the backend sets with
  *   the chain's head (`margin_views`): the book keeps the values of every row it asks, so a
  *   row inside the margin comes back as it was.
+ * - **Within the bounds that the head states** (`most_windows`, `most_strikes`,
+ *   `most_listed`; WP-1.5R). The first subscription is the underlying alone, so the bounds are
+ *   known before a view is stated.
+ * - **Every statement has its number** (`lib/connection.ts`), and the book takes its windows
+ *   when the backend names it (`lib/chain/book.ts`).
+ * - **A view that is refused as `INVALID` mends itself, once** (WP-1.5R; before, the chain said
+ *   "ended" for good). The bounds may be others than the page knows (the backend started again
+ *   with other settings, and the subscription that carried the old view was refused), or a
+ *   table may be older than the chain, so that a window of the page's strikes holds more at the
+ *   backend. So: the underlying alone is subscribed, the open tables are read again, and when
+ *   the snapshot has come the view is stated by its head. Nothing is stated in between: it
+ *   would be the refused view again. A second refusal before a message names the new view is
+ *   shown, as before.
+ * - **A table that is read again** (it was older than the chain, or for the mend) stays ready
+ *   meanwhile: the grid stays drawn, and the book carries the values over.
  * - A change of the underlying is another store: the screen builds one per symbol. */
 import { create, equals } from '@bufbuild/protobuf'
 import type { ChainExpiration, ChainHead } from '../gen/s3t/wire/v1/chain_pb'
@@ -30,17 +45,17 @@ import {
   type ChainTopic,
   ChainTopicSchema,
   type Note,
+  RefusalKind,
   type Refused,
 } from '../gen/s3t/wire/v1/channel_pb'
 import { CallFailed, chainTable } from '../lib/api'
 import { Book } from '../lib/chain/book'
 import { DEFAULT_WIDTHS, type Widths, widthsOf } from '../lib/chain/cells'
 import { marketDate, nearestTarget, strikeText } from '../lib/chain/figures'
-import { Layout, topicOf, viewOf } from '../lib/chain/layout'
+import { boundsOf, Layout, topicOf, viewOf } from '../lib/chain/layout'
 import { tableOf } from '../lib/chain/table'
-import type { SubscriptionState } from '../lib/connection'
-import { TopicFeed } from '../lib/topic'
-import { subscribe } from './connection.svelte'
+import type { Reader } from '../lib/topic'
+import { TopicStore } from './topic.svelte'
 
 /** How long the view rests before it is stated. */
 export const REST_MS = 200
@@ -56,12 +71,19 @@ class Signal {
   holders = 0
 }
 
-export class ChainStore {
+function reader(book: Book): Reader<Book> {
+  return {
+    empty: book,
+    apply: (book, message) => {
+      book.apply(message)
+      return book
+    },
+  }
+}
+
+export class ChainStore extends TopicStore<Book> {
   readonly underlying: string
-  readonly book = new Book()
-  /** The subscription's state; the values are those of the subscription only while `current`. */
-  state = $state<SubscriptionState>('waiting')
-  refused = $state.raw<Refused | null>(null)
+  readonly book: Book
   head = $state.raw<ChainHead | null>(null)
   /** The expirations in the backend's order. Replaced when a figure of one changed. */
   expirations = $state.raw<readonly ChainExpiration[]>([])
@@ -77,7 +99,6 @@ export class ChainStore {
    * changed, so the layout is not made anew with every figure. */
   private shape = $state.raw<readonly { key: string; rows: number }[]>([])
 
-  private readonly feed: TopicFeed<Book>
   private readonly rowSignals = new Map<string, Signal>()
   private readonly wholeSignals = new Map<string, Signal>()
   private stated: ChainTopic
@@ -86,36 +107,43 @@ export class ChainStore {
   private rest: ReturnType<typeof setTimeout> | undefined
   private view: { top: number; height: number; extras: boolean } | null = null
   private readonly readAt = new Map<string, number>()
+  /** The tables that are being read. */
+  private readonly reading = new Set<string>()
+  /** The timer of the next look at the tables that are older than the chain. */
+  private again: ReturnType<typeof setTimeout> | undefined
   /** The expiration that the chain opens at, until its table has come or failed. */
   private first: string | null = null
   private closed = false
+  /** The mend of a refused view: `snapshot` while the underlying alone is asked and its snapshot
+   * has not come; then the number of the view that was stated anew, until a message names it. */
+  private mending: 'snapshot' | number | null = null
+  /** The refusal that was last looked at: each is answered once. */
+  private handled: Refused | null = null
 
   /** `open`: the expirations to open, from the address; none opens the one nearest 45 days. */
   constructor(underlying: string, open: readonly string[] = []) {
+    const book = new Book()
+    const stated = create(ChainTopicSchema, { underlying })
+    super({ case: 'chain', value: stated }, reader(book))
+    this.book = book
     this.underlying = underlying
     this.wanted = open
-    this.stated = create(ChainTopicSchema, { underlying })
-    this.feed = new TopicFeed<Book>(
-      subscribe,
-      { case: 'chain', value: this.stated },
-      {
-        empty: this.book,
-        apply: (book, message) => {
-          book.apply(message)
-          return book
-        },
-      },
-      (view) => {
-        if (this.state !== view.state) this.state = view.state
-        this.refused = view.refused
-        this.schedule()
-      },
-    )
+    this.stated = stated
   }
 
-  /** The values are those of the subscription as it is now. */
-  get fresh(): boolean {
-    return this.state === 'current'
+  /** After every message, and when the subscription's state changed. */
+  protected override told(): void {
+    const refused = this.state === 'refused' ? this.refused : null
+    if (refused !== null && refused !== this.handled) {
+      this.handled = refused
+      if (refused.kind === RefusalKind.INVALID) this.mend()
+    }
+    this.schedule()
+  }
+
+  /** The price of the underlying is live, by its own receipt (UI-05). */
+  get spotLive(): boolean {
+    return this.live(this.head?.spotReceivedUs)
   }
 
   /** Where every item of the list lies. */
@@ -203,11 +231,28 @@ export class ChainStore {
     this.state_(false)
   }
 
-  close(): void {
+  override close(): void {
     this.closed = true
     clearTimeout(this.rest)
+    clearTimeout(this.again)
     if (this.frame !== null) cancelAnimationFrame(this.frame)
-    this.feed.close()
+    super.close()
+  }
+
+  /** The view was refused as one that cannot be served: ask the underlying alone, read the open
+   * tables again, and state the view when the snapshot has come (`flush`). Once: a refusal
+   * while that is under way stays, and the chain says "ended". */
+  private mend(): void {
+    if (this.closed) return
+    if (this.mending !== null) {
+      this.mending = null
+      return
+    }
+    this.mending = 'snapshot'
+    clearTimeout(this.rest)
+    this.stated = create(ChainTopicSchema, { underlying: this.underlying })
+    this.book.ask(this.change({ case: 'chain', value: this.stated }), new Map())
+    for (const key of this.open) void this.read(key)
   }
 
   /** State what is in view, now or after the rest. */
@@ -217,24 +262,35 @@ export class ChainStore {
     else this.rest = setTimeout(() => this.send(), REST_MS)
   }
 
-  private send(): void {
-    if (this.closed || this.view === null || !this.started) return
+  /** State the view, where it is another than the one stated. Returns the number of the
+   * statement, or null when nothing was stated. */
+  private send(): number | null {
+    if (this.closed || this.view === null || !this.started) return null
+    // A refused view is being mended: the next statement is made by the head of the snapshot.
+    if (this.mending === 'snapshot') return null
     // The chain opens scrolled to the money of its first expiration (WB-01): what is in view
     // before that is the top of the list for a moment, and is not stated.
-    if (this.first !== null && this.tables.get(this.first) === 'loading') return
+    if (this.first !== null && this.tables.get(this.first) === 'loading') return null
     this.first = null
     const { top, height, extras } = this.view
-    const view = viewOf(this.layout, top, height, this.book.head?.marginViews ?? 0)
+    const head = this.book.head
+    const view = viewOf(this.layout, top, height, head?.marginViews ?? 0, boundsOf(head))
     const asked = topicOf(this.underlying, view, (key) => this.book.rows(key)?.strike, extras)
-    if (equals(ChainTopicSchema, asked.topic, this.stated)) return
+    if (equals(ChainTopicSchema, asked.topic, this.stated)) return null
     this.stated = asked.topic
-    this.book.ask(asked.windows)
-    this.feed.change({ case: 'chain', value: asked.topic })
+    const statement = this.change({ case: 'chain', value: asked.topic })
+    this.book.ask(statement, asked.windows)
     this.schedule()
+    return statement
   }
 
+  /** Read the table of an open expiration. One that is there stays ready while it is read
+   * again, and stays when the reading fails: it is then older than the chain still. */
   private async read(key: string): Promise<void> {
-    this.setTable(key, 'loading')
+    if (this.reading.has(key)) return
+    const again = this.tables.get(key) === 'ready'
+    if (!again) this.setTable(key, 'loading')
+    this.reading.add(key)
     this.readAt.set(key, Date.now())
     try {
       const [{ readColumns }, bytes] = await Promise.all([
@@ -242,6 +298,7 @@ export class ChainStore {
         chainTable(this.underlying, key),
       ])
       const table = tableOf(readColumns(bytes))
+      this.reading.delete(key)
       if (this.closed || !this.open.includes(key)) return
       this.book.setTable(key, table.rows)
       this.setTable(key, 'ready')
@@ -250,7 +307,9 @@ export class ChainStore {
       // After the rest: the grid scrolls an opened expiration to its money first.
       this.state_(false)
     } catch (e) {
+      this.reading.delete(key)
       if (this.closed || !this.open.includes(key)) return
+      if (again && this.tables.get(key) === 'ready') return
       const why = e instanceof CallFailed || e instanceof Error ? e.message : String(e)
       this.setTable(key, { failed: why })
       if (this.reveal === key) this.reveal = null
@@ -312,8 +371,26 @@ export class ChainStore {
         if (signal !== undefined) signal.version += 1
       }
     }
+    // The mend of a refused view: its snapshot has come, so the view is stated by its head;
+    // and it is over when a message names that view.
+    if (this.mending === 'snapshot' && this.fresh) {
+      this.mending = null
+      clearTimeout(this.rest)
+      this.mending = this.send()
+    } else if (typeof this.mending === 'number' && this.book.named >= this.mending) {
+      this.mending = null
+    }
     for (const key of this.book.outdated) {
-      if (Date.now() - (this.readAt.get(key) ?? 0) >= AGAIN_MS) void this.read(key)
+      if (!this.open.includes(key)) continue
+      const wait = AGAIN_MS - (Date.now() - (this.readAt.get(key) ?? 0))
+      if (wait <= 0) void this.read(key)
+      // No message need come before then: a row is sent again only when its value moves.
+      else if (this.again === undefined) {
+        this.again = setTimeout(() => {
+          this.again = undefined
+          this.schedule()
+        }, wait)
+      }
     }
   }
 

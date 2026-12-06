@@ -31,8 +31,11 @@
   --tile-value: 18px;
   --tile-gap: 2px;
   --ok: var(--profit);
-  /* A row that is not live (UI-05): a grey tint light enough that muted text keeps 4.5:1 on it in
-     both themes (the viewer's --stale, 25%, does not). */
+  /* A row that is not live (UI-05): a grey tint light enough that muted text keeps 4.5:1 on it
+     (the viewer's --stale, 25%, does not). The light theme has a stronger one (the owner's look,
+     2026-12-06): at 10% it stood 1.10:1 from the panel, against 1.15:1 in the dark theme, and
+     was the colour of the in-the-money shade. At 22% it stands 1.23:1 from the panel, and muted
+     text has 4.89:1 on it (computed). */
   --stale-row: rgb(139 145 156 / 10%);
   --popup: #1c2029;
   /* The option chain (WB-03): the line of the money, the tint of the expected range on the
@@ -72,6 +75,7 @@
     --warn: #8a5a00;
     --popup: #ffffff;
     --itm: #e8ecf1;
+    --stale-row: rgb(139 145 156 / 22%);
     color-scheme: light;
   }
 }
@@ -88,6 +92,7 @@
   --warn: #8a5a00;
   --popup: #ffffff;
   --itm: #e8ecf1;
+  --stale-row: rgb(139 145 156 / 22%);
   color-scheme: light;
 }
 :root[data-palette='cb'] {

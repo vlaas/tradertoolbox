@@ -7,9 +7,8 @@
 import { create } from '@bufbuild/protobuf'
 import { SelectionTopicSchema } from '../gen/s3t/wire/v1/channel_pb'
 import type { Selection } from '../gen/s3t/wire/v1/ticket_pb'
-import type { SubscriptionState } from '../lib/connection'
-import { type Reader, TopicFeed } from '../lib/topic'
-import { subscribe } from './connection.svelte'
+import type { Reader } from '../lib/topic'
+import { TopicStore } from './topic.svelte'
 
 const SELECTION: Reader<Selection | null> = {
   empty: null,
@@ -19,29 +18,15 @@ const SELECTION: Reader<Selection | null> = {
   },
 }
 
-export class SelectionStore {
-  /** What the windows follow; null before the topic has said it. */
-  value = $state.raw<Selection | null>(null)
-  state = $state<SubscriptionState>('waiting')
-  private readonly feed: TopicFeed<Selection | null>
-
-  /** `told`: called with every selection that the topic says. */
+/** What the windows follow, as `value`; null before the topic has said it. */
+export class SelectionStore extends TopicStore<Selection | null> {
+  /** `told`: called with every selection that the topic says, once each. */
   constructor(told: (selection: Selection) => void = () => {}) {
-    this.feed = new TopicFeed(
-      subscribe,
-      { case: 'selection', value: create(SelectionTopicSchema) },
-      SELECTION,
-      (view) => {
-        if (this.state !== view.state) this.state = view.state
-        if (view.value !== null && view.value !== this.value) {
-          this.value = view.value
-          told(view.value)
-        }
-      },
-    )
-  }
-
-  close(): void {
-    this.feed.close()
+    let last: Selection | null = null
+    super({ case: 'selection', value: create(SelectionTopicSchema) }, SELECTION, (value) => {
+      if (value === null || value === last) return
+      last = value
+      told(value)
+    })
   }
 }

@@ -195,6 +195,7 @@ describe('the columns of a strike row', () => {
     const rows: Rows = {
       strike: Float64Array.of(600, 612.5),
       iv: Float64Array.of(0.1894, Number.NaN),
+      ivSource: new Uint8Array(2),
       call: blankSide(['C600', 'C612.5']),
       put: blankSide(['P600', '']),
     }

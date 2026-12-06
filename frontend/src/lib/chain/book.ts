@@ -15,19 +15,37 @@
  *   the topic alone, and only for the rows that the subscription asks for: a row that is not
  *   asked gets no updates, so a value it held would grow old without a mark.
  * - A snapshot replaces everything said before: every value goes, the strikes stay.
- * - A change of what is asked brings no snapshot. The rows that came in are in the next message.
- *   **A row that went is not told: `ask` empties the rows outside what is asked now.**
+ * - **The rule of a change** (channel.proto, `Change`; WP-1.5R, the review of 2026-12-05). What
+ *   the page states has a number (`lib/connection.ts`), and every message names the statement
+ *   it is made with. `ask` only records the windows of a number. **The book changes what it
+ *   holds when a message names that number, not when the page states it:** the rows outside the
+ *   windows of the named statement are emptied then. Before, they were emptied at the
+ *   statement; a change that the backend never took up (the next one overtook it) had then
+ *   emptied rows that the backend never sent again.
+ * - A message that names a statement this book never recorded, or an older one than the last
+ *   named, cannot be read.
  * - A row refers to its expiration by the index of the snapshot. A row of an expiration that is
- *   not open here, or outside what is asked, was on its way when the page moved on: it is left
- *   out. A row whose strike the table does not have says that the table is older than the
- *   chain: the expiration is marked `outdated`, to be read again.
+ *   not open here, or outside the windows of the named statement, is left out.
+ * - **An expiration that is closed on the page** is held on, out of sight, while the named
+ *   statement still has a window of it: its rows are written as they come. It is forgotten when
+ *   a statement without it is named. Opened again before that, it goes on with its values: for
+ *   the backend the page never let its rows go, so it sends none of them anew.
+ * - A row whose strike the table does not have says that the table is older than the chain: the
+ *   expiration is marked `outdated`, to be read again, and the row is kept until then. **A table
+ *   that is read again** takes over every value by its strike, and gives the rows that waited
+ *   their place: the backend sends a row again only when its value moves.
  * - A message whose columns differ in length, or whose row names an expiration that the
  *   subscription never listed, cannot be read: `apply` throws, and the connection asks again. */
-import type { ChainExpiration, ChainHead, ChainSide } from '../../gen/s3t/wire/v1/chain_pb'
+import type {
+  ChainExpiration,
+  ChainHead,
+  ChainRows,
+  ChainSide,
+} from '../../gen/s3t/wire/v1/chain_pb'
 import { GreeksSource } from '../../gen/s3t/wire/v1/chain_pb'
 import type { Note, ServerMessage } from '../../gen/s3t/wire/v1/channel_pb'
 import { rowCount } from '../columns'
-import { blankSide, type Rows, rowOf, rowsWithin, type Side, SIDE_NUMBERS } from './table'
+import { blankRows, type Rows, rowOf, rowsWithin, type Side, SIDE_NUMBERS } from './table'
 
 /** Strikes from `low` to `high`, both included. */
 export interface Range {
@@ -53,6 +71,7 @@ function noChanges(): Changes {
 
 function clearRow(rows: Rows, row: number): void {
   rows.iv[row] = Number.NaN
+  rows.ivSource[row] = GreeksSource.NONE
   for (const side of [rows.call, rows.put]) {
     for (const name of SIDE_NUMBERS) side[name][row] = Number.NaN
     side.stale[row] = 0
@@ -66,6 +85,30 @@ function writeSide(side: Side, row: number, from: ChainSide, i: number): void {
   side.source[row] = from.source[i]
 }
 
+function writeRow(rows: Rows, row: number, from: ChainRows, i: number): void {
+  if (from.call === undefined || from.put === undefined) return
+  rows.iv[row] = from.iv[i]
+  rows.ivSource[row] = from.ivSource[i]
+  writeSide(rows.call, row, from.call, i)
+  writeSide(rows.put, row, from.put, i)
+}
+
+/** The values of a row, and not its strike or its symbols. */
+function copyRow(from: Rows, i: number, to: Rows, row: number): void {
+  to.iv[row] = from.iv[i]
+  to.ivSource[row] = from.ivSource[i]
+  for (const side of ['call', 'put'] as const) {
+    for (const name of SIDE_NUMBERS) to[side][name][row] = from[side][name][i]
+    to[side].stale[row] = from[side].stale[i]
+    to[side].source[row] = from[side].source[i]
+  }
+}
+
+/** One row by itself: what came for a strike that its table does not have. */
+function oneRow(strike: number): Rows {
+  return blankRows(Float64Array.of(strike), [''], [''])
+}
+
 export class Book {
   head: ChainHead | null = null
   /** The open expirations of the underlying, in the backend's order: by date, the AM-settled
@@ -74,60 +117,82 @@ export class Book {
   notes: Note[] = []
   /** The expirations whose table is older than the chain. */
   readonly outdated = new Set<string>()
+  /** The number of the statement that the last message named; 0 before the first. */
+  named = 0
   private readonly held = new Map<string, Rows>()
+  /** Held, and closed on the page: until a statement without it is named. */
+  private readonly closing = new Set<string>()
   private keys = new Map<number, string>()
-  private asked = new Map<string, Range>()
+  /** The windows of the statements that may still be named, by their number. The subscription
+   * is made for the underlying alone: its first statement has no window. */
+  private readonly stated = new Map<number, ReadonlyMap<string, Range>>([[1, new Map()]])
+  /** The windows of the named statement: what the book holds values for. */
+  private asked: ReadonlyMap<string, Range> = new Map()
   /** The rows of an expiration that may hold values: from the first to before the last. */
   private readonly filled = new Map<string, [number, number]>()
+  /** The rows that came for a strike that the table of their expiration does not have. */
+  private readonly unplaced = new Map<string, Map<number, Rows>>()
   private changes = noChanges()
 
   /** The rows of an open expiration, or undefined before its table has come. */
   rows(key: string): Rows | undefined {
-    return this.held.get(key)
+    return this.closing.has(key) ? undefined : this.held.get(key)
   }
 
   expiration(key: string): ChainExpiration | undefined {
     return this.expirations.find((e) => e.key === key)
   }
 
-  /** The strikes of an expiration, from its table: the rows without a value yet. */
+  /** The strikes of an expiration, from its table. Read for the first time, its rows have no
+   * value yet. Read again, every row keeps the values of its strike, and the rows that came for
+   * a strike without a place have theirs. */
   setTable(key: string, table: Rows): void {
-    this.held.set(key, {
-      strike: table.strike,
-      iv: new Float64Array(table.strike.length).fill(Number.NaN),
-      call: blankSide(table.call.symbol),
-      put: blankSide(table.put.symbol),
-    })
+    const before = this.held.get(key)
+    const rows = blankRows(table.strike, table.call.symbol, table.put.symbol)
+    if (before !== undefined) {
+      let row = 0
+      for (let i = 0; i < before.strike.length; i++) {
+        while (row < rows.strike.length && rows.strike[row] < before.strike[i]) row++
+        if (row < rows.strike.length && rows.strike[row] === before.strike[i]) {
+          copyRow(before, i, rows, row)
+        }
+      }
+    }
+    this.held.set(key, rows)
+    this.closing.delete(key)
     this.outdated.delete(key)
-    this.filled.delete(key)
+    const range = this.asked.get(key)
+    this.filled.set(key, range ? rowsWithin(rows.strike, range.low, range.high) : [0, 0])
+    const waiting = this.unplaced.get(key)
+    if (waiting !== undefined) {
+      for (const [strike, one] of waiting) {
+        const row = rowOf(rows.strike, strike)
+        if (row < 0) continue
+        copyRow(one, 0, rows, row)
+        waiting.delete(strike)
+      }
+      // A strike that this table does not have either: it is older than the chain still.
+      if (waiting.size === 0) this.unplaced.delete(key)
+      else this.outdated.add(key)
+    }
     this.changes.whole.add(key)
   }
 
-  /** The expiration is closed: its rows go. */
+  /** The expiration is closed on the page. Its rows go at once where the named statement has
+   * no window of it; else when a statement without it is named. */
   drop(key: string): void {
-    this.held.delete(key)
+    if (!this.held.has(key)) return
     this.outdated.delete(key)
-    this.filled.delete(key)
-    this.asked.delete(key)
     this.changes.rows.delete(key)
     this.changes.whole.delete(key)
+    if (this.asked.has(key)) this.closing.add(key)
+    else this.forget(key)
   }
 
-  /** What the subscription asks from now on: a range of strikes per expiration. The rows outside
-   * it are emptied, because the backend tells nothing of them any more. */
-  ask(windows: ReadonlyMap<string, Range>): void {
-    this.asked = new Map(windows)
-    for (const [key, rows] of this.held) {
-      const range = this.asked.get(key)
-      const [from, to] = range ? rowsWithin(rows.strike, range.low, range.high) : [0, 0]
-      const [wasFrom, wasTo] = this.filled.get(key) ?? [0, 0]
-      for (let row = wasFrom; row < wasTo; row++) {
-        if (row >= from && row < to) continue
-        clearRow(rows, row)
-        this.touch(key, row)
-      }
-      this.filled.set(key, [from, to])
-    }
+  /** What the statement of a number asks: a range of strikes per expiration. Nothing changes by
+   * it: the book takes the windows when a message names the number. */
+  ask(statement: number, windows: ReadonlyMap<string, Range>): void {
+    this.stated.set(statement, new Map(windows))
   }
 
   /** One message of the topic. Throws when it cannot be read. */
@@ -144,6 +209,10 @@ export class Book {
         throw new Error('columns of different lengths')
       }
     }
+    const windows = this.stated.get(message.statement)
+    if (windows === undefined) {
+      throw new Error(`a message of statement ${message.statement}, which was not made`)
+    }
 
     if (message.snapshot) {
       this.head = chain.head ?? null
@@ -154,12 +223,14 @@ export class Book {
       for (const [key, held] of this.held) {
         const [from, to] = this.filled.get(key) ?? [0, 0]
         for (let row = from; row < to; row++) clearRow(held, row)
-        this.changes.whole.add(key)
-        // What a snapshot brings is what the subscription asks now.
-        const range = this.asked.get(key)
-        this.filled.set(key, range ? rowsWithin(held.strike, range.low, range.high) : [0, 0])
+        this.filled.set(key, [0, 0])
+        if (!this.closing.has(key)) this.changes.whole.add(key)
       }
+      this.unplaced.clear()
+      // What a snapshot brings is what its statement asks.
+      this.name(message.statement, windows)
     } else {
+      if (message.statement !== this.named) this.name(message.statement, windows)
       if (chain.head !== undefined) {
         this.head = chain.head
         this.changes.head = true
@@ -188,12 +259,10 @@ export class Book {
       if (range === undefined || strike < range.low || strike > range.high) continue
       const row = rowOf(held.strike, strike)
       if (row < 0) {
-        this.outdated.add(key)
+        this.keep(key, strike, rows, i)
         continue
       }
-      held.iv[row] = rows.iv[i]
-      writeSide(held.call, row, rows.call, i)
-      writeSide(held.put, row, rows.put, i)
+      writeRow(held, row, rows, i)
       this.touch(key, row)
     }
   }
@@ -205,8 +274,63 @@ export class Book {
     return taken
   }
 
+  /** A message names this statement: the book holds what its windows ask from now on. */
+  private name(statement: number, windows: ReadonlyMap<string, Range>): void {
+    for (const [key, rows] of this.held) {
+      const range = windows.get(key)
+      if (range === undefined && this.closing.has(key)) {
+        this.forget(key)
+        continue
+      }
+      const [from, to] = range ? rowsWithin(rows.strike, range.low, range.high) : [0, 0]
+      const [wasFrom, wasTo] = this.filled.get(key) ?? [0, 0]
+      for (let row = wasFrom; row < wasTo; row++) {
+        if (row >= from && row < to) continue
+        clearRow(rows, row)
+        this.touch(key, row)
+      }
+      this.filled.set(key, [from, to])
+      const waiting = this.unplaced.get(key)
+      if (waiting === undefined) continue
+      for (const strike of waiting.keys()) {
+        if (range === undefined || strike < range.low || strike > range.high) waiting.delete(strike)
+      }
+      if (waiting.size === 0) {
+        this.unplaced.delete(key)
+        this.outdated.delete(key)
+      }
+    }
+    for (const number of this.stated.keys()) if (number < statement) this.stated.delete(number)
+    this.named = statement
+    this.asked = windows
+  }
+
+  /** A row of a strike that the table does not have: kept until the table is read again. */
+  private keep(key: string, strike: number, from: ChainRows, i: number): void {
+    if (this.closing.has(key)) return
+    this.outdated.add(key)
+    let waiting = this.unplaced.get(key)
+    if (waiting === undefined) {
+      waiting = new Map()
+      this.unplaced.set(key, waiting)
+    }
+    const one = oneRow(strike)
+    writeRow(one, 0, from, i)
+    waiting.set(strike, one)
+  }
+
+  private forget(key: string): void {
+    this.held.delete(key)
+    this.closing.delete(key)
+    this.filled.delete(key)
+    this.outdated.delete(key)
+    this.unplaced.delete(key)
+    this.changes.rows.delete(key)
+    this.changes.whole.delete(key)
+  }
+
   private touch(key: string, row: number): void {
-    if (this.changes.whole.has(key)) return
+    if (this.changes.whole.has(key) || this.closing.has(key)) return
     let rows = this.changes.rows.get(key)
     if (rows === undefined) {
       rows = new Set()

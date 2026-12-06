@@ -1,16 +1,35 @@
-/** The working ticket of the workbench and its edits (WB-04; decided 2026-12-04, item 19).
+/** The working ticket of the workbench and its edits (WB-04; decided 2026-12-04, item 19, and
+ * 2026-12-05, decision 2 of WP-1.5R part 2).
  *
  * - **Which ticket.** The one the selection names, when its underlying is the workbench's symbol
- *   (`follow`). Else there is none, and the first edit makes one and selects it.
+ *   (`follow`). Else the newest working ticket of the symbol, which the page looks for by the
+ *   list of the symbol's tickets: a symbol keeps its working ticket, and a ticket of a symbol
+ *   that was left is reached again. Looking writes no selection. Where the symbol has none, the
+ *   first edit makes one.
+ * - **The selection follows the edits.** After an edit that succeeded the ticket is selected,
+ *   when the selection that was told last does not name it. So the first edit selects, and a
+ *   selection that failed is made by the next edit.
  * - **Its record** is the newest that was told: by the topic `ticket` (`told`) or by the answer
  *   of a route. A mark of the chain follows the record, never a click alone.
- * - **One edit at a time.** An edit that comes while one is under way waits its turn; each is
- *   made from the record that the one before it left.
+ * - **One queue for everything** that reads or changes the ticket through the routes: an edit of
+ *   its body (the legs, the limit, the name, the basis), load, save, delete, and the look for
+ *   the symbol's ticket. Each waits its turn, and is made from the record that the one before it
+ *   left.
+ * - **An edit waits until the selection was told once,** and makes no ticket before the
+ *   symbol's own was looked for: else a click in the first moment of a page made a second
+ *   ticket beside the one that the selection names.
+ * - **Every answer is looked at again when it comes** (the review of 2026-12-05: a store that
+ *   was closed selected the ticket it had just made, and an answer set the record of a ticket
+ *   that was no longer followed). The module reaches the routes only through one guard
+ *   (`guarded`). An answer, or an error, that comes after the store was closed or after it was
+ *   told to follow another ticket is dropped with a signal (`MOVED`). A change of the followed
+ *   ticket that a job made itself does not count. The queue's runner is the one place that takes
+ *   the signal, and says nothing for it.
  * - **The answers of the routes:**
- *   - 409, an older revision: the newest ticket is read and the same edit made once more; a
+ *   - 409, an older revision: the newest ticket is read and the same step made once more; a
  *     second 409 is a word to the user.
- *   - 404, the ticket is gone: it is made anew with what the edit gives of no legs, the leg of
- *     the click alone, and selected.
+ *   - 404, the ticket is gone: it is made anew with what the edit gives of an empty ticket, the
+ *     leg of the click alone, and selected.
  *   - 422, no ticket (two legs of one contract cannot come from a click), 503 and a call that
  *     got no answer: a word to the user. Nothing is tried again by itself.
  *
@@ -21,22 +40,36 @@ import {
   type TicketLeg as WireLeg,
   TicketRight,
 } from '../../gen/s3t/wire/v1/ticket_pb'
-import type { SelectionRecord, TicketBody, TicketLeg, TicketRecord } from '../api'
+import type { SavedRecord, SelectionRecord, TicketBody, TicketLeg, TicketRecord } from '../api'
 import { CallFailed } from '../api'
 
 /** What the page holds of a ticket. */
 export type Held = Pick<TicketRecord, 'id' | 'underlying' | 'revision' | 'body'>
 
-/** An edit: the legs of the ticket as they are give the legs as they are to be. */
-export type Edit = (legs: readonly TicketLeg[]) => TicketLeg[]
+/** An edit: the body of the ticket as it is gives the body as it is to be. */
+export type Edit = (body: TicketBody) => TicketBody
+
+/** An edit of the legs alone: the rest of the body stays. */
+export function onLegs(change: (legs: readonly TicketLeg[]) => TicketLeg[]): Edit {
+  return (body) => ({ ...body, legs: change(body.legs ?? []) })
+}
 
 /** The routes of the tickets (`lib/api.ts`). */
 export interface Calls {
   create(underlying: string, body: TicketBody): Promise<TicketRecord>
   read(id: string): Promise<TicketRecord>
   replace(id: string, revision: number, body: TicketBody): Promise<TicketRecord>
+  /** The working tickets of an underlying, the one changed last first. */
+  list(underlying: string): Promise<TicketRecord[]>
+  remove(id: string): Promise<void>
+  save(id: string): Promise<SavedRecord>
+  load(id: string, revision: number, saved: string): Promise<TicketRecord>
   select(selection: SelectionRecord): Promise<SelectionRecord>
 }
+
+/** How long an edit waits for the selection to be told, before it says that it could not be
+ * made: the limit of a call (`lib/api.ts`). */
+export const SELECTION_MS = 10_000
 
 function legOf(leg: WireLeg): TicketLeg {
   if (leg.stock) return { quantity: leg.quantity, held: leg.held, cost: leg.cost ?? null }
@@ -67,6 +100,9 @@ export function heldOf(ticket: Ticket): Held {
 
 const EMPTY: TicketBody = { legs: [], basis: 'cost' }
 
+/** The answer came for a store that is closed, or that follows another ticket by now. */
+const MOVED = Symbol('the working ticket has moved on')
+
 function why(e: unknown): string {
   return e instanceof Error ? e.message : String(e)
 }
@@ -75,26 +111,73 @@ function status(e: unknown): number {
   return e instanceof CallFailed ? e.status : -1
 }
 
+/** The routes behind the guard. `epoch` rises when the store is closed or is told to follow
+ * another ticket: whatever a call that was made before answers after, counts for nothing.
+ * `orphan`: a ticket that such a `create` made all the same. */
+function guarded(calls: Calls, epoch: () => number, orphan: (made: TicketRecord) => void): Calls {
+  async function look<T>(call: Promise<T>, late?: (answer: T) => void): Promise<T> {
+    const at = epoch()
+    let answer: T
+    try {
+      answer = await call
+    } catch (e) {
+      throw epoch() === at ? e : MOVED
+    }
+    if (epoch() !== at) {
+      late?.(answer)
+      throw MOVED
+    }
+    return answer
+  }
+  return {
+    create: (underlying, body) => look(calls.create(underlying, body), orphan),
+    read: (id) => look(calls.read(id)),
+    replace: (id, revision, body) => look(calls.replace(id, revision, body)),
+    list: (underlying) => look(calls.list(underlying)),
+    remove: (id) => look(calls.remove(id)),
+    save: (id) => look(calls.save(id)),
+    load: (id, revision, saved) => look(calls.load(id, revision, saved)),
+    select: (selection) => look(calls.select(selection)),
+  }
+}
+
 export class Working {
   /** The newest record of the working ticket; null while there is none, or none was told yet. */
   record: Held | null = null
   /** A word to the user: why the last edit was not made. Null for none. */
   said: string | null = null
-  /** Edits under way or waiting. */
+  /** Edits, loads, saves and deletes under way or waiting. */
   pending = 0
 
   private readonly underlying: string
   private readonly calls: Calls
+  /** The routes, behind the guard: the only way this module reaches them. */
+  private readonly routes: Calls
   private readonly changed: () => void
-  /** The id of the ticket that the selection names for this underlying. */
+  /** The id of the working ticket: the selection's, or the symbol's newest. */
   private followed: string | null = null
+  /** The ticket that the selection names, as it was told last, of whatever symbol. */
+  private selected: string | null = null
+  /** The symbol's own ticket is known: the selection named it, or it was looked for. */
+  private looked = false
+  /** A look for it waits in the queue. */
+  private looking = false
+  /** Rises when the store is closed or told to follow another ticket (`guarded`). */
+  private epoch = 0
   private last: Promise<void> = Promise.resolve()
   private closed = false
+  private spoken = false
+  private readonly whenSpoken: (() => void)[] = []
 
   constructor(underlying: string, calls: Calls, changed: () => void) {
     this.underlying = underlying
     this.calls = calls
     this.changed = changed
+    this.routes = guarded(
+      calls,
+      () => this.epoch,
+      (made) => this.orphaned(made),
+    )
   }
 
   /** The id of the working ticket, for its topic; null for none. */
@@ -102,41 +185,103 @@ export class Working {
     return this.followed
   }
 
-  /** What the selection says: the ticket it names when that is of this underlying. */
+  /** What the selection says: the ticket it names when that is of this underlying; else the
+   * symbol's own is looked for. Null: the selection names nothing. */
   follow(selection: { symbol: string; ticket: string } | null): void {
-    const id =
-      selection !== null && selection.ticket !== '' && selection.symbol === this.underlying
-        ? selection.ticket
-        : null
-    if (id === this.followed) return
-    this.followed = id
-    if (this.record !== null && this.record.id !== id) this.record = null
-    this.changed()
+    if (this.closed) return
+    this.selected = selection === null || selection.ticket === '' ? null : selection.ticket
+    const named =
+      this.selected !== null && selection?.symbol === this.underlying ? this.selected : null
+    if (named !== null) {
+      this.looked = true
+      if (named !== this.followed) {
+        this.epoch += 1
+        this.followed = named
+        if (this.record !== null && this.record.id !== named) this.record = null
+        this.changed()
+      }
+    } else if (!this.looking) {
+      // The symbol keeps its working ticket: the newest one, which may be the one followed.
+      this.looked = false
+      this.looking = true
+      void this.enqueue(async () => {
+        this.looking = false
+        if (!this.looked) await this.find()
+      }, true)
+    }
+    if (!this.spoken) {
+      this.spoken = true
+      for (const go of this.whenSpoken.splice(0)) go()
+    }
   }
 
   /** A message of the topic `ticket`. */
   told(ticket: Ticket): void {
-    if (ticket.id !== this.followed) return
+    if (this.closed || ticket.id !== this.followed) return
     // A message of the revision that is held brings new values and no new record.
     if (this.record?.id === ticket.id && ticket.revision <= this.record.revision) return
     this.record = heldOf(ticket)
     this.changed()
   }
 
-  /** Make an edit, after those that wait. */
+  /** Make an edit of the body, after what waits. An edit that makes no leg of no ticket makes
+   * no ticket. */
   edit(edit: Edit): Promise<void> {
-    this.pending += 1
-    this.changed()
-    const run = this.last.then(async () => {
-      try {
-        if (!this.closed) await this.make(edit)
-      } finally {
-        this.pending -= 1
-        if (!this.closed) this.changed()
-      }
+    return this.enqueue(() =>
+      this.step(
+        (record) => this.routes.replace(record.id, record.revision, edit(record.body)),
+        async () => {
+          const body = edit(EMPTY)
+          return (body.legs ?? []).length === 0 ? null : this.routes.create(this.underlying, body)
+        },
+      ),
+    )
+  }
+
+  /** Put a saved ticket in place of the working ticket, after what waits. Without a working
+   * ticket an empty one is made for it. */
+  load(saved: string): Promise<void> {
+    const into = (record: Held) => this.routes.load(record.id, record.revision, saved)
+    return this.enqueue(() =>
+      this.step(into, async () => {
+        const made = await this.routes.create(this.underlying, EMPTY)
+        this.adopt(made)
+        return into(made)
+      }),
+    )
+  }
+
+  /** Keep the working ticket among the saved tickets, after what waits. Gives the saved ticket;
+   * null when there is no working ticket, or it could not be saved (then `said` says why). */
+  async save(): Promise<SavedRecord | null> {
+    let saved: SavedRecord | null = null
+    await this.enqueue(async () => {
+      await this.ready()
+      if (this.followed === null) throw new Error('there is no ticket to save')
+      saved = await this.routes.save(this.followed)
     })
-    this.last = run
-    return run
+    return saved
+  }
+
+  /** Delete the working ticket, after what waits: the way to start afresh. The symbol's next
+   * working ticket is then looked for, as when the symbol is opened. */
+  remove(): Promise<void> {
+    return this.enqueue(async () => {
+      await this.ready()
+      const id = this.followed
+      if (id === null) return
+      try {
+        await this.routes.remove(id)
+      } catch (e) {
+        if (status(e) !== 404) throw e
+      }
+      this.followed = null
+      this.record = null
+      this.said = null
+      this.looked = false
+      this.changed()
+      await this.find()
+    })
   }
 
   /** Take the word to the user away. */
@@ -148,86 +293,174 @@ export class Working {
 
   close(): void {
     this.closed = true
+    this.epoch += 1
+    for (const go of this.whenSpoken.splice(0)) go()
   }
 
-  private take(record: TicketRecord): void {
+  // ------------------------------------------------------------------ the queue
+
+  /** Run a job after those that wait. `quiet`: it is no doing of the person: it does not count
+   * as pending, and its failure is no word to the user. The one place that takes `MOVED`. */
+  private enqueue(job: () => Promise<void>, quiet = false): Promise<void> {
+    if (!quiet) {
+      this.pending += 1
+      this.changed()
+    }
+    const run = this.last.then(async () => {
+      try {
+        if (!this.closed) await job()
+      } catch (e) {
+        if (e !== MOVED && !quiet && !this.closed) this.say(`The ticket was not changed: ${why(e)}`)
+      } finally {
+        if (!quiet) {
+          this.pending -= 1
+          if (!this.closed) this.changed()
+        }
+      }
+    })
+    this.last = run
+    return run
+  }
+
+  /** Before a job that needs the working ticket: the selection was told, and the symbol's own
+   * ticket was looked for. */
+  private async ready(): Promise<void> {
+    if (!this.spoken) {
+      let timer: ReturnType<typeof setTimeout> | undefined
+      await new Promise<void>((resolve) => {
+        this.whenSpoken.push(resolve)
+        timer = setTimeout(resolve, SELECTION_MS)
+      })
+      clearTimeout(timer)
+      if (this.closed) throw MOVED
+      if (!this.spoken) throw new Error('the backend has not said which ticket is selected')
+    }
+    if (!this.looked) await this.find()
+  }
+
+  /** The symbol's own working ticket: the newest of its list, or none. Throws when the list
+   * did not come: then it is not known, and nothing is made in its place. */
+  private async find(): Promise<void> {
+    const [newest] = await this.routes.list(this.underlying)
+    this.looked = true
+    const id = newest?.id ?? null
+    if (id === this.followed) {
+      if (
+        newest !== undefined &&
+        (this.record === null || this.record.revision < newest.revision)
+      ) {
+        this.take(newest, false)
+      }
+      return
+    }
+    this.followed = id
+    this.record = null
+    if (newest !== undefined) this.take(newest, false)
+    else this.changed()
+  }
+
+  /** One step on the working ticket: `change` on its record, `anew` where there is none or it
+   * is gone (null: nothing is made), and the answers of the routes as the head says. */
+  private async step(
+    change: (record: Held) => Promise<TicketRecord>,
+    anew: () => Promise<TicketRecord | null>,
+  ): Promise<void> {
+    await this.ready()
+    // The ticket is known by its id, and neither its topic nor a route has told it yet: read it.
+    if (this.record === null && this.followed !== null) {
+      try {
+        this.take(await this.routes.read(this.followed), false)
+      } catch (e) {
+        if (status(e) !== 404) throw e
+      }
+    }
+    const made = async (): Promise<void> => {
+      const record = await anew()
+      if (record === null) {
+        if (this.record !== null || this.followed !== null) {
+          this.record = null
+          this.followed = null
+          this.changed()
+        }
+        return
+      }
+      this.adopt(record)
+    }
+    const record = this.record
+    if (record === null) await made()
+    else {
+      try {
+        this.take(await change(record))
+      } catch (e) {
+        if (status(e) === 404) await made()
+        else if (status(e) !== 409) throw e
+        else {
+          // An older revision: the newest ticket, and the same step once more.
+          let newest: TicketRecord | null = null
+          try {
+            newest = await this.routes.read(record.id)
+          } catch (again) {
+            if (status(again) !== 404) throw again
+          }
+          if (newest === null) await made()
+          else {
+            this.take(newest)
+            try {
+              this.take(await change(newest))
+            } catch (again) {
+              if (status(again) !== 409) throw again
+              this.say(
+                'The ticket was changed elsewhere at the same moment: the click was not taken.',
+              )
+              return
+            }
+          }
+        }
+      }
+    }
+    await this.choose()
+  }
+
+  /** The working ticket is one that this store made: a change of the followed ticket of its
+   * own, which is no reason to drop the answers under way. */
+  private adopt(made: TicketRecord): void {
+    this.followed = made.id
+    this.looked = true
+    this.take(made)
+  }
+
+  /** Select the working ticket where the selection told last does not name it. */
+  private async choose(): Promise<void> {
+    const id = this.followed
+    if (id === null || this.selected === id) return
+    try {
+      await this.routes.select({ ticket: id })
+      this.selected = id
+    } catch (e) {
+      if (e === MOVED) throw e
+      this.say(`The ticket was changed, but it is not the selected one: ${why(e)}`)
+    }
+  }
+
+  /** A ticket that was made, and whose answer came too late (`guarded`). A store that was
+   * closed leaves it: it is the symbol's working ticket, and is found when the symbol is opened
+   * again. Where another ticket of the symbol was selected meanwhile, nothing would reach it:
+   * it is deleted, and the click is said not to be taken. */
+  private orphaned(made: TicketRecord): void {
+    if (this.closed) return
+    void this.calls.remove(made.id).catch(() => {})
+    this.say('Another ticket was selected at the same moment: the click was not taken.')
+  }
+
+  private take(record: TicketRecord, hush = true): void {
     const { id, underlying, revision, body } = record
     this.record = { id, underlying, revision, body }
-    this.said = null
+    if (hush) this.said = null
     this.changed()
   }
 
   private say(text: string): void {
     this.said = text
     this.changed()
-  }
-
-  private async make(edit: Edit): Promise<void> {
-    try {
-      // The selection names a ticket that the topic has not told yet: read it.
-      if (this.record === null && this.followed !== null) {
-        const id = this.followed
-        try {
-          const read = await this.calls.read(id)
-          if (this.followed === id && this.record === null) this.take(read)
-        } catch (e) {
-          if (status(e) !== 404) throw e
-        }
-      }
-      const record = this.record
-      if (record === null) {
-        await this.anew(edit)
-        return
-      }
-      try {
-        await this.put(record, edit)
-      } catch (e) {
-        if (status(e) === 404) {
-          await this.anew(edit)
-          return
-        }
-        if (status(e) !== 409) throw e
-        // An older revision: the newest ticket, and the same edit once more.
-        let newest: TicketRecord
-        try {
-          newest = await this.calls.read(record.id)
-        } catch (again) {
-          if (status(again) !== 404) throw again
-          await this.anew(edit)
-          return
-        }
-        this.take(newest)
-        try {
-          await this.put(newest, edit)
-        } catch (again) {
-          if (status(again) !== 409) throw again
-          this.say('The ticket was changed elsewhere at the same moment: the click was not taken.')
-        }
-      }
-    } catch (e) {
-      this.say(`The ticket was not changed: ${why(e)}`)
-    }
-  }
-
-  private async put(record: Held, edit: Edit): Promise<void> {
-    const legs = edit(record.body.legs ?? [])
-    this.take(await this.calls.replace(record.id, record.revision, { ...record.body, legs }))
-  }
-
-  /** A new ticket with what the edit makes of no legs, selected. An edit that makes nothing of
-   * no legs (less of a leg that is gone) makes no ticket. */
-  private async anew(edit: Edit): Promise<void> {
-    const legs = edit([])
-    if (legs.length === 0) {
-      if (this.record !== null) {
-        this.record = null
-        this.changed()
-      }
-      return
-    }
-    const made = await this.calls.create(this.underlying, { ...EMPTY, legs })
-    this.followed = made.id
-    this.take(made)
-    await this.calls.select({ ticket: made.id })
   }
 }

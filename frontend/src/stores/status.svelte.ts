@@ -5,6 +5,7 @@ import { StatusTopicSchema } from '../gen/s3t/wire/v1/channel_pb'
 import type { Status } from '../gen/s3t/wire/v1/status_pb'
 import type { LiveBasis } from '../lib/live'
 import type { Reader } from '../lib/topic'
+import { provideBasis } from './basis'
 import { connection } from './connection.svelte'
 import { TopicStore } from './topic.svelte'
 
@@ -25,12 +26,16 @@ class StatusStore extends TopicStore<Status | null> {
   get current(): Status | null {
     return this.value
   }
+
+  /** What the live rule needs now (UI-05): replaced only when one of its parts changed. */
+  basis: LiveBasis = $derived.by(() => {
+    const connected = connection.state.phase === 'open'
+    const open = connected && this.fresh
+    return { connected, open, liveSinceUs: open ? (this.value?.liveSinceUs ?? null) : null }
+  })
 }
 
 export const status = new StatusStore()
 
-/** What the live rule needs now (UI-05). */
-export function liveBasis(): LiveBasis {
-  const open = connection.state.phase === 'open' && status.fresh
-  return { open, liveSinceUs: open ? (status.current?.liveSinceUs ?? null) : null }
-}
+// The base of the topic stores reads the basis from here (`stores/basis.ts`).
+provideBasis(() => status.basis)

@@ -1,4 +1,4 @@
-import { expect, fixedQuote, logIn, quoteRow, test } from './app.ts'
+import { expect, fixedQuote, hide, logIn, quoteRow, test } from './app.ts'
 
 // The two sentences of WP-0.8's "done when", in each engine: a quote changed in the fake broker
 // appears in the browser; the loss of the connection is shown and recovered from. Then the loss of
@@ -164,20 +164,14 @@ test('a hidden page gives up its quotes, and has them again when it is shown', a
   const spy = quoteRow(page, 'SPY')
   await expect(spy).toHaveAttribute('data-state', 'live')
   await expect(page.getByTestId('connections-opened')).toHaveText('1')
-  const show = (hidden: boolean) =>
-    page.evaluate((hidden) => {
-      Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden })
-      document.dispatchEvent(new Event('visibilitychange'))
-    }, hidden)
-
-  await show(true)
+  await hide(page, true)
   // The backend ended the subscription: its values are no longer current. No refusal is shown,
   // and the connection and the status go on.
   await expect(spy).toHaveAttribute('data-state', 'stale')
   await expect(page.getByTestId('quotes-refused')).toHaveCount(0)
   await expect(page.getByTestId('status-connection')).toHaveText('Backend ok')
 
-  await show(false)
+  await hide(page, false)
   await expect(spy).toHaveAttribute('data-state', 'live')
   await control.quote('SPY', 333.33, 333.35)
   await expect(spy.locator('[data-col=bid]')).toHaveText('333.33')

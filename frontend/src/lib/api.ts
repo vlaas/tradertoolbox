@@ -18,11 +18,16 @@ export type TicketRecord = components['schemas']['TicketRecord']
 export type TicketBody = components['schemas']['BodyRecord']
 export type TicketLeg = components['schemas']['LegRecord']
 export type SelectionRecord = components['schemas']['SelectionRecord']
+export type SavedRecord = components['schemas']['SavedRecord']
 
 type LoginBody = paths['/api/login']['post']['requestBody']['content']['application/json']
 type CreateBody = paths['/api/tickets']['post']['requestBody']['content']['application/json']
 type ReplaceBody =
   paths['/api/tickets/{ticket_id}']['put']['requestBody']['content']['application/json']
+type LoadBody =
+  paths['/api/tickets/{ticket_id}/load']['post']['requestBody']['content']['application/json']
+type TicketList = paths['/api/tickets']['get']['responses'][200]['content']['application/json']
+type SavedList = paths['/api/saved-tickets']['get']['responses'][200]['content']['application/json']
 
 /** The answer of a call that did not succeed: the status (0 when the backend did not answer),
  * the backend's error, and the wait it asked for. */
@@ -176,6 +181,49 @@ export function ticketReplace(
 ): Promise<TicketRecord> {
   const request: ReplaceBody = { revision, body }
   return call(ticketPath(id), sent('PUT', request))
+}
+
+/** The working tickets of an underlying, the one changed last first (WB-04; decided 2026-12-05:
+ * a symbol keeps its working ticket, and the page finds it again by this list). */
+export async function ticketList(underlying: string): Promise<TicketRecord[]> {
+  const path = `${'/api/tickets' satisfies keyof paths}?underlying=${encodeURIComponent(underlying)}`
+  return (await call<TicketList>(path)).tickets
+}
+
+/** Delete a working ticket; 404 when it is gone already. The backend takes it out of the
+ * selection that names it. */
+export function ticketDelete(id: string): Promise<void> {
+  return call(ticketPath(id), { method: 'DELETE' })
+}
+
+const TICKET_SAVE = '/api/tickets/{ticket_id}/save' satisfies keyof paths
+const TICKET_LOAD = '/api/tickets/{ticket_id}/load' satisfies keyof paths
+const SAVED = '/api/saved-tickets' satisfies keyof paths
+const SAVED_ONE = '/api/saved-tickets/{saved_id}' satisfies keyof paths
+
+/** Keep the working ticket as it is now among the saved tickets (WB-05). */
+export function ticketSave(id: string): Promise<SavedRecord> {
+  return call(TICKET_SAVE.replace('{ticket_id}', encodeURIComponent(id)), { method: 'POST' })
+}
+
+/** Put a saved ticket in place of the working ticket of `revision`. 409 when the working ticket
+ * was changed since; 404 when either is gone. */
+export function ticketLoad(id: string, revision: number, saved: string): Promise<TicketRecord> {
+  const request: LoadBody = { revision, saved }
+  return call(TICKET_LOAD.replace('{ticket_id}', encodeURIComponent(id)), sent('POST', request))
+}
+
+/** The saved tickets of an underlying. */
+export async function savedList(underlying: string): Promise<SavedRecord[]> {
+  return (await call<SavedList>(`${SAVED}?underlying=${encodeURIComponent(underlying)}`)).saved
+}
+
+export function savedRead(id: string): Promise<SavedRecord> {
+  return call(SAVED_ONE.replace('{saved_id}', encodeURIComponent(id)))
+}
+
+export function savedDelete(id: string): Promise<void> {
+  return call(SAVED_ONE.replace('{saved_id}', encodeURIComponent(id)), { method: 'DELETE' })
 }
 
 /** Set what the windows follow (API-07). With a ticket, the symbol is its underlying. */

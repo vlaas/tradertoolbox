@@ -20,7 +20,6 @@
   import { staleWords } from '../../lib/chain/cells'
   import { byExpiration, linesOf, shownLines } from '../../lib/chain/notes'
   import type { ChainStore } from '../../stores/chain.svelte'
-  import { connection } from '../../stores/connection.svelte'
   import type { TicketStore } from '../../stores/ticket.svelte'
   import PanelHeader from '../PanelHeader.svelte'
   import ChainGrid from './ChainGrid.svelte'
@@ -29,33 +28,13 @@
     $props()
   const id = $props.id()
 
-  /** The page was hidden since the chain was last current: a hidden page gives up what it
-   * shows, and takes it again when it is shown (WP-1.4D). */
-  let wasHidden = $state(false)
-  $effect(() => {
-    const hidden = () => {
-      if (document.hidden) wasHidden = true
-    }
-    document.addEventListener('visibilitychange', hidden)
-    return () => document.removeEventListener('visibilitychange', hidden)
-  })
-  $effect(() => {
-    if (store.fresh && !document.hidden) wasHidden = false
-  })
-
-  /** The values are not those of the subscription as it is now (UI-05): they are shown, muted,
-   * and the header says why. */
-  const old = $derived(store.started && !store.fresh)
-  const why = $derived(
-    store.state === 'refused'
-      ? 'ended'
-      : connection.state.phase !== 'open'
-        ? 'connection lost'
-        : wasHidden
-          ? 'paused while hidden'
-          : 'waiting',
-  )
-  const chip = $derived(old ? why : '')
+  /** Nothing of the chain is live (UI-05): its values are shown, muted, and the header says
+   * why, in the words of the live rule (`lib/live.ts`, `reasonOf`): the connection is lost, the
+   * subscription has ended, it is paused for a hidden page or waits, or the backend has no
+   * session of the stream. The store says it, as every topic store does. */
+  const why = $derived(store.started ? store.reason : null)
+  const old = $derived(why !== null)
+  const chip = $derived(why ?? '')
   /** What the subscription does not get and why, and what the expirations say of themselves. */
   const lines = $derived(linesOf(store.notes, store.expirations))
   const marked = $derived(byExpiration(lines))
@@ -98,7 +77,8 @@
         <dd>In the money.</dd>
         <dt><span class="swatch stale"></span></dt>
         <dd>
-          {staleWords(store.head?.staleAfterS)}. A side is marked, or the row when both sides are.
+          {staleWords(store.head?.staleAfterS)}. A side is marked, or the row when both sides are. A
+          side that the stream has not confirmed since it came back is marked the same way.
         </dd>
         <dt><span class="swatch sold"></span></dt>
         <dd>The bid of a leg that is sold, and its quantity.</dd>
@@ -140,7 +120,7 @@
     <p class="say muted" role="status">
       {store.state === 'current'
         ? 'No expiration is listed.'
-        : connection.state.phase !== 'open'
+        : store.reason === 'connection lost'
           ? 'The connection is lost: the chain is read when it is back.'
           : 'Reading the chain…'}
     </p>

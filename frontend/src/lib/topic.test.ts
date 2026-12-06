@@ -27,7 +27,11 @@ class Subscription {
   subscribe = (topic: Topic, listener: Listener): Handle => {
     this.topics.push(topic)
     this.listener = listener
-    return { change: (next) => this.topics.push(next), close: () => (this.closed = true) }
+    return {
+      change: (next) => this.topics.push(next),
+      statement: 1,
+      close: () => (this.closed = true),
+    }
   }
   get to(): Listener {
     if (this.listener === null) throw new Error('nothing subscribed')

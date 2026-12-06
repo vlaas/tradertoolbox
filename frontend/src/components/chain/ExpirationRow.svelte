@@ -16,8 +16,13 @@
   // - A note of the expiration is a mark in its row, with the texts in its title (item 15).
   // - A closed expiration says how many legs of the working ticket it has (item 18).
   // - The open interest is collected once a day (SUB-06): the head of an open expiration says of
-  //   which day its figures are, or that they are being collected, while the column is shown.
+  //   which day its figures are, or that they are being collected, while the column is shown. A
+  //   sweep that could not be sent says "not collected, asked again" (decided 2026-12-05).
+  // - The IV of the app's own is of a fit (UI-05; decided 2026-12-05): it is muted while that fit
+  //   is older than the session of the stream or counted quotes that were not live, and the
+  //   details name the fit's time.
   import type { ChainExpiration } from '../../gen/s3t/wire/v1/chain_pb'
+  import { fitState } from '../../lib/chain/cells'
   import {
     daysBetween,
     fixed,
@@ -26,7 +31,7 @@
     kindWords,
     lastTrading,
   } from '../../lib/chain/figures'
-  import { dateTime, hmZoned, MISSING } from '../../lib/format'
+  import { dateTime, hmZoned, MISSING, timeZoned } from '../../lib/format'
   import { shownZone } from '../../stores/settings.svelte'
 
   let {
@@ -35,6 +40,7 @@
     nowUs = undefined,
     open,
     interest = false,
+    since = null,
     legs = 0,
     notes = undefined,
     root = false,
@@ -50,6 +56,8 @@
     open: boolean
     /** The column of the open interest is shown: the row says of which day it is. */
     interest?: boolean
+    /** Since when a receipt is live; null while nothing of the chain is judged by its receipt. */
+    since?: number | null
     /** The legs of the working ticket in this expiration; shown by a closed one. */
     legs?: number
     /** The texts of its notes: its own and those of the view. */
@@ -71,12 +79,24 @@
   const byBroker = $derived(expiration.expectedMoveMethod === 'broker iv')
   const trading = $derived(lastTrading(expiration.stopsTradingAtUs, nowUs, today))
   const collected = $derived(
-    expiration.openInterestSweeping
-      ? 'being collected'
-      : expiration.openInterestDay !== ''
-        ? `of ${expiration.openInterestDay}`
-        : '',
+    expiration.openInterestUnsent
+      ? 'not collected, asked again'
+      : expiration.openInterestSweeping
+        ? 'being collected'
+        : expiration.openInterestDay !== ''
+          ? `of ${expiration.openInterestDay}`
+          : '',
   )
+  const fit = $derived(fitState(expiration, since))
+  const fitWords = $derived.by(() => {
+    if (expiration.smileAtUs === undefined) return ''
+    const at = `fit of ${timeZoned(expiration.smileAtUs, shownZone())}`
+    if (fit === 'old') return `${at}, older than the stream's session`
+    const quotes = expiration.smileNotLive === 1 ? 'quote' : 'quotes'
+    return fit === 'unconfirmed'
+      ? `${at}, with ${expiration.smileNotLive} ${quotes} that were not confirmed`
+      : at
+  })
   const details = $derived.by(() => {
     const parts = [`${expiration.root}, ${expiration.settlement.toUpperCase()}-settled`]
     if (expiration.stopsTradingAtUs !== undefined) {
@@ -94,6 +114,7 @@
     if (expiration.expectedMove !== undefined) {
       parts.push(`expected move by ${expiration.expectedMoveMethod}`)
     }
+    if (fitWords !== '') parts.push(fitWords)
     if (collected !== '') parts.push(`open interest ${collected}`)
     for (const text of notes ?? []) parts.push(text)
     return parts.join(' · ')
@@ -111,6 +132,7 @@
   tabindex={active ? 0 : -1}
   title={details}
   data-at="{expiration.key}||"
+  data-fit={fit === 'none' ? undefined : fit}
   data-testid="expiration-{expiration.key}"
   style:transform={top === null ? undefined : `translateY(${top}px)`}
 >
@@ -143,7 +165,7 @@
   </span>
   <span class="num" role="gridcell">{days === null ? MISSING : `${days} d`}</span>
   <span class="kind" role="gridcell">{kindText(expiration.kind)}</span>
-  <span class="num" role="gridcell">
+  <span class="num" class:old={own && (fit === 'old' || fit === 'unconfirmed')} role="gridcell">
     {#if iv === undefined}{MISSING}{:else}{ivText(iv)}%{#if !own}<abbr
           title="the broker's IV of the expiration">b</abbr
         >{/if}{/if}
@@ -234,6 +256,10 @@
   }
   .num {
     text-align: right;
+  }
+  /* A figure of a fit that is not of this session of the stream (UI-05). */
+  .old {
+    color: var(--muted);
   }
   .kind {
     padding-left: var(--space-4);

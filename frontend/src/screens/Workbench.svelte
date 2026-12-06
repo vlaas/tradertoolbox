@@ -16,10 +16,17 @@
   import { untrack } from 'svelte'
   import Chain from '../components/chain/Chain.svelte'
   import Divider from '../components/Divider.svelte'
-  import { columnsOf, EXTRA, leastRowWidth, MOST_EXTRAS } from '../lib/chain/cells'
-  import { decimal } from '../lib/format'
+  import {
+    columnsOf,
+    EXTRA,
+    leastRowWidth,
+    MOST_EXTRAS,
+    unconfirmedWords,
+  } from '../lib/chain/cells'
+  import { decimal, timeZoned } from '../lib/format'
   import { ChainStore } from '../stores/chain.svelte'
   import { route, setParams } from '../stores/route.svelte'
+  import { shownZone } from '../stores/settings.svelte'
   import { TicketStore } from '../stores/ticket.svelte'
 
   const SYMBOL_KEY = 's3t.workbench.symbol'
@@ -73,6 +80,14 @@
 
   // One chain per symbol: a change of the underlying is a new subscription.
   let store = $state.raw<ChainStore>()
+  /** Why the price in the bar is not live: the chain's reason, or its own receipt. */
+  const lastWords = $derived(
+    store === undefined
+      ? ''
+      : store.reason !== null
+        ? `Not live: ${store.reason}`
+        : unconfirmedWords(timeZoned(store.liveSinceUs, shownZone())),
+  )
   $effect(() => {
     const opened = untrack(() => (route.params.open ?? '').split(',').filter((key) => key !== ''))
     const one = new ChainStore(symbol, opened)
@@ -156,7 +171,13 @@
       />
     </label>
     {#if store?.head}
-      <span class="last" data-testid="last">
+      <!-- Muted with the chain, and by its own receipt (UI-05; WP-1.5R). -->
+      <span
+        class="last"
+        data-testid="last"
+        data-old={store.spotLive ? undefined : true}
+        title={store.spotLive ? undefined : lastWords}
+      >
         <span class="muted">Last</span>
         <span class="mono">{decimal(store.head.spot)}</span>
         {#if store.head.spotSource && store.head.spotSource !== 'none'}
@@ -217,6 +238,9 @@
   }
   .last .mono {
     font-size: 15px;
+  }
+  .last[data-old] .mono {
+    color: var(--muted);
   }
   .areas {
     display: flex;

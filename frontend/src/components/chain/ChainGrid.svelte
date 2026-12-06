@@ -26,8 +26,16 @@
   //   clicked. The grid holds one control. It stays open when its leg reaches zero, so that a
   //   bought leg is stepped on into a sold one; it closes on remove and when the list scrolls.
   import { tick, untrack } from 'svelte'
-  import { actionOf, columnsOf, leastRowWidth, staleWords, templateOf } from '../../lib/chain/cells'
+  import {
+    actionOf,
+    columnsOf,
+    leastRowWidth,
+    staleWords,
+    templateOf,
+    unconfirmedWords,
+  } from '../../lib/chain/cells'
   import { moneyOf, moneyRow, strikeText } from '../../lib/chain/figures'
+  import { timeZoned } from '../../lib/format'
   import { type Position, step } from '../../lib/chain/keys'
   import {
     HEAD,
@@ -41,6 +49,7 @@
   import { contractId } from '../../lib/ticket/step'
   import { VirtualList } from '../../lib/virtual.svelte'
   import type { ChainStore } from '../../stores/chain.svelte'
+  import { shownZone } from '../../stores/settings.svelte'
   import type { TicketStore } from '../../stores/ticket.svelte'
   import QuantityControl from '../QuantityControl.svelte'
   import ExpirationRow from './ExpirationRow.svelte'
@@ -137,15 +146,24 @@
   })
 
   const staleTitle = $derived(staleWords(store.head?.staleAfterS))
+  /** Since when a receipt is live; null while nothing of the chain is (UI-05). */
+  const since = $derived(store.liveSinceUs)
+  const unconfirmedTitle = $derived(unconfirmedWords(timeZoned(since, shownZone())))
 
   function look(): void {
     if (!scroller) return
     store.look(scroller.scrollTop, Math.max(0, scroller.clientHeight - LIST_TITLES), extras >= 1)
   }
 
-  /** The control of a quantity, and the leg it is open for. */
+  /** The control of a quantity, and the leg it is open for. `top` and `left`: where the grid was
+   * scrolled to when it opened. */
   let control = $state<QuantityControl>()
-  let controlled = $state.raw<{ at: Position; contract: Contract } | null>(null)
+  let controlled = $state.raw<{
+    at: Position
+    contract: Contract
+    top: number
+    left: number
+  } | null>(null)
   /** The mark whose control was open when the pointer went down: that click closes the control
    * (a click outside a pop-up does), and does not open it again. */
   let pressed: string | null = null
@@ -201,7 +219,12 @@
       if (anchor === null) return
       // In one step: a control that has just closed for another mark tells so later, and that
       // word must find this one open (the browser then says nothing of the closing).
-      controlled = { at: to, contract: cell.contract }
+      controlled = {
+        at: to,
+        contract: cell.contract,
+        top: scroller?.scrollTop ?? 0,
+        left: scroller?.scrollLeft ?? 0,
+      }
       control?.open(anchor)
     }
   }
@@ -231,9 +254,17 @@
     }
   }
 
+  /** A scroll closes the control: it is placed at its mark, which moves away. Not the scroll
+   * that the page made itself to bring the clicked row into view (`moveTo`): the browser tells
+   * of that one after the control has opened, and the control closed at once (the review of
+   * 2026-12-05). So the control is closed only when the grid is no longer where it was when the
+   * control opened; nothing is left to wait for an event that may not come. */
   function scrolled(): void {
     look()
-    if (controlled !== null) control?.close()
+    if (controlled === null || !scroller) return
+    if (scroller.scrollTop !== controlled.top || scroller.scrollLeft !== controlled.left) {
+      control?.close()
+    }
   }
 
   // Once per scrolling element: what the list reads and writes while it mounts is no reason to
@@ -411,6 +442,7 @@
               nowUs={store.head?.dataTimeUs}
               open
               interest={extras >= 1}
+              {since}
               notes={notes.get(segment.key)}
               index={segment.first}
               active={position?.key === segment.key && position.row === null}
@@ -438,6 +470,7 @@
             today={store.today}
             nowUs={store.head?.dataTimeUs}
             open={false}
+            {since}
             legs={ticket.counts.get(item.key) ?? 0}
             notes={notes.get(item.key)}
             root={twins.has(item.key)}
@@ -451,6 +484,7 @@
           {store}
           {ticket}
           {staleTitle}
+          {unconfirmedTitle}
           expiration={item.key}
           row={item.row}
           index={item.index}

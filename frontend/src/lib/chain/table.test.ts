@@ -17,6 +17,7 @@ const ARROW: Record<string, string> = {
   askSize: 'ask_size',
   quoteUs: 'quote_us',
   openInterest: 'open_interest',
+  receivedUs: 'received_us',
 }
 
 /** Three strikes; the put at 600 is not listed, and the call at 605 has no bid. */
@@ -24,6 +25,7 @@ function columns(): Record<string, Column> {
   const out: Record<string, Column> = {
     strike: Float64Array.of(595, 600, 605),
     iv: Float64Array.of(0.157, 0.148, nan),
+    iv_source: ['broker', 'own', 'none'],
   }
   for (const [prefix, base] of [
     ['call', 1],
@@ -47,6 +49,10 @@ const META: Record<string, string> = {
   kind: 'etf',
   spot: '600.25',
   spot_source: 'quote',
+  spot_received_us: '1795186799000000.0',
+  most_windows: '6',
+  most_strikes: '80',
+  most_listed: '30',
   data_time_us: '1795186800000000.0',
   stale_after_s: '120.0',
   earnings: '2026-12-03',
@@ -80,6 +86,9 @@ const META: Record<string, string> = {
   stops_trading_at_us: '1797627600000000.0',
   open_interest_day: '2026-11-20',
   open_interest_sweeping: 'true',
+  open_interest_unsent: 'true',
+  smile_at_us: '1795186790000000.0',
+  smile_not_live: '2',
 }
 
 function table(meta: Record<string, string> = META, cols = columns()) {
@@ -108,6 +117,10 @@ describe('the Arrow table of an expiration', () => {
       GreeksSource.BROKER,
       GreeksSource.NONE,
     ])
+    // Whose IV the row's is, and when each side was received (WP-1.5R).
+    expect([...rows.ivSource]).toEqual([GreeksSource.BROKER, GreeksSource.OWN, GreeksSource.NONE])
+    expect(rows.call.receivedUs).toBeInstanceOf(Float64Array)
+    expect(SIDE_NUMBERS).toContain('receivedUs')
   })
 
   it('reads every entry of the metadata', () => {
@@ -117,6 +130,10 @@ describe('the Arrow table of an expiration', () => {
       kind: 'etf',
       spot: 600.25,
       spotSource: 'quote',
+      spotReceivedUs: 1795186799000000,
+      mostWindows: 6,
+      mostStrikes: 80,
+      mostListed: 30,
       dataTimeUs: 1795186800000000,
       staleAfterS: 120,
       earnings: '2026-12-03',
@@ -153,6 +170,9 @@ describe('the Arrow table of an expiration', () => {
       stopsTradingAtUs: 1797627600000000,
       openInterestDay: '2026-11-20',
       openInterestSweeping: true,
+      openInterestUnsent: true,
+      smileAtUs: 1795186790000000,
+      smileNotLive: 2,
     })
   })
 
@@ -171,7 +191,11 @@ describe('the Arrow table of an expiration', () => {
       ex_dividend_projected: '',
       stops_trading_at_us: '',
       open_interest_day: '',
+      spot_received_us: '',
+      smile_at_us: '',
     })
+    expect(head.spotReceivedUs).toBeUndefined()
+    expect(expiration.smileAtUs).toBeUndefined()
     expect(expiration.stopsTradingAtUs).toBeUndefined()
     expect(expiration.openInterestDay).toBe('')
     expect(head.spot).toBeUndefined()
@@ -270,5 +294,20 @@ describe("the table that the backend's builder wrote", () => {
     ])
     expect(rows.call.bid[2]).toBeNaN()
     expect(rows.call.openInterest[0]).toBe(5100)
+    // The receipts, the source of a row's IV, the bounds, the fit and the unsent sweep.
+    expect([...rows.call.receivedUs].map((x) => (Number.isNaN(x) ? null : x))).toEqual(
+      fixture.columns.call_received_us.values,
+    )
+    expect(rows.ivSource).toHaveLength(3)
+    expect([head.mostWindows, head.mostStrikes, head.mostListed]).toEqual([
+      Number(fixture.metadata.most_windows),
+      Number(fixture.metadata.most_strikes),
+      Number(fixture.metadata.most_listed),
+    ])
+    // The fixture's price has no receipt: an empty entry is a value that is not there.
+    expect(fixture.metadata.spot_received_us).toBe('')
+    expect(head.spotReceivedUs).toBeUndefined()
+    expect(expiration.smileNotLive).toBe(Number(fixture.metadata.smile_not_live))
+    expect(expiration.openInterestUnsent).toBe(fixture.metadata.open_interest_unsent === 'true')
   })
 })

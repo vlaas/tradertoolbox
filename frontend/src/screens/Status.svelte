@@ -8,7 +8,6 @@
   import { type BrokerDetail, DemandClass } from '../gen/s3t/wire/v1/status_pb'
   import { CallFailed, features, type Features, health, type Health } from '../lib/api'
   import { count, dateTime, decimal, micros, span, time } from '../lib/format'
-  import { rowState } from '../lib/live'
   import { symbolsOf } from '../lib/quoterows'
   import { brokerStateName, connectionPart, phaseName } from '../lib/statusline'
   import { exchangeZone, MARKET_ZONE, zoneName } from '../lib/zones'
@@ -16,7 +15,7 @@
   import { QuoteList } from '../stores/quotes.svelte'
   import { route, setParams } from '../stores/route.svelte'
   import { shownZone } from '../stores/settings.svelte'
-  import { liveBasis, status } from '../stores/status.svelte'
+  import { status } from '../stores/status.svelte'
 
   const SYMBOLS_KEY = 's3t.status.symbols'
   const DEFAULT_SYMBOLS = ['SPY', 'SPX', 'AAPL']
@@ -106,7 +105,6 @@
 
   const s = $derived(status.current)
   const old = $derived(s !== null && !status.fresh)
-  const basis = $derived(liveBasis())
   const yesNo = (x: boolean) => (x ? 'yes' : 'no')
   // UI-12: the times of the backend take the market's zone in exchange time; a quote its own.
   const zone = $derived(shownZone())
@@ -126,9 +124,9 @@
   const iso = (text: string | null | undefined) => dateTime(micros(text), zone)
 </script>
 
-{#snippet fact(name: string, value: string, testid?: string)}
+{#snippet fact(name: string, value: string, testid?: string, warn = false)}
   <dt>{name}</dt>
-  <dd data-testid={testid}>{value}</dd>
+  <dd data-testid={testid} class:error={warn}>{value}</dd>
 {/snippet}
 
 <div class="status">
@@ -139,6 +137,14 @@
       {@render fact('Since', instant(connection.state.since * 1000))}
       {@render fact('Data time', instant(connection.dataTimeUs ?? s?.dataTimeUs))}
       {@render fact('Live since', instant(status.fresh ? s?.liveSinceUs : undefined))}
+      <!-- Errors of a probability model that stayed on that model's numbers, since the backend
+           started (WP-1.5R): 0 is the figure to expect. -->
+      {@render fact(
+        'Model failures',
+        count(s?.modelFailures),
+        'model-failures',
+        (s?.modelFailures ?? 0) > 0,
+      )}
       {@render fact('Source', s?.source?.mark || (s ? 'the live broker' : '—'))}
       {@render fact('Account', s?.account || '—')}
       {@render fact('Version', report?.version ?? '—')}
@@ -366,7 +372,7 @@
             <!-- Every symbol of the topic is of the market's zone (lib/zones.ts), so the columns
                  name the zone once. -->
             {@const qz = shownZone(exchangeZone(symbol))}
-            {@const state = rowState([q.quoteReceivedUs, q.tradeReceivedUs], basis, quotes.fresh)}
+            {@const state = quotes.rowState([q.quoteReceivedUs, q.tradeReceivedUs])}
             <tr data-testid="quote-{symbol}" data-state={state} class:stale={state === 'stale'}>
               <td class="text">{symbol}</td>
               <td class="price" data-col="bid">{decimal(q.bid)}</td>

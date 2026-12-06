@@ -4,9 +4,11 @@
  * - The value is what a reader makes of the topic's messages. A message with `snapshot` replaces
  *   everything said before.
  * - The state is the subscription's (`lib/connection.ts`): `waiting` for its snapshot, `current`,
- *   or `refused` with what the backend said. The value stays while the subscription waits or is
- *   refused, so that a screen can keep showing it; it is then not the value of the subscription as
- *   it is now, and nothing of it is live (`lib/live.ts`).
+ *   `refused` with what the backend said, or `away` for a hidden page. The value stays while the
+ *   subscription is not current, so that a screen can keep showing it; it is then not the value
+ *   of the subscription as it is now, and nothing of it is live (`lib/live.ts`).
+ * - What the subscription states has a number (`lib/connection.ts`): `change` gives the number
+ *   of the new statement, and `statement` the current one.
  * - A message that the reader cannot read is thrown to the connection, which ends that number
  *   and asks again by its rule. No store catches it.
  *
@@ -50,9 +52,15 @@ export class TopicFeed<V> {
     })
   }
 
-  /** Ask for something else. The value stays until the snapshot of the new subscription. */
-  change(topic: Topic): void {
-    this.handle.change(topic)
+  /** Ask for something else. The value stays until the snapshot of the new subscription.
+   * Returns the number of the statement. */
+  change(topic: Topic): number {
+    return this.handle.change(topic)
+  }
+
+  /** The number of what the subscription states now. */
+  get statement(): number {
+    return this.handle.statement
   }
 
   close(): void {

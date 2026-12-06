@@ -96,6 +96,29 @@ async def test_every_change_that_is_taken_up_is_answered(tmp_path: Path) -> None
         view.close()
 
 
+async def test_a_change_does_not_take_the_place_of_the_snapshot_of_a_new_list(
+    tmp_path: Path,
+) -> None:
+    """The documents were read anew (a new day, a relisting), so the next part is a snapshot: it
+    lists the expirations anew, and the rows refer to that list. A change that came before the
+    view had made it resolved the view by the new documents, and the view then saw nothing to
+    tell: its rows went out by the new list's indexes, without the list (found while planning the
+    page half, 2026-12-06)."""
+    async with chains(tmp_path, NO_GREEKS, start=QUIET_AT) as rig:
+        view, key, strikes = await quiet_view(rig, 100, 109)
+        view._book.version += 1  # as the service does when it has read the documents anew
+        view.change(Asked(windows=(Window(key, strikes[105], strikes[114]),)), 1)
+        part = await at_once(view)
+        assert part.snapshot and part.statement == 1
+        assert {r.strike for r in part.rows} == set(strikes[105:115])
+        # And once only: the part after it is no snapshot.
+        view.change(Asked(windows=(Window(key, strikes[106], strikes[115]),)), 2)
+        part = await at_once(view)
+        assert (part.snapshot, part.statement) == (False, 2)
+        assert {r.strike for r in part.rows} == {strikes[115]}
+        view.close()
+
+
 async def parts_for(rig: ChainRig, view, seconds: float) -> list[Part]:
     found: list[Part] = []
     for _ in range(int(seconds)):

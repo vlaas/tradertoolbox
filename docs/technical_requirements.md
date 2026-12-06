@@ -3615,7 +3615,8 @@ is carried to `ExpirationInfo` from the fit. Not on the list, and added: the rec
 source of a row's IV, the bounds, the unsent sweep, the statement's number. No rule and no
 number of part 1 was changed.
 
-**Details, as built. To be decided by the owner with the page half.**
+**Details, as built. Decided 2026-12-06 (owner, with the plan of the page half): each as built;
+item 4 with one line more, the count in the Status screen.**
 
 1. The price of the underlying is told again when its event comes again unchanged: the head
    of the chain is sent for a new receipt. On a market that does not move it is otherwise
@@ -3645,6 +3646,182 @@ change that is overtaken was forced on a socket of the tests, not from a browser
 market-implied number stays not live after a drop was read in the code and not measured. The
 chain's flush with the new columns was not timed: a figure from before the change exists, at a
 load average of 15, which is no measurement.
+
+**WP-1.5R, part 2, the page half (2026-12-06): the page follows the wire.** The second half of
+the part above. Built in `frontend/`, but for one line of the backend (below, "The lost
+snapshot"). No `.proto` file was changed and `make gen` was not run. New modules:
+`stores/basis.ts`, `lib/ticket/live.ts`; new tests: `lib/chain/cells.test.ts`,
+`lib/ticket/live.test.ts`, `frontend/e2e/change.spec.ts`. On the fake broker and a made-up
+chain: nothing live, no real quotes. With it the part is closed.
+
+**Decided 2026-12-06 (owner, with the plan of the half):**
+
+- **The five details as built of the wire half: each as built** (the block above). With item
+  4, the count of model failures is shown: one line in the Backend panel of the Status screen,
+  marked when it is above 0.
+- **The lost snapshot is mended in this half,** from a test that fails first.
+
+**The lost snapshot** (found by the design check of the plan, in the wire half's backend). A
+`Change` that came in the moment of a new day or a relisting took the place of the snapshot.
+`ChainView.change` resolved the view by the new documents and set the view's version to the
+book's; `next` makes a snapshot only when the two differ. The rows then went out by the new
+list's indexes without the list. Reproduced: the part after such a change was no snapshot
+(`tests/analysis/test_chain_statement.py`,
+`test_a_change_does_not_take_the_place_of_the_snapshot_of_a_new_list`). `_resolve` now marks
+that a snapshot is due whenever it moves the version. The moment is narrow: a few turns of the
+loop, at a day turn or a new strike. Not seen on a running backend.
+
+**How it is built:**
+
+- **The base of the topic stores** (UI-05). `lib/live.ts` has the rule as it was, and
+  `reasonOf`: why nothing that a subscription said is live, in the words of a screen ("ended",
+  "connection lost", "paused while hidden", "waiting", "no stream"). `stores/topic.svelte.ts`
+  has `fresh`, `reason`, `live(receivedUs)`, `rowState(received)`, `liveSinceUs`, the
+  statement's number, and a hook per message. The basis of the rule comes through
+  `stores/basis.ts`, which the status store provides, so the base does not import it. The
+  stores of the chain, the selection, the status and the quote list are this class; the ticket
+  store holds one per followed ticket. The Status screen and the chain read the rule from
+  their stores.
+- **A hidden page is a state of the subscription,** `away` (`lib/connection.ts`), in place of a
+  private flag. The chain's word "paused while hidden" comes from it. Before, the chain
+  guessed it from `visibilitychange` and could say it where "waiting" was right.
+- **The rule of a change on the page** (API-03):
+  - `lib/connection.ts`: what a subscription states has a number, from 1, one rising sequence
+    for the life of the subscription on the page. It goes out in the `Change`, or in the
+    `Subscribe` when the change is a new subscription (not current, hidden, after a
+    reconnect). `Handle.change` returns it.
+  - `lib/chain/book.ts`: `ask` only records the windows of a number. The rows outside the
+    windows of a statement are emptied when a message names it, not when the page states it.
+    A message of a statement that was never recorded, or of an older one than the last named,
+    cannot be read. A closed expiration is held on, out of sight, until a statement without
+    it is named. A table that is read again takes over every value by its strike, and gives
+    the rows that came for a strike without a place their place.
+  - `stores/chain.svelte.ts`: a table that is read again stays ready, so the grid stays drawn.
+- **The bounds and the mend.** `viewOf` takes the bounds from the chain's head
+  (`lib/chain/layout.ts`, `boundsOf`); its constants hold only where a head states none. A
+  view refused as `INVALID` mends itself once: the underlying alone is subscribed, the open
+  tables are read again, and when that snapshot has come the view is stated by its head. A
+  second refusal before a message names the new view says "ended", as before.
+- **The live state on the screen** (decision 1 of the wire half):
+  - While nothing of the chain is live, its header says why and every value is muted.
+  - Else a side that was received before the session of the stream began is muted as a stale
+    side is, and its title says "Not confirmed since the stream came back at HH:MM:SS ET". A
+    row whose every side is stale or not confirmed is muted as a whole. The IV follows the
+    side it is taken from (`lib/chain/cells.ts`, `rowMarks`).
+  - The price in the bar is muted with the chain and by its own receipt, and its title says
+    why.
+  - The IV of an expiration's row is muted while its fit is older than the session or counted
+    quotes that were not live; the details name the fit's time (`fitState`).
+  - An IV of a row that is the broker's carries "b" (`iv_source`). An expiration whose sweep
+    was never sent says "OI not collected, asked again".
+- **The quantity control** remembers where the grid was scrolled to when it opened, and a
+  scroll closes it only when the grid is elsewhere. The scroll that the page made itself to
+  bring the clicked row into view no longer closes it.
+- **The working ticket** (`lib/ticket/working.ts`, `stores/ticket.svelte.ts`, `lib/api.ts`):
+  - *One guard.* The module reaches the routes only through `guarded`. An answer, or an
+    error, that comes after the store was closed or told to follow another ticket is dropped
+    with a signal. A change of the followed ticket that a job made itself does not count. The
+    queue's runner alone takes the signal and says nothing. The test holds each of 13 calls at
+    its await, once with the store closed and once with the selection moved.
+  - *One queue.* An `Edit` is a function of the body. The limit, the name, the basis, load,
+    save, delete and the look for the symbol's ticket go through it.
+  - *Decision 2.* Where the selection names no ticket of the symbol, the newest working
+    ticket of the symbol is followed (`GET /api/tickets?underlying=`). No selection is written
+    for it. After an edit that succeeded the ticket is selected, when the selection told last
+    does not name it.
+  - *The store* opens no subscription after `close`, and `behind` says that the evaluated
+    ticket is of an older revision than the record.
+  - `lib/api.ts` has the routes of list, delete, load, save and the saved tickets.
+- **What of a ticket is live** (`lib/ticket/live.ts`, pure; the store says it as `legs`,
+  `totals`, `numberState`, `reason`): a leg by its receipt; the totals not live when any leg
+  or the price is not, with the line "1 of 4 legs not confirmed since the stream came back at
+  HH:MM:SS ET"; a market-implied number by the time of its fit and `not_live`; a number of the
+  replica with the totals. No screen draws it yet: the panel of WP-1.6 does.
+- **Test tools.** The made-up chain of the browser suite (`frontend/e2e/madeup.ts`) names the
+  statement in every message and answers every change. It reads `live_since_us` from the real
+  backend's `status` and stamps its receipts with it. Its mode `delta` sends only what
+  changed, and can skip a change, refuse a statement, state other bounds, list a new strike
+  and hold a receipt back. `e2e/app.ts` has `hide`, `dropStream(downS)` and `noQuote`.
+
+**Changed from the plan of the half:**
+
+1. A closed expiration is held on and written, not kept aside: kept aside it would miss what
+   is sent meanwhile (the design check).
+2. The mend states nothing until its snapshot has come: else it would state the old bounds
+   again and end itself (the design check).
+3. The control compares the place of the scroll, and remembers no scroll that is to come: an
+   event that never comes would stay remembered (the design check).
+4. The fit's state mutes the IV of an expiration's row only. The expected move by straddle is
+   of the quotes, not of the fit.
+5. A table that is older than the chain is read again by a timer too. Before, it waited for
+   the next message, which on a market that does not move never comes.
+6. `stores/basis.ts` is a plain module with a provider, not a module of runes: what the status
+   store gives it is state already.
+7. **The stale tint of the light theme is stronger** (the owner's remark at the look,
+   2026-12-06: the mark was much more visible in the dark theme). It was the same grey at 10 %
+   in both themes: 1.10:1 from the panel in the light one, against 1.15:1 in the dark one, and
+   nearly the colour of the in-the-money shade. It is 22 % in the light theme now: 1.23:1 from
+   the panel, and muted text has 4.89:1 on it (computed by hand; the accessibility check
+   passes). The same tint marks a row of the quote list.
+
+**Details, as built. Items 10 and 11 decided 2026-12-06 (owner, at the close): as built. Items 1
+to 9 are to be decided by the owner.**
+
+1. While nothing of the chain is live, no side is marked by itself: the header says why.
+2. The IV of a row is judged with the side that the page takes as out of the money, by the
+   money it shows: the call at the money or above, the put below and where there is no money.
+   That is the backend's rule, made again on the page.
+3. "paused while hidden" is said only when the backend ended the subscription. A page that
+   was hidden for a shorter time says nothing.
+4. An edit waits up to 10 s for the selection to be told, and makes no ticket before the
+   symbol's own was looked for. A look that fails is a word at the edit; the look that the
+   page makes by itself fails without a word.
+5. A ticket that was made while its store was closed stays: it is the symbol's working
+   ticket, and is found again. One that was made while another ticket of the symbol was
+   selected is deleted, and the click is said not to be taken.
+6. After a delete the symbol's next newest working ticket is followed. That can be a ticket
+   that was orphaned before this part.
+7. A selection that fails is a word of its own ("The ticket was changed, but it is not the
+   selected one"), and the next edit makes it.
+8. An edit of the limit, the name or the basis makes no ticket where there is none. A load
+   makes an empty one and loads into it.
+9. A reading of a table again that fails keeps the table that is there; it is tried again
+   after 10 s.
+10. Every subscription carries a statement's number, also of a topic that takes no change.
+    The backend ignores it there.
+11. A message of the chain that names a statement the page never made cannot be read: the
+    subscription ends as failed and is asked again.
+
+**The owner's look, 2026-12-06,** on the fake broker, at two backends (the look configuration,
+and one of `tools/e2e_backend.py` with the test control). Found good: a drop of the stream is
+recognised; a contract that was silenced, after a drop, keeps its values and its mark; a leg
+stays marked when the workbench goes to another root and comes back; a tab that was hidden has
+its values again when it is shown; the Status screen counts the hidden page. **Remarked, and
+built:** the stale tint in the light theme (item 7 of the changes). **Asked, and nothing
+changed for it:** a contract that was silenced shows dashes after its page was hidden and
+shown. That is the rule of 2026-11-28 (only the value of a granted pair is served): the pairs
+of a hidden page are let go, and a contract that the test tool has silenced answers no new
+subscription. On the live feed a pair that was added after its removal got its current value
+at once (note B, the day run; not measured again in this part).
+
+**Found while building** (plan, section 8):
+
+- The receipts of the made-up chain were a constant, older than every session of the stream:
+  under the live rule nothing of it would have been live.
+- Enter on the quantity of a row that was scrolled out of view opens the control at a place
+  out of view. Not done.
+- The whole chain is muted by the colour of its text alone. In the session's screenshots the
+  word in the header was the clear sign, not the grey. Not changed.
+
+**Not verified:** nothing live and no real quotes. Decision 2 is a new rule and has no test
+that failed first. The book's unit tests were written with the new book; that the old one
+failed is shown by the browser tests, which were run on the old page first. The ticket's live
+rule and the jobs load, save and delete are read by no screen yet: they are tested as modules.
+The wrappers of the routes of delete, load, save and the saved tickets are typed by the
+generated schema and called by no test. The word "ended" after a second refusal, and the
+price in the bar in the dark theme, were seen by the tests and not in the session's
+screenshots. How long a market-implied number stays not live after a drop is still not
+measured. Safari itself and touch were not tried.
 
 ## 4. Requirements
 
@@ -4049,6 +4226,11 @@ broker and a made-up chain, in three browsers, and seen by the owner on the fake
 - WB-04 is met for the chain and tested (`frontend/e2e/clicks.spec.ts`). The control is one
   component, `QuantityControl.svelte`; its use in the ticket is WP-1.6's.
 - UI-05 holds for this screen: a chain that is not current says why, and its values are muted.
+  **Since WP-1.5R (2026-12-06; section 3, "WP-1.5R, part 2, the page half"):** the chain and
+  the price in the bar are judged by the live rule of the quote list, from the receipts of
+  their topics: "no stream" while the backend has no session of the stream, and after its
+  return a side is muted until its next quote. The working ticket's store says the same of a
+  ticket; the panel of WP-1.6 draws it.
 - UI-09: the quantity control is a native pop-up, drawn above the scrolling grid. UI-11: the
   instructions for the clicks and the legend of the marks are in the chain's one information
   box, which lists every note too.

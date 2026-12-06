@@ -55,6 +55,8 @@ class FakeCarrier implements Carrier {
   sent: ClientMessage[] = []
   /** The changes of running subscriptions: the number and the low strike of the first window. */
   changes: [number, number | undefined][] = []
+  /** The number of every statement, in order: of a subscription and of a change. */
+  statements: number[] = []
   /** Every word about the page: hidden or not. */
   pages: boolean[] = []
   closedWith: [number, string] | null = null
@@ -73,9 +75,13 @@ class FakeCarrier implements Carrier {
         : fromBinary(ClientMessageSchema, data)
     const body = message.body
     if (body.case === 'page') this.pages.push(body.value.hidden)
-    else if (body.case === 'change')
+    else if (body.case === 'change') {
       this.changes.push([body.value.id, body.value.topic.value?.window[0]?.low])
-    else this.sent.push(message)
+      this.statements.push(body.value.statement)
+    } else {
+      if (body.case === 'subscribe') this.statements.push(body.value.statement)
+      this.sent.push(message)
+    }
   }
 
   close(code: number, reason: string): void {
@@ -356,6 +362,43 @@ describe('a chain subscription', () => {
     })
   })
 
+  it('numbers what it states, rising for its whole life, in a change and in a subscription', () => {
+    // channel.proto, `Change`: every message names the statement it is made with, so the store
+    // knows what the backend has taken up. One sequence, however the statement goes out.
+    const rig = new Rig()
+    const handle = rig.connection.subscribe(chain('SPY', 580), new Recorder())
+    expect(handle.statement).toBe(1)
+    // Not connected yet: what is stated now goes out with the subscription.
+    expect(handle.change(chain('SPY', 585))).toBe(2)
+    const carrier = rig.open()
+    expect(carrier.statements).toEqual([2])
+    // Waiting for its snapshot: subscribed anew, with the next number.
+    expect(handle.change(chain('SPY', 590))).toBe(3)
+    expect(carrier.statements).toEqual([2, 3])
+    carrier.push(chainMessage(2, true))
+    // Current: changed in place.
+    expect(handle.change(chain('SPY', 600))).toBe(4)
+    expect(handle.change(chain('SPY', 610))).toBe(5)
+    expect(carrier.changes).toEqual([
+      [2, 600],
+      [2, 610],
+    ])
+    expect(carrier.statements).toEqual([2, 3, 4, 5])
+    expect(handle.statement).toBe(5)
+    // After a reconnect the subscription carries the newest statement and its number.
+    carrier.end()
+    expect(handle.change(chain('SPY', 620))).toBe(6)
+    vi.advanceTimersByTime(FIRST_WAIT_MS)
+    rig.last.accept()
+    expect(rig.last.statements).toEqual([6])
+    // A subscription of its own has its own numbers.
+    const other = rig.connection.subscribe(chain('SPX', 5900), new Recorder())
+    expect(other.statement).toBe(1)
+    expect(rig.last.statements).toEqual([6, 1])
+    handle.close()
+    expect(handle.change(chain('SPY', 630))).toBe(6) // closed: nothing is stated
+  })
+
   it('a topic that takes no change is subscribed anew, as before', () => {
     const rig = new Rig()
     const handle = rig.connection.subscribe(quotes('SPY'), new Recorder())
@@ -396,7 +439,7 @@ describe('a hidden page', () => {
     carrier.push({ id: 2, snapshot: true, body: { case: 'quotes', value: {} } })
     rig.connection.page(true)
     carrier.push(hiddenAway(2))
-    expect(b.states).toEqual(['current', 'waiting']) // no refusal: it waits for the page
+    expect(b.states).toEqual(['current', 'away']) // no refusal: it waits for the page
     expect(b.refusals).toEqual([])
     vi.advanceTimersByTime(2 * AGAIN_FIRST_MS)
     expect(carrier.moves).toEqual([1, 2]) // not asked while the page is hidden
@@ -404,14 +447,15 @@ describe('a hidden page', () => {
     expect(carrier.pages).toEqual([false, true, false])
     expect(carrier.moves).toEqual([1, 2, 3])
     carrier.push({ id: 3, snapshot: true, body: { case: 'quotes', value: {} } })
-    expect(b.states).toEqual(['current', 'waiting', 'current'])
+    expect(b.states).toEqual(['current', 'away', 'waiting', 'current'])
     expect(a.states).toEqual(['current'])
   })
 
   it('does not ask for them after a reconnect either, and a change of one waits too', () => {
     const rig = new Rig()
     rig.connection.subscribe(status, new Recorder())
-    const handle = rig.connection.subscribe(quotes('SPY'), new Recorder())
+    const b = new Recorder()
+    const handle = rig.connection.subscribe(quotes('SPY'), b)
     const carrier = rig.open()
     rig.connection.page(true)
     carrier.push(hiddenAway(2))
@@ -422,7 +466,10 @@ describe('a hidden page', () => {
     rig.last.accept()
     expect(rig.last.pages).toEqual([true])
     expect(rig.last.moves).toEqual([3]) // the status alone
+    // It is away for the page, not for the connection: the loss did not change why it waits.
+    expect(b.states).toEqual(['away'])
     rig.connection.page(false)
+    expect(b.states).toEqual(['away', 'waiting'])
     expect(rig.last.moves).toEqual([3, 4])
     const asked = rig.last.sent[1]
     expect(asked.body.case === 'subscribe' && asked.body.value.topic.value).toMatchObject({
@@ -432,12 +479,14 @@ describe('a hidden page', () => {
 
   it('that is shown while the connection is lost asks for everything when it is back', () => {
     const rig = new Rig()
-    rig.connection.subscribe(quotes('SPY'), new Recorder())
+    const a = new Recorder()
+    rig.connection.subscribe(quotes('SPY'), a)
     const carrier = rig.open()
     rig.connection.page(true)
     carrier.push(hiddenAway(1))
     carrier.end()
     rig.connection.page(false)
+    expect(a.states).toEqual(['away', 'waiting']) // it waits for the connection now
     vi.advanceTimersByTime(FIRST_WAIT_MS)
     rig.last.accept()
     expect(rig.last.pages).toEqual([false])
@@ -451,8 +500,9 @@ describe('a hidden page', () => {
     const a = new Recorder()
     rig.connection.subscribe(quotes('SPY'), a)
     carrier.push(hiddenAway(1))
-    expect(a.states).toEqual([])
+    expect(a.states).toEqual(['away'])
     rig.connection.page(false)
+    expect(a.states).toEqual(['away', 'waiting'])
     expect(carrier.moves).toEqual([1, 2])
   })
 

@@ -1,6 +1,7 @@
 // Where the items of the chain's list lie, what is in view, and the topic that states it.
 import { describe, expect, it } from 'vitest'
 import {
+  boundsOf,
   HEAD,
   Layout,
   LIST_ROW,
@@ -116,6 +117,40 @@ describe('what is in view', () => {
     expect(window.to - window.from).toBe(MOST_STRIKES)
     // The middle of the view is at row 201: 60 rows each side of it.
     expect(window).toEqual({ key: 'z', from: 141, to: 261 })
+  })
+
+  it("keeps the bounds that the head of the chain states, which are the backend's settings", () => {
+    // The review of 2026-12-05: with `most_strikes = 60` every view of the page's 120 was refused.
+    const bounds = boundsOf({ mostWindows: 3, mostStrikes: 61, mostListed: 5 })
+    expect(bounds).toEqual({ windows: 3, strikes: 61, listed: 5 })
+    const many = Array.from({ length: 60 }, (_, i) => ({ key: `k${i}`, rows: 2 }))
+    const closed = new Layout(many, new Set())
+    expect(viewOf(closed, 0, 60 * LIST_ROW, 0, bounds).listed).toEqual([
+      'k27',
+      'k28',
+      'k29',
+      'k30',
+      'k31',
+    ])
+    const open = new Layout(many, new Set(many.map((m) => m.key)))
+    const each = HEAD + 2 * STRIKE_ROW
+    expect(viewOf(open, 0, 12 * each, 0, bounds).windows.map((w) => w.key)).toEqual([
+      'k4',
+      'k5',
+      'k6',
+    ])
+    const long = new Layout([{ key: 'z', rows: 500 }], new Set(['z']))
+    const view = [HEAD + 100 * STRIKE_ROW, HEAD + 200 * STRIKE_ROW] as const
+    // The middle of the view is at row 201: 30 rows above it, and 61 in all. Also with a margin.
+    expect(viewOf(long, ...view, 0, bounds).windows).toEqual([{ key: 'z', from: 171, to: 232 }])
+    expect(viewOf(long, ...view, 1, bounds).windows).toEqual([{ key: 'z', from: 171, to: 232 }])
+    // A head that states none (a backend from before): the constants.
+    expect(boundsOf({ mostWindows: 0, mostStrikes: 0, mostListed: 0 })).toEqual({
+      windows: MOST_WINDOWS,
+      strikes: MOST_STRIKES,
+      listed: MOST_LISTED,
+    })
+    expect(boundsOf(null).strikes).toBe(MOST_STRIKES)
   })
 })
 

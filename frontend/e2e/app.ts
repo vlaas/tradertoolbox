@@ -39,9 +39,21 @@ export class Control {
     return this.send('POST', `/age?hours=${hours}`)
   }
 
-  /** The fake broker closes its stream sessions. */
-  dropStream(): Promise<void> {
-    return this.send('POST', '/drop-stream')
+  /** The fake broker closes its stream sessions, and accepts none for `downS` seconds: the
+   * stream is away for that long at least (its next attempt comes after it). */
+  dropStream(downS = 0): Promise<void> {
+    return this.send('POST', downS > 0 ? `/drop-stream?down=${downS}` : '/drop-stream')
+  }
+
+  /** The quote of a symbol is not sent from now on, also not after a reconnect of the stream:
+   * what the backend holds of it is confirmed by no session after a drop. `symbol`: the stream's
+   * name, `.SPXW261231C6000` for a contract. */
+  noQuote(symbol: string): Promise<void> {
+    return this.send('POST', `/no-quote?symbol=${symbol}`)
+  }
+
+  quoteAgain(symbol: string): Promise<void> {
+    return this.send('DELETE', `/no-quote?symbol=${symbol}`)
   }
 
   /** The summary of a contract states this open interest from now on. `symbol`: the stream's
@@ -88,6 +100,15 @@ export async function logIn(page: Page, address = '/', screen = 'Status'): Promi
   await page.getByLabel('Password').fill(PASSWORD)
   await page.getByRole('button', { name: 'Log in' }).click()
   await expect(page.getByRole('main', { name: screen })).toBeVisible()
+}
+
+/** The page is hidden, or shown again, as a browser says it of a tab that is not in front
+ * (`visibilitychange`). The suite's backend ends what a hidden page shows after 2 s. */
+export function hide(page: Page, hidden: boolean): Promise<void> {
+  return page.evaluate((hidden) => {
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden })
+    document.dispatchEvent(new Event('visibilitychange'))
+  }, hidden)
 }
 
 /** The row of a symbol in the status screen's quote list. */

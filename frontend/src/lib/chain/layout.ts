@@ -12,8 +12,11 @@
  * **The page states what it has in view and nothing else** (channel.proto, `ChainTopic`;
  * WP-1.4D): a window per open expiration with strike rows in view, by the strikes of the first
  * and the last of them, and the key of every expiration whose own row is in view. The bounds of
- * the topic hold here: at most 8 windows of at most 120 strikes and at most 40 keys, those
- * nearest the middle of the view.
+ * the topic hold here: so many windows of so many strikes and so many keys at most, those
+ * nearest the middle of the view. **The bounds are the backend's settings, and the head of the
+ * chain states them** (`ChainHead.most_windows`, `most_strikes`, `most_listed`; WP-1.5R: they
+ * were constants here, and with other settings every view was refused). The constants below
+ * hold only where a head states none.
  *
  * **A margin of rows beyond the view** (the owner, 2026-12-04; `ChainHead.margin_views`, the
  * backend's setting, which knows the broker's budget): the windows reach that many views further
@@ -34,6 +37,30 @@ export const HEAD = LIST_ROW + STRIKE_TITLES
 export const MOST_WINDOWS = 8
 export const MOST_STRIKES = 120
 export const MOST_LISTED = 40
+
+/** The bounds of what a view may state. */
+export interface Bounds {
+  windows: number
+  strikes: number
+  listed: number
+}
+
+export const DEFAULT_BOUNDS: Bounds = {
+  windows: MOST_WINDOWS,
+  strikes: MOST_STRIKES,
+  listed: MOST_LISTED,
+}
+
+/** The bounds that the head of a chain states; the constants where it states none (0). */
+export function boundsOf(
+  head: { mostWindows: number; mostStrikes: number; mostListed: number } | null | undefined,
+): Bounds {
+  return {
+    windows: head?.mostWindows || MOST_WINDOWS,
+    strikes: head?.mostStrikes || MOST_STRIKES,
+    listed: head?.mostListed || MOST_LISTED,
+  }
+}
 
 export interface Segment {
   key: string
@@ -168,7 +195,13 @@ function nearest<T>(all: T[], most: number, distance: (one: T) => number): T[] {
 
 /** What is in view when the list is scrolled to `top` and `height` px of it show, within the
  * bounds of the topic. `margin`: the views that the windows reach beyond the view, each way. */
-export function viewOf(layout: Layout, top: number, height: number, margin = 0): View {
+export function viewOf(
+  layout: Layout,
+  top: number,
+  height: number,
+  margin = 0,
+  bounds: Bounds = DEFAULT_BOUNDS,
+): View {
   const bottom = top + height
   const middle = top + height / 2
   const beyond = Math.max(0, margin) * height
@@ -184,17 +217,17 @@ export function viewOf(layout: Layout, top: number, height: number, margin = 0):
     let from = Math.max(0, Math.floor((rowsTop - base) / STRIKE_ROW))
     let to = Math.min(segment.rows, Math.ceil((rowsBottom - base) / STRIKE_ROW))
     if (to <= from) continue
-    if (to - from > MOST_STRIKES) {
+    if (to - from > bounds.strikes) {
       const at = Math.round((middle - base) / STRIKE_ROW)
-      from = Math.min(Math.max(from, at - MOST_STRIKES / 2), to - MOST_STRIKES)
-      to = from + MOST_STRIKES
+      from = Math.min(Math.max(from, at - Math.floor(bounds.strikes / 2)), to - bounds.strikes)
+      to = from + bounds.strikes
     }
     windows.push({ key: segment.key, from, to, segment })
   }
-  const listed = nearest(segments, MOST_LISTED, (segment) =>
+  const listed = nearest(segments, bounds.listed, (segment) =>
     Math.abs(Math.min(Math.max(middle, segment.offset), segment.offset + segment.size) - middle),
   )
-  const kept = nearest(windows, MOST_WINDOWS, ({ segment, from, to }) => {
+  const kept = nearest(windows, bounds.windows, ({ segment, from, to }) => {
     const base = segment.offset + HEAD
     return Math.abs(base + ((from + to) / 2) * STRIKE_ROW - middle)
   })

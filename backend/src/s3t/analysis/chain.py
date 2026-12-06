@@ -974,6 +974,11 @@ class ChainView:
             return
         if not book.ready.is_set():
             return  # the documents are not read yet: resolved when they are
+        if self._version != book.version:
+            # Other documents than those the page was told of: a snapshot is due, whoever
+            # resolves the view first. A change that came before `next` looked took its place
+            # (2026-12-06), and its rows went out by the new list's indexes without the list.
+            self._again = True
         self._version = book.version
         config = self._service._config
         resolved: list[_Resolved] = []

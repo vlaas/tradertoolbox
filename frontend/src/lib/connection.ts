@@ -12,13 +12,20 @@
  *   is a snapshot. To change a topic, subscribe under a new number first, then end the old one.
  * - A chain subscription that is current is changed in place when the new topic keeps its
  *   underlying (`Change`; WP-1.4D): the rows in view move with a scroll. It keeps its number and
- *   its state, and no snapshot follows: the rows that came in are in its next message, and the
- *   store drops the rows that it no longer asks for. In every other case a change is a new
- *   subscription as above.
+ *   its state, and no snapshot follows. In every other case a change is a new subscription as
+ *   above.
+ * - **What a subscription states has a number** (channel.proto, `Change`; WP-1.5R): 1 for what
+ *   it was made with, and one more with every change, for the whole life of the subscription
+ *   here. The number goes out with the statement: in the `Change`, or in the `Subscribe` when
+ *   the change is a new subscription, also one that waits for the connection or for the page.
+ *   The backend names it in every message that is made with that statement, and a store changes
+ *   what it holds when the number comes, not when it states (`lib/chain/book.ts`). Nothing is
+ *   mapped here. A topic that takes no change ignores the number.
  * - The page says whether it is hidden (`Page`; WP-1.4D): after every open, and when it changes.
  *   The backend ends the subscriptions that ask the broker for what a page shows some seconds
- *   after the page was hidden, as `HIDDEN`. Such a subscription waits, and is asked again when
- *   the page is shown. It is not asked while the page stays hidden, also not after a reconnect.
+ *   after the page was hidden, as `HIDDEN`. Such a subscription is `away`, and is asked again
+ *   when the page is shown. It is not asked while the page stays hidden, also not after a
+ *   reconnect.
  * - The backend sends a heartbeat every 5 s. A browser is not told when its network has gone, so
  *   silence for 15 s is a loss. A carrier that has not opened after 10 s is given up, and a
  *   question for the session that is not answered in 10 s counts as no answer: a browser sets no
@@ -31,9 +38,9 @@
  *   answering means trying again; a session that is there twice in a row means the backend speaks
  *   another version of the messages, and the page reloads.
  * - `Refused` ends one subscription and says why (GEN-04 when the data is not there).
- * - Every subscription has a state: `waiting` for its snapshot, `current`, or `refused`. What a
- *   subscription said counts as its value only while it is current (`lib/live.ts`,
- *   `lib/topic.ts`). After a loss and after a change it waits again.
+ * - Every subscription has a state: `waiting` for its snapshot, `current`, `refused`, or `away`
+ *   for a hidden page. What a subscription said counts as its value only while it is current
+ *   (`lib/live.ts`, `lib/topic.ts`). After a loss and after a change it waits again.
  * - A message that its listener cannot read (columns of different lengths; a first message that
  *   is no snapshot) ends that number as a refusal made on this side, of the kind `FAILED`.
  * - A subscription refused as `FAILED` is asked again under a new number after 2 s, doubling to
@@ -41,7 +48,7 @@
  *   again by themselves: the same question would get the same answer (`UNAVAILABLE` ends with a
  *   restart of the backend, which is a reconnect). Every subscription is asked again after a
  *   reconnect and when its topic changes (decided 2026-11-29, WP-1.3R part 3). `HIDDEN` is no
- *   refusal for a listener: the subscription waits, as above.
+ *   refusal for a listener: the subscription is away, as above.
  * - The time of the data comes with every heartbeat and is a signal of its own. The state is
  *   replaced only when something of it changed, so what reads the phase does not run every 5 s.
  */
@@ -105,8 +112,10 @@ export type SessionProbe = () => Promise<'in' | 'out' | 'unreachable'>
  *   come. So it is after a loss and after a change.
  * - `current`: its snapshot came under its current number, and the listener took it.
  * - `refused`: the backend ended it, or a message of it could not be read.
+ * - `away`: the backend ended it because the page is hidden. It is asked again when the page is
+ *   shown, and not before: no loss and no change of its topic asks it.
  */
-export type SubscriptionState = 'waiting' | 'current' | 'refused'
+export type SubscriptionState = 'waiting' | 'current' | 'refused' | 'away'
 
 export interface Listener {
   /** A message of this subscription. One with `snapshot` replaces everything said before. A
@@ -120,8 +129,11 @@ export interface Listener {
 export interface Handle {
   /** Ask for something else: subscribe anew, then end the old subscription. A chain subscription
    * that is current and keeps its underlying is changed in place: it stays current, and its
-   * next message has the rows that came in. */
-  change(topic: Topic): void
+   * next message has the rows that came in. Returns the number of this statement, which the
+   * backend's messages name from when they are made with it. */
+  change(topic: Topic): number
+  /** The number of what the subscription states now: 1 before its first change. */
+  readonly statement: number
   close(): void
 }
 
@@ -172,8 +184,8 @@ interface Entry {
   wait: number
   /** Since when it is current, in milliseconds of `Date.now`. */
   currentSince: number | null
-  /** The backend ended it because the page is hidden: asked again when the page is shown. */
-  away: boolean
+  /** The number of what it states now. */
+  statement: number
 }
 
 interface Current {
@@ -239,12 +251,15 @@ export class Connection {
       again: undefined,
       wait: AGAIN_FIRST_MS,
       currentSince: null,
-      away: false,
+      statement: 1,
     }
     this.entries.add(entry)
     if (this.state.phase === 'open') this.ask(entry)
     return {
       change: (next) => this.change(entry, next),
+      get statement() {
+        return entry.statement
+      },
       close: () => this.unsubscribe(entry),
     }
   }
@@ -257,8 +272,8 @@ export class Connection {
     this.tellPage()
     if (hidden) return
     for (const entry of this.entries) {
-      if (!entry.away) continue
-      entry.away = false
+      if (entry.state !== 'away') continue
+      this.tell(entry, 'waiting', null) // for the connection, where it is not open
       if (this.state.phase === 'open') this.ask(entry)
     }
   }
@@ -276,14 +291,13 @@ export class Connection {
   private ask(entry: Entry): void {
     clearTimeout(entry.again)
     entry.again = undefined
-    entry.away = false
     const old = entry.id
     const id = this.nextId++
     entry.id = id
     this.byId.set(id, entry)
     this.send(
       create(ClientMessageSchema, {
-        body: { case: 'subscribe', value: { id, topic: entry.topic } },
+        body: { case: 'subscribe', value: { id, topic: entry.topic, statement: entry.statement } },
       }),
     )
     if (old !== null) this.end(old)
@@ -296,10 +310,12 @@ export class Connection {
     this.send(create(ClientMessageSchema, { body: { case: 'unsubscribe', value: { id } } }))
   }
 
-  private change(entry: Entry, topic: Topic): void {
-    if (!this.entries.has(entry)) return
+  private change(entry: Entry, topic: Topic): number {
+    if (!this.entries.has(entry)) return entry.statement
     const before = entry.topic
     entry.topic = topic
+    entry.statement += 1
+    const statement = entry.statement
     if (
       entry.id !== null &&
       entry.state === 'current' &&
@@ -309,15 +325,18 @@ export class Connection {
     ) {
       // In place: the subscription goes on under its number.
       this.send(
-        create(ClientMessageSchema, { body: { case: 'change', value: { id: entry.id, topic } } }),
+        create(ClientMessageSchema, {
+          body: { case: 'change', value: { id: entry.id, topic, statement } },
+        }),
       )
-      return
+      return statement
     }
     entry.wait = AGAIN_FIRST_MS // another question
     clearTimeout(entry.again)
     entry.again = undefined
     // One that the backend ended for a hidden page is asked when the page is shown.
-    if (this.state.phase === 'open' && !entry.away) this.ask(entry)
+    if (this.state.phase === 'open' && entry.state !== 'away') this.ask(entry)
+    return statement
   }
 
   private unsubscribe(entry: Entry): void {
@@ -340,10 +359,10 @@ export class Connection {
     if (refused.kind === RefusalKind.HIDDEN) {
       // No refusal for the listener: it waits for the page.
       const ran = entry.currentSince !== null
-      this.tell(entry, 'waiting', null)
-      if (this.hidden) entry.away = true
+      this.tell(entry, this.hidden ? 'away' : 'waiting', null)
+      if (this.hidden) return
       // The page was shown while this message was on its way, and the backend knows it by now.
-      else if (ran && this.state.phase === 'open') this.ask(entry)
+      if (ran && this.state.phase === 'open') this.ask(entry)
       // Refused as hidden though this side had said that it is shown: not at once again.
       else this.askLater(entry)
       return
@@ -405,7 +424,7 @@ export class Connection {
     this.update({ phase: 'open', opened: this.state.opened + 1 })
     this.listen()
     this.tellPage() // a new connection counts as shown until it says otherwise
-    for (const entry of this.entries) if (!entry.away) this.ask(entry)
+    for (const entry of this.entries) if (entry.state !== 'away') this.ask(entry)
   }
 
   private received(current: Current, data: ArrayBuffer | string): void {
@@ -518,7 +537,8 @@ export class Connection {
       entry.id = null
       clearTimeout(entry.again)
       entry.again = undefined
-      this.tell(entry, 'waiting', null) // what it said is no longer current
+      // What it said is no longer current. One that is away for a hidden page stays so.
+      if (entry.state !== 'away') this.tell(entry, 'waiting', null)
     }
   }
 

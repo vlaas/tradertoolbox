@@ -10,14 +10,18 @@
   // - A side whose quote is stale is muted on the stale tint, and a row whose sides are all stale
   //   as a whole, but for its strike, which is no value (MKT-06, UI-05). The title of such a cell
   //   says the word and the age.
-  // - Greeks that are the broker's carry "b" on the delta (decided 2026-12-04, item 14).
+  // - A side that the session of the stream has not confirmed is muted the same way, and its
+  //   title says since when (UI-05; decided 2026-12-05, WP-1.5R). The IV follows the side it is
+  //   taken from. While nothing of the chain is live, its header says why and no side is marked.
+  // - Greeks that are the broker's carry "b" on the delta (decided 2026-12-04, item 14), and an
+  //   IV of the row that is the broker's carries it too (`iv_source`).
   // - The legs of the working ticket (WB-04): the bid of a sold leg and the ask of a bought one
   //   are tinted, and the cell beside the strike holds the quantity. A held leg shows its quantity
   //   muted and tints nothing: it is not changed from the chain. A click and the keys are the
   //   grid's (`ChainGrid.svelte`): the cell of the quantity opens the control, with a mark or
   //   without one.
   import { onDestroy, untrack } from 'svelte'
-  import { actionOf, cellText, type Column, sideMarks, wholeStale } from '../../lib/chain/cells'
+  import { actionOf, cellText, type Column, rowMarks } from '../../lib/chain/cells'
   import { fixed, strikeText } from '../../lib/chain/figures'
   import { contractId, signed } from '../../lib/ticket/step'
   import type { ChainStore } from '../../stores/chain.svelte'
@@ -49,6 +53,7 @@
     figures,
     active,
     staleTitle,
+    unconfirmedTitle,
   }: {
     store: ChainStore
     ticket: TicketStore
@@ -64,6 +69,8 @@
     active: string | null
     /** The title of a stale cell: the word and the age. */
     staleTitle: string
+    /** The title of a cell that the session of the stream has not confirmed. */
+    unconfirmedTitle: string
   } = $props()
 
   // A row is of one strike of one expiration for as long as it is in the page (the grid keys its
@@ -86,13 +93,10 @@
     void whole.version
     const rows = store.book.rows(expiration)
     if (rows === undefined || row >= rows.strike.length) return null
-    const call = sideMarks(rows, 'call', row)
-    const put = sideMarks(rows, 'put', row)
     return {
       texts: columns.map((column) => cellText(column, rows, row)),
-      call,
-      put,
-      old: wholeStale(call, put),
+      // By the receipts: read from the store, so the row is drawn again with a new session.
+      ...rowMarks(rows, row, store.liveSinceUs, figures?.money ?? null),
     }
   })
   /** What the working ticket holds of the two contracts of the row. */
@@ -131,13 +135,37 @@
     if (action === null || column.side === null || strike === undefined) return undefined
     if (!values?.[column.side].listed) return undefined
     const contract = `${strikeText(strike)} ${column.side}`
-    const stale = values[column.side].stale ? ', stale' : ''
+    const stale =
+      (values[column.side].stale ? ', stale' : '') +
+      (values[column.side].unconfirmed ? ', not confirmed' : '')
     if (action === 'sell') return `Sell one ${contract}, bid ${text}${stale}`
     if (action === 'buy') return `Buy one ${contract}, ask ${text}${stale}`
     const mark = legs?.[column.side]
     const fresh = mark === undefined || mark.fresh === 0 ? '0' : signed(mark.fresh)
     const held = mark === undefined || mark.held === 0 ? '' : `, held ${signed(mark.held)}`
     return `Quantity of the ${contract}: ${fresh}${held}; Enter changes it`
+  }
+
+  /** Whether a cell is muted: with the row as a whole, but the strike; else a side's cell with
+   * its side, and the IV with the side it is taken from. */
+  function oldOf(column: Column): boolean {
+    if (values === null) return false
+    if (values.old) return column.field !== 'strike'
+    if (column.side === null) return column.field === 'iv' && values.ivUnconfirmed
+    return values[column.side].stale || values[column.side].unconfirmed
+  }
+
+  /** Why a muted cell is muted, in words. */
+  function whyOld(column: Column): string {
+    if (values === null) return ''
+    const stale = column.side === null ? values.stale === 'row' : values[column.side].stale
+    const unconfirmed =
+      column.side === null
+        ? values.ivUnconfirmed || values.unconfirmed === 'row'
+        : values[column.side].unconfirmed
+    const parts = [stale ? staleTitle : '', unconfirmed ? unconfirmedTitle : '']
+    // The IV of a row whose one side is stale and whose other is not confirmed.
+    return parts.filter((part) => part !== '').join('. ') || staleTitle
   }
 
   function titleOf(column: Column, old: boolean): string | undefined {
@@ -152,7 +180,7 @@
       }
       return parts.join('; ')
     }
-    return old ? staleTitle : undefined
+    return old ? whyOld(column) : undefined
   }
 </script>
 
@@ -167,19 +195,14 @@
   data-testid="strike-row"
   data-expiration={expiration}
   data-strike={strike}
-  data-stale={values?.old
-    ? 'row'
-    : values?.call.stale
-      ? 'call'
-      : values?.put.stale
-        ? 'put'
-        : undefined}
+  data-stale={values?.stale ?? undefined}
+  data-unconfirmed={values?.unconfirmed ?? undefined}
   style:transform="translateY({top}px)"
 >
   {#each columns as column, c (column.id)}
     {@const side = column.side === null ? undefined : values?.[column.side]}
     {@const mark = column.side === null ? undefined : legs?.[column.side]}
-    {@const old = values?.old ? column.field !== 'strike' : (side?.stale ?? false)}
+    {@const old = oldOf(column)}
     {@const text = values?.texts[c] ?? ''}
     <!-- The cell at the keyboard's position is the grid's one stop of the Tab key, the strike
          (a row header) as any other cell: the pattern of a grid. -->
@@ -211,6 +234,7 @@
       {:else}
         {text}{#if column.field === 'delta' && side?.broker}<abbr title="the broker's Greeks"
             >b</abbr
+          >{:else if column.field === 'iv' && values?.ivBroker}<abbr title="the broker's IV">b</abbr
           >{/if}
       {/if}
     </div>

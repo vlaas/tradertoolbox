@@ -158,22 +158,36 @@ export function cellText(column: Column, rows: Rows, row: number): string {
 }
 
 /** What is to be said of a side of a row beside its values (MKT-06, UI-05; decided 2026-12-04,
- * items 13 and 14). */
+ * items 13 and 14; the live rule decided 2026-12-05, WP-1.5R). */
 export interface SideMarks {
   /** The side has a contract at the strike. A side without one says nothing and does nothing. */
   listed: boolean
   /** Its quote is older than the stale age: the side is muted on the stale tint. */
   stale: boolean
+  /** The session of the stream has not confirmed what the side shows: it was received before
+   * the session began. Muted as a stale side is. A side without a receipt has nothing to
+   * confirm. */
+  unconfirmed: boolean
   /** Its Greeks are the broker's: the delta carries the mark "b". */
   broker: boolean
 }
 
-export function sideMarks(rows: Rows, side: 'call' | 'put', row: number): SideMarks {
+/** `sinceUs`: the instant from which a receipt is live (`Status.live_since_us`), or null while
+ * nothing of the chain is judged by its receipt: then its header says why, and no side is
+ * marked by itself. */
+export function sideMarks(
+  rows: Rows,
+  side: 'call' | 'put',
+  row: number,
+  sinceUs: number | null = null,
+): SideMarks {
   const of = rows[side]
   const listed = of.symbol[row] !== ''
+  const received = of.receivedUs[row]
   return {
     listed,
     stale: listed && of.stale[row] === 1,
+    unconfirmed: listed && sinceUs !== null && received < sinceUs,
     broker: listed && of.source[row] === GreeksSource.BROKER,
   }
 }
@@ -183,11 +197,83 @@ export function wholeStale(call: SideMarks, put: SideMarks): boolean {
   return (call.listed || put.listed) && (call.stale || !call.listed) && (put.stale || !put.listed)
 }
 
+/** Which of a row is marked: the row, when every side it has is; else its first side that is. */
+export type Marked = 'row' | 'call' | 'put' | null
+
+function marked(call: SideMarks, put: SideMarks, is: (side: SideMarks) => boolean): Marked {
+  if (!call.listed && !put.listed) return null
+  if ((is(call) || !call.listed) && (is(put) || !put.listed)) return 'row'
+  return is(call) ? 'call' : is(put) ? 'put' : null
+}
+
+/** What is to be said of a row beside its values. */
+export interface RowMarks {
+  call: SideMarks
+  put: SideMarks
+  stale: Marked
+  unconfirmed: Marked
+  /** Every side it has is stale or not confirmed: the row is muted as a whole, but for its
+   * strike, which is no value. */
+  old: boolean
+  /** The row's IV is the broker's (`ChainRows.iv_source`): it carries the mark "b". */
+  ivBroker: boolean
+  /** The side that the row's IV is taken from is not confirmed: the IV is muted with it. That
+   * is the out-of-the-money side, as the backend takes it: the call at the money or above, the
+   * put below it and where there is no money. */
+  ivUnconfirmed: boolean
+}
+
+export function rowMarks(
+  rows: Rows,
+  row: number,
+  sinceUs: number | null,
+  money: number | null,
+): RowMarks {
+  const call = sideMarks(rows, 'call', row, sinceUs)
+  const put = sideMarks(rows, 'put', row, sinceUs)
+  const otm = money !== null && rows.strike[row] >= money ? call : put
+  return {
+    call,
+    put,
+    stale: marked(call, put, (side) => side.stale),
+    unconfirmed: marked(call, put, (side) => side.unconfirmed),
+    old: marked(call, put, (side) => side.stale || side.unconfirmed) === 'row',
+    ivBroker: rows.ivSource[row] === GreeksSource.BROKER,
+    ivUnconfirmed: otm.unconfirmed,
+  }
+}
+
 /** The words of the stale mark, for a cell's title and for the legend. */
 export function staleWords(staleAfterS: number | undefined): string {
   return staleAfterS === undefined || !(staleAfterS > 0)
     ? 'Stale: the quote is older than the stale age'
     : `Stale: the quote is older than ${count(staleAfterS)} s`
+}
+
+/** The words of a value that the session of the stream has not confirmed. `since`: when the
+ * session began, as a time with its zone. */
+export function unconfirmedWords(since: string): string {
+  return `Not confirmed since the stream came back at ${since}`
+}
+
+/** The fit that the figures of an expiration's row come from (the forward, the IV at the money,
+ * the expected move; UI-05, decided 2026-12-05):
+ *
+ * - `none`: the figures are of no fit of the app (the broker's IV, or none).
+ * - `live`: the fit is of this session of the stream and every quote it took was live.
+ * - `old`: the fit was made before the session began.
+ * - `unconfirmed`: the fit counted quotes that the session had not confirmed.
+ * - `unjudged`: nothing of the chain is judged by its receipt now (`sinceUs` is null). */
+export type FitState = 'none' | 'live' | 'old' | 'unconfirmed' | 'unjudged'
+
+export function fitState(
+  expiration: { smileAtUs?: number; smileNotLive: number },
+  sinceUs: number | null,
+): FitState {
+  if (expiration.smileAtUs === undefined) return 'none'
+  if (sinceUs === null) return 'unjudged'
+  if (expiration.smileAtUs < sinceUs) return 'old'
+  return expiration.smileNotLive > 0 ? 'unconfirmed' : 'live'
 }
 
 /** What a click on a cell does (WB-04): a bid sells one, an ask buys one, a quantity mark opens
