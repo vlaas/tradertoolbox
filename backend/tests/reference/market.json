@@ -1,7 +1,7 @@
 {
  "meta": {
   "generator": "tools/reference_market.py",
-  "sha256": "41a7e9df866db870ceca8338006c11433fca49f6f4b684fb506c9dee69bcfe70",
+  "sha256": "aa2e5e271fb89dc2b97bf8b1bb1394f46873fe03050747bbc706fdd6bf42e953",
   "mpmath": "1.4.1",
   "digits": 40,
   "python": "3.13.18",
@@ -10,9 +10,9 @@
  "conventions": {
   "time": "REF-05: seconds from the instant to the settlement instant over 365 days of 86,400 s",
   "settlement": "PM-settled: the close of the regular session, 16:00 New York; AM-settled: its open, 09:30 New York (requirements, section 3, the market state)",
-  "curve": "zero rates, continuous, linear in calendar days between the knots and flat beyond; DF = exp(-r tau). The interpolation is stated in a docstring of the application only",
+  "curve": "zero rates, continuous, linear in calendar days between the knots and flat beyond; DF = exp(-r tau) (requirements 4.5, decided 2026-12-06)",
   "one_rate": "one rate, the expiration's, discounts the strike and the dividends (4.6)",
-  "dividend_time": "the time to a dividend is whole days from today's New York date to the ex-date, over 365. Stated in a docstring of the application only",
+  "dividend_time": "the time to a dividend is whole days from today's New York date to the ex-date, over 365 (requirements 4.5, decided 2026-12-06)",
   "dividend_schedule": "the broker's last dividend repeated every 365 / frequency days (REF-02). The frequency here is 5, a whole step of 73 days: no rounding rule is assumed",
   "forward": "put-call parity on the mids of the strikes within 5 % of the forward (PRC-05). No weighting is assumed: the value is given as the range over the pairs",
   "iv": "Black-76 on the forward and the discount factor, inverted from the mid (bid + ask) / 2",

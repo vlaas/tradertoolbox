@@ -225,10 +225,10 @@ CONVENTIONS = {
     "settlement": "PM-settled: the close of the regular session, 16:00 New York; AM-settled: its "
     "open, 09:30 New York (requirements, section 3, the market state)",
     "curve": "zero rates, continuous, linear in calendar days between the knots and flat beyond; "
-    "DF = exp(-r tau). The interpolation is stated in a docstring of the application only",
+    "DF = exp(-r tau) (requirements 4.5, decided 2026-12-06)",
     "one_rate": "one rate, the expiration's, discounts the strike and the dividends (4.6)",
     "dividend_time": "the time to a dividend is whole days from today's New York date to the "
-    "ex-date, over 365. Stated in a docstring of the application only",
+    "ex-date, over 365 (requirements 4.5, decided 2026-12-06)",
     "dividend_schedule": "the broker's last dividend repeated every 365 / frequency days "
     "(REF-02). The frequency here is 5, a whole step of 73 days: no rounding rule is assumed",
     "forward": "put-call parity on the mids of the strikes within 5 % of the forward (PRC-05). "

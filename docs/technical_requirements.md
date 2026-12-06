@@ -3937,8 +3937,9 @@ numbers and with what each side assumes, and neither side was changed before the
 After the decisions the generator was run again: the frozen file changed in these places and
 in no other (compared key by key). 79 tests, all pass, none marked.
 
-**Details as built, to be decided** (changes from the approved plan, and what was settled while
-building):
+**Details as built. Decided 2026-12-06 (owner): every one as built.** With detail 6 the two
+conventions are written into the requirements (section 4.5). They are the changes from the
+approved plan, and what was settled while building:
 
 1. T2 is on the strikes 2500 and 2575 with a limit of -30.00, T3 on 2400 and 2350, T4's call is
    77.5 and T6's put 97.5: the plan's strikes were not all listed, the leg without a bid has to
@@ -3951,12 +3952,13 @@ building):
    the time to the settlement that the chain states. Only on the wire it is a range.
 5. A ticket on the stock is read 36 s after it is valued: its contracts are first computed on
    the model forward, before any fit.
-6. The time to a dividend (whole days over 365) and the curve's interpolation are stated in
-   docstrings only. The reference rests on them, and they agree.
+6. The time to a dividend (whole days over 365) and the curve's interpolation were stated in
+   docstrings only. The reference rests on them, and they agree. They are requirements since
+   this decision (section 4.5).
 7. The number of an old fit is tested with the clock jumped by 12 hours, as a machine that
    slept, and a pool that raises: the virtual clock cannot be stepped that far.
 8. The generator is `backend/tools/reference_market.py` and its output
-   `backend/tests/reference/market.json` (369 kB), as the two other frozen references are laid
+   `backend/tests/reference/market.json` (370 kB), as the two other frozen references are laid
    out.
 
 **Not covered:** the platform replica; buying power; the broker's Greeks as fallback; the
@@ -4119,6 +4121,23 @@ the fake market makes no stale quote, so it was not seen on a market.
 
 State after WP-1.2 (2026-11-28): REF-03 is closed by tests: the earnings date and the ex-dividend
 dates of the chain come from the market metrics, read once a day (`s3t.refdata.metrics`).
+
+Decided 2026-12-06 (owner, with the details of WP-1.4T; until then both were stated in docstrings
+of the code only, and built so):
+
+- **How the rate curve is read (REF-01).** Its knots are continuous rates per 365-day year at
+  tenors in calendar days. The rate for a time of tau years is read at tau times 365 days:
+  linear between the knots, and flat beyond the first and the last. The discount factor is
+  e^(-r(tau) tau) (`s3t.pricing.rates.RateCurve`).
+- **The time to a dividend (REF-02, PRC-02).** It is the whole days from the New York date of
+  the data to the ex-date, over 365. No time of day enters it. The present value of a dividend
+  is its cash times e^(-r t) at the one rate of the expiration (4.6).
+
+The reference market of WP-1.4T holds both: the discount factor of six expirations on a curve
+that is not flat agrees to a relative 1e-12, and so do a stock's model forward and its grid
+across an ex-date within their stated tolerances. Not tested there: a time beyond the first or
+the last knot (the six expirations lie between 20 and 130 days), and an ex-date on today or on
+the expiration date.
 
 ### 4.6 Pricing core
 
