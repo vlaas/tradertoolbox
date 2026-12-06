@@ -3823,6 +3823,151 @@ price in the bar in the dark theme, were seen by the tests and not in the sessio
 screenshots. How long a market-implied number stays not live after a drop is still not
 measured. Safari itself and touch were not tried.
 
+**WP-1.4T (2026-12-06): the reference market of the service tests.** Decided as a package on
+2026-12-04 (above, "Decided 2026-12-04"). Tests only: nothing under `backend/src` is changed. The
+plan of the package, with the market, the list of quantities and the convention each rests on,
+was approved by the owner on 2026-12-06, and the four differences it found were decided by the
+owner the same day (below). On the fake broker and on made-up numbers: nothing live, no real
+quotes.
+
+**What it is.** `backend/tools/reference_market.py` makes a market of made-up numbers, its quotes
+and every number the tests expect. It imports the standard library and mpmath (40 digits) and
+nothing else; `tests/reference/test_reference_rules.py` holds that, and that the frozen file
+`tests/reference/market.json` is this generator's (the SHA-256 of its source). Each formula names
+its source in the generator: Black 1976, Merton 1973, Hull's known cash dividends, Stoll 1969,
+Gatheral 2004, Breeden and Litzenberger 1978, Rockafellar and Uryasev 2002, Shreve II 7.2, the
+money market's yield conventions. Every Greek is mpmath's derivative of its price function, and a
+probability is the derivative of a call price in the strike, not the application's closed form.
+The generator was written before any of the application's numerics was read.
+
+**The market.** Time of the data: Saturday 2026-11-21, 15:00 UTC, so that an index's last trade
+is exactly its given price.
+
+| | Index `RFX` | Stock `RFS` |
+|---|---|---|
+| Price | 2,487.50, the last trade | 84.39, the mid of 84.37 and 84.41 |
+| Carry | a dividend yield of 1.8 %, only in the quotes | 0.55 a share, last ex-date 2026-09-25, `frequency = 5`: ex 2026-12-07 and 2027-02-18, both projected |
+| Expirations | `RFXW` 2026-12-11 PM, `RFX` 2027-01-15 AM, `RFXW` 2027-03-31 PM (after the clock change) | 2026-12-18, 2027-01-15, 2027-03-19, PM |
+| Strikes | 13 each | 13 each |
+| Smile | raw SVI per expiration, at-the-money 17.0, 17.5 and 18.1 %, rho -0.6 | the same, 31.9, 31.2 and 30.1 %, rho -0.3 |
+| Quotes | the mid on the smile at full precision, 0.25 either side | the same, 0.02 either side |
+
+The curve: continuous rates of 5.20, 5.05, 4.80, 4.50 and 4.15 % at 1, 30, 91, 182 and 365 days.
+Six tickets: a put credit spread of two lots, a call debit spread with an entered limit on the
+AM-settled expiration, a put spread whose bought leg has no bid (twice: the ask above and below
+the model's value), a covered call across the ex-date, a call calendar, a short put deep in the
+money.
+
+**How it reaches the services.** The two underlyings are set into the fake's `UNDERLYINGS` and
+its listing is patched for them, in the tests; every quote is one of the fake stream's
+`fixed_quotes`; the curve is handed over in the application's `RateCurve` shape in place of the
+flat rate that the fake runs on (`tests/reference/conftest.py`).
+
+**What is compared** (79 tests, 30 s): the settlement instant and the time to it; the discount
+factor; the forward by parity, and a stock's model forward before any fit; IV, delta, gamma, theta
+and vega of all 156 contracts, both sides; the expected move; the fitted smile and its
+at-the-money IV; a ticket's prices and their signs, the Greeks of its position, its payoff
+figures, the dividends of its stock, its grid on both sides of an ex-date and of a calendar; a
+leg without a bid; the flag of an early assignment; POP, expected P/L, CVaR, below and touch; the
+probability below a price at an expiration and before it; a number of a fit that could not be
+made again, half a day old; the same values in the `chain` and `ticket` messages (binary and
+JSON), the Arrow table, and the answers of the grid and the below route; the curve from
+FRED-style files of made-up yields (an addition to the package text).
+
+**The tolerances, each with its reason** (the constants are in `tests/reference/conftest.py` and
+in the test modules, with the same words):
+
+| What | Tolerance | Reason |
+|---|---|---|
+| An instant | none | The settlement instants are equal to the microsecond |
+| Sums and products of doubles: prices, the discount factor, the expected move, the curve's knots | relative 1e-12 | The reference is 40 digits rounded to a double |
+| Dollar figures of a ticket | 1e-9 dollars | The same, on figures of the size of 10,000 dollars |
+| A breakeven | 1e-9 in price | The application rounds a breakeven to nine decimals |
+| IV of a contract | 1e-12 of the forward over the vega | The inversion's stopping rule (`s3t.pricing.black76.POLISH_TOL`); 5.6e-12 in IV seen at most |
+| A Greek of a contract | that IV tolerance times the Greek's slope in the IV, which the generator states, and relative 1e-9 | The pricing core's closed forms against mpmath, as its own tests hold them |
+| Reading a frozen value at the application's instant | relative 1e-10 | The parabola through three frozen instants; 2.7e-11 at most on a fourth instant that the generator gives for it |
+| The forward | none: a range | After the reference's instant the quotes stand while the discount factor moves, so the strike pairs imply forwards that differ (1e-9 of the forward at 6 s). No weighting is assumed: the application's lies between the lowest and the highest |
+| The fitted smile | 1e-8 in IV at every quoted strike | The quotes lie on a smile of the fit's own family; 9.3e-10 measured at most |
+| A number of the fitted smile | what an error of the fit of 1e-8 in IV does to it, from the generator's values for 1e-4 (level, tilt, bend); and 1e-6 percentage points or 1e-4 dollars for the reading between four corners | Measured on a middle value: 3.7e-7 points and 1.7e-5 dollars at most |
+| A value of the grid | half a cent, and 1e-4 dollars for the reading | The grid is stated in cents (PRC-09); 2.6e-5 measured |
+| A calendar's maximum profit and breakevens | 100 F (DF now - DF then) dollars, 4.5e-4 at 36 s; over the slope for a breakeven | The dividends' value that the later leg's forward implies drifts from the schedule's after the reference's instant, for the same reason as the forward |
+| A probability at a date that is no expiration | 1e-6 percentage points a second since the reference's instant | The same drift, times the largest density (9.2e-7 a second computed) |
+| A value on the wire | the range of the reference over the 36 s it can be of, and relative 1e-9 | A message states the time of its data, not the instant of each value; a contract is computed again every 30 s on a timer of 5 s |
+
+No tolerance stands for a tick: the mids are not on a tick grid and are inverted as they are
+stored.
+
+**The tests catch what they are for** (shown 2026-12-06 on the final tree, in a copy of
+`backend/src` run with `PYTHONPATH`; the copy is deleted and no error is kept):
+
+| Error | Where | Tests that fail |
+|---|---|---|
+| An index treated as a stock | `analysis/chain.py`, the index flag of an expiration | 9: the Greeks of the index rows, the Greeks of T1 and T2, the grid of T1, and the same on the wire. The IVs pass, as they must |
+| A year of 365.25 days | `pricing/clocks.py` | 48: everything that hangs on the time. The prices and the payoff figures of one expiration pass, as they must |
+| A missing multiplier in the size of a position | `analysis/ticket.py`, the totals | 8: the Greeks of every position, in the service and on the wire. Put into the payoff's legs instead: 22, the payoff figures, the grid and the market-implied numbers |
+| An AM-settled expiration taken at the close (the session's own choice) | `market/settlement.py` | 12: the time, the discount factor, the forward, the IVs, the Greeks, the smile and the at-the-money IV of `RFX`, and T2, which is on that expiration. Nothing of the stock, and nothing of T1 |
+
+**Differences found, and decided 2026-12-06 (owner).** Four. Each was written down with both
+numbers and with what each side assumes, and neither side was changed before the decision.
+
+1. **The at-the-money IV of an expiration that no ticket uses. Decided: as the application has
+   it.** Such an expiration has no smile, and its at-the-money IV is the IV of the quoted
+   strike nearest the forward in log-moneyness: 16.84 % at 2500 for `RFXW:2026-12-11`, where
+   the given smile has 16.99 % at the forward of 2492.06. With a smile in use it is the smile's
+   IV at the forward, and the two sides agreed to 1e-8 from the start. The reference states
+   both now.
+2. **The expected P/L. Decided: as the application has it.** It is the mean, under the smile's
+   distribution, of the P/L at the expiration as the payoff has it: the entry is not carried
+   forward and the payoff is not discounted. A ticket entered at the smile's own value has the
+   interest on its premium, not nothing: -6.36 dollars for T1, -10.23 for T6, 29.06 for the
+   covered call T4. The reference had the discounted value of the payoff against the entry
+   (0.00, 0.00 and -0.09), the plan's reading, marked there as not settled; it is taken out.
+   The note of the number goes on saying "about zero".
+3. **The forward of an index at a date before its first expiration. Decided: the reference was
+   wrong, and is corrected.** It had the price times the first forward's carry in proportion to
+   the time. The application takes the model forward to the date at the curve's rate of that
+   date, times the basis of the first expiration in proportion to the time, as the surface
+   package says. On a curve that is not flat the two differ: 23.493 % against 23.477 % below
+   2450 a third of the way to the expiration. The generator takes the market's own forward now,
+   S exp((r(t) - q) t), and the application agrees with it.
+4. **The dollars at stake of a short option that is out of the money. Decided: none are
+   stated,** as the application has it. The reference had 55.00, the dividend before the
+   expiration. The state, low, agreed.
+
+After the decisions the generator was run again: the frozen file changed in these places and
+in no other (compared key by key). 79 tests, all pass, none marked.
+
+**Details as built, to be decided** (changes from the approved plan, and what was settled while
+building):
+
+1. T2 is on the strikes 2500 and 2575 with a limit of -30.00, T3 on 2400 and 2350, T4's call is
+   77.5 and T6's put 97.5: the plan's strikes were not all listed, the leg without a bid has to
+   lie between quoted strikes, and the two flags have to say something (watch, high).
+2. The far expiration of the index has other strikes than the plan's: its forward lay midway
+   between two of them.
+3. The below route is asked for four dates. Its first column is now, which has no distribution.
+4. A value is compared at the application's own instant where that can be read: of a contract,
+   from the chain's book (`_books`, as `ChainRig` reads it already); of the chain's clock, from
+   the time to the settlement that the chain states. Only on the wire it is a range.
+5. A ticket on the stock is read 36 s after it is valued: its contracts are first computed on
+   the model forward, before any fit.
+6. The time to a dividend (whole days over 365) and the curve's interpolation are stated in
+   docstrings only. The reference rests on them, and they agree.
+7. The number of an old fit is tested with the clock jumped by 12 hours, as a machine that
+   slept, and a pool that raises: the virtual clock cannot be stepped that far.
+8. The generator is `backend/tools/reference_market.py` and its output
+   `backend/tests/reference/market.json` (369 kB), as the two other frozen references are laid
+   out.
+
+**Not covered:** the platform replica; buying power; the broker's Greeks as fallback; the
+expected move by the broker's IV; early exercise (the stock's quotes are European prices); a
+declared dividend; earnings; futures options; the rounding of a dividend step (a frequency of 5
+gives a whole 73 days); a smile that the fit cannot recover; quotes on a tick grid; the
+weighting of the parity pairs; the marks `estimated` and `unreliable` beyond the three named in
+the tests. **Seen and not checked:** the expected P/L of T1 is marked `estimated` with the note
+that 9.2 % of the probability lies beyond the fitted strikes "where the P/L still changes with
+the price", but a put spread's P/L is flat there.
+
 ## 4. Requirements
 
 ### 4.1 General
@@ -4332,6 +4477,10 @@ Targets unless marked measured. Each is measured in the release named and record
 | QA-06 | R1 and R2 are accepted against side-by-side checklists with OptionStrat and TradingView. | R1, R2 | S |
 | QA-07 | A licence check runs over all dependencies, runtime and development, of both projects. It uses an allow-list of permissive licences, and anything else must be a named exception with its reason. Decided 2026-11-22. The policy is under this table. | R0 | T |
 | QA-08 | Timing checks are run on an idle machine and record the machine load with the result. They also record the CPU time beside the wall time, and the machine they ran on, so that the headroom can be judged for another machine (added 2026-11-27, owner, WP-0.9). | R0 | R |
+
+State after WP-1.4T (2026-12-06; section 3, "WP-1.4T"): above the pricing core, a share of QA-01
+is met by service tests on a market whose expected numbers a generator outside the application
+made. Four differences that these tests found were decided by the owner the same day.
 
 Licence policy of QA-07, implemented in `backend/tools/licences.py`:
 

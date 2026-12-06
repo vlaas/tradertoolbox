@@ -195,6 +195,11 @@ cd backend && uv run python tools/interest_check.py --config ../config/s3t.toml 
 # live check of the rate download from FRED: a stated check, 6 keyless requests, no broker
 cd backend && uv run python tools/rates_check.py --config ../config/s3t.toml
 
+# the reference market of the service tests (tests/reference): made-up numbers, their quotes and
+# every expected value, from formulas written from their sources. It imports nothing of s3t
+# (standard library and mpmath). Run it after a change of the tool, and look at what changed
+cd backend && uv run python tools/reference_market.py
+
 # freeze the outputs of tt's replica of the platform's POP, P50 and CVaR for made-up inputs: the
 # frozen file pins the port (s3t.pricing.tastytrade_replica). It reads ../tt and writes nothing
 # there. Run it for a new version of the replica, then port the module again
