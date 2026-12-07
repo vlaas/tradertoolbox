@@ -1,6 +1,6 @@
 import { AxeBuilder } from '@axe-core/playwright'
 import type { Page } from '@playwright/test'
-import { expect, fixedQuote, logIn, quoteRow, test } from './app.ts'
+import { Api, expect, fixedQuote, logIn, quoteRow, test } from './app.ts'
 import { nearest45, serveMadeUp, staleOf, STRIKES, UNDERLYING } from './madeup.ts'
 
 // The accessibility checks of plan 3.5, as the backtester viewer has them: WCAG 2 A and AA, with a
@@ -17,6 +17,12 @@ async function violations(page: Page): Promise<string[]> {
         .join(' | ')}`,
   )
 }
+
+// A symbol keeps its working ticket (decided 2026-12-05), and the ticket panel shows it: what a
+// test here makes is not left for the tests after it.
+test.afterEach(async ({ page, baseURL }) => {
+  await new Api(page, baseURL ?? '').clear().catch(() => {})
+})
 
 for (const colorScheme of ['dark', 'light'] as const) {
   test.describe(`the ${colorScheme} theme`, () => {
@@ -127,6 +133,87 @@ for (const colorScheme of ['dark', 'light'] as const) {
       await expect(page.getByTestId('money').first()).toBeInViewport()
       await expect(page.getByTestId(`head-${nearest45().key}`)).toHaveCount(0)
       expect(await violations(page)).toEqual([])
+    })
+
+    test('the workbench: the ticket and the probabilities in their states', async ({
+      page,
+      baseURL,
+      control,
+    }) => {
+      // WP-1.6: an iron condor in both models, the information boxes, the pop-ups, a word to
+      // the user, the ticket after a drop of the stream, and the empty ticket.
+      test.setTimeout(90_000)
+      await logIn(page)
+      const api = new Api(page, baseURL ?? '')
+      await api.clear()
+      try {
+        const condor = await api.create('SPX', [
+          { quantity: 1, expiration: 'SPXW:2026-12-31', strike: 5800, right: 'put', held: false },
+          { quantity: -1, expiration: 'SPXW:2026-12-31', strike: 5900, right: 'put', held: false },
+          { quantity: -1, expiration: 'SPXW:2026-12-31', strike: 6100, right: 'call', held: false },
+          { quantity: 1, expiration: 'SPXW:2026-12-31', strike: 6200, right: 'call', held: false },
+        ])
+        await api.select(condor.id)
+        await page.goto('/#/workbench?symbol=SPX')
+        const ticket = page.getByTestId('ticket')
+        const numbers = page.getByTestId('probabilities')
+        await expect(ticket.getByTestId('ticket-mid')).toHaveText(/^\d+\.\d\d$/)
+        await expect(numbers.getByTestId('number-market_implied-POP')).toContainText('%')
+        await expect(page.getByTestId('money')).toBeVisible()
+        expect(await violations(page)).toEqual([])
+
+        await ticket.getByRole('button', { name: 'About Ticket' }).click()
+        await expect(page.getByRole('region', { name: 'About Ticket' })).toBeVisible()
+        expect(await violations(page)).toEqual([])
+        await page.keyboard.press('Escape')
+        await numbers.getByRole('button', { name: 'About Probabilities' }).click()
+        await expect(page.getByRole('region', { name: 'About Probabilities' })).toBeVisible()
+        expect(await violations(page)).toEqual([])
+        await page.keyboard.press('Escape')
+
+        await page.getByTestId('model-tastytrade_replica').click()
+        await expect(numbers.getByTestId('number-tastytrade_replica-POP')).toBeVisible()
+        expect(await violations(page)).toEqual([])
+        await page.getByTestId('model-market_implied').click()
+
+        await ticket.getByRole('button', { name: 'Save' }).click()
+        await expect(ticket.getByRole('button', { name: 'Saved' })).toBeVisible()
+        await ticket.getByRole('button', { name: 'Load' }).click()
+        await expect(page.getByRole('dialog', { name: 'Saved tickets of SPX' })).toContainText(
+          '4 legs',
+        )
+        expect(await violations(page)).toEqual([])
+        await page.keyboard.press('Escape')
+        await ticket.getByRole('button', { name: '+ Held' }).click()
+        await expect(page.getByRole('dialog', { name: 'A held position' })).toBeVisible()
+        expect(await violations(page)).toEqual([])
+        await page.keyboard.press('Escape')
+        await ticket.getByTestId('ticket-quantity').first().click()
+        await expect(page.getByTestId('ticket-quantity-control')).toBeVisible()
+        expect(await violations(page)).toEqual([])
+        await page.keyboard.press('Escape')
+
+        // A word to the user, and an entered limit.
+        await ticket.getByTestId('limit').fill('abc')
+        await ticket.getByTestId('limit').press('Enter')
+        await expect(ticket.getByTestId('ticket-said')).toBeVisible()
+        await ticket.getByTestId('limit').fill('1.05')
+        await ticket.getByTestId('limit').press('Enter')
+        await expect(ticket.locator('.field.entered')).toHaveCount(1)
+        expect(await violations(page)).toEqual([])
+
+        // Not live: the whole ticket muted, the probabilities too.
+        await control.dropStream(2)
+        await expect(ticket.locator('header .chip')).toHaveText('Not live: no stream')
+        expect(await violations(page)).toEqual([])
+        await expect(ticket.locator('header .chip')).toHaveCount(0, { timeout: 30_000 })
+
+        await ticket.getByRole('button', { name: 'Clear' }).click()
+        await expect(ticket).toContainText('No legs yet')
+        expect(await violations(page)).toEqual([])
+      } finally {
+        await api.clear()
+      }
     })
 
     test('the status screen while the connection is lost', async ({ page, control }) => {

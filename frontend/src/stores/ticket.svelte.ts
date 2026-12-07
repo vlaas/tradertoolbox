@@ -13,17 +13,26 @@
  * - **What of it is live** (UI-05; `lib/ticket/live.ts`): `legs`, `totals` and `numberState`,
  *   and `reason` when nothing of it is. The panel draws it.
  * - Everything that changes the ticket goes through the one queue of the working ticket: the
- *   clicks of the chain, the limit, the name and the basis, load, save and delete.
+ *   clicks of the chain, the limit, the name and the basis, load, save and delete; and, for the
+ *   panel (WP-1.6), the steps and typed quantities of a leg, a held position added and its
+ *   purchase price, a step of the limit (`edit`), Clear, and the saved tickets' list and delete
+ *   (`saved`, `forget`).
+ * - The panel's own words (a limit typed without a side) stand where the edits' words stand
+ *   (`say`): one place for every word to the user on the ticket.
  * - A page that was hidden loses the subscription of its ticket and gets it again when it is
  *   shown (`lib/connection.ts`); the record stays meanwhile, and an edit is made from it. */
 import { create } from '@bufbuild/protobuf'
 import { TicketTopicSchema } from '../gen/s3t/wire/v1/channel_pb'
 import type { Probability, Ticket } from '../gen/s3t/wire/v1/ticket_pb'
+import type { Refused } from '../gen/s3t/wire/v1/channel_pb'
 import {
   type SavedRecord,
+  savedDelete,
+  savedList,
   selectionSet,
   ticketCreate,
   ticketDelete,
+  type TicketLeg,
   ticketList,
   ticketLoad,
   ticketRead,
@@ -33,8 +42,28 @@ import {
 import type { SubscriptionState } from '../lib/connection'
 import type { Reason, RowState } from '../lib/live'
 import { legLive, type LegLive, numberLive, totalsLive, type TotalsLive } from '../lib/ticket/live'
-import { type Contract, legCounts, marksOf, step, without } from '../lib/ticket/step'
-import { type Calls, type Held, onLegs, Working } from '../lib/ticket/working'
+import {
+  addLeg,
+  type Contract,
+  type LegKey,
+  legCounts,
+  marksOf,
+  type Place,
+  removeLeg,
+  setCost,
+  setQuantity,
+  step,
+  stepLeg,
+  without,
+} from '../lib/ticket/step'
+import {
+  type Calls,
+  type Edit,
+  type Held,
+  onLegs,
+  type SavedAnswer,
+  Working,
+} from '../lib/ticket/working'
 import type { Reader } from '../lib/topic'
 import { liveBasis } from './basis'
 import { SelectionStore } from './selection.svelte'
@@ -49,6 +78,8 @@ const CALLS: Calls = {
   save: ticketSave,
   load: ticketLoad,
   select: selectionSet,
+  savedList,
+  savedDelete,
 }
 
 const TICKET: Reader<Ticket | null> = {
@@ -104,6 +135,11 @@ export class TicketStore {
     return this.feed?.reason ?? null
   }
 
+  /** What the backend said when it ended the ticket's subscription; null while it did not. */
+  get refused(): Refused | null {
+    return this.feed?.refused ?? null
+  }
+
   /** Since when a receipt of the ticket is live; null while nothing of it is. */
   get liveSinceUs(): number | null {
     return this.feed?.liveSinceUs ?? null
@@ -145,6 +181,45 @@ export class TicketStore {
     void this.working.edit(onLegs((legs) => without(legs, contract)))
   }
 
+  /** Step one leg of the ticket: a new or held leg, of stock or of an option (the panel). A leg
+   * that went to zero is made again at `place`. */
+  stepLeg(key: LegKey, by: number, place?: Place): void {
+    void this.working.edit(onLegs((legs) => stepLeg(legs, key, by, place)))
+  }
+
+  /** Set the quantity of one leg as typed; zero removes it. */
+  setQuantity(key: LegKey, quantity: number, place?: Place): void {
+    void this.working.edit(onLegs((legs) => setQuantity(legs, key, quantity, place)))
+  }
+
+  /** Change the purchase price of a held leg (WB-14). */
+  setCost(key: LegKey, cost: number): void {
+    void this.working.edit(onLegs((legs) => setCost(legs, key, cost)))
+  }
+
+  /** Empty the working ticket: no legs, the limit following the mid, the generated name, the
+   * basis of cost. The ticket stays, so no older ticket of the symbol takes its place (the owner,
+   * 2026-12-07: "Clear"). */
+  clear(): void {
+    void this.working.edit(() => ({ legs: [], basis: 'cost', name: null, limit: null }))
+  }
+
+  /** Remove one leg of the ticket. */
+  removeLeg(key: LegKey): void {
+    void this.working.edit(onLegs((legs) => removeLeg(legs, key)))
+  }
+
+  /** Add a leg, last: a held position entered by hand (WB-14). */
+  add(leg: TicketLeg): void {
+    void this.working.edit(onLegs((legs) => addLeg(legs, leg)))
+  }
+
+  /** Any other edit of the body, through the one queue: a step of the limit, which is made from
+   * the limit that the record has when its turn comes. */
+  edit(edit: Edit): void {
+    void this.working.edit(edit)
+  }
+
   /** The limit of the order; null for none. */
   limit(limit: number | null): void {
     void this.working.edit((body) => ({ ...body, limit }))
@@ -173,6 +248,21 @@ export class TicketStore {
   /** Delete the working ticket: the way to start afresh. */
   delete(): Promise<void> {
     return this.working.remove()
+  }
+
+  /** The saved tickets of the symbol, or why there are none; null after `close`. */
+  saved(): Promise<SavedAnswer | null> {
+    return this.working.saved()
+  }
+
+  /** Delete a saved ticket: null when it is gone, else why not. */
+  forget(saved: string): Promise<string | null> {
+    return this.working.forget(saved)
+  }
+
+  /** A word to the user from the panel, where the words of the edits stand. */
+  say(text: string): void {
+    this.working.tell(text)
   }
 
   /** Take the word to the user away. */

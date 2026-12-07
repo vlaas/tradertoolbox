@@ -3970,6 +3970,135 @@ the tests. **Seen and not checked:** the expected P/L of T1 is marked `estimated
 that 9.2 % of the probability lies beyond the fitted strikes "where the P/L still changes with
 the price", but a put spread's P/L is flat there.
 
+**WP-1.6 (2026-12-06 and 07): the ticket and probability panels.** Built in `frontend/` alone: no
+`.proto` file, no route and nothing under `backend/` is changed. New modules: `lib/ticket/panel.ts`,
+`lib/ticket/numbers.ts`, `lib/place.ts`, `lib/scrollable.ts`; new components under
+`components/ticket/` (`TicketPanel`, `LimitControl`, `LoadMenu`, `HeldForm`) and
+`components/probabilities/ProbabilitiesPanel.svelte`; new tests `lib/ticket/panel.test.ts`,
+`lib/ticket/numbers.test.ts`, `frontend/e2e/ticket.spec.ts` and a measuring spec
+(`e2e/measure/notlive.spec.ts`, `make notlive`). On the fake broker: nothing live, no real quotes.
+
+**Decided 2026-12-06 (owner, with the plan):** the plan as proposed, with one question answered:
+three texts that the documents give WP-1.6 to show are not made by the backend (the AM-settled
+assumption of a market-implied number and the AM-settled `unreliable` mark of a replica number,
+decided 2026-12-03; the forward biased low beyond a year for a stock or ETF, 2026-12-04; a number
+on quotes that no longer trade, 2026-12-03). **They are carried to the backend session** that also
+mends the "estimated" slope fault and the rule of the day of the open interest. The panel shows
+whatever notes and assumptions come.
+
+**Decided 2026-12-07 (owner, at two looks on the fake broker), and built the same day:**
+
+1. *A leg at zero.* In the ticket the quantity control stays open at zero, as the chain's does;
+   the row stays in its place, grey and in italics, while the control is open, and a step makes
+   the leg again there, on either side, with its purchase price. A record holds no leg of no
+   quantity (the backend's rule), so the row goes when the control closes. A held leg passes
+   zero and can go short. **A leg kept at zero in the record, and a control that leaves a leg out
+   of the evaluation, need the backend and the wire: a package of their own** (plan, WP-1.6Z).
+2. *Stock's control:* −100, −1, a field for a typed quantity (below zero is short), +1, +100.
+   `QuantityControl` has a larger step and a typed quantity for it; the chain's control is as it
+   was.
+3. *Load, Save, Clear,* in that order. **Clear empties the working ticket** (no legs, the limit
+   following the mid, the generated name, the basis of cost) and keeps it, so no older ticket of
+   the symbol comes up in its place. Until then the page's way to start afresh was a delete
+   (WP-1.5R, decision 6 of the page half); the page no longer deletes a working ticket.
+4. *Vertical space:* the controls stand above the legs; the legs have four rows and a line beneath
+   that says how many there are, or how many are out of view above and below, in the accent
+   colour; the boxes of the totals take the height of what they hold. "Good for a first version";
+   a session on the use of screen space is wanted later (plan, section 8).
+5. *The word to the user* (`said`) stands in the ticket's header on one line, in the colour of an
+   error, with a close; a click opens the whole of it. The line below the chain is gone. While a
+   word stands, it takes the place of the header's state.
+6. *The name* field shows the given name, else the generated one, and typing starts from it: a
+   prefix or a suffix is added. Empty, or the generated name typed back, is the generated name.
+7. *A held leg's purchase price* is changed from its row (a click on it, at "cost"), in a small
+   window.
+8. *Prices:* a leg's mid says cr (sold) or db (bought); the ticket's information box states the
+   convention: a leg's prices are per share of its contract and never below zero, the sign of the
+   quantity gives the side, and the ticket's natural, mid and limit are per share of one unit of
+   the new legs, a credit above zero.
+9. *A narrow ticket* (below 600 px): the words "Natural", "Limit" and "Shares" and the legs' cr/db
+   give way, their titles stay; below 560 px the rows take a smaller type and the breakevens more
+   of their row. A limit longer than five characters takes a smaller type in its field.
+10. *The probabilities:* a margin on the right; a smaller type in a column below 260 px; the mark
+    of a weak model ("!") raised beside the number's name, not after its unit; a number without a
+    value shows a dash, with its reason in its title and the information box; "Expected P/L at
+    expiry", with its date in its title.
+11. *P/L now* stays, with a title that says what it is: the ticket's P/L at today's prices
+    against its entries; with held legs how they stand, with new legs alone what an entered limit
+    gains or gives up against the mid.
+12. *A fit due at the return of the stream:* agreed, as proposed from the measurement below. A
+    change of the surface in the backend, for the backend session (plan, section 8).
+13. *Separate sessions,* not this package: beta-weighted delta, gamma, theta, vega and risk, shown
+    by a click on a box that switches it between the raw and the beta-weighted figure (max loss
+    doubling as beta-weighted risk), the formulas to be found there; how the expected P/L is
+    shown; a way to combine the two models; the use of screen space.
+
+**How it is built:**
+
+- **The panels draw what the store gives and have no live rule of their own** (UI-05; decision 1
+  of 2026-12-05): `reason` in the headers, each leg by its state, the totals by theirs with
+  `totalsLine`, each number by `numberState`, and `behind` as "updating" with the figures muted.
+  Muted values stand on the stale tint, with the reason in a title.
+- **The rows are the record's legs,** each joined to the evaluated leg of the same key (held or
+  new, the contract or stock; one of each in a ticket, the backend's rule) for its values: the
+  rows follow the chain's marks and the quantity control (the design check of the plan).
+- **Every change goes through the store's one queue:** steps, typed quantities, a held position
+  and its price, the limit (a step is an edit made from the record's limit when its turn comes,
+  so quick clicks are each a cent), the name, the basis, Clear, load and save. The saved list and
+  the delete of a saved copy are quiet jobs of the working ticket behind its guard, with their
+  answer for the one who asked; a list dropped because another ticket was followed is asked once
+  more. The panel's own words (a limit without a side) stand where the edits' words stand
+  (`TicketStore.say`).
+- **The limit** takes the side typed with it ("cr", "db", a sign), else the side of the mid; with
+  no mid, a mid of 0, or the figures behind the record, it says so and sends nothing. A step keeps
+  the side of an entered limit and never takes its size below 0.
+- **The two models are never mixed:** the switch shows one at a time, market-implied first and by
+  default, POP first in each; the block's caption names the model, and each number's title and
+  accessible name carry it. The choice is kept in the browser, as the chain's width.
+- **Early assignment** stands in the probabilities column under its own heading, apart from the
+  switch, with the line that the ticket is valued as if no option could be exercised early
+  (PRC-10).
+- **Events (WB-08)** are marked on the expiration of a leg ("E", "D") from the chain's list, and
+  listed in the ticket's information box with the dividends that the payoff pays the stock.
+- **Layout:** the ticket and the probabilities side by side, the probabilities taking the
+  ticket's height and scrolling inside it; one container query on the right side stacks them
+  below 720 px, and the place of the payoff (WP-1.7) takes the rest of the height. Every area that
+  scrolls is a stop of the Tab key while it overflows (`lib/scrollable.ts`, Panel's attachment
+  moved out of it).
+
+**Details as built, for the owner to decide** (not raised at the looks):
+
+1. Credit and debit, profit and loss, are shown by tinted marks (cr and db on the tint of a bought
+   or a sold leg) and coloured box edges, never as coloured text: the semantic colours of the
+   viewer miss 4.5:1 as text on the light theme's panel (found by the accessibility check).
+2. Buying power is what the new legs take (`margin.effect`); the requirement of all legs is in its
+   title.
+3. "m" beside the payoff figures when they are values of the pricing model (a later expiration).
+4. Saved copies can be deleted from the Load list; Save reads "Saved" until the ticket changes
+   (both as the mock-up has them).
+5. The replica's POP and P50 are written as the platform writes them: a whole percent, and
+   "> 99.5 %" above. The market-implied ones have one decimal.
+6. The days to an expiration are in the title of a leg's date; the days to the first expiration
+   stand in the name row.
+7. The measuring tool has its own configuration and port (4188), apart from `make prf08`.
+
+**Found while building:**
+
+- The browser reports a refusal of the backend (422) as an error of its console; a test that
+  asks for one leaves it out.
+- After a failed attempt the fake's stream waits 15 s before the next: a test that holds the
+  stream away for seconds waits about 16 s for its return.
+- A Playwright page takes one route of its WebSocket: a test that holds back the ticket topic
+  cannot also use the made-up chain.
+
+**Measured** (`docs/measurements.md`): how long a market-implied number is not live after the
+stream comes back, on the fake broker: from 0.8 to 28.7 s, median 17.8 s, over 10 drops spread
+over the fit's cycle; the wait is the rest of the 30 s cycle.
+
+**Not verified:** nothing live, no real quotes, no touch, not Safari itself. The three texts of
+the backend are not shown, because the backend does not make them. The panels' cost to the
+chain's frames (PRF-08) was not measured; it is measured again with WP-1.9.
+
 ## 4. Requirements
 
 ### 4.1 General
@@ -4398,6 +4527,25 @@ broker and a made-up chain, in three browsers, and seen by the owner on the fake
 - UI-09: the quantity control is a native pop-up, drawn above the scrolling grid. UI-11: the
   instructions for the clicks and the legend of the marks are in the chain's one information
   box, which lists every note too.
+- Not verified live or on real quotes.
+
+State after WP-1.6 (2026-12-07; section 3, "WP-1.6"): on the fake broker, in three browsers, and
+seen by the owner on the fake broker at two looks.
+- WB-05 is met and tested (`frontend/e2e/ticket.spec.ts`): the rows, the totals, every breakeven
+  two to a row, the type smaller and the box wider as they grow.
+- WB-06: a calendar was seen with its two expirations; the payoff figures say when they are the
+  model's.
+- WB-08: the ticket marks the earnings and the ex-dividend dates before an expiration on its legs,
+  and lists them; the chain's row shows them since WP-1.5.
+- WB-09 for tickets: the name generated until typed, Auto, Save, Load of the symbol's saved
+  tickets. Watchlists are WP-1.8's.
+- WB-12 to WB-15, the frontend part: the limit typed and stepped by cents, marked when entered,
+  MKT; stock as a leg; held positions entered by hand with their purchase price, which can be
+  changed; the switch of cost and now.
+- UI-06: a side by colour and sign, never by colour alone; tinted marks, not coloured text
+  (section 3, "WP-1.6", detail 1). UI-07: fixed decimals per kind of figure, tabular figures.
+- PRB-01 on the screen: one column, a switch, market-implied first, POP first. PRB-06 on the
+  screen: the state with the dollars at stake, never a percentage.
 - Not verified live or on real quotes.
 
 ### 4.14 Chart

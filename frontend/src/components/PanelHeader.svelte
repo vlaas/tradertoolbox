@@ -1,7 +1,12 @@
 <script lang="ts">
-  // The header of a panel: its title, a chip for its state, its tools, and the one information
-  // icon (UI-11 base). `Panel` has it, and so has an area that is no `Panel` because it scrolls by
-  // its own rules (the option chain, WP-1.5).
+  // The header of a panel: its title, marks beside it, a chip for its state, its tools, and the
+  // one information icon (UI-11 base). `Panel` has it, and so has an area that is no `Panel`
+  // because it scrolls by its own rules (the option chain, WP-1.5; the ticket and the
+  // probabilities, WP-1.6).
+  //
+  // The chip comes and goes with the state, so it stands left of the spacer and is cut to one
+  // line with its whole text in a title: what stands right of it is not moved (WP-1.6: nothing
+  // that comes and goes may move what is clicked).
   import type { Snippet } from 'svelte'
   import InfoButton from './InfoButton.svelte'
 
@@ -9,6 +14,7 @@
     id,
     title,
     chip = '',
+    marks,
     tools,
     info,
   }: {
@@ -17,6 +23,8 @@
     title: string
     /** A word on the state of what the panel shows; none when it is as it should be. */
     chip?: string
+    /** Small marks beside the title, such as one for notes. */
+    marks?: Snippet
     tools?: Snippet
     info?: Snippet
   } = $props()
@@ -24,7 +32,8 @@
 
 <header>
   <h2 {id}>{title}</h2>
-  {#if chip}<span class="chip">{chip}</span>{/if}
+  {@render marks?.()}
+  {#if chip}<span class="chip" title={chip}>{chip}</span>{/if}
   <span class="spacer"></span>
   {@render tools?.()}
   {#if info}<InfoButton label="About {title}">{@render info()}</InfoButton>{/if}
@@ -36,11 +45,22 @@
     flex: none;
     align-items: center;
     gap: var(--space-4);
+    min-width: 0;
     padding: var(--space-2) var(--space-4);
     border-bottom: 1px solid var(--border);
   }
   h2 {
+    flex: none;
     font-size: 14px;
     font-weight: 600;
+  }
+  /* A block, not the flex box of the global chip: only a block's text is cut with an ellipsis. */
+  .chip {
+    display: block;
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    line-height: 20px;
   }
 </style>

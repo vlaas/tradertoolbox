@@ -56,6 +56,115 @@ export function without(legs: readonly TicketLeg[], contract: Contract): TicketL
   return legs.filter((leg) => leg.held || !isOf(leg, contract))
 }
 
+/** Which leg of a ticket: held or new, and stock or an option contract. A ticket has at most one
+ * leg of each (the backend's rule: two legs of one kind and contract are refused, 422). The ticket
+ * panel (WP-1.6) changes its rows by it. */
+export interface LegKey {
+  held: boolean
+  /** An option contract; null for stock. */
+  contract: Contract | null
+}
+
+/** The key of a leg of the record. */
+export function keyOf(leg: TicketLeg): LegKey {
+  const contract =
+    leg.expiration && leg.strike != null && leg.right != null
+      ? { expiration: leg.expiration, strike: leg.strike, right: leg.right }
+      : null
+  return { held: leg.held ?? false, contract }
+}
+
+/** A key as text, for the rows of a list: `new|SPXW:2026-12-18|6000|call`, `held|stock`. */
+export function legId(key: LegKey): string {
+  const what =
+    key.contract === null
+      ? 'stock'
+      : contractId(key.contract.expiration, key.contract.strike, key.contract.right)
+  return `${key.held ? 'held' : 'new'}|${what}`
+}
+
+function isLeg(leg: TicketLeg, key: LegKey): boolean {
+  return legId(keyOf(leg)) === legId(key)
+}
+
+/** How far a step of the quantity control goes: one contract, or 100 shares of stock (the
+ * mock-up's step). */
+export function stepOf(key: LegKey): number {
+  return key.contract === null ? 100 : 1
+}
+
+/** Where a leg stood, and what it was: a leg that went to zero is made again there, with its
+ * purchase price, by the next step of the ticket's control (the owner, 2026-12-07). */
+export interface Place {
+  index: number
+  leg: TicketLeg
+}
+
+function setAt(legs: readonly TicketLeg[], at: number, quantity: number): TicketLeg[] {
+  if (quantity === 0) return legs.filter((_, i) => i !== at)
+  return legs.map((leg, i) => (i === at ? { ...leg, quantity } : leg))
+}
+
+function made(
+  legs: readonly TicketLeg[],
+  key: LegKey,
+  quantity: number,
+  place?: Place,
+): TicketLeg[] {
+  if (quantity === 0) return [...legs]
+  if (place !== undefined) {
+    const out = [...legs]
+    out.splice(Math.min(place.index, out.length), 0, { ...place.leg, quantity })
+    return out
+  }
+  // A held leg is not made without its purchase price.
+  if (key.held) return [...legs]
+  if (key.contract !== null) return [...legs, { ...key.contract, quantity, held: false }]
+  return [...legs, { quantity, held: false }]
+}
+
+/** The legs after `by` more (or fewer, below zero) of one leg, new or held, of stock or an
+ * option. At zero the leg is removed: a record holds no leg of no quantity (the backend's rule).
+ * Without the leg a step makes it: at `place` where it stood, else last as a click makes it. A
+ * held leg can turn its side, as a position can (the owner, 2026-12-07). */
+export function stepLeg(
+  legs: readonly TicketLeg[],
+  key: LegKey,
+  by: number,
+  place?: Place,
+): TicketLeg[] {
+  const at = legs.findIndex((leg) => isLeg(leg, key))
+  if (at < 0) return made(legs, key, by, place)
+  return setAt(legs, at, legs[at].quantity + by)
+}
+
+/** The legs with one leg at a quantity typed for it; zero removes it. */
+export function setQuantity(
+  legs: readonly TicketLeg[],
+  key: LegKey,
+  quantity: number,
+  place?: Place,
+): TicketLeg[] {
+  const at = legs.findIndex((leg) => isLeg(leg, key))
+  if (at < 0) return made(legs, key, quantity, place)
+  return setAt(legs, at, quantity)
+}
+
+/** The legs with the purchase price of a held leg changed. */
+export function setCost(legs: readonly TicketLeg[], key: LegKey, cost: number): TicketLeg[] {
+  return legs.map((leg) => (isLeg(leg, key) ? { ...leg, cost } : leg))
+}
+
+/** The legs without one leg. */
+export function removeLeg(legs: readonly TicketLeg[], key: LegKey): TicketLeg[] {
+  return legs.filter((leg) => !isLeg(leg, key))
+}
+
+/** The legs with one more, last. Two legs of one kind and contract are the backend's to refuse. */
+export function addLeg(legs: readonly TicketLeg[], leg: TicketLeg): TicketLeg[] {
+  return [...legs, leg]
+}
+
 /** The marks of the option legs, by `contractId`. */
 export function marksOf(legs: readonly TicketLeg[]): Map<string, Mark> {
   const marks = new Map<string, Mark>()

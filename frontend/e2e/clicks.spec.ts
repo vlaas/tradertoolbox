@@ -1,5 +1,5 @@
-import type { APIResponse, Locator, Page } from '@playwright/test'
-import { expect, logIn, test } from './app.ts'
+import type { Locator, Page } from '@playwright/test'
+import { Api, expect, type Leg, logIn, type Ticket, test } from './app.ts'
 
 // The clicks of the option chain (WP-1.5 part 2; WB-04; decided 2026-12-04, items 18 and 19): a
 // click on a bid sells one contract and a click on an ask buys one, on the working ticket; the
@@ -12,115 +12,12 @@ import { expect, logIn, test } from './app.ts'
 
 const FIRST = 'SPXW:2026-12-31'
 
-interface Leg {
-  quantity: number
-  expiration: string
-  strike: number
-  right: 'call' | 'put'
-  held: boolean
-  cost?: number | null
-}
-
-interface Ticket {
-  id: string
-  underlying: string
-  revision: number
-  body: { legs: Leg[]; basis: string; name: string | null; limit: number | null }
-}
-
 const grid = (page: Page): Locator => page.getByTestId('chain-grid')
 const row = (page: Page, strike: number): Locator =>
   grid(page).locator(`[data-expiration="${FIRST}"][data-strike="${strike}"]`)
 const cell = (page: Page, strike: number, column: string): Locator =>
   row(page, strike).locator(`[data-col="${column}"]`)
 const control = (page: Page): Locator => page.getByTestId('quantity-control')
-
-/** The routes of the backend, asked from outside the page with the page's session. */
-class Api {
-  private readonly page: Page
-  private readonly origin: string
-
-  constructor(page: Page, baseURL: string) {
-    this.page = page
-    this.origin = new URL(baseURL).origin
-  }
-
-  private async ok(answer: APIResponse): Promise<APIResponse> {
-    if (!answer.ok()) throw new Error(`${answer.url()}: ${answer.status()} ${await answer.text()}`)
-    return answer
-  }
-
-  private get headers(): Record<string, string> {
-    return { origin: this.origin }
-  }
-
-  async select(ticket: string | null): Promise<void> {
-    await this.ok(
-      await this.page.request.put('/api/selection', {
-        data: { symbol: null, ticket },
-        headers: this.headers,
-      }),
-    )
-  }
-
-  async selected(): Promise<string | null> {
-    const answer = await this.ok(await this.page.request.get('/api/selection'))
-    return ((await answer.json()) as { ticket: string | null }).ticket
-  }
-
-  async ticket(id: string): Promise<Ticket> {
-    return (await (
-      await this.ok(await this.page.request.get(`/api/tickets/${id}`))
-    ).json()) as Ticket
-  }
-
-  /** The working ticket of the selection. `not`: the selection as it was before the click that
-   * makes a ticket; the page marks the leg when the ticket is made and selects it then, so the
-   * selection is waited for. */
-  async working(not?: string | null): Promise<Ticket> {
-    if (not !== undefined) await expect.poll(() => this.selected()).not.toBe(not)
-    const id = await this.selected()
-    if (id === null) throw new Error('no ticket is selected')
-    return this.ticket(id)
-  }
-
-  async replace(ticket: Ticket, legs: Leg[]): Promise<Ticket> {
-    const answer = await this.page.request.put(`/api/tickets/${ticket.id}`, {
-      data: { revision: ticket.revision, body: { ...ticket.body, legs } },
-      headers: this.headers,
-    })
-    return (await (await this.ok(answer)).json()) as Ticket
-  }
-
-  async create(underlying: string, legs: Leg[]): Promise<Ticket> {
-    const answer = await this.page.request.post('/api/tickets', {
-      data: { underlying, body: { legs, basis: 'cost' } },
-      headers: this.headers,
-    })
-    return (await (await this.ok(answer)).json()) as Ticket
-  }
-
-  async delete(id: string): Promise<void> {
-    await this.ok(await this.page.request.delete(`/api/tickets/${id}`, { headers: this.headers }))
-  }
-
-  /** The working tickets of an underlying, the one changed last first. */
-  async list(underlying: string): Promise<Ticket[]> {
-    const answer = await this.ok(
-      await this.page.request.get(`/api/tickets?underlying=${underlying}`),
-    )
-    return ((await answer.json()) as { tickets: Ticket[] }).tickets
-  }
-
-  /** Nothing is selected, and the symbols of these tests have no working ticket: a symbol keeps
-   * its ticket (decided 2026-12-05), also the one that a test before left. */
-  async clear(): Promise<void> {
-    await this.select(null)
-    for (const underlying of ['SPX', 'SPY']) {
-      for (const ticket of await this.list(underlying)) await this.delete(ticket.id)
-    }
-  }
-}
 
 /** The legs of a ticket as the tests name them: `−1 6000 call`. */
 function legs(ticket: Ticket): string[] {
@@ -611,7 +508,8 @@ test('an answer that the page cannot mend is said, and the ticket stays as it wa
   )
   await expect(said).toHaveRole('alert')
   await expect(cell(page, low, 'call.quantity')).toHaveText('+1')
-  await said.getByRole('button', { name: 'Close' }).click()
+  // The word stands in the ticket panel's line since WP-1.6, its Close beside it.
+  await page.getByTestId('ticket').getByRole('button', { name: 'Close' }).click()
   await expect(said).toHaveCount(0)
 
   // 503: the broker's data is not there.

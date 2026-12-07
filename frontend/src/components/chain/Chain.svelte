@@ -9,10 +9,10 @@
   //   is asked again, or it waits for its snapshot. The values stay, muted.
   // - **The notes** (item 15): of the underlying and of the open expirations as lines, every one
   //   in the information box, and a mark in the row of an expiration.
-  // - **A word on the working ticket** (WB-04): why a click was not taken, until the next one
-  //   that is, or until it is closed.
-  // - **Where the lines stand.** The notes, the word on the ticket and a table that did not come
-  //   stand below the grid, not above it as the plan had it: they come and go while the chain is
+  // - **The word on the working ticket** (WB-04: why a click was not taken) stands in the ticket
+  //   panel's line since WP-1.6, with the words of every other edit of the ticket.
+  // - **Where the lines stand.** The notes and a table that did not come stand below the grid,
+  //   not above it as the plan had it: they come and go while the chain is
   //   in use (a note "no forward yet" stands for the first seconds of an expiration), and a line
   //   above the grid moves every row by its height when it does. What is said while there is no
   //   row to click stays above: the chain is being read, or has ended before it listed anything.
@@ -130,12 +130,6 @@
        would move every row by its height, under the pointer of a person who is about to click a
        bid. -->
   {#if store.started}{@render ended(true)}{/if}
-  {#if ticket.said !== null}
-    <p class="say below error" role="alert" data-testid="ticket-said">
-      {ticket.said}
-      <button type="button" onclick={() => ticket.hush()}>Close</button>
-    </p>
-  {/if}
   {#if shown.length > 0}
     <div class="lines" data-testid="chain-notes">
       {#each shown as line, i (i)}

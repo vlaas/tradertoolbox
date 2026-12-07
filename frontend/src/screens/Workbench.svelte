@@ -1,9 +1,14 @@
 <script lang="ts">
   // The trade workbench (product definition 6.3; WB-01 to WB-03): the option chain on the left, a
-  // divider, and on the right the ticket, the probabilities and the payoff, which are not built
-  // yet (WP-1.6, WP-1.7). WP-1.5: the chain, with its streaming values and the clicks that make
-  // the legs of the working ticket (`stores/ticket.svelte.ts`). No panel shows the ticket yet:
-  // its legs are marked in the chain.
+  // divider, and on the right the ticket and the probabilities side by side (WP-1.6), and below
+  // them the place of the payoff (WP-1.7). WP-1.5: the chain, with its streaming values and the
+  // clicks that make the legs of the working ticket (`stores/ticket.svelte.ts`), which the
+  // ticket panel shows and edits through the same store.
+  //
+  // - **The right side** scrolls on its own. One container query on it decides whether the
+  //   ticket and the probabilities stand side by side or the probabilities under the ticket.
+  //   Side by side the probabilities take the ticket's height and scroll inside it, so that a
+  //   level that comes or goes moves nothing below; stacked they have a height of their own.
   //
   // - The address says what the window shows (UI-01): `#/workbench?symbol=SPX&open=SPXW:2026-12-18`,
   //   the underlying and the open expirations. Without a symbol it is the one used last in this
@@ -16,6 +21,9 @@
   import { untrack } from 'svelte'
   import Chain from '../components/chain/Chain.svelte'
   import Divider from '../components/Divider.svelte'
+  import ProbabilitiesPanel from '../components/probabilities/ProbabilitiesPanel.svelte'
+  import TicketPanel from '../components/ticket/TicketPanel.svelte'
+  import { MARKET_IMPLIED, type Model, REPLICA } from '../lib/ticket/numbers'
   import {
     columnsOf,
     EXTRA,
@@ -31,6 +39,7 @@
 
   const SYMBOL_KEY = 's3t.workbench.symbol'
   const WIDTH_KEY = 's3t.workbench.chain-width'
+  const MODEL_KEY = 's3t.workbench.model'
   const DEFAULT_SYMBOL = 'SPY'
   /** px, as the mock-up has them: the width of the chain as it opens, the least the divider
    * gives it, what the right side keeps, and the divider itself. */
@@ -155,6 +164,15 @@
     chosen = to
     save(WIDTH_KEY, String(to))
   }
+
+  /** The model of the probabilities' switch, kept in the browser as a choice of the person:
+   * market-implied unless the replica was chosen (WP-1.6). The payoff panel reads it too. */
+  let model = $state<Model>(saved(MODEL_KEY) === REPLICA ? REPLICA : MARKET_IMPLIED)
+
+  function chooseModel(to: Model): void {
+    model = to
+    save(MODEL_KEY, to)
+  }
 </script>
 
 <div class="workbench">
@@ -205,7 +223,17 @@
       label="Width of the option chain"
     />
     <section class="right" aria-label="Ticket, probabilities and payoff">
-      <p class="muted">The ticket, the probabilities and the payoff are not built yet.</p>
+      <div class="top">
+        {#if store && ticket && ticket.underlying === store.underlying}
+          {#key ticket}
+            <TicketPanel {ticket} chain={store} />
+            <ProbabilitiesPanel {ticket} {model} onmodel={chooseModel} />
+          {/key}
+        {/if}
+      </div>
+      <div class="payoff">
+        <p class="muted">The payoff is not built yet.</p>
+      </div>
     </section>
   </div>
 </div>
@@ -253,15 +281,51 @@
     min-height: 0;
   }
   .right {
+    display: flex;
     flex: 1 1 380px;
+    flex-direction: column;
+    gap: var(--gap);
     min-width: 0;
     min-height: 0;
-    padding: var(--space-4);
     overflow: auto;
+    container-type: inline-size;
+  }
+  .top {
+    display: flex;
+    flex: none;
+    align-items: stretch;
+    gap: var(--gap);
+  }
+  .top > :global(.ticket) {
+    flex: 2.6 1 480px;
+  }
+  /* Side by side the probabilities take the ticket's height and scroll inside it: their size
+     does not count for the row (WP-1.6). */
+  .top > :global(.probabilities) {
+    flex: 1 1 220px;
+    contain: size;
+  }
+  @container (width < 720px) {
+    .top {
+      flex-direction: column;
+    }
+    .top > :global(.ticket) {
+      flex: none;
+    }
+    .top > :global(.probabilities) {
+      flex: none;
+      height: 320px;
+      contain: none;
+    }
+  }
+  /* The place of the payoff panel (WP-1.7): the rest of the height. */
+  .payoff {
+    flex: 1 0 220px;
+    padding: var(--space-4);
     border: 1px dashed var(--border);
     border-radius: 4px;
   }
-  .right p {
+  .payoff p {
     margin: 0;
   }
   /* Below laptop size the areas stack and the page scrolls (UI-08). The chain keeps a height of

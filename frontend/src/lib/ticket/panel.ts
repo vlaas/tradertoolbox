@@ -1,0 +1,484 @@
+/** What the ticket panel draws (WP-1.6; WB-05, WB-08, WB-12 to WB-15, UI-06, UI-07): the rows,
+ * the figures and their words, the limit as typed and stepped, the events of the ticket's
+ * expirations, a held position as entered. Pure: the panel gives the store's record and evaluated
+ * ticket, and the chain's list of expirations.
+ *
+ * - **The rows are the record's legs** (the design check of the plan, 2026-12-06): the chain's
+ *   marks and the quantity control follow the record, so the rows do too. Each row takes the
+ *   values of the evaluated leg of the same key (held or new, the contract or stock; one of each
+ *   in a ticket, the backend's rule) and its live state; a row without such a leg has no values.
+ *   While the evaluation is behind the record the values of a row stand: they are per share, and
+ *   a step changes only the quantity.
+ * - **Prices are per share of one unit, credit positive** (decided 2026-11-28, item 3): written as
+ *   their size with "cr" or "db", the side also by its colour (UI-06).
+ * - **The limit is signed and keeps its side** (item 4): a typed price takes the side that is
+ *   typed with it ("cr", "db", a minus), else the side of the mid at that moment. A step of a cent
+ *   is an edit of the body made when its turn comes, from the limit the record has then. */
+import { type ChainExpiration, type ChainHead, GreeksSource } from '../../gen/s3t/wire/v1/chain_pb'
+import {
+  type Assignment,
+  AssignmentState,
+  IvSource,
+  type Ticket,
+  type TicketDividend,
+  type TicketLeg as WireLeg,
+  type TicketPayoff,
+  TicketRight,
+  type TicketTotals,
+} from '../../gen/s3t/wire/v1/ticket_pb'
+import type { TicketBody, TicketLeg } from '../api'
+import { fixed } from '../chain/figures'
+import { decimal, MISSING } from '../format'
+import type { LegLive } from './live'
+import { keyOf, type LegKey, legId, signed } from './step'
+import type { Edit, Held } from './working'
+
+/** A leading hyphen as a minus sign. */
+export function minus(text: string): string {
+  return text.startsWith('-') ? `−${text.slice(1)}` : text
+}
+
+// ------------------------------------------------------------------ the rows
+
+export interface Row {
+  /** The key as text (`legId`). */
+  id: string
+  key: LegKey
+  /** The leg of the record. */
+  leg: TicketLeg
+  /** The evaluated leg of the same key; null while the topic has not told one. */
+  values: WireLeg | null
+  /** Its live state; null without values. */
+  live: LegLive | null
+}
+
+/** The key of an evaluated leg as text; null for one that names no contract. */
+function wireId(leg: WireLeg): string | null {
+  if (leg.stock) return legId({ held: leg.held, contract: null })
+  const right =
+    leg.right === TicketRight.CALL ? 'call' : leg.right === TicketRight.PUT ? 'put' : null
+  if (right === null || leg.strike === undefined) return null
+  return legId({
+    held: leg.held,
+    contract: { expiration: leg.expiration, strike: leg.strike, right },
+  })
+}
+
+/** The rows of the ticket: the record's legs in their order, with the values of the evaluated
+ * legs. `live` is the store's state of each evaluated leg, in the order of `ticket.leg`. */
+export function rowsOf(
+  record: Held | null,
+  ticket: Ticket | null,
+  live: readonly LegLive[],
+): Row[] {
+  const legs = record?.body.legs ?? []
+  const evaluated = new Map<string, number>()
+  if (ticket !== null && record !== null && ticket.id === record.id) {
+    ticket.leg.forEach((leg, i) => {
+      const id = wireId(leg)
+      if (id !== null) evaluated.set(id, i)
+    })
+  }
+  return legs.map((leg) => {
+    const key = keyOf(leg)
+    const id = legId(key)
+    const at = evaluated.get(id)
+    return {
+      id,
+      key,
+      leg,
+      values: at === undefined ? null : (ticket?.leg[at] ?? null),
+      live: at === undefined ? null : (live[at] ?? null),
+    }
+  })
+}
+
+/** What a row is called, for the names of its controls: "the 6100 call of 2026-12-31", "the
+ * shares", "the held 6100 call of 2026-12-31". */
+export function legWords(key: LegKey): string {
+  const held = key.held ? 'held ' : ''
+  if (key.contract === null) return `the ${held}shares`
+  const { strike, right, expiration } = key.contract
+  return `the ${held}${strike} ${right} of ${dateOfKey(expiration)}`
+}
+
+/** The date of the key of an expiration: `SPXW:2026-12-18` gives `2026-12-18`. */
+export function dateOfKey(key: string): string {
+  return key.slice(key.lastIndexOf(':') + 1)
+}
+
+const IV_WORDS: Record<IvSource, string> = {
+  [IvSource.UNSPECIFIED]: '',
+  [IvSource.OWN]: 'own',
+  [IvSource.BROKER]: "the broker's",
+  [IvSource.SURFACE]: "the fitted smile's",
+  [IvSource.NONE]: 'none',
+  [IvSource.SURFACE_LOOSE]: "the fitted smile's, which is loose",
+}
+
+const GREEKS_WORDS: Record<GreeksSource, string> = {
+  [GreeksSource.UNSPECIFIED]: '',
+  [GreeksSource.OWN]: 'own',
+  [GreeksSource.BROKER]: "the broker's",
+  [GreeksSource.NONE]: 'none',
+  [GreeksSource.SURFACE]: "at the fitted smile's IV",
+}
+
+/** What an evaluated leg is valued with, for the details of the ticket: its symbol, its IV and
+ * whose it is, whose its Greeks are, and its note. */
+export function legDetails(leg: WireLeg): string {
+  if (leg.stock) return `price of the underlying${leg.note ? `; ${leg.note}` : ''}`
+  const parts = [leg.symbol || 'not listed']
+  if (leg.iv !== undefined) parts.push(`IV ${fixed(leg.iv * 100, 1)} % (${IV_WORDS[leg.ivSource]})`)
+  else if (leg.ivSource === IvSource.NONE) parts.push('no IV')
+  const greeks = GREEKS_WORDS[leg.greeksSource]
+  if (greeks !== '') parts.push(`Greeks ${greeks}`)
+  if (leg.note) parts.push(leg.note)
+  return parts.join('; ')
+}
+
+/** The quantity as the row's button writes it. */
+export function quantityText(quantity: number): string {
+  return quantity === 0 ? '0' : signed(quantity)
+}
+
+// ------------------------------------------------------------------ prices and figures
+
+export type Side = 'credit' | 'debit'
+
+export interface Price {
+  /** The size, two decimals: `1.25`. */
+  text: string
+  side: Side | null
+}
+
+/** A price per share of one unit, credit positive. */
+export function priceOf(x: number | null | undefined): Price {
+  if (x === null || x === undefined || Number.isNaN(x)) return { text: MISSING, side: null }
+  const cents = Math.round(x * 100) / 100
+  return {
+    text: fixed(Math.abs(cents), 2),
+    side: cents > 0 ? 'credit' : cents < 0 ? 'debit' : null,
+  }
+}
+
+export const SIDE_MARK: Record<Side, string> = { credit: 'cr', debit: 'db' }
+
+/** Dollars, whole and grouped, with a minus sign: `$1,234`, `−$412`. */
+export function dollars(x: number | null | undefined): string {
+  if (x === null || x === undefined || Number.isNaN(x)) return MISSING
+  const whole = Math.round(x)
+  return `${whole < 0 ? '−' : ''}$${decimal(Math.abs(whole), 0)}`
+}
+
+/** A figure with a fixed count of decimals and a minus sign (UI-07). */
+export function figure(x: number | null | undefined, decimals: number): string {
+  return minus(decimal(x, decimals))
+}
+
+/** The units of the new legs and the dollars of one point of their prices (WB-15). */
+export function unitsText(totals: TicketTotals | undefined): string {
+  if (totals === undefined || totals.units === 0) return ''
+  const units = `${totals.units} ${totals.units === 1 ? 'unit' : 'units'}`
+  return `${units} · $${decimal(totals.per, 0)} a point`
+}
+
+export interface Box {
+  label: string
+  text: string
+  /** The colour of a profit or a loss. */
+  tone: 'profit' | 'loss' | null
+  /** Its whole sentence, for a title. */
+  title: string
+}
+
+const MODEL_FIGURES =
+  'with a later expiration the figures at the first expiry are values of the pricing model'
+
+function payoffBox(
+  label: string,
+  payoff: TicketPayoff | undefined,
+  value: number | undefined,
+  unlimited: boolean,
+  tone: 'profit' | 'loss',
+): Box {
+  if (payoff === undefined) return { label, text: MISSING, tone: null, title: `${label}: none` }
+  const text = unlimited ? 'Unlimited' : dollars(value)
+  const model = payoff.exact ? '' : `; ${MODEL_FIGURES}`
+  return { label, text, tone, title: `${label} at the first expiry: ${text}${model}` }
+}
+
+/** The first row of the totals: maximum profit and loss, buying power and extrinsic value. The
+ * breakevens are a box of their own (`breakevensOf`). */
+export function totalsOf(ticket: Ticket): { profit: Box; loss: Box; power: Box; extrinsic: Box } {
+  const { payoff, margin, totals } = ticket
+  const power =
+    margin?.effect !== undefined
+      ? {
+          label: 'Buying power',
+          text: dollars(margin.effect),
+          tone: null,
+          title:
+            `${margin.method || 'An estimate'}: the buying power that the new legs take, ` +
+            `${dollars(margin.effect)}; the requirement of all legs ${dollars(margin.requirement)}`,
+        }
+      : {
+          label: 'Buying power',
+          text: MISSING,
+          tone: null,
+          title: margin?.note || 'no estimate',
+        }
+  return {
+    profit: payoffBox(
+      'Max profit',
+      payoff,
+      payoff?.maxProfit,
+      payoff?.profitUnlimited ?? false,
+      'profit',
+    ),
+    loss: payoffBox('Max loss', payoff, payoff?.maxLoss, payoff?.lossUnlimited ?? false, 'loss'),
+    power,
+    extrinsic: {
+      label: 'Extrinsic',
+      text: dollars(totals?.extrinsic),
+      tone: null,
+      title: 'The time value of the legs in dollars; positive when sold on balance',
+    },
+  }
+}
+
+/** The second row: the P/L now against the entries, and the position's Greeks. */
+export function greeksOf(totals: TicketTotals | undefined): Box[] {
+  const box = (label: string, text: string, title: string): Box => ({
+    label,
+    text,
+    tone: null,
+    title,
+  })
+  const pnl = totals?.pnl
+  return [
+    {
+      label: 'P/L now',
+      text: dollars(pnl),
+      tone: pnl === undefined || Math.round(pnl) === 0 ? null : pnl > 0 ? 'profit' : 'loss',
+      title:
+        "The ticket's P/L at today's prices, in dollars, against its entries: a held leg against " +
+        'its purchase price (or against now, by the switch), the new legs against the entered ' +
+        'limit, or against the mid while the limit follows it. So with held legs it is how they ' +
+        'stand; with new legs alone it is what an entered limit gains or gives up against the mid.',
+    },
+    box('Delta', figure(totals?.delta, 1), 'Of the position, in shares'),
+    box('Gamma', figure(totals?.gamma, 2), 'Of the position, in dollars'),
+    box('Theta / day', figure(totals?.theta, 2), 'Of the position, dollars a calendar day'),
+    box('Vega', figure(totals?.vega, 2), 'Of the position, dollars a volatility point'),
+  ]
+}
+
+export interface Breakevens {
+  /** Two to a row, never broken across lines (WB-05). */
+  rows: string[]
+  /** The type size in px: smaller as rows and their length grow. */
+  size: 13 | 12 | 11
+  /** More than one: the box takes width from the boxes beside it. */
+  wide: boolean
+}
+
+/** The breakevens, all of them (WB-05). */
+export function breakevensOf(values: readonly number[]): Breakevens {
+  const texts = values.map((value) => fixed(value, 2))
+  const rows: string[] = []
+  for (let i = 0; i < texts.length; i += 2) rows.push(texts.slice(i, i + 2).join(' / '))
+  const longest = Math.max(0, ...rows.map((row) => row.length))
+  const size = rows.length <= 1 && longest <= 9 ? 13 : rows.length <= 2 && longest <= 19 ? 12 : 11
+  return { rows: rows.length === 0 ? [MISSING] : rows, size, wide: values.length > 1 }
+}
+
+// ------------------------------------------------------------------ the limit
+
+export type Typed = { limit: number | null } | { error: string }
+
+const TYPED = /^([+\-−])?\s*\$?\s*(\d+(?:\.\d*)?|\.\d+)\s*(cr|credit|c|db|debit|d)?$/i
+
+function cents(x: number): number {
+  return Math.round(x * 100) / 100
+}
+
+/** The limit from what was typed: empty follows the mid (MKT). The side typed with it wins:
+ * "cr" or "db" after it, else a minus or a plus before it, else the side of the mid at that
+ * moment. Without a mid that has a side, or while the figures are of the ticket before the last
+ * edit, the side must be typed. */
+export function typedLimit(text: string, mid: number | undefined, behind: boolean): Typed {
+  const trimmed = text.trim()
+  if (trimmed === '') return { limit: null }
+  const match = TYPED.exec(trimmed)
+  if (match === null)
+    return { error: `"${trimmed}" is not a price: type it as 1.25, 1.25 cr or 1.25 db` }
+  const [, sign, digits, suffix] = match
+  const size = cents(Number(digits))
+  let side: number
+  if (suffix !== undefined) side = suffix.toLowerCase().startsWith('c') ? 1 : -1
+  else if (sign !== undefined) side = sign === '+' ? 1 : -1
+  else if (behind) {
+    return {
+      error: 'The figures are of the ticket before the last edit: type cr or db after the price',
+    }
+  } else if (mid === undefined || Number.isNaN(mid) || cents(mid) === 0) {
+    return { error: 'The mid has no side now: type cr or db after the price' }
+  } else side = Math.sign(mid)
+  return { limit: size === 0 ? 0 : side * size }
+}
+
+/** The text of the limit field: the size of the entered limit, or of the mid it follows. */
+export function limitText(totals: TicketTotals | undefined): string {
+  return priceOf(totals?.limit).text
+}
+
+/** The side of a step: of the limit that is entered, else of the mid at the click. Null: neither
+ * has one, and a step cannot be made. */
+export function stepSide(limit: number | null | undefined, mid: number | undefined): 1 | -1 | null {
+  if (limit !== null && limit !== undefined && cents(limit) !== 0) return limit > 0 ? 1 : -1
+  if (mid !== undefined && !Number.isNaN(mid) && cents(mid) !== 0) return mid > 0 ? 1 : -1
+  return null
+}
+
+/** A step of one cent of the limit, as an edit made when its turn comes: from the limit that the
+ * record has then, or from the mid at the click while it follows the mid. `up` makes the price
+ * larger on its side: more credit asked, more debit paid. Its size is not taken below 0. */
+export function limitStep(up: boolean, side: 1 | -1, midAtClick: number | undefined): Edit {
+  return (body: TicketBody) => {
+    const base = body.limit ?? midAtClick
+    if (base === undefined || base === null || Number.isNaN(base)) return body
+    const kept = body.limit !== null && body.limit !== undefined && cents(body.limit) !== 0
+    const sign = kept ? Math.sign(body.limit as number) : side
+    const size = Math.max(0, cents(Math.abs(base) + (up ? 0.01 : -0.01)))
+    return { ...body, limit: size === 0 ? 0 : sign * size }
+  }
+}
+
+// ------------------------------------------------------------------ events (WB-08)
+
+export interface Events {
+  /** The key of the expiration. */
+  key: string
+  /** The next earnings report before it, in words; null for none. */
+  earnings: string | null
+  /** The ex-dividend dates before it, in words. */
+  exDividend: string[]
+}
+
+const EARNINGS_TIME: Record<string, string> = {
+  before_open: 'before the open',
+  after_close: 'after the close',
+}
+
+/** The events of each expiration of the ticket's legs, from the chain: the earnings report and
+ * the ex-dividend dates that fall before it. An expiration that the chain does not list has none. */
+export function eventsOf(
+  legs: readonly TicketLeg[],
+  expirations: readonly ChainExpiration[],
+  head: ChainHead | null,
+): Map<string, Events> {
+  const byKey = new Map(expirations.map((e) => [e.key, e]))
+  const events = new Map<string, Events>()
+  for (const leg of legs) {
+    const key = leg.expiration
+    if (!key || events.has(key)) continue
+    const expiration = byKey.get(key)
+    if (expiration === undefined) continue
+    let earnings: string | null = null
+    if (expiration.earningsBefore && head !== null && head.earnings !== '') {
+      const when = EARNINGS_TIME[head.earningsTime] ?? ''
+      earnings = [head.earnings, when, head.earningsEstimated ? 'estimated' : '']
+        .filter((part) => part !== '')
+        .join(', ')
+    }
+    const exDividend = expiration.exDividend.map((date, i) =>
+      expiration.exDividendProjected[i] ? `${date}, projected` : date,
+    )
+    events.set(key, { key, earnings, exDividend })
+  }
+  return events
+}
+
+/** A dividend that the payoff pays the ticket's stock, in words. */
+export function dividendWords(dividend: TicketDividend): string {
+  const projected = dividend.projected ? ', projected from the last payment' : ''
+  return `${fixed(dividend.cash, 2)} a share, ex ${dividend.exDate}${projected}`
+}
+
+// ------------------------------------------------------------------ a held position (WB-14)
+
+export interface HeldDraft {
+  kind: 'stock' | 'option'
+  quantity: string
+  expiration: string
+  strike: string
+  right: 'call' | 'put'
+  cost: string
+}
+
+function number(text: string): number | null {
+  const trimmed = text.trim().replace(/^−/, '-')
+  if (trimmed === '') return null
+  const value = Number(trimmed)
+  return Number.isFinite(value) ? value : null
+}
+
+/** The leg of a held position as typed. Only what is no number is refused here; what is no
+ * ticket is the backend's to say (422). */
+export function heldLeg(draft: HeldDraft): { leg: TicketLeg } | { error: string } {
+  const quantity = number(draft.quantity)
+  if (quantity === null) return { error: 'Type the quantity: bought above zero, sold below' }
+  const cost = number(draft.cost)
+  if (cost === null) return { error: 'Type the purchase price a share' }
+  if (draft.kind === 'stock') return { leg: { quantity, held: true, cost } }
+  const strike = number(draft.strike)
+  if (draft.expiration === '') return { error: 'Choose the expiration' }
+  if (strike === null) return { error: 'Type the strike' }
+  return {
+    leg: { quantity, held: true, cost, expiration: draft.expiration, strike, right: draft.right },
+  }
+}
+
+// ------------------------------------------------------------------ early assignment (PRB-06)
+
+const STATES: Record<AssignmentState, string> = {
+  [AssignmentState.UNSPECIFIED]: 'not judged',
+  [AssignmentState.LOW]: 'low',
+  [AssignmentState.WATCH]: 'watch',
+  [AssignmentState.HIGH]: 'high',
+}
+
+export interface AssignmentLine {
+  /** The short contracts: "−2 6100 call 2026-12-18". */
+  what: string
+  /** Low, watch, high, or "not judged" with its reason. Never a percentage. */
+  state: string
+  level: 'low' | 'watch' | 'high' | null
+  /** The dollars at stake and the time value, or the reason. */
+  text: string
+}
+
+export function assignmentOf(a: Assignment): AssignmentLine {
+  const right = a.right === TicketRight.CALL ? 'call' : 'put'
+  const what = `−${a.contracts} ${a.strike} ${right} ${dateOfKey(a.expiration)}`
+  const level =
+    a.state === AssignmentState.LOW
+      ? 'low'
+      : a.state === AssignmentState.WATCH
+        ? 'watch'
+        : a.state === AssignmentState.HIGH
+          ? 'high'
+          : null
+  const text =
+    level === null
+      ? a.reason
+      : [
+          a.dollars !== undefined ? `${dollars(a.dollars)} at stake` : '',
+          a.extrinsic !== undefined ? `time value ${dollars(a.extrinsic)}` : '',
+          a.exDate !== '' ? `ex ${a.exDate}` : '',
+        ]
+          .filter((part) => part !== '')
+          .join(' · ')
+  return { what, state: STATES[a.state], level, text }
+}

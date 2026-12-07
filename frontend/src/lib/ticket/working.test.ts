@@ -129,11 +129,26 @@ class Backend implements Calls {
     await this.came('save', `save ${id}`)
     const record = this.have(id)
     this.saved.push(id)
-    return {
+    const copy = {
       id: `s${this.saved.length}`,
       name: 'kept',
       underlying: record.underlying,
     } as SavedRecord
+    this.copies.set(copy.id, copy)
+    return copy
+  }
+
+  /** The saved copies, by their id. */
+  copies = new Map<string, SavedRecord>()
+
+  async savedList(underlying: string): Promise<SavedRecord[]> {
+    await this.came('savedList', `saved ${underlying}`)
+    return [...this.copies.values()].filter((copy) => copy.underlying === underlying)
+  }
+
+  async savedDelete(id: string): Promise<void> {
+    await this.came('savedDelete', `forget ${id}`)
+    if (!this.copies.delete(id)) throw new CallFailed(404, 'ticket', 'no such saved ticket')
   }
 
   async load(id: string, revision: number, saved: string): Promise<TicketRecord> {
@@ -629,6 +644,51 @@ describe('load, save and delete', () => {
   })
 })
 
+// The saved tickets of the symbol (WB-09; WP-1.6): jobs of the queue behind the guard, quiet, with
+// their answer for the one who asked.
+describe('the saved tickets', () => {
+  it('are listed for the symbol after the jobs that wait, and a save is among them', async () => {
+    const { backend, working } = await setUp()
+    backend.put('a', [{ ...CALL, quantity: 1, held: false }], 2)
+    backend.copies.set('s9', { id: 's9', name: 'of SPY', underlying: 'SPY' } as SavedRecord)
+    working.follow({ symbol: 'SPX', ticket: 'a' })
+    const [, listed] = await Promise.all([working.save(), working.saved()])
+    expect(backend.log).toEqual(['save a', 'saved SPX'])
+    expect(listed).toEqual({ saved: [{ id: 's1', name: 'kept', underlying: 'SPX' }] })
+    expect(working.pending).toBe(0)
+  })
+
+  it('that cannot be listed give why, and no word to the user', async () => {
+    const { backend, working, changes } = await setUp()
+    backend.fail.set('savedList', [new CallFailed(503, 'not_valued', 'the backend is busy')])
+    const before = changes()
+    expect(await working.saved()).toEqual({ error: 'the backend is busy' })
+    expect(working.said).toBeNull()
+    expect(changes()).toBe(before)
+  })
+
+  it('are deleted one by one, and one that is gone already counts as deleted', async () => {
+    const { backend, working } = await setUp()
+    backend.copies.set('s1', { id: 's1', name: 'kept', underlying: 'SPX' } as SavedRecord)
+    expect(await working.forget('s1')).toBeNull()
+    expect(backend.copies.size).toBe(0)
+    expect(await working.forget('s1')).toBeNull()
+    backend.copies.set('s2', { id: 's2', name: 'kept', underlying: 'SPX' } as SavedRecord)
+    backend.fail.set('savedDelete', [
+      new CallFailed(0, 'unreachable', 'the backend does not answer'),
+    ])
+    expect(await working.forget('s2')).toBe('the backend does not answer')
+    expect(working.said).toBeNull()
+  })
+
+  it('give nothing to a store that is closed', async () => {
+    const { backend, working } = await setUp()
+    working.close()
+    expect(await working.saved()).toBeNull()
+    expect(backend.log).toEqual([])
+  })
+})
+
 describe('a store that is closed', () => {
   it('makes no job that still waited', async () => {
     const { backend, working } = await setUp()
@@ -687,6 +747,8 @@ describe('an answer that comes after the store has moved on', () => {
     ['a save', 'save', 1, selected, (w) => w.save()],
     ['a delete', 'remove', 1, selected, (w) => w.remove()],
     ['the look after a delete', 'list', 1, selected, (w) => w.remove()],
+    ['the list of the saved tickets', 'savedList', 1, selected, (w) => w.saved()],
+    ['the delete of a saved ticket', 'savedDelete', 1, selected, (w) => w.forget('s1')],
   ]
 
   it.each(cases)('%s: the store was closed', async (_what, call, nth, arrange, act) => {
@@ -736,6 +798,11 @@ describe('an answer that comes after the store has moved on', () => {
       expect(working.said).toBe(
         'Another ticket was selected at the same moment: the click was not taken.',
       )
+    } else if (call === 'savedList') {
+      // The list is of the symbol, not of the ticket: it is asked once more, and given.
+      expect(backend.log.slice(logged)).toEqual(['saved SPX'])
+      expect(await done).toEqual({ saved: [] })
+      expect(working.said).toBeNull()
     } else {
       expect(backend.log.slice(logged)).toEqual([])
       expect(working.said).toBeNull()

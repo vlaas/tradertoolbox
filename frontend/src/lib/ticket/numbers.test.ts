@@ -1,0 +1,141 @@
+// The probabilities column (WP-1.6; PRB-01, PRB-05; product definition 6.4): one model at a
+// time, POP first, each number with its words.
+import { create } from '@bufbuild/protobuf'
+import { describe, expect, it } from 'vitest'
+import type { MessageInitShape } from '@bufbuild/protobuf'
+import {
+  ProbabilityKind,
+  ProbabilityLevel,
+  ProbabilitySchema,
+} from '../../gen/s3t/wire/v1/ticket_pb'
+import {
+  assumptionsOf,
+  fullName,
+  levelCell,
+  MARKET_IMPLIED,
+  MODELS,
+  modelName,
+  numbersOf,
+  numberText,
+  REPLICA,
+  timesOf,
+} from './numbers'
+
+const number = (fields: MessageInitShape<typeof ProbabilitySchema>) =>
+  create(ProbabilitySchema, { model: MARKET_IMPLIED, dataTimeUs: 1.7648e15, ...fields })
+
+const { POP, P50, CVAR, EXPECTED_PL, BELOW, TOUCH } = ProbabilityKind
+const { STRIKE, BREAKEVEN } = ProbabilityLevel
+
+// As the backend lists them: the market-implied model first, then the replica.
+const LIST = [
+  number({ kind: POP, value: 62.43 }),
+  number({ kind: EXPECTED_PL, value: -6.36 }),
+  number({ kind: CVAR, value: -412.2 }),
+  number({ kind: BELOW, level: 6100, levelOf: STRIKE, value: 80.1 }),
+  number({ kind: TOUCH, level: 6100, levelOf: STRIKE, value: 39.9 }),
+  number({ kind: BELOW, level: 5880.5, levelOf: BREAKEVEN, value: 18.25 }),
+  number({ kind: TOUCH, level: 5880.5, levelOf: BREAKEVEN, value: 35 }),
+  number({ model: REPLICA, kind: POP, value: 99.7 }),
+  number({ model: REPLICA, kind: P50, reason: 'not computed yet' }),
+  number({ model: REPLICA, kind: CVAR, value: -380 }),
+]
+
+describe('the models', () => {
+  it('are switched in this order: market-implied first, the replica second', () => {
+    expect(MODELS).toEqual([MARKET_IMPLIED, REPLICA])
+    expect(MODELS.map(modelName)).toEqual(['Market-implied', 'Platform replica'])
+  })
+
+  it('are never mixed: a model takes its own numbers, found by name and not by place', () => {
+    const replica = numbersOf([...LIST].reverse(), REPLICA)
+    expect(replica.main.map((p) => [p.model, p.kind])).toEqual([
+      [REPLICA, POP],
+      [REPLICA, CVAR],
+      [REPLICA, P50],
+    ])
+    expect(replica.levels).toEqual([])
+    const implied = numbersOf(LIST, MARKET_IMPLIED)
+    expect(implied.main.every((p) => p.model === MARKET_IMPLIED)).toBe(true)
+  })
+
+  it('POP leads, and the others keep the order of the wire', () => {
+    const shuffled = [LIST[2], LIST[1], LIST[0]]
+    expect(numbersOf(shuffled, MARKET_IMPLIED).main.map((p) => p.kind)).toEqual([
+      POP,
+      CVAR,
+      EXPECTED_PL,
+    ])
+  })
+})
+
+describe('the levels', () => {
+  it('pair below and touch at each price, rising', () => {
+    const { levels } = numbersOf(LIST, MARKET_IMPLIED)
+    expect(levels.map((l) => [l.level, l.of, l.below?.value, l.touch?.value])).toEqual([
+      [5880.5, BREAKEVEN, 18.25, 35],
+      [6100, STRIKE, 80.1, 39.9],
+    ])
+  })
+
+  it('say above as the rest of 100', () => {
+    const below = number({ kind: BELOW, level: 1, value: 18.25 })
+    expect(levelCell(below)).toBe('18.3')
+    expect(levelCell(below, true)).toBe('81.8')
+    expect(levelCell(null)).toBe('—')
+  })
+})
+
+describe('the text of a number', () => {
+  it('of the market-implied model has one decimal', () => {
+    expect(numberText(LIST[0])).toBe('62.4 %')
+    expect(numberText(LIST[1])).toBe('−$6')
+    expect(numberText(LIST[2])).toBe('−$412')
+  })
+
+  it("of the replica's POP is the platform's: a whole percent, and > 99.5 % above", () => {
+    expect(numberText(LIST[7])).toBe('> 99.5 %')
+    expect(numberText(number({ model: REPLICA, kind: POP, value: 71.6 }))).toBe('72 %')
+  })
+
+  it('is empty without a value: the reason stands there', () => {
+    expect(numberText(LIST[8])).toBe('')
+  })
+
+  it('names its model', () => {
+    expect(fullName(LIST[0])).toBe('POP, market-implied')
+    expect(fullName(LIST[9])).toBe('CVaR 5 %, platform replica')
+  })
+})
+
+describe('the details of a number', () => {
+  it('give its times: the data, the broker figures, the fit and its paths', () => {
+    const replica = number({
+      model: REPLICA,
+      kind: P50,
+      dataTimeUs: Date.UTC(2026, 11, 4, 15, 0, 0) * 1000,
+      ivTimeUs: Date.UTC(2026, 11, 3, 20, 59, 0) * 1000,
+      paths: 100000,
+      seed: 7,
+    })
+    expect(timesOf(replica, 'America/New_York')).toEqual([
+      'Data of 2026-12-04 10:00:00 ET',
+      "The broker's IV figures of 2026-12-03 15:59:00 ET",
+      '100,000 paths, seed 7',
+    ])
+    const implied = number({
+      dataTimeUs: Date.UTC(2026, 11, 4, 15, 0, 0) * 1000,
+      fitAtUs: Date.UTC(2026, 11, 4, 14, 59, 30) * 1000,
+      notLive: 3,
+    })
+    expect(timesOf(implied, 'America/New_York')[1]).toBe(
+      'The smile fitted with the data of 09:59:30 ET, with 3 of its quotes not confirmed since the stream came back',
+    )
+  })
+
+  it('gather the assumptions of a model once each, in their order', () => {
+    const a = number({ assumption: ['one', 'two'] })
+    const b = number({ assumption: ['two', 'three'] })
+    expect(assumptionsOf([a, b])).toEqual(['one', 'two', 'three'])
+  })
+})

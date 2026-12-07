@@ -14,22 +14,37 @@
   // - The keys (WCAG 2.1.1; Safari does not reach a button with the Tab key unless the person
   //   has asked for that): Left and Right move between the buttons, Home and End to the first and
   //   the last; plus and minus make a step wherever the focus is, Delete removes the leg.
+  // - For stock (the ticket, WP-1.6; the owner, 2026-12-07): steps of 100 beside the steps of
+  //   one, and a field in which the quantity is typed and sent by Enter or by leaving it. In the
+  //   field the keys type: a minus there is a sign, not a step.
   import { signed } from '../lib/ticket/step'
 
   let {
     quantity,
     what,
+    big = 0,
+    testid = 'quantity-control',
     onless,
     onmore,
+    onbig,
+    onset,
     onremove,
     onclose,
   }: {
+    /** The name the browser tests find it by: the chain's and the ticket's are two. */
+    testid?: string
     /** The quantity of the leg, signed: bought above zero. */
     quantity: number
     /** What the leg is, for the names of the buttons: "the 6000 call of 2026-12-18". */
     what: string
+    /** A larger step beside the steps of one, as stock has (100 shares; the owner,
+     * 2026-12-07); 0 for none. */
+    big?: number
     onless: () => void
     onmore: () => void
+    onbig?: (by: number) => void
+    /** The quantity can be typed: a whole number, below zero sold. */
+    onset?: (quantity: number) => void
     onremove: () => void
     /** The pop-up has closed, by whatever. */
     onclose?: () => void
@@ -37,6 +52,16 @@
 
   let box = $state<HTMLDivElement>()
   let first = $state<HTMLButtonElement>()
+  /** What is typed in the field of the quantity, until it is sent. */
+  let typed = $state<string | null>(null)
+
+  function send(): void {
+    const text = typed
+    typed = null
+    if (text === null) return
+    const value = Number(text.trim().replace(/^−/, '-'))
+    if (text.trim() !== '' && Number.isInteger(value) && value !== quantity) onset?.(value)
+  }
 
   /** Open it at the mark of the quantity: below it, or above it in the lower half of the
    * window, towards the side of the window with more room. */
@@ -72,6 +97,15 @@
 
   function keydown(event: KeyboardEvent): void {
     if (event.altKey || event.ctrlKey || event.metaKey || !box) return
+    // In the field of the quantity the keys type: a minus is a sign there, not a step.
+    if (event.target instanceof HTMLInputElement) {
+      if (event.key === 'Enter') {
+        send()
+        event.preventDefault()
+      }
+      event.stopPropagation()
+      return
+    }
     const buttons = Array.from(box.querySelectorAll('button'))
     const at = buttons.indexOf(document.activeElement as HTMLButtonElement)
     const to =
@@ -102,16 +136,50 @@
   role="toolbar"
   tabindex="-1"
   aria-label="Quantity of {what}"
-  data-testid="quantity-control"
+  data-testid={testid}
   ontoggle={toggled}
   onkeydown={keydown}
 >
-  <button bind:this={first} type="button" aria-label="One less of {what}" onclick={onless}>−</button
-  >
-  <output class:bought={quantity > 0} class:sold={quantity < 0} aria-label="Quantity"
-    >{quantity === 0 ? '0' : signed(quantity)}</output
-  >
+  {#if big > 0}
+    <button
+      bind:this={first}
+      type="button"
+      class="big"
+      aria-label="{big} fewer of {what}"
+      onclick={() => onbig?.(-big)}>−{big}</button
+    >
+  {/if}
+  {#if big > 0}
+    <button type="button" aria-label="One less of {what}" onclick={onless}>−</button>
+  {:else}
+    <button bind:this={first} type="button" aria-label="One less of {what}" onclick={onless}
+      >−</button
+    >
+  {/if}
+  {#if onset}
+    <input
+      class="typed"
+      class:bought={quantity > 0}
+      class:sold={quantity < 0}
+      aria-label="Quantity"
+      inputmode="numeric"
+      autocomplete="off"
+      value={typed ?? (quantity === 0 ? '0' : signed(quantity))}
+      onfocus={(event) => (typed = event.currentTarget.value)}
+      oninput={(event) => (typed = event.currentTarget.value)}
+      onblur={send}
+    />
+  {:else}
+    <output class:bought={quantity > 0} class:sold={quantity < 0} aria-label="Quantity"
+      >{quantity === 0 ? '0' : signed(quantity)}</output
+    >
+  {/if}
   <button type="button" aria-label="One more of {what}" onclick={onmore}>+</button>
+  {#if big > 0}
+    <button type="button" class="big" aria-label="{big} more of {what}" onclick={() => onbig?.(big)}
+      >+{big}</button
+    >
+  {/if}
   <button type="button" class="remove" aria-label="Remove {what}" onclick={onremove}>
     <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24">
       <path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" />
@@ -144,6 +212,18 @@
     width: 26px;
     height: 26px;
     padding: 0;
+  }
+  .big {
+    width: auto;
+    padding: 0 var(--space-2);
+    font-size: 12px;
+  }
+  .typed {
+    width: 64px;
+    height: 26px;
+    padding: 0 var(--space-2);
+    font-weight: 600;
+    text-align: center;
   }
   output {
     min-width: 34px;

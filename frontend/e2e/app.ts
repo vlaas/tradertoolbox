@@ -1,7 +1,8 @@
-import { test as base, expect, type Page } from '@playwright/test'
+import { type APIResponse, test as base, expect, type Page } from '@playwright/test'
 
 // What the tests of the app share: the password, a login through the screen, the errors of a
-// page, and the test control of this engine's backend (backend/tools/e2e_backend.py).
+// page, the test control of this engine's backend (backend/tools/e2e_backend.py), and the routes
+// of the tickets asked from outside the page.
 
 export const PASSWORD = 'e2e-password-of-the-browser-suite'
 
@@ -109,6 +110,132 @@ export function hide(page: Page, hidden: boolean): Promise<void> {
     Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden })
     document.dispatchEvent(new Event('visibilitychange'))
   }, hidden)
+}
+
+export interface Leg {
+  quantity: number
+  expiration?: string
+  strike?: number
+  right?: 'call' | 'put'
+  held: boolean
+  cost?: number | null
+}
+
+export interface Ticket {
+  id: string
+  underlying: string
+  revision: number
+  body: { legs: Leg[]; basis: string; name: string | null; limit: number | null }
+}
+
+/** The symbols whose tickets the tests make. */
+const SYMBOLS = ['SPX', 'SPY', 'AAPL', 'MADEUP']
+
+/** The routes of the tickets, asked from outside the page with the page's session: after the
+ * login. */
+export class Api {
+  private readonly page: Page
+  private readonly origin: string
+
+  constructor(page: Page, baseURL: string) {
+    this.page = page
+    this.origin = new URL(baseURL).origin
+  }
+
+  private async ok(answer: APIResponse): Promise<APIResponse> {
+    if (!answer.ok()) throw new Error(`${answer.url()}: ${answer.status()} ${await answer.text()}`)
+    return answer
+  }
+
+  private get headers(): Record<string, string> {
+    return { origin: this.origin }
+  }
+
+  async select(ticket: string | null): Promise<void> {
+    await this.ok(
+      await this.page.request.put('/api/selection', {
+        data: { symbol: null, ticket },
+        headers: this.headers,
+      }),
+    )
+  }
+
+  async selected(): Promise<string | null> {
+    const answer = await this.ok(await this.page.request.get('/api/selection'))
+    return ((await answer.json()) as { ticket: string | null }).ticket
+  }
+
+  async ticket(id: string): Promise<Ticket> {
+    return (await (
+      await this.ok(await this.page.request.get(`/api/tickets/${id}`))
+    ).json()) as Ticket
+  }
+
+  /** The working ticket of the selection. `not`: the selection as it was before the click that
+   * makes a ticket; the page marks the leg when the ticket is made and selects it then, so the
+   * selection is waited for. */
+  async working(not?: string | null): Promise<Ticket> {
+    if (not !== undefined) await expect.poll(() => this.selected()).not.toBe(not)
+    const id = await this.selected()
+    if (id === null) throw new Error('no ticket is selected')
+    return this.ticket(id)
+  }
+
+  async replace(ticket: Ticket, legs: Leg[]): Promise<Ticket> {
+    const answer = await this.page.request.put(`/api/tickets/${ticket.id}`, {
+      data: { revision: ticket.revision, body: { ...ticket.body, legs } },
+      headers: this.headers,
+    })
+    return (await (await this.ok(answer)).json()) as Ticket
+  }
+
+  async create(
+    underlying: string,
+    legs: Leg[],
+    body: Partial<Ticket['body']> = {},
+  ): Promise<Ticket> {
+    const answer = await this.page.request.post('/api/tickets', {
+      data: { underlying, body: { legs, basis: 'cost', ...body } },
+      headers: this.headers,
+    })
+    return (await (await this.ok(answer)).json()) as Ticket
+  }
+
+  async delete(id: string): Promise<void> {
+    await this.ok(await this.page.request.delete(`/api/tickets/${id}`, { headers: this.headers }))
+  }
+
+  /** The working tickets of an underlying, the one changed last first. */
+  async list(underlying: string): Promise<Ticket[]> {
+    const answer = await this.ok(
+      await this.page.request.get(`/api/tickets?underlying=${underlying}`),
+    )
+    return ((await answer.json()) as { tickets: Ticket[] }).tickets
+  }
+
+  /** The saved tickets of an underlying. */
+  async saved(underlying: string): Promise<{ id: string; name: string }[]> {
+    const answer = await this.ok(
+      await this.page.request.get(`/api/saved-tickets?underlying=${underlying}`),
+    )
+    return ((await answer.json()) as { saved: { id: string; name: string }[] }).saved
+  }
+
+  /** Nothing is selected, and the symbols of the tests have no working and no saved ticket: a
+   * symbol keeps its ticket (decided 2026-12-05), also the one that a test before left. */
+  async clear(): Promise<void> {
+    await this.select(null)
+    for (const underlying of SYMBOLS) {
+      for (const ticket of await this.list(underlying)) await this.delete(ticket.id)
+      for (const saved of await this.saved(underlying)) {
+        await this.ok(
+          await this.page.request.delete(`/api/saved-tickets/${saved.id}`, {
+            headers: this.headers,
+          }),
+        )
+      }
+    }
+  }
 }
 
 /** The row of a symbol in the status screen's quote list. */

@@ -206,6 +206,25 @@ Workbench:
 - A range control limits how far the price axis reaches, which also limits the P/L axis.
   Where the expiry line leaves the graph still rising or falling, a mark says so ("loss
   unlimited", or the value it reaches at a price of zero).
+- Decided 2026-12-07 (owner, at the looks of WP-1.6; technical requirements, section 3,
+  "WP-1.6"):
+  - The ticket's buttons are Load, Save and Clear. Clear empties the working ticket and keeps it.
+  - A leg stepped to zero stays in its place, grey and in italics, so that a short leg can become
+    long and back without being lost; a leg can be left out of the calculation for a while,
+    keeping its quantity and side. Until a package of its own (WP-1.6Z) such a leg stays only
+    while its quantity control is open.
+  - Stock is stepped by 1 and by 100, and its quantity can be typed; below zero it is short. A
+    held leg can turn short too.
+  - A held leg's purchase price can be changed from its row.
+  - The name starts from the generated one when typed, so that a prefix or a suffix is added.
+  - Words to the user stand in the panel's header, with a close; a click shows the whole.
+  - Legs that do not fit their place are said: how many lie above and below it.
+  - A leg's mid says cr or db; the convention of prices is explained behind the information icon.
+  - A weak model's mark stands beside the number's name, raised; a number without a value shows a
+    dash, and why behind its title.
+  - Wanted, each in a session of its own: beta-weighted delta, gamma, theta, vega and risk,
+    switched with the raw figure by a click on its box; how the expected P/L is shown; a way to
+    combine the two models; the use of screen space.
 
 Chart:
 

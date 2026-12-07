@@ -12,9 +12,9 @@
  * - **Its record** is the newest that was told: by the topic `ticket` (`told`) or by the answer
  *   of a route. A mark of the chain follows the record, never a click alone.
  * - **One queue for everything** that reads or changes the ticket through the routes: an edit of
- *   its body (the legs, the limit, the name, the basis), load, save, delete, and the look for
- *   the symbol's ticket. Each waits its turn, and is made from the record that the one before it
- *   left.
+ *   its body (the legs, the limit, the name, the basis), load, save, delete, the look for the
+ *   symbol's ticket, and the saved tickets' list and delete (WP-1.6). Each waits its turn, and is
+ *   made from the record that the one before it left.
  * - **An edit waits until the selection was told once,** and makes no ticket before the
  *   symbol's own was looked for: else a click in the first moment of a page made a second
  *   ticket beside the one that the selection names.
@@ -65,7 +65,13 @@ export interface Calls {
   save(id: string): Promise<SavedRecord>
   load(id: string, revision: number, saved: string): Promise<TicketRecord>
   select(selection: SelectionRecord): Promise<SelectionRecord>
+  /** The saved tickets of an underlying. */
+  savedList(underlying: string): Promise<SavedRecord[]>
+  savedDelete(id: string): Promise<void>
 }
+
+/** What a look at the saved tickets gave: the list, or why there is none. */
+export type SavedAnswer = { saved: SavedRecord[] } | { error: string }
 
 /** How long an edit waits for the selection to be told, before it says that it could not be
  * made: the limit of a call (`lib/api.ts`). */
@@ -138,6 +144,8 @@ function guarded(calls: Calls, epoch: () => number, orphan: (made: TicketRecord)
     save: (id) => look(calls.save(id)),
     load: (id, revision, saved) => look(calls.load(id, revision, saved)),
     select: (selection) => look(calls.select(selection)),
+    savedList: (underlying) => look(calls.savedList(underlying)),
+    savedDelete: (id) => look(calls.savedDelete(id)),
   }
 }
 
@@ -282,6 +290,47 @@ export class Working {
       this.changed()
       await this.find()
     })
+  }
+
+  /** The saved tickets of the symbol, after what waits (WB-09): the list, or why there is none;
+   * null when the store is closed. A quiet job: the person asked to see a list, and nothing of
+   * the ticket changes. The list is of the symbol, not of the followed ticket: one that came after
+   * the store was told to follow another ticket is asked once more. */
+  async saved(): Promise<SavedAnswer | null> {
+    for (let tries = 0; tries < 2; tries += 1) {
+      const got: { answer?: SavedAnswer | typeof MOVED } = {}
+      await this.enqueue(async () => {
+        try {
+          got.answer = { saved: await this.routes.savedList(this.underlying) }
+        } catch (e) {
+          got.answer = e === MOVED ? MOVED : { error: why(e) }
+        }
+      }, true)
+      if (this.closed || got.answer === undefined) return null
+      if (got.answer !== MOVED) return got.answer
+    }
+    return { error: 'another ticket was followed while the list was read' }
+  }
+
+  /** Delete a saved ticket, after what waits: null when it is gone, also when it was gone
+   * already (404), or when the answer came after the store moved on; else why it is not. A quiet
+   * job: its answer goes to the one who asked. */
+  async forget(saved: string): Promise<string | null> {
+    const got: { error?: string } = {}
+    await this.enqueue(async () => {
+      try {
+        await this.routes.savedDelete(saved)
+      } catch (e) {
+        if (e !== MOVED && status(e) !== 404) got.error = why(e)
+      }
+    }, true)
+    return got.error ?? null
+  }
+
+  /** A word to the user from the panel, in the same place as the words of the routes: why what
+   * the person did was not sent (a limit typed without a side the page can give it). */
+  tell(text: string): void {
+    if (!this.closed) this.say(text)
   }
 
   /** Take the word to the user away. */

@@ -12,6 +12,9 @@
 #   make prf08     the kept measurement of PRF-08: the frames of the chain grid while its cells
 #                  stream, in the three engines one after the other (a quarter of an hour, on an
 #                  idle machine; it prints the load average with its figures)
+#   make notlive   the kept measurement of how long a market-implied number of a ticket is not
+#                  live after the stream comes back: ten drops of the fake stream, in Chromium
+#                  (some minutes; it prints the load average with its figures)
 #   make licences  the licence check alone
 #   make audit     known vulnerabilities in both lock files (needs the network)
 #
@@ -22,7 +25,7 @@ FRONTEND := cd frontend &&
 
 # The licence policy (QA-07: allow-list and named exceptions) lives in backend/tools/licences.py.
 
-.PHONY: setup gen check lint types test properties gen-check licences audit e2e prf08
+.PHONY: setup gen check lint types test properties gen-check licences audit e2e prf08 notlive
 
 setup:
 	$(BACKEND) uv sync --locked
@@ -65,3 +68,7 @@ e2e:
 prf08:
 	$(FRONTEND) npm run --silent build
 	$(FRONTEND) npx playwright test -c playwright.measure.config.ts
+
+notlive:
+	$(FRONTEND) npm run --silent build
+	$(FRONTEND) npx playwright test -c playwright.notlive.config.ts

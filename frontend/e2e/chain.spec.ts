@@ -555,7 +555,9 @@ test.describe('below that size', () => {
     await openSpx(page)
     expect((await pageScrolls(page))[0]).toBe(true)
     const chain = await grid(page).boundingBox()
-    const right = await page.getByRole('region', { name: /Ticket/ }).boundingBox()
+    const right = await page
+      .getByRole('region', { name: 'Ticket, probabilities and payoff' })
+      .boundingBox()
     if (!chain || !right) throw new Error('not laid out')
     expect(right.y).toBeGreaterThanOrEqual(chain.y + chain.height)
     await expect(page.getByRole('separator')).toBeHidden()
