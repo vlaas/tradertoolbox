@@ -4091,7 +4091,9 @@ place says "DTE: 41", the days to the first expiration, with its title. The capt
 probabilities says only the time of what the numbers rest on, "Smile @ 14:04:50 ET" or "IV @
 2026-11-20 09:31:01 ET": the switch names the model, and the caption's title says it. "e" (an
 estimated input) stands raised beside the number's name, as "!" does. The owner tried the panels
-in Safari too: everything worked.
+in Safari too: everything worked. **Last, the same day:** a held leg is marked by the dashed line
+of its quantity alone; the word "held" beside the date did not fit beside an option's date, and is
+gone. The ticket's information box explains the dashed line.
 
 **Found while building:**
 

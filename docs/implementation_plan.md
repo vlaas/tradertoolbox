@@ -3754,8 +3754,9 @@ Found but not planned into a package yet.
     (requirements, the same block, detail 1); the browser reports a 422 as an error of its
     console; the fake's stream waits 15 s after a failed attempt; a page takes one route of its
     WebSocket.
-  - **Seen at the looks, left as they are:** the "held" mark of a stock row is narrow at 1024 px
-    without the word "Shares", which gives way there; the fake market after its close has far puts
+  - **Seen at the looks:** the word "held" did not fit beside an option's date; **it is gone
+    (owner, 2026-12-07), and the dashed line of the quantity marks a held leg alone,** explained in
+    the ticket's information box (a third commit). Left as it is: the fake market after its close has far puts
     without a bid, which then are estimated, and a ticket of them shows large model values.
   - **The runs of the close (2026-12-07):** `make check` passed twice (2,140 backend tests and 379
     of the app each time; load average 9.9 at the start of the first, the machine busy, and 2.1

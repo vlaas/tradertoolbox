@@ -410,7 +410,11 @@ test('a held position is entered with its purchase price, and the switch shows c
     await form.getByLabel('Purchase price a share').fill('580')
   })
   const stock = leg(page, 'held|stock')
-  await expect(stock).toContainText('held')
+  // A held leg is marked by the dashed line of its quantity alone (the owner, 2026-12-07).
+  await expect(stock.getByTestId('ticket-quantity')).toHaveClass(/held/)
+  await expect(stock.getByTestId('ticket-quantity')).toHaveAccessibleName(
+    'Quantity of the held shares: +100',
+  )
   await expect(stock).toContainText('cost')
   await expect(stock).toContainText('580.00')
 

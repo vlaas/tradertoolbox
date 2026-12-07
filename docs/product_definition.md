@@ -211,6 +211,8 @@ Workbench:
   "WP-1.6"):
   - The ticket's buttons are Load, Save and Clear. Clear empties the working ticket and keeps it.
     Save keeps its word; a green line around it says the ticket is unchanged since it was saved.
+  - A held leg is marked by the dashed line of its quantity, explained behind the information
+    icon; no word "held" stands in the row.
   - There is no Auto button: an emptied name is the generated one. Its place says the days to the
     first expiration, "DTE: 41".
   - A side or a profit is shown by a tinted mark or a coloured edge, never as coloured text: the

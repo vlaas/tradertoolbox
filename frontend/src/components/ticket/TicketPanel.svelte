@@ -417,6 +417,11 @@
         <dd>An earnings report, an ex-dividend date before the expiration.</dd>
         <dt>AM</dt>
         <dd>An AM-settled expiration.</dd>
+        <dt><span class="swatch held">+1</span></dt>
+        <dd>
+          A held leg: its quantity has a dashed line. It is a position you own, with its purchase
+          price; the chain shows it muted and does not change it.
+        </dd>
       </dl>
       {#if evaluated !== null}
         {#if evaluated.europeanFormula}
@@ -640,7 +645,6 @@
                   >
                 {/if}
               {/if}
-              {#if row.key.held}<span class="pill">held</span>{/if}
             </span>
             <span role="cell" class="num strike"
               >{row.key.contract ? row.key.contract.strike : ''}</span
@@ -1069,14 +1073,6 @@
     font-weight: 600;
     color: var(--warn);
   }
-  .pill {
-    padding: 0 5px;
-    font-size: 10px;
-    line-height: 14px;
-    color: var(--warn);
-    border: 1px solid var(--warn);
-    border-radius: 999px;
-  }
   .qty {
     min-width: 36px;
     height: 22px;
@@ -1210,6 +1206,16 @@
     height: 11px;
     vertical-align: middle;
     border-radius: 2px;
+  }
+  /* The legend's mark of a held leg: the quantity's dashed line (the owner, 2026-12-07: the word
+     "held" did not fit beside an option's date). */
+  .swatch.held {
+    width: auto;
+    height: auto;
+    padding: 0 3px;
+    font-size: 10px;
+    color: var(--fg);
+    border: 1px dashed var(--border);
   }
   .swatch.stale {
     background: linear-gradient(var(--stale-row), var(--stale-row)), var(--panel);
