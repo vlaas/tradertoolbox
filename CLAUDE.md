@@ -12,7 +12,7 @@ holds.
 
 | Document | Holds |
 |---|---|
-| `docs/implementation_plan.md` | Work packages, their order, the testing plan, the status table. Section 9 says how to start a package |
+| `docs/implementation_plan.md` | Work packages, their order, the testing plan, the status table. Section 9 says how to start a package; section 10 how the work is coordinated |
 | `docs/technical_requirements.md` | Technology selection and the numbered requirements (`PRC-08`, `WB-12`, ...) |
 | `docs/product_definition.md` | Purpose, principles, data tiers, releases, screen layout (6.3), probability stages (6.4), decisions with dates |
 | `docs/research/E_architecture.md` | The architecture decisions and their reasons |

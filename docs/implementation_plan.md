@@ -3778,3 +3778,66 @@ Found but not planned into a package yet.
 3. Work to the definition of done in section 1.
 4. Before stopping: run `make properties` (definition of done, section 1), update the status
    table, `docs/measurements.md` and section 8, and say what was verified and what was not.
+
+## 10. Coordinating the work
+
+One session coordinates and builds nothing: it keeps this plan, and the packages are built in
+sessions of their own. Written on 2026-12-08, when the coordination was handed to a fresh
+session; it describes how the work was run until then, and the owner can change any of it.
+
+**What the coordinating session does, on the owner's word:**
+
+- **Says where the work stands.** From the status table (section 2), the commits since the last
+  look and the newest blocks of section 8. The answer is a short table of the open items with
+  the model for each, and one suggested next step with its reason.
+- **Keeps the plan.** A new piece of work becomes a package in section 4 with a row in section
+  2 and a place in the order; what the owner has not decided is written as a proposal. A
+  decision is recorded with its date here or in the requirements. It commits its own edits when
+  the owner says so.
+- **Writes the starting prompt of a package.** Short, because `CLAUDE.md` and section 9 carry
+  the rest: the package and the part; what to read; then numbered special instructions, each
+  one something that the package text does not say and that went wrong before or would. It
+  says the mode and suggests the model.
+- **Reviews at a milestone** (so far: after WP-1.3, and after WP-1.5). The suites are run
+  (`make check`, `make properties`, `make e2e`); reviewers read the code written since the last
+  review, one per area, read-only, each told what is already known; the main findings are
+  confirmed in the code before they are passed on. The findings go into section 8 and the fixes
+  into a package of their own (WP-1.3R, WP-1.5R). Both reviews found faults that the packages'
+  own tests could not show.
+
+**What the starting prompts have held to:**
+
+- Plan mode first, then the build in auto mode. A live broker call only as a stated check that
+  the owner allows at that moment.
+- The decisions that a package needs are put to the owner in its plan, each with a proposal.
+- A fix begins with a test that fails for the reason found. Where the test tools hide a fault,
+  the test gets what it needs to show it.
+- One part a session. A screen is looked at by the session in the three engines and then by
+  the owner before the part is closed.
+- A session stays on its side: a frontend package does not change the backend without asking,
+  and nothing is repaired in passing.
+- The close: the suites twice, the status table, section 8, `docs/measurements.md`, what the
+  next packages need to know, what was verified and what was not, and a commit offered and not
+  made.
+- The model by the cost of an error: Fable 5.2 for numerics, concurrency and anything several
+  packages build on; Opus 5.5 for the screens and the studies; Sonnet 5.5 for small, fully
+  specified work.
+
+**Open on 2026-12-08, beside the packages of the status table:**
+
+- **A backend session** that belongs to no package: the summary of the open interest's live
+  check (it ends 2026-12-08, 09:40 New York) with the rule of the day, the latest day by
+  underlying and the sweeps at half of the change budget; the slope of a flat piece (section 8,
+  "From WP-1.4T"); the three texts that WP-1.6 could not show; a fit due when the stream comes
+  back (section 8, "From WP-1.6").
+- **The owner's wishes of 2026-12-07,** each for a session of its own and none a package yet:
+  beta-weighted figures; the use of screen space; how the expected P/L is shown and named; the
+  two models together on the screen. To be placed with the owner: in R1, or after it.
+- **A third review** is due before WP-1.9, of the code since 2026-12-05 (WP-1.5R, WP-1.6 and
+  what follows).
+- **Not decided:** how the strikes of an index without a price are placed (RUT). **Not read:**
+  the broker's API terms. **Open since the start:** the licence and the final name.
+- The order as the last coordinating session would take it: the backend session; WP-1.6Z, which
+  changes what a leg is, before WP-1.7 reads the legs; WP-1.7; WP-1.8; the review; WP-1.9.
+  WP-1.4F beside any of them.
+
