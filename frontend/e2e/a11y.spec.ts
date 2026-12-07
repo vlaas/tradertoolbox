@@ -177,7 +177,7 @@ for (const colorScheme of ['dark', 'light'] as const) {
         await page.getByTestId('model-market_implied').click()
 
         await ticket.getByRole('button', { name: 'Save' }).click()
-        await expect(ticket.getByRole('button', { name: 'Saved' })).toBeVisible()
+        await expect(ticket.getByRole('button', { name: 'Save', exact: true })).toHaveClass(/saved/)
         await ticket.getByRole('button', { name: 'Load' }).click()
         await expect(page.getByRole('dialog', { name: 'Saved tickets of SPX' })).toContainText(
           '4 legs',

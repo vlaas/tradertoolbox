@@ -70,17 +70,19 @@
   const reasonWords = $derived(ticket.reason === null ? null : `Not live: ${ticket.reason}`)
   const chip = $derived(reasonWords ?? (ticket.behind ? 'updating' : ''))
 
-  /** The caption of the block: the model, and the time of what its numbers rest on. */
+  /** The caption of the block: the time of what its numbers rest on. The switch above names the
+   * model (the owner, 2026-12-07: the name did not fit beside the time); the caption's title, and
+   * every number's title and accessible name, say it too. */
   const caption = $derived.by(() => {
     const lead = shown.main[0]
-    if (lead === undefined) return modelName(model)
+    if (lead === undefined) return ''
     if (model === MARKET_IMPLIED && lead.fitAtUs !== undefined) {
-      return `${modelName(model)} · smile of ${timeZoned(lead.fitAtUs, zone)}`
+      return `Smile @ ${timeZoned(lead.fitAtUs, zone)}`
     }
     if (model === REPLICA && lead.ivTimeUs !== undefined) {
-      return `${modelName(model)} · the broker's IV of ${dateTime(lead.ivTimeUs, zone)}`
+      return `IV @ ${dateTime(lead.ivTimeUs, zone)}`
     }
-    return modelName(model)
+    return ''
   })
 
   function old(p: Probability): boolean {
@@ -200,10 +202,13 @@
       <p
         class="caption muted"
         data-testid="model-caption"
-        title={shown.main[0] ? whyOld(shown.main[0]) : undefined}
+        title="{modelName(model)}{shown.main[0] && whyOld(shown.main[0])
+          ? `: ${whyOld(shown.main[0])}`
+          : ''}"
       >
-        {caption}{#if shown.main[0] && old(shown.main[0])}
-          · not live{/if}
+        {caption}{#if shown.main[0] && old(shown.main[0])}{caption === ''
+            ? 'Not live'
+            : ' · not live'}{/if}
       </p>
       <dl class="numbers">
         {#each shown.main as p (p.kind)}
@@ -218,8 +223,11 @@
             <!-- A weak model is marked at the name, raised: after the value it looked like a
                  number that did not fit (the owner, 2026-12-07). -->
             <dt>
-              {kindName(p.kind)}{#if p.unreliable}<sup
-                  ><abbr title="The model is weak here: see its notes">!</abbr></sup
+              {kindName(p.kind)}{#if p.estimated || p.unreliable}<sup
+                  >{#if p.estimated}<abbr title="An input is an estimate">e</abbr
+                    >{/if}{#if p.unreliable}<abbr title="The model is weak here: see its notes"
+                      >!</abbr
+                    >{/if}</sup
                 >{/if}
             </dt>
             <dd aria-label="{fullName(p)}: {numberText(p) || p.reason}">
@@ -231,7 +239,6 @@
                 <!-- No value: a dash, and why in the title and the information box. -->
                 <span class="value mono none" title={p.reason} data-testid="reason">—</span>
               {/if}
-              {#if p.estimated}<abbr title="An input is an estimate">e</abbr>{/if}
             </dd>
           </div>
         {/each}

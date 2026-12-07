@@ -138,7 +138,13 @@ test('an iron condor shows its legs, its totals, its breakevens, its name and bo
     /^POP, market-implied/,
   )
   await expect(numbers(page).locator('.levels tbody tr')).toHaveCount(4)
-  await expect(numbers(page).getByTestId('model-caption')).toContainText('Market-implied')
+  // The switch names the model; the caption says the time of its smile (the owner, 2026-12-07).
+  await expect(numbers(page).getByTestId('model-caption')).toContainText('Smile @ ')
+  await expect(numbers(page).getByTestId('model-caption')).toHaveAttribute(
+    'title',
+    /^Market-implied/,
+  )
+  await expect(panel(page).getByTestId('ticket-dte')).toHaveText(/^DTE: \d+$/)
   await expect(number(page, 'tastytrade_replica', 'POP')).toHaveCount(0)
   // The replica: its own three numbers, and none of the other model.
   await page.getByTestId('model-tastytrade_replica').click()
@@ -289,7 +295,9 @@ test('the name is typed, kept while the messages come, and given back to the gen
   await name.press('Escape')
   await expect(name).toHaveValue('Wide condor')
 
-  await panel(page).getByRole('button', { name: 'Auto' }).click()
+  // No Auto button (the owner, 2026-12-07): an empty name is the generated one.
+  await name.fill('')
+  await name.press('Enter')
   await expect.poll(async () => (await api.working()).body.name).toBeNull()
   await expect(name).toHaveValue('Iron condor SPX 31 Dec')
   await expect(name).toHaveClass(/auto/)
@@ -302,15 +310,18 @@ test('save keeps the ticket, load puts it back, and a saved ticket can be delete
   errors,
 }) => {
   const { api } = await open(page, baseURL, 'SPX', CONDOR)
-  const save = panel(page).getByRole('button', { name: /^Save(d)?$/ })
+  // Save keeps its word, and a green line says that the ticket is unchanged since (the owner,
+  // 2026-12-07).
+  const save = panel(page).getByRole('button', { name: 'Save', exact: true })
   await save.click()
-  await expect(save).toHaveText('Saved')
+  await expect(save).toHaveClass(/saved/)
+  await expect(save).toHaveText('Save')
   expect((await api.saved('SPX')).map((one) => one.name)).toEqual(['Iron condor SPX 31 Dec'])
 
   // The working ticket changes: the button can save again.
   await chainCell(page, 6050, 'call.bid').click()
   await expect(rows(page)).toHaveCount(5)
-  await expect(save).toHaveText('Save')
+  await expect(save).not.toHaveClass(/saved/)
 
   await panel(page).getByRole('button', { name: 'Load' }).click()
   const menu = page.getByRole('dialog', { name: 'Saved tickets of SPX' })

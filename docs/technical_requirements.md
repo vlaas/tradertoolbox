@@ -4066,21 +4066,32 @@ whatever notes and assumptions come.
   scrolls is a stop of the Tab key while it overflows (`lib/scrollable.ts`, Panel's attachment
   moved out of it).
 
-**Details as built, for the owner to decide** (not raised at the looks):
+**Details as built. Decided 2026-12-07 (owner, after the close): six as built, one changed.**
 
 1. Credit and debit, profit and loss, are shown by tinted marks (cr and db on the tint of a bought
    or a sold leg) and coloured box edges, never as coloured text: the semantic colours of the
    viewer miss 4.5:1 as text on the light theme's panel (found by the accessibility check).
+   **Decided: as built, and the way for every screen where a side or a profit is shown** (UI-06).
 2. Buying power is what the new legs take (`margin.effect`); the requirement of all legs is in its
-   title.
+   title. **As built.**
 3. "m" beside the payoff figures when they are values of the pricing model (a later expiration).
-4. Saved copies can be deleted from the Load list; Save reads "Saved" until the ticket changes
-   (both as the mock-up has them).
+   **As built.**
+4. Saved copies can be deleted from the Load list; Save read "Saved" until the ticket changed.
+   **Changed: Save keeps its word; a green line around it says that the ticket is unchanged since
+   it was saved.** The delete in the list stays.
 5. The replica's POP and P50 are written as the platform writes them: a whole percent, and
-   "> 99.5 %" above. The market-implied ones have one decimal.
-6. The days to an expiration are in the title of a leg's date; the days to the first expiration
-   stand in the name row.
-7. The measuring tool has its own configuration and port (4188), apart from `make prf08`.
+   "> 99.5 %" above. The market-implied ones have one decimal. **As built.**
+6. The days to an expiration are in the title of a leg's date. **As built.**
+7. The measuring tool has its own configuration and port (4188), apart from `make prf08`. **As
+   built.**
+
+**Changed after the close, on the owner's word of 2026-12-07** (tested in the three engines, below):
+no Auto button (an emptied name, or the generated one typed back, is the generated name); its
+place says "DTE: 41", the days to the first expiration, with its title. The caption of the
+probabilities says only the time of what the numbers rest on, "Smile @ 14:04:50 ET" or "IV @
+2026-11-20 09:31:01 ET": the switch names the model, and the caption's title says it. "e" (an
+estimated input) stands raised beside the number's name, as "!" does. The owner tried the panels
+in Safari too: everything worked.
 
 **Found while building:**
 
@@ -4095,8 +4106,8 @@ whatever notes and assumptions come.
 stream comes back, on the fake broker: from 0.8 to 28.7 s, median 17.8 s, over 10 drops spread
 over the fit's cycle; the wait is the rest of the 30 s cycle.
 
-**Not verified:** nothing live, no real quotes, no touch, not Safari itself. The three texts of
-the backend are not shown, because the backend does not make them. The panels' cost to the
+**Not verified:** nothing live, no real quotes, no touch. Safari itself was tried by the owner,
+not by a test. The three texts of the backend are not shown, because the backend does not make them. The panels' cost to the
 chain's frames (PRF-08) was not measured; it is measured again with WP-1.9.
 
 ## 4. Requirements
@@ -4537,8 +4548,8 @@ seen by the owner on the fake broker at two looks.
   model's.
 - WB-08: the ticket marks the earnings and the ex-dividend dates before an expiration on its legs,
   and lists them; the chain's row shows them since WP-1.5.
-- WB-09 for tickets: the name generated until typed, Auto, Save, Load of the symbol's saved
-  tickets. Watchlists are WP-1.8's.
+- WB-09 for tickets: the name generated until typed, and again when it is emptied (the way back,
+  since the Auto button went on 2026-12-07), Save, Load of the symbol's saved tickets. Watchlists are WP-1.8's.
 - WB-12 to WB-15, the frontend part: the limit typed and stepped by cents, marked when entered,
   MKT; stock as a leg; held positions entered by hand with their purchase price, which can be
   changed; the switch of cost and now.

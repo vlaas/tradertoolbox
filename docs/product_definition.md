@@ -187,7 +187,8 @@ Workbench:
   type size.
 - The ticket has one editable name. It is filled automatically from the strategy, the symbol
   and the expiration until the user types a name; a control returns it to the automatic
-  name. Save stores the ticket under that name and Load recalls a saved ticket.
+  name (since 2026-12-07 that is emptying the name: see below). Save stores the ticket under
+  that name and Load recalls a saved ticket.
 - The limit price is an editable field with minus and plus buttons. Untouched, it follows the
   market mid. An entered value stays, is marked by an outline, and becomes the entry price of
   the payoff; a "MKT" control lets it follow the market again.
@@ -209,6 +210,11 @@ Workbench:
 - Decided 2026-12-07 (owner, at the looks of WP-1.6; technical requirements, section 3,
   "WP-1.6"):
   - The ticket's buttons are Load, Save and Clear. Clear empties the working ticket and keeps it.
+    Save keeps its word; a green line around it says the ticket is unchanged since it was saved.
+  - There is no Auto button: an emptied name is the generated one. Its place says the days to the
+    first expiration, "DTE: 41".
+  - A side or a profit is shown by a tinted mark or a coloured edge, never as coloured text: the
+    semantic colours do not keep 4.5:1 as text on the light theme. This holds for every screen.
   - A leg stepped to zero stays in its place, grey and in italics, so that a short leg can become
     long and back without being lost; a leg can be left out of the calculation for a while,
     keeping its quantity and side. Until a package of its own (WP-1.6Z) such a leg stays only
@@ -220,8 +226,9 @@ Workbench:
   - Words to the user stand in the panel's header, with a close; a click shows the whole.
   - Legs that do not fit their place are said: how many lie above and below it.
   - A leg's mid says cr or db; the convention of prices is explained behind the information icon.
-  - A weak model's mark stands beside the number's name, raised; a number without a value shows a
-    dash, and why behind its title.
+  - A weak model's mark ("!") and an estimated input's ("e") stand beside the number's name,
+    raised; a number without a value shows a dash, and why behind its title. The caption under
+    the switch says only the time of the smile or of the broker's IV.
   - Wanted, each in a session of its own: beta-weighted delta, gamma, theta, vega and risk,
     switched with the raw figure by a click on its box; how the expected P/L is shown; a way to
     combine the two models; the use of screen space.

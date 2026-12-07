@@ -3697,8 +3697,12 @@ Found but not planned into a package yet.
 - From WP-1.6 (2026-12-06 and 07):
   - **Decided by the owner:** the plan on 2026-12-06, with the three texts that the backend does
     not make carried (below); at two looks on 2026-12-07, thirteen decisions, each built the same
-    day (requirements, section 3, "WP-1.6"). Seven details as built were not raised at the looks
-    and are to be decided (the same block).
+    day (requirements, section 3, "WP-1.6"). The seven details as built were decided after the
+    close the same day, six as built and one changed (Save keeps its word, a green line says it
+    is saved); with them three small changes, built and tested in a second commit: no Auto
+    button and "DTE:" in its place, the probabilities' caption shorter, "e" raised beside the
+    name. The owner tried the panels in Safari: everything worked. **The tinted marks and
+    coloured edges in place of coloured text are the way for every screen** (UI-06).
   - **What the documents addressed to WP-1.6, and what became of it:**
     - The panels, the store's one queue, which ticket, the quantity control as a pop-up, a held
       leg entered in the panel, the word to the user, nothing that comes and goes above what is
@@ -3756,9 +3760,14 @@ Found but not planned into a package yet.
   - **The runs of the close (2026-12-07):** `make check` passed twice (2,140 backend tests and 379
     of the app each time; load average 9.9 at the start of the first, the machine busy, and 2.1
     at the second), `make properties` passed twice (33 tests; 2.3 and 1.9), `make e2e` passed in
-    full (270 of 270 in the three engines; 1.8 to 2.6).
-  - **Not verified:** nothing live, no real quotes, no touch, not Safari itself. The panels' cost
-    to the chain's frames (PRF-08) is not measured; again with WP-1.9.
+    full (270 of 270 in the three engines; 1.8 to 2.6). **The second commit** (the owner's
+    decisions on the details and three small changes, the same day): `make check` passed once
+    (2,140 and 379; load average 2.4), the ticket's and the accessibility browser tests passed in
+    the three engines (90 of 90; 3.2 to 5.9); `make properties` and the rest of `make e2e` were
+    not run again: nothing they test changed.
+  - **Not verified:** nothing live, no real quotes, no touch. Safari itself was tried by the owner
+    (2026-12-07), not by a test. The panels' cost to the chain's frames (PRF-08) is not measured;
+    again with WP-1.9.
 
 ## 9. Starting a package in a fresh session
 

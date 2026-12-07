@@ -126,7 +126,7 @@
       .map(dateOfKey)
       .sort()
     if (dates.length === 0 || chain.today === '') return ''
-    return `${daysBetween(chain.today, dates[0])} d`
+    return String(daysBetween(chain.today, dates[0]))
   })
 
   /** The side of a leg's price by the sign of its quantity: a sold leg is a credit. */
@@ -489,19 +489,18 @@
       onblur={nameSent}
       onkeydown={nameKey}
     />
-    <button
-      type="button"
-      title="Go back to the generated name"
-      disabled={name === ''}
-      onclick={() => ticket.name(null)}>Auto</button
+    <!-- No Auto button (the owner, 2026-12-07): an empty name, or the generated one typed back,
+         is the generated name. Its place says the days to the first expiration. -->
+    <span class="muted days" title="Days to the first expiration" data-testid="ticket-dte"
+      >{days === '' ? '' : `DTE: ${days}`}</span
     >
-    <span class="muted days" title="Days to the first expiration">{days}</span>
     <LoadMenu {ticket} />
     <button
       type="button"
       class:saved={isSaved}
       disabled={ticket.record === null || rows.length === 0}
-      onclick={save}>{isSaved ? 'Saved' : 'Save'}</button
+      title={isSaved ? 'Saved; unchanged since' : undefined}
+      onclick={save}>Save</button
     >
     <button
       type="button"
