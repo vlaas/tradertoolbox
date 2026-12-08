@@ -1012,16 +1012,9 @@
             "type": "integer"
           },
           "day": {
-            "anyOf": [
-              {
-                "format": "date",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Day"
+            "format": "date",
+            "title": "Day",
+            "type": "string"
           },
           "expirations": {
             "title": "Expirations",

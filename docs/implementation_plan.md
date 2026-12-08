@@ -3842,6 +3842,52 @@ Found but not planned into a package yet.
     faster rate with it, when the owner allows it. After it `make notlive` is taken again.
   - **Not verified:** nothing live, no real quotes, no page looked at. The pace of the resend was not
     seen live. `make notlive` ran once, on a machine that was not wholly idle.
+- From the backend session, second half (2026-12-08):
+  - **The plan was approved by the owner on 2026-12-08, every proposal in it as proposed**
+    (requirements, section 3, "The backend session, second half"): the rule of the day and SUB-06's
+    new first sentence; a value between the day's turn and the figure's as the figure of the day
+    before; no latest day, the rule's clock for every underlying; a sweep without an answer said as
+    an unsent one; the sweeps' share as a reserve; the rate after an error at the fast rate; the
+    shape of the live check. It belongs to no package; the status table has no row of it. Cut at A
+    (the open interest), with the owner's word before B (the change budget) after the context was
+    looked at (366.8k of 1M after A).
+  - **What the live check says** (`tools/interest_check.py --summary`; `docs/measurements.md`; note
+    B, the addendum of 2026-12-08): the summary turns its day before its figure. SPXW states the
+    next trading day from 20:05 New York the evening before, SPY from 03:00; both figures turn at
+    06:30, pushed. 600 events between the two turns carried the new day with the figure of before,
+    none another. Nothing turned on Friday evening or Saturday. The session was lost every evening
+    at about 19:08.
+  - **A, built** (requirements, the same block): the fake's summary turns as measured, and the
+    browser suite's control can fix the day it states (`POST /summary-day`); the rule of the day,
+    07:45 New York (`[interest] turn`), each value of its figure's day, the process-wide latest day
+    gone; a sweep that no contract answered says "OI not collected, asked again" and is asked again
+    after `retry_s`; the comment of `open_interest_unsent` in `chain.proto` (`make gen`); the
+    summary of the check by root. Each fix from a test that failed for the reason found: five
+    service tests and a browser test that read "OI of 2026-11-23" where the figure was of 2026-11-20.
+    The wire's fields and the page are not changed; the health record's `open_interest.day` is a
+    date always ("the day the figures are of now").
+  - **Found:**
+    - **The fake's summary could never turn in the night:** it was made from the instant held inside
+      the session. It takes the instant itself now.
+    - **The decision on the refill quotes 14.0 and 14.7 s "live on 2026-12-01"** for a refill at 150
+      a second; the measurements have them on 2026-11-27 with 2,008 pairs (15.9 and 16.1 s on
+      2026-11-30 with 2,211). Said in the new block, not changed in the decision.
+    - **The configuration is strict:** a time is written as a TOML time (`turn = 07:45:00`), not
+      as text.
+  - **For WP-1.8:** the mark "collect open interest" starts a sweep that collects the day's figures
+    from 07:45 New York on a trading day; one that runs before collects the day before's, and is
+    collected again after the turn. It takes the sweeps' share of the change budget (B).
+  - **For WP-1.9, on a trading day:** the head of an opened expiration says the day before until
+    07:45 and the day after it, also where the summary states the new day from 20:05 or 03:00; a
+    view open over 07:45 sweeps again within 5 s; the time of an SPX expiration's sweep. What the
+    rule assumes is to be looked at where a day offers it: a stock's options, a half day, a
+    holiday, the day of expiry, a futures option. In summer time (from 2027-03-14) whether the
+    figure still turns at 06:30 New York; then 07:45 can become 07:00.
+  - **For R3:** the background sweep of the marked underlyings and the daily snapshot (VOL-09) read
+    the open interest by the same rule: after 07:45 New York for the day's figures.
+  - **Not verified (A):** nothing live but the check's own session; no page looked at, the browser
+    test read the head's text. The rule's assumptions are assumptions. The suites of the close are
+    run at the end of the half.
 
 ## 9. Starting a package in a fresh session
 

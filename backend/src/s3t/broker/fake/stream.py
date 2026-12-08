@@ -34,7 +34,9 @@ Scenarios (implementation plan 3.3), each an attribute or a method:
   day's volume of its trade, set by a test in the same way. ``no_summary``: symbols whose
   summary never comes, as a contract that the feed does not answer (SUB-06; WP-1.5).
   ``no_quote``: symbols whose quote never comes, as a contract without a market (WP-1.5R).
-  ``ticks.interest_turn`` is the time of day at which the summaries turn to the new day.
+  An option's summary turns its day before its open interest, as the live feed does:
+  ``ticks.day_turn`` and ``ticks.interest_turn``; ``ticks.fixed_summary_day`` fixes the day
+  that every option's summary states (2026-12-08, the backend session).
 - ``candle_gaps`` and ``candle_suspects``: history with a hole, and with a bar whose high is
   ten times too large. A clock change needs no switch: bars are stamped in UTC, so the
   session moves by an hour where New York changes its clocks.

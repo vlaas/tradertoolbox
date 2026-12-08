@@ -19,7 +19,7 @@ import os
 import re
 import tomllib
 from collections.abc import Mapping
-from datetime import date, datetime
+from datetime import date, datetime, time
 from pathlib import Path
 from typing import Any, Literal
 
@@ -443,7 +443,12 @@ class InterestConfig(_Section):
     value."""
     retry_s: float = Field(default=600.0, ge=1, le=86_400)
     """A contract that gave no answer is asked again when its expiration is opened this much
-    later, or more."""
+    later, or more. So is an expiration that no contract answered."""
+    turn: time = time(7, 45)
+    """The New York time of a trading day from which the feed's open interest is that day's
+    figure (decided 2026-12-08, owner): measured 06:30 on the live feed (2026-12-07 and 08), with
+    an hour for a feed that might keep its time in UTC in summer time, and a quarter of an hour.
+    A value collected before it is the figure of the trading day before."""
 
 
 class TicketConfig(_Section):

@@ -20,10 +20,12 @@ One line per summary event with its receipt time, the contract, the day the summ
 the open interest; a line per renewal, per phase of the stream and per hour (the control's
 count of trades). It is market data and stays there.
 
-``--summary FILE`` reads such a file and prints, by New York time, when the day and when the
-open interest of how many contracts changed, and how each change was seen: pushed by the feed,
-or found at a renewal. Times and counts only. ``--fake`` tries the tool on the synthetic
-market, with ``--minutes`` in place of ``--until``.
+``--summary FILE`` reads such a file and prints, by New York time and root, when the day and
+when the open interest of how many contracts changed, and how each change was seen: pushed by
+the feed, or found at a renewal; how many events came between a contract's turn of the day and
+its turn of the open interest, and how many of them carried the figure of before; the sessions
+of the stream. Times and counts only. ``--fake`` tries the tool on the synthetic market, with
+``--minutes`` in place of ``--until``.
 """
 
 import argparse
@@ -31,6 +33,7 @@ import asyncio
 import json
 import logging
 import os
+import re
 import shutil
 import sys
 from collections import Counter
@@ -221,32 +224,54 @@ async def run(args: argparse.Namespace) -> int:
     return 0
 
 
+def root_of(symbol: str) -> str:
+    """The root of a contract's stream symbol, for counting: ``.SPXW261214C7285`` is SPXW."""
+    found = re.match(r"\.?(/?[A-Z]+)", symbol)
+    return found.group(1) if found else symbol
+
+
 def summarise(path: Path) -> int:
-    """When the day and the open interest changed, by contract count. Times and counts only."""
+    """When the day and the open interest changed, by root and contract count; what the events
+    between a contract's turn of the day and its turn of the open interest carried; the sessions
+    of the stream. Times and counts only: no figure of the open interest is printed."""
     last: dict[str, tuple[str | None, float | None]] = {}
     seen: dict[str, str] = {}
     renewal_at: str | None = None
     since_renewal: set[str] = set()
-    changes: list[tuple[str, str, str]] = []  # the New York time, what changed, how it was seen
+    changes: list[tuple[str, str, str, str]] = []  # the time, the root, what changed, how seen
+    turned: dict[str, float | None] = {}
+    """The contracts whose day has turned and whose open interest has not yet, with the figure
+    they had before the day turned."""
+    between: Counter[tuple[str, str]] = Counter()  # (root, how): events between the two turns
+    kept: Counter[str] = Counter()  # by root: of them, those with the figure of before
+    unturned: Counter[str] = Counter()  # by root: a day turned again before the figure did
+    sessions: list[tuple[datetime, datetime | None]] = []
     lines = phases = renewals = 0
     first = final = ""
+    final_at: datetime | None = None
     with path.open(encoding="utf-8") as file:
         for text in file:
             line = json.loads(text)
             kind = line["kind"]
             first = first or line["ny"]
             final = line["ny"]
+            final_at = datetime.fromisoformat(line["at"])
             if kind == "start":
                 watched = f"{line['contracts']} contracts, {line['expirations']}"
                 print(f"{line['source']}: {watched}, renewed every {line['renew_minutes']:g} min")
             elif kind == "stream":
                 phases += 1
+                at = datetime.fromisoformat(line["at"])
                 if line["phase"] in ("disconnected", "stalled"):
                     print(f"  {line['ny']}  stream {line['phase']}")
-                if line["phase"] == "connected" and last:
-                    # A new session answers every subscription again, as a renewal does.
-                    renewal_at = line["ny"]
-                    since_renewal = set()
+                    if sessions and sessions[-1][1] is None:
+                        sessions[-1] = (sessions[-1][0], at)
+                if line["phase"] == "connected":
+                    sessions.append((at, None))
+                    if last:
+                        # A new session answers every subscription again, as a renewal does.
+                        renewal_at = line["ny"]
+                        since_renewal = set()
             elif kind == "renewal":
                 renewals += 1
                 renewal_at = line["ny"]
@@ -254,6 +279,7 @@ def summarise(path: Path) -> int:
             elif kind == "summary":
                 lines += 1
                 symbol = line["symbol"]
+                root = root_of(symbol)
                 value = (line["day"], line["open_interest"])
                 # The first event of a contract after a renewal is the answer to the new
                 # subscription: a change seen there happened at some time since the event before.
@@ -263,22 +289,50 @@ def summarise(path: Path) -> int:
                 if before is not None:
                     span = line["ny"] if how == "pushed" else f"{seen[symbol]} .. {line['ny']}"
                     if before[0] != value[0]:
-                        changes.append((span, f"day {before[0]} -> {value[0]}", how))
+                        changes.append((span, root, f"day {before[0]} -> {value[0]}", how))
+                        if symbol in turned:
+                            unturned[root] += 1  # its figure never changed after the day before
+                        turned[symbol] = before[1]
                     if before[1] != value[1]:
-                        changes.append((span, "open interest", how))
+                        changes.append((span, root, "open interest", how))
+                        turned.pop(symbol, None)
+                if symbol in turned:
+                    between[root, "pushed" if how == "pushed" else "answers"] += 1
+                    kept[root] += value[1] == turned[symbol]
                 last[symbol] = value
                 seen[symbol] = line["ny"]
     print(f"{first} to {final} New York: {lines} summary events of {len(last)} contracts,")
     print(f"{renewals} renewals, {phases} phases of the stream")
+    if sessions and final_at is not None:
+        lengths = [((end or final_at) - start, start) for start, end in sessions]
+        shortest, longest = min(lengths), max(lengths)
+        print(
+            f"{len(sessions)} sessions of the stream: the shortest "
+            f"{shortest[0].total_seconds():.0f} s (from {ny(shortest[1])}), the longest "
+            f"{longest[0].total_seconds() / 3600:.1f} h (from {ny(longest[1])})"
+        )
     if not changes:
         print("no contract changed its day or its open interest")
         return 0
     counted = Counter(
-        (span[:16] if how == "pushed" else span, what, how) for span, what, how in changes
+        (span[:16] if how == "pushed" else span, root, what, how)
+        for span, root, what, how in changes
     )
     print("changes (the New York time to the minute, or the span between two looks):")
-    for (span, what, how), count in sorted(counted.items()):
-        print(f"  {span}  {what}: {count} contracts, {how}")
+    for (span, root, what, how), count in sorted(counted.items()):
+        print(f"  {span}  {root} {what}: {count} contracts, {how}")
+    roots = sorted({root for root, _ in between})
+    if roots:
+        print("events between a contract's turn of the day and its turn of the open interest:")
+    for root in roots:
+        events = between[root, "pushed"] + between[root, "answers"]
+        print(
+            f"  {root}: {events} events ({between[root, 'pushed']} pushed, "
+            f"{between[root, 'answers']} answers of a new subscription), "
+            f"{kept[root]} with the open interest of before"
+        )
+    for root, count in sorted(unturned.items()):
+        print(f"  {root}: {count} times a day turned again before the open interest had changed")
     return 0
 
 

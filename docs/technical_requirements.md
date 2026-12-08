@@ -2790,6 +2790,8 @@ Decided 2026-12-04 (owner), what the decision left open, each as proposed:
   new day's open interest is not known: a search of note B for it found no measurement. Until
   it is measured,
   a value collected before 09:30 New York is collected again at the first opening after it.
+  **Replaced 2026-12-08** (below, "The backend session, second half", decision 1): the figure of
+  a trading day is the feed's from 07:45 New York.
 - **Where it is kept:** in the backend's memory and in the state file, by contract and day, so
   that a restart does not sweep again. The values of the day before are dropped.
 - **The wire:** `extras` stays one switch for both columns. The row's open interest is filled
@@ -3050,7 +3052,8 @@ interest (seen).
 value serves from its collection to the next opening of the regular session (the decision of
 2026-12-04), and no longer than until a summary states a later day. The second half is new and
 costs nothing: whenever the feed turns, the first sweep after it ends the values of the day
-before.
+before. **Replaced 2026-12-08, after the check was read** (below, "The backend
+session, second half"): the summary turns its day hours before its figure.
 
 **How the backend is built:**
 
@@ -3111,7 +3114,8 @@ legs' quotes in its second message).
    a contract without a summary would be asked at every one.
 5. **An expiration counts as collected when its sweep has ended,** also where a contract gave no
    answer: its row says the day, and the contract shows no value.
-6. **A later day in any summary ends the values of the day before** (above).
+6. **A later day in any summary ends the values of the day before** (above). **Replaced
+   2026-12-08** (below, "The backend session, second half", decision 3).
 7. **The snapshot waits in the topic, not in the view's `ready`:** the tests of the services read
    a snapshot without letting time pass. A `Change` is as it was.
 8. **A read of a last trading instant that fails is asked again** with the next change of the
@@ -4233,6 +4237,103 @@ interest at half of it).
 - **A stated live check of the faster rate** comes with the build, when the owner allows it: a
   forced drop with a day's demand, and whether the server answers "rate is too high".
 
+**The backend session, second half (2026-12-08): the open interest's day, and the change budget.**
+It belongs to no package and changes the backend alone (plan, section 10). **The plan was approved
+by the owner on 2026-12-08, with every proposal in it as proposed** (seven decisions, below). It is
+cut at A: A is the open interest, B the change budget, C the live check of the faster rate.
+
+**What the live check found** (note B, the addendum of 2026-12-08; `docs/measurements.md`): the
+summary of an option turns its day before its open interest. SPXW states the next trading day from
+20:05 New York on the evening before, SPY from 03:00 of the day; both turn their open interest at
+06:30, pushed. Between the two, 600 events stated the new day with the figure of the day before,
+and none another figure. Nothing turned on Friday evening or on Saturday. So neither the opening of
+the session nor "the first summary that states a later day" is the turn: the rule of 2026-12-04 and
+2026-12-05 (above, "WP-1.5, part 2", "The rule of the day, until the check is read") would have
+ended every value of SPY at 20:05 by a summary of SPXW, and labelled SPXW's figure of the day before
+with the next day.
+
+**Decided 2026-12-08 (owner), as proposed:**
+
+1. **The rule of the day.** The figure of a trading day is the feed's from 07:45 New York of that
+   day (`[interest] turn`) until 07:45 of the next trading day. A value carries the day of its
+   figure: the day its summary states, but never later than the trading day of the last turn before
+   it was collected. It is the day's while that is the rule's day now. **Why 07:45:** measured
+   06:30; an hour more because a winter measurement cannot tell whether the feed keeps 06:30 New
+   York or 11:30 UTC (07:30 New York in summer time); a quarter of an hour more. A turn too early
+   would serve a wrong figure all day without a sign; one too late collects again and shows the day
+   before for at most 75 minutes. After a measurement in summer time it can move to 07:00.
+   **Measured:** the turn of the figure at 06:30, the day before it, by root, the weekend.
+   **Assumed:** on a holiday nothing turns, as on the weekend; a half day, the day of expiry, a
+   stock, a thin name and a futures option turn as measured; the figure never comes after 07:45; a
+   contract without a figure gives no answer. SUB-06's first sentence is reworded (section 4.3). It
+   replaces "a value collected before 09:30 New York is collected again at the first opening after
+   it" (2026-12-04) and detail 6 of 2026-12-05, "a later day in any summary ends the values of the
+   day before".
+2. **Between the day's turn and the figure's** a value is the figure of the trading day before, and
+   shows that day. Nothing on the page changes at 20:05 or 03:00; at 07:45 the values are no longer
+   the day's, an open view's expirations are swept again within 5 s, and the head shows the new day.
+3. **The latest day is taken from nothing:** the process-wide latest day goes. The day the values
+   must have comes from the rule's clock, one for every underlying; a summary's day only lowers the
+   day of its own value (a feed that has not turned). The health record's `open_interest.day` is
+   "the day the figures are of now" (it was "the latest day a summary stated"). A latest summary day
+   per underlying was weighed and not taken: it would still end SPXW's values at 20:05 for the same
+   figure, and label it with the wrong day.
+4. **A sweep that no contract answered** is not collected, and says what an unsent sweep says, "OI
+   not collected, asked again" (`open_interest_unsent`). It is swept again when a view states it
+   `retry_s` (10 minutes) later, not 30 s: an index whose summaries never come (RUT is silent on
+   the API) would be swept every 30 s. The comment of the field in `chain.proto` says so; nothing
+   else of the wire changes, and the page not at all. A sweep that some contracts answered stays
+   collected (detail 5 of 2026-12-05).
+5. **The sweeps' share of the change budget:** `[interest] change_share = 0.5`, the share of
+   `[subscriptions] change_budget` (8,000) that the sweeps take at most in any 60 s, **as a
+   reserve**: they never take more than 4,000 changes in a minute, so a view, or a refill after a
+   return, always finds the other half free at once. Within its half a sweep goes at the full rate
+   when no view waits, and a waiting view's chunks go before it. A sweep that took more while no
+   view waits was weighed and not taken: the window slides, so a view or a refill that came then
+   would find the minute used and go at the pace that old changes leave it (about 133 a second).
+   Built in the feed and the pacer for any consumer that is given a share.
+6. **A "rate is too high" at the fast rate** ends the fast rate for the rest of the refill and
+   leaves the ordinary rate halved, 75 a second, as any rate error does (the pause of 5 s, longer
+   after more); the fast rate is not used again until 600 s pass without a rate error. 150 a second
+   is `tt`'s rate that worked; halving from 1,000 could take three errors and their pauses before it
+   is below it. The fast rate is a setting, `[subscriptions] refill_rate = 1000`. The first session
+   of the process is no return: its fill goes at 150 a second.
+7. **The live check of the faster rate:** `tools/live_day.py` through `tools/day_run.sh --now`, the
+   tool's own demand of about 2,200 pairs, one session at a time, one forced drop at +5 minutes
+   (the session before it longer than 60 s), 15 minutes in all, in the regular session on an idle
+   machine. Read: the refill's own time, the time to the first data, the changes in that minute,
+   every rate error. On "rate is too high": the pause, the rest at 75 a second, the error written
+   down; not repeated. Only when the owner allows it at that moment; if not, it is carried to
+   WP-1.9.
+
+**A, built the same day,** each fix from a test that failed for the reason found:
+
+- **The fake broker's summary turns as measured** (`s3t.broker.fake.ticks`): its day at 20:05 the
+  evening before for an index's options and at 03:00 for the others, its open interest at 06:30 of
+  a trading day (`day_turn`, `interest_turn`), from the instant itself and not the one held inside
+  the session, which could never turn in the night. `fixed_summary_day` fixes the day every
+  option's summary states; the control of the browser suite sets it (`POST /summary-day`).
+- **The rule** (`s3t.analysis.interest`, `_turn` and `_figure_day`; `[interest] turn`). The tests
+  that failed first: a value of SPX collected on Sunday at 20:05 said Monday; a value of SPY
+  collected at 07:44 on Monday said Monday, and was not collected again after 07:45; a sweep across
+  the turn was not asked again; a sweep that no contract answered counted as collected; a summary
+  that stated Thursday on Friday was the day's (`tests/analysis/test_interest.py`); a browser test
+  read "OI of 2026-11-23" where the figure was of 2026-11-20 (`frontend/e2e/marks.spec.ts`).
+  Two tests whose decisions were replaced went (the value collected before the open; a later day
+  ending the values of the day before), and the one that set the latest day by hand states the
+  earlier day through the fake now.
+- **What the file keeps:** each value with the day of its figure; a file written before reads by
+  the same rule. The table is unchanged.
+- **The summary of the live check** prints by root, the events between the two turns, and the
+  sessions of the stream (`tools/interest_check.py --summary`): what the documents say of the check
+  is what it prints.
+
+**Found while planning:** the decision on the refill above quotes "150 a second took 14.0 and 14.7 s
+live on 2026-12-01"; the measurements have 14.02 and 14.71 s on 2026-11-27 with 2,008 pairs, and
+15.9 and 16.1 s on 2026-11-30 with 2,211 (`docs/measurements.md`). **"About 133 pairs a second"
+after a return** is put down above to the minute's cap less the reserve; for 1,730 pairs the cap does
+not bind, and the pacer's 150 a second does.
+
 ## 4. Requirements
 
 ### 4.1 General
@@ -4274,7 +4375,7 @@ interest at half of it).
 | SUB-03 | Demand has priority classes, the most important first: open positions and alerts, visible views, the recorder, background work. When the budget is short the classes give way from the end: background work is delayed first; then the recorder is reduced; then the views; open positions and alerts last. The consumer is told. Background work is not delayed without end: a piece of it that has waited for its time (15 minutes by default) is granted ahead of the recorder, and of the recorder alone. A day on which the recorder was reduced says so in its metadata: every time span in which it had fewer pairs than it asked for, with the pairs asked and granted. Its data can be bought again, as long as the gap is known. Whether the views come before the positions and alerts is a setting; they do not by default. Two kinds of pair are in no class and nobody is reduced for them: pairs that the feed holds after a release (SUB-04), which give way first, and pairs that rest. A pair rests when its consumer marked it as following a control that moves (a scroll, a date) and it has stood in the demand for less than a configured time (1 s by default); it is granted at once when the connection holds it already. A number whose quotes the budget cuts has no value and says so. Reworded 2026-12-04 (owner): the order of the classes, which was recorder, positions and alerts, views, background; the rest; the bound of the delay; the recorder's mark; the setting. | R0; the bound of the delay with R3, the setting with R5, the recorder's mark with the Recorder release | T |
 | SUB-04 | A pair that left every demand stays subscribed for a hold (15 s by default) when its consumer asked for that at its registration, so that a view, a ticket or a list that comes back costs no subscription change and has its values without a wait for the broker. The feed holds such pairs for every consumer, at most a configured number (1,000 by default), the oldest going first, and never beyond the budget. A page that stays hidden for a configured time (10 s by default) gives up what it shows: its quotes, chain and ticket subscriptions end, their pairs go into the hold, and they are asked again when the page is shown. Reworded 2026-12-04 (WP-1.4D; owner): the hidden page added. | R1 | T |
 | SUB-05 | A pair is subscribed when something shown or computed now needs it, and released when the need is over. A chain view asks the quotes of the rows in view of its open expirations; five strikes of each expiration whose row of the list is in view; open interest and volume of the rows while those columns are shown; the broker's Greeks of a row only where the own inversion fails. It states this again when it changes, on the same subscription. A ticket asks its own contracts, and the smile (a core of 12 strikes and the wings) of each expiration that a leg is in and of the two expirations around a date that is shown. Nothing is asked of an expiration that nothing shows or uses, and never a whole chain of a large root. A number is the same whatever else is open. The figures here and the times of SUB-03 and SUB-04 are where the work starts: they are settings, to be tuned when the screens are used. Reworded 2026-12-04 (WP-1.4D; owner); it was "a chain view subscribes by expiration and strike window, never a whole chain of a large root". | R1 | T |
-| SUB-06 | Open interest does not change during a day, so it is collected once a day and kept: a value that was collected serves every view for the rest of that day, and is never held as a standing subscription. It is collected for an expiration when that expiration is opened for the first time that day in a view that shows open interest, by a quick sweep of its contracts or together with other data that is read then. For the underlyings that are marked for it in a watchlist, the open interest of every expiration is collected by background work that sweeps at a bounded rate. A function that is known to ask many pairs (such a sweep, the view of a whole surface, the daily snapshot) runs with a time limit or in bounded batches and leaves nothing subscribed. Reworded 2026-12-04 (owner); it was "open interest is collected by a daily sweep and not held as a standing subscription". | R1 for an opened expiration; R3 for the marked underlyings and the other functions | T |
+| SUB-06 | Open interest is one figure a trading day: the feed publishes it once, before the session (06:30 New York, measured), and it stands still until the next day's. So it is collected once a day and kept: a value collected after the figure's turn (07:45 New York by default, a setting) serves every view until the next trading day's turn and is shown as the figure of that day; a value collected before it is the figure of the trading day before. It is never held as a standing subscription. It is collected for an expiration when that expiration is opened for the first time that day in a view that shows open interest, by a quick sweep of its contracts or together with other data that is read then. For the underlyings that are marked for it in a watchlist, the open interest of every expiration is collected by background work that sweeps at a bounded rate. A function that is known to ask many pairs (such a sweep, the view of a whole surface, the daily snapshot) runs with a time limit or in bounded batches and leaves nothing subscribed. Reworded 2026-12-04 (owner); it was "open interest is collected by a daily sweep and not held as a standing subscription". Reworded 2026-12-08 (owner): the day of a figure; it was "Open interest does not change during a day, so it is collected once a day and kept: a value that was collected serves every view for the rest of that day, and is never held as a standing subscription". | R1 for an opened expiration; R3 for the marked underlyings and the other functions | T |
 | SUB-07 | The manager reports its use (per class and in total) to the app, and the pairs it holds after a release beside it. The health record has the same per consumer, with the consumer's hold, why released pairs went, and the pairs that rest. Reworded 2026-12-04 (WP-1.4D; owner): the health record's part added. | R0 | T |
 
 To measure in R0: whether the cap counts symbols or symbol-event pairs. (Not measured, by
@@ -4348,7 +4449,11 @@ interest are replaced by this. Not verified live, and the rule of the day waits 
 check (section 3, "WP-1.5, part 2"). **It is closed for R1 (2026-12-05):** the screen of that part
 shows the column, the day its figures are of and "being collected" while a sweep runs
 (`frontend/e2e/marks.spec.ts`; seen by the owner on the fake broker). The marked underlyings and
-the other functions come with R3.
+the other functions come with R3. **The rule of the day from the live check, 2026-12-08** (section 3, "The backend
+session, second half"): the figure of a trading day from 07:45 New York, and a value of the day of
+its figure; "a value collected before the open is collected again after it" is replaced. By
+`tests/analysis/test_interest.py`, `tests/broker/test_fake_stream.py` and, in three browsers,
+`frontend/e2e/marks.spec.ts` (a summary that states a later day than its figure), on the fake broker.
 
 ### 4.4 Market state and instruments
 

@@ -735,8 +735,11 @@ export interface components {
             asked: number;
             /** Contracts */
             contracts: number;
-            /** Day */
-            day: string | null;
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
             /** Expirations */
             expirations: number;
             /** Last S */

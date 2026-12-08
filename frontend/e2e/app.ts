@@ -67,6 +67,15 @@ export class Control {
   volume(symbol: string, value: number): Promise<void> {
     return this.send('POST', `/volume?symbol=${symbol}&value=${value}`)
   }
+
+  /** Every option's summary states this day from now on, and its open interest stays the fake's
+   * own: a summary whose day has turned and whose figure has not, as the live feed's are in the
+   * night. `null`: the fake's day again. */
+  summaryDay(day: string | null): Promise<void> {
+    return day === null
+      ? this.send('DELETE', '/summary-day')
+      : this.send('POST', `/summary-day?day=${day}`)
+  }
 }
 
 /** The stream's name of an option of the fake broker: `.SPXW261231C6000`. `key` is the key of

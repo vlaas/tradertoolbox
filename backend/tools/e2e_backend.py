@@ -31,6 +31,10 @@ routes does not see it. It answers with no body:
   (``no_summary``). ``POST /no-quote?symbol=...``: its quote is not sent any more, also not
   after a reconnect (``no_quote``): the backend keeps the last one, which the new session never
   confirms (UI-05). ``DELETE`` of each: the market's again. 204.
+- ``POST /summary-day?day=2026-11-23``: every option's summary states this day, and its open
+  interest stays the fake's own (``Ticks.fixed_summary_day``): a summary whose day has turned
+  and whose figure has not, as the live feed's are for hours in the night (note B, the addendum
+  of 2026-12-08). ``DELETE /summary-day``: the fake's day again. 204.
 - ``POST /age?hours=47``: the wall clock of the backend is that much later from now on, and stays
   so over a restart. It is the clock of the login, so a session ages by it (SEC-01: 48 hours
   after its last use). The fake broker keeps the true clock: the market does not jump, and its
@@ -44,7 +48,7 @@ import asyncio
 import contextlib
 import sys
 import tempfile
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from urllib.parse import parse_qsl, urlsplit
 
@@ -136,6 +140,10 @@ class Control:
             self._fake().dxlink.no_summary.add(query["symbol"])
         elif (method, path) == ("DELETE", "/no-summary"):
             self._fake().dxlink.no_summary.discard(query["symbol"])
+        elif (method, path) == ("POST", "/summary-day"):
+            self._fake().dxlink.ticks.fixed_summary_day = date.fromisoformat(query["day"])
+        elif (method, path) == ("DELETE", "/summary-day"):
+            self._fake().dxlink.ticks.fixed_summary_day = None
         else:
             raise Refused("404 Not Found")
         return "204 No Content"

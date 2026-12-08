@@ -326,9 +326,10 @@ export type ChainExpiration = Message<"s3t.wire.v1.ChainExpiration"> & {
 
   /**
    * A sweep of its open interest could not be sent: the stream was away, or the budget cut it.
-   * It is asked again when a view states the expiration, 30 s later or more.
-   * `open_interest_sweeping` is set too. For people: not collected and asked again, which is
-   * not "being collected" (decided 2026-12-05, WP-1.5R).
+   * It is asked again when a view states the expiration, 30 s later or more. Or no contract
+   * answered the sweep: asked again the same way, `[interest] retry_s` later (decided
+   * 2026-12-08). `open_interest_sweeping` is set too. For people: not collected and asked
+   * again, which is not "being collected" (decided 2026-12-05, WP-1.5R).
    *
    * @generated from field: bool open_interest_unsent = 29;
    */

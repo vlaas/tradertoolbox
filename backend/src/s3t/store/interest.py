@@ -18,7 +18,8 @@ class InterestRow:
     contract: str
     """The name the stream gives the contract."""
     day: date
-    """The trading day the value is of."""
+    """The trading day whose figure the value is (since 2026-12-08 never later than the trading
+    day of the last turn of the figure before ``collected_at``: ``s3t.analysis.interest``)."""
     value: float
     collected_at: datetime
     """UTC."""
@@ -51,8 +52,9 @@ def list_interest(conn: sqlite3.Connection, source: str) -> list[InterestRow]:
 def drop_interest_older(
     conn: sqlite3.Connection, source: str, since: datetime, latest: date | None
 ) -> int:
-    """Delete the values that were collected before an instant, and those of a day before the
-    latest one that a summary stated. How many went."""
+    """Delete the values that were collected before an instant, and those of a day before
+    ``latest``: the day whose figures are the day's now (until 2026-12-08, the latest day that a
+    summary stated). How many went."""
     gone = conn.execute(
         "DELETE FROM open_interest WHERE source = ? AND (collected_at_us < ? OR day < ?)",
         (source, to_micros(since), "" if latest is None else latest.isoformat()),

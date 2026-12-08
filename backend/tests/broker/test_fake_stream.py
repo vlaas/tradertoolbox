@@ -1,7 +1,7 @@
 """The synthetic stream events and the fake DXLink server's scenarios (plan 3.2 and 3.3)."""
 
 import math
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 
 import numpy as np
 import pytest
@@ -20,6 +20,7 @@ from s3t.broker.fake.ticks import (
     svi_params,
 )
 from s3t.broker.interface import CandlePeriod, EventType, Sub
+from s3t.instants import day_of
 from s3t.pricing import black_iv, tau_cal
 
 from .conftest import ASOF, StreamRig
@@ -206,6 +207,56 @@ def test_a_closed_market_stands_still(ticks: Ticks) -> None:
         )
     summary = ticks.events("Summary", ["SPY"], saturday)[0]
     assert summary["dayClosePrice"] == ticks.events("Trade", ["SPY"], saturday)[0]["price"]
+
+
+def test_an_options_summary_turns_its_day_before_its_open_interest(
+    market: SyntheticMarket, ticks: Ticks
+) -> None:
+    """As the live feed did on 2026-12-07 and 08 (note B, the addendum of 2026-12-08): an index's
+    options turn their day at 20:05 on the evening before, an ETF's at 03:00, and both turn their
+    open interest at 06:30. Between the two a summary states the new day with the old figure.
+    Thanksgiving is not measured: nothing turns on it, as nothing did on the weekend."""
+    index, etf = chain_symbols(market, "SPX", -1)[0], chain_symbols(market, "SPY", -1)[0]
+    friday, monday = date(2026, 11, 20), date(2026, 11, 23)
+    wednesday, thanksgiving = date(2026, 11, 25), date(2026, 11, 26)
+
+    def stated(symbol: str, day: date, hour: int, minute: int) -> tuple[date | None, date]:
+        """The day the summary states, and the day whose figure it carries."""
+        when = datetime.combine(day, time(hour, minute), NY)
+        summary = ticks.events("Summary", [symbol], when)[0]
+        figures = {d: ticks.open_interest(symbol, d) for d in (wednesday, friday, monday)}
+        carried = [d for d, figure in figures.items() if figure == summary["openInterest"]]
+        assert len(carried) == 1  # the made-up figures of these days differ
+        return day_of(summary["dayId"]), carried[0]
+
+    assert stated(index, friday, 21, 0) == (friday, friday)  # no turn on a Friday evening
+    assert stated(index, date(2026, 11, 22), 20, 4) == (friday, friday)
+    assert stated(index, date(2026, 11, 22), 20, 5) == (monday, friday)
+    assert stated(etf, date(2026, 11, 22), 21, 0) == (friday, friday)
+    assert stated(etf, monday, 2, 59) == (friday, friday)
+    assert stated(etf, monday, 3, 0) == (monday, friday)
+    assert stated(index, monday, 6, 29) == (monday, friday)
+    assert stated(index, monday, 6, 30) == (monday, monday)
+    assert stated(etf, monday, 6, 30) == (monday, monday)
+    # Thanksgiving: Wednesday's figure all day; the index's day turns for Friday that evening.
+    assert stated(etf, thanksgiving, 7, 0) == (wednesday, wednesday)
+    assert stated(index, thanksgiving, 21, 0)[0] == date(2026, 11, 27)
+    assert stated(index, thanksgiving, 21, 0)[1] == wednesday
+
+
+def test_a_fixed_summary_day_leaves_the_open_interest_alone(
+    market: SyntheticMarket, ticks: Ticks
+) -> None:
+    etf = chain_symbols(market, "SPY", -1)[0]
+    monday = date(2026, 11, 23)
+    before = ticks.events("Summary", [etf], AT)[0]
+    ticks.fixed_summary_day = monday
+    try:
+        fixed = ticks.events("Summary", [etf], AT)[0]
+    finally:
+        ticks.fixed_summary_day = None
+    assert day_of(fixed["dayId"]) == monday and day_of(before["dayId"]) == AT.date()
+    assert fixed["openInterest"] == before["openInterest"]
 
 
 def test_an_index_quote_is_not_a_price(ticks: Ticks) -> None:

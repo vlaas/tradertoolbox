@@ -340,11 +340,25 @@ class Ticks:
         self._paths: dict[str, _Path] = {}
         self._instruments: dict[str, _Instrument | None] = {}
         self._futures: dict[str, _Instrument] | None = None
-        self.interest_turn: time | None = None
-        """The New York time of a trading day at which the summary of an option turns to that
-        day: its day and its open interest. None: with the opening of the session, as the
-        synthetic market always did. A scenario of a test: when the real feed turns is what the
-        application has to cope with (SUB-06)."""
+        self.interest_turn: time = time(6, 30)
+        """The New York time of a trading day from which the summary of an option states that
+        day's open interest. As measured on the live feed: 06:30:01 to 06:30:03 on 2026-12-07 and
+        08, SPY and SPXW (note B, the addendum of 2026-12-08). Until 2026-12-08 the day and the
+        figure turned together, at the opening of the session."""
+        self.day_turn: dict[str, tuple[int, time]] = {
+            "index": (1, time(20, 5)),
+            "equity": (0, time(3, 0)),
+            "future": (0, time(3, 0)),
+        }
+        """When the summary of an option turns its day to a trading day, by the kind of its
+        underlying: so many calendar days before that day, at this New York time. Its open
+        interest stays the day before's until :attr:`interest_turn`. As measured: an index's
+        options (SPXW) at 20:05 on the evening before (Sunday for a Monday), an ETF's (SPY) at
+        03:00 of the day. Not measured: a stock's options, taken as an ETF's, and a future's,
+        taken as the same."""
+        self.fixed_summary_day: date | None = None
+        """Every option's summary states this day; its open interest stays the fake's own. For
+        the control of the browser suite: a summary whose day has turned and its figure not."""
 
     # ------------------------------------------------------------------ instruments
 
@@ -512,7 +526,10 @@ class Ticks:
 
     def events(self, event: str, symbols: list[str], at: datetime) -> list[Doc]:
         """One event of this type per symbol that has one at this instant. Candles are
-        served by :meth:`candles` and :meth:`candle`."""
+        served by :meth:`candles` and :meth:`candle`. The prices are those of the instant held
+        inside a session; the turns of an option's summary are of the instant itself, since the
+        feed turns them in the night."""
+        when = at
         at = market_instant(at, self.calendar)
         options = self.option_values(symbols, at) if event != "Profile" else {}
         out: list[Doc] = []
@@ -522,7 +539,7 @@ class Ticks:
                 continue
             if inst.kind == "option":
                 values = options.get(symbol)
-                doc = None if values is None else self._option_event(event, inst, values, at)
+                doc = None if values is None else self._option_event(event, inst, values, at, when)
             else:
                 doc = self._underlying_event(event, inst, at)
             if doc is not None:
@@ -630,7 +647,7 @@ class Ticks:
         return None
 
     def _option_event(
-        self, event: str, inst: _Instrument, values: dict[str, float], at: datetime
+        self, event: str, inst: _Instrument, values: dict[str, float], at: datetime, when: datetime
     ) -> Doc | None:
         price = values["price"]
         tick = tick_for(price, inst.tick_sizes)
@@ -686,11 +703,8 @@ class Ticks:
                 "dayTurnover": round(volume * last * 100, 2),
             }
         if event == "Summary":
-            if self.interest_turn is not None:
-                local = at.astimezone(NY)
-                today = local.date()
-                turned = self.calendar.is_trading_day(today) and local.time() >= self.interest_turn
-                day = today if turned else self.calendar.previous_trading_day(today)
+            figure = self.interest_day(when)
+            day = self.fixed_summary_day or self.summary_day(inst.symbol, when)
             return {
                 "dayId": _day_id(day),
                 "dayOpenPrice": NAN,
@@ -702,7 +716,7 @@ class Ticks:
                 "prevDayClosePrice": round(last, 4),
                 "prevDayClosePriceType": "REGULAR",
                 "prevDayVolume": volume,
-                "openInterest": self.open_interest(inst.symbol, day),
+                "openInterest": self.open_interest(inst.symbol, figure),
             }
         return None
 
@@ -710,6 +724,27 @@ class Ticks:
         """The open interest of an option on a trading day: one figure a day, another the
         next."""
         return self.market._rng("interest", symbol, day.isoformat()).randint(0, 5000)
+
+    def interest_day(self, when: datetime) -> date:
+        """The trading day whose open interest an option's summary states at this instant."""
+        local = when.astimezone(NY)
+        today, calendar = local.date(), self.calendar
+        if calendar.is_trading_day(today) and local.time() >= self.interest_turn:
+            return today
+        return calendar.previous_trading_day(today)
+
+    def summary_day(self, symbol: str, when: datetime) -> date:
+        """The day that an option's summary states at this instant (:attr:`day_turn`)."""
+        inst = self.instrument(symbol)
+        kind = "equity" if inst is None else self._underlying_of(inst).kind
+        before, turn = self.day_turn.get(kind, self.day_turn["equity"])
+        calendar, ahead = self.calendar, timedelta(days=before)
+        day = when.astimezone(NY).date() + ahead
+        if not calendar.is_trading_day(day):
+            day = calendar.next_trading_day(day)
+        while datetime.combine(day - ahead, turn, NY) > when:
+            day = calendar.previous_trading_day(day)
+        return day
 
     # ------------------------------------------------------------------ candles
 

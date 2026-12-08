@@ -22,9 +22,11 @@ from .test_chain_service import CHAIN, ChainRig, chains
 
 pytestmark = pytest.mark.anyio
 
-FRIDAY = date(2026, 11, 20)
-BEFORE_OPEN = datetime(2026, 11, 20, 14, 29, tzinfo=UTC)
-"""09:29 in New York: a minute before the regular session opens."""
+FRIDAY, MONDAY = date(2026, 11, 20), date(2026, 11, 23)
+SUNDAY_EVENING = datetime(2026, 11, 22, 20, 4, tzinfo=NY).astimezone(UTC)
+"""A minute before an index's options state Monday's day (the live feed: 20:05)."""
+MONDAY_BEFORE_TURN = datetime(2026, 11, 23, 7, 44, tzinfo=NY).astimezone(UTC)
+"""A minute before the rule's turn of the figure (07:45; the live feed's: 06:30)."""
 
 
 async def expiration(rig: ChainRig, symbol: str = "SPY", days: int = 20):
@@ -178,58 +180,85 @@ async def test_a_restart_does_not_sweep_again(tmp_path: Path) -> None:
         await fresh.aclose()
 
 
-async def test_a_value_collected_before_the_open_is_collected_again_after_it(
+async def test_between_the_days_turn_and_the_figures_a_value_is_the_figure_of_the_day_before(
     tmp_path: Path,
 ) -> None:
-    """Until it is measured when the feed turns to the new day: what was collected before the
-    regular session opens is collected again at the first opening after it (decided
-    2026-12-04). A view that stays open over the turn is such an opening."""
-    async with chains(tmp_path, start=BEFORE_OPEN) as rig:
+    """The live feed on 2026-12-06 and 07 (note B, the addendum of 2026-12-08): an index's options
+    state Monday's day from 20:05 on Sunday, an ETF's from 03:00 on Monday, and both carry
+    Friday's figure until 06:30. Until 2026-12-08 the rule took the summary's day: SPX's figure
+    of Friday said "of Monday", and its later day ended every value of SPY, whose summaries
+    still stated Friday."""
+    async with chains(tmp_path, start=SUNDAY_EVENING) as rig:
+        spy, e, spy_streams = await expiration(rig, "SPY")
+        first = await rig.open("SPY", Window(spy, e.strikes[100], e.strikes[104]), extras=True)
+        await swept(rig)
+        assert interest(rig).day("SPY", spy) == FRIDAY
+        await rig.surface.api.pass_time(60)  # past 20:05: the index's day has turned
+        at = rig.surface.api.backend.market.now().astimezone(NY)
+        assert at.date() == date(2026, 11, 22) and at.time() > time(20, 5)
+
+        spx, x, spx_streams = await expiration(rig, "SPX")
+        second = await rig.open("SPX", Window(spx, x.strikes[100], x.strikes[104]), extras=True)
+        await swept(rig, 2)
+        summary = rig.surface.api.fake.dxlink.ticks.events("Summary", spx_streams[:1], at)[0]
+        assert summary["dayId"] == (MONDAY - date(1970, 1, 1)).days  # the feed's day: Monday
+        assert interest(rig).day("SPX", spx) == FRIDAY  # its figure's
+        assert interest(rig).values(spx_streams) == figures(rig, spx_streams, FRIDAY)
+        # SPY's values stand, and nothing is swept again.
+        await rig.surface.api.pass_time(12)
+        assert interest(rig).day("SPY", spy) == FRIDAY
+        assert interest(rig).values(spy_streams) == figures(rig, spy_streams, FRIDAY)
+        assert interest(rig).status().sweeps == 2
+        assert interest(rig).status().day == FRIDAY
+        first.close()
+        second.close()
+
+
+async def test_the_values_are_collected_again_at_the_figures_turn(tmp_path: Path) -> None:
+    """The figure of Monday is there from 06:30 (measured); the rule takes it from 07:45 (the
+    setting `[interest] turn`): a value collected before that is Friday's, a view that stays
+    open over the turn sweeps its expiration again. Not at the opening of the session, as until
+    2026-12-08."""
+    async with chains(tmp_path, start=MONDAY_BEFORE_TURN) as rig:
         key, e, streams = await expiration(rig)
         view = await rig.open("SPY", Window(key, e.strikes[100], e.strikes[104]), extras=True)
         await swept(rig)
-        # The synthetic feed turns with the opening of the session: Thursday's figures still.
-        thursday = date(2026, 11, 19)
-        assert interest(rig).day("SPY", key) == thursday
-        assert interest(rig).values(streams) == figures(rig, streams, thursday)
-        at = rig.surface.api.backend.market.now().astimezone(NY)
-        assert at.time() < time(9, 30)
+        # Collected in the rule's margin: the fake's figure is Monday's already, and the rule
+        # calls it Friday's until 07:45.
+        assert interest(rig).day("SPY", key) == FRIDAY
+        assert interest(rig).values(streams) == figures(rig, streams, MONDAY)
 
-        await rig.surface.api.pass_time(70)  # past 09:30
-        assert rig.surface.api.backend.market.now().astimezone(NY).time() > time(9, 30)
+        await rig.surface.api.pass_time(70)  # past 07:45
+        assert rig.surface.api.backend.market.now().astimezone(NY).time() > time(7, 45)
         await swept(rig, 2)
         status = interest(rig).status()
-        assert (status.sweeps, status.asked) == (2, 2 * len(streams))
-        assert interest(rig).day("SPY", key) == FRIDAY
-        assert interest(rig).values(streams) == figures(rig, streams, FRIDAY)
+        assert (status.sweeps, status.asked, status.day) == (2, 2 * len(streams), MONDAY)
+        assert interest(rig).day("SPY", key) == MONDAY
+        assert interest(rig).values(streams) == figures(rig, streams, MONDAY)
+        await rig.surface.api.pass_time(60)  # and not again: past 09:30 is no turn now
+        assert interest(rig).status().sweeps == 2
         view.close()
 
 
-async def test_a_later_day_in_a_summary_ends_the_values_of_the_day_before(tmp_path: Path) -> None:
-    """Whenever the feed turns: once a summary states a later day, a kept value of an earlier
-    day is not the day's any more, and its expiration is swept again."""
-    start = datetime(2026, 11, 20, 15, 0, tzinfo=UTC)  # 10:00 in New York
-    async with chains(tmp_path, start=start) as rig:
-        ticks = rig.surface.api.fake.dxlink.ticks
-        ticks.interest_turn = time(10, 1)  # the synthetic feed turns late today
-        thursday = date(2026, 11, 19)
+async def test_a_sweep_across_the_turn_is_swept_again_without_a_pause(tmp_path: Path) -> None:
+    """A sweep whose first batch was answered before 07:45 and the rest after it: the values of
+    before are not the day's, and the next look asks them again. Not after `retry_s`: that pause
+    is for a feed that states an earlier day, which this one does not."""
+    more = CHAIN + "[interest]\nbatch = 20\nwait_s = 4.0\nretry_s = 600.0\n"
+    start = MONDAY_BEFORE_TURN.replace(minute=44, second=57)
+    async with chains(tmp_path, more, start=start) as rig:
         key, e, streams = await expiration(rig)
+        rig.surface.api.fake.dxlink.no_summary.add(streams[0])  # the first batch waits 4 s
         view = await rig.open("SPY", Window(key, e.strikes[100], e.strikes[104]), extras=True)
+        assert rig.surface.api.backend.market.now().astimezone(NY).time() < time(7, 45)
         await swept(rig)
-        assert interest(rig).day("SPY", key) == thursday
-        assert interest(rig).values(streams) == figures(rig, streams, thursday)
-
-        await rig.surface.api.pass_time(70)  # the feed has turned; nothing here knows it yet
-        assert interest(rig).status().sweeps == 1
-        other, o, others = await expiration(rig, days=40)
-        second = await rig.open("SPY", Window(other, o.strikes[100], o.strikes[104]), extras=True)
-        await swept(rig, 3)  # the other expiration, and the first one again
-        assert interest(rig).day("SPY", other) == FRIDAY
-        assert interest(rig).day("SPY", key) == FRIDAY
-        assert interest(rig).values(streams) == figures(rig, streams, FRIDAY)
-        assert figures(rig, streams, FRIDAY) != figures(rig, streams, thursday)
+        assert rig.surface.api.backend.market.now().astimezone(NY).time() > time(7, 45)
+        await swept(rig, 2)  # at the next look, not 10 minutes later
+        assert interest(rig).day("SPY", key) == MONDAY
+        values = interest(rig).values(streams)
+        assert math.isnan(values[0])
+        assert values[1:] == figures(rig, streams[1:], MONDAY)
         view.close()
-        second.close()
 
 
 async def test_a_contract_that_does_not_answer_is_let_go_and_asked_again_later(
@@ -267,6 +296,35 @@ async def test_a_contract_that_does_not_answer_is_let_go_and_asked_again_later(
         view.close()
 
 
+async def test_a_sweep_that_no_contract_answered_is_not_collected(tmp_path: Path) -> None:
+    """Until 2026-12-08 such an expiration counted as collected without a day, and its row read
+    as one that no view had asked for. It says what an unsent sweep says now, "not collected,
+    asked again", and is asked again after `retry_s`, not after the 30 s of an unsent one: an
+    index whose summaries never come would be swept every 30 s."""
+    more = CHAIN + "[interest]\nwait_s = 3.0\nretry_s = 60.0\n"
+    async with chains(tmp_path, more) as rig:
+        key, e, streams = await expiration(rig)
+        rig.surface.api.fake.dxlink.no_summary.update(streams)
+        view = await rig.open("SPY", Window(key, e.strikes[100], e.strikes[104]), extras=True)
+        await swept(rig)
+        status = interest(rig).status()
+        assert (status.asked, status.unanswered, status.expirations) == (len(streams),) * 2 + (0,)
+        assert interest(rig).day("SPY", key) is None
+        row = await rig.holds(view, lambda p: info(p, key).open_interest_unsent, 5)
+        assert info(row, key).open_interest_sweeping and info(row, key).open_interest_day is None
+
+        await rig.surface.api.pass_time(40)  # 30 s would do for an unsent sweep
+        assert interest(rig).status().sweeps == 1
+        rig.surface.api.fake.dxlink.no_summary.clear()
+        await rig.surface.api.pass_time(25)
+        await swept(rig, 2)
+        assert interest(rig).day("SPY", key) == FRIDAY
+        assert interest(rig).values(streams) == figures(rig, streams, FRIDAY)
+        part = await rig.holds(view, lambda p: info(p, key).open_interest_day == FRIDAY, 5)
+        assert not info(part, key).open_interest_unsent
+        view.close()
+
+
 async def test_the_sweep_stands_behind_the_quotes_in_its_class(tmp_path: Path) -> None:
     """A short budget cuts the sweep before a quote: its consumer is registered behind the
     chain's and the surface's, in the class of the views, and is not held."""
@@ -295,19 +353,21 @@ def collection(at: datetime) -> OpenInterest:
 @pytest.mark.parametrize(
     ("now", "since"),
     [
-        ("2026-11-20 10:00", "2026-11-20 09:30"),  # in the session
-        ("2026-11-20 09:30", "2026-11-20 09:30"),
-        ("2026-11-20 09:29", "2026-11-19 09:30"),  # before the open: yesterday's still serves
-        ("2026-11-21 12:00", "2026-11-20 09:30"),  # a Saturday
-        ("2026-11-23 02:00", "2026-11-20 09:30"),  # Monday, in the night
-        ("2026-11-26 12:00", "2026-11-25 09:30"),  # Thanksgiving
-        ("2026-11-27 12:00", "2026-11-27 09:30"),  # the early close after it
+        ("2026-11-20 10:00", "2026-11-20 07:45"),  # in the session
+        ("2026-11-20 07:45", "2026-11-20 07:45"),
+        ("2026-11-20 07:44", "2026-11-19 07:45"),  # before the turn: yesterday's still serves
+        ("2026-11-21 12:00", "2026-11-20 07:45"),  # a Saturday
+        ("2026-11-22 21:00", "2026-11-20 07:45"),  # Sunday evening: an index's day has turned
+        ("2026-11-23 02:00", "2026-11-20 07:45"),  # Monday, in the night
+        ("2026-11-26 12:00", "2026-11-25 07:45"),  # Thanksgiving: nothing turns (assumed)
+        ("2026-11-27 12:00", "2026-11-27 07:45"),  # the early close after it (assumed)
+        ("2027-03-15 08:00", "2027-03-15 07:45"),  # summer time: New York's 07:45 (assumed)
     ],
 )
-def test_a_value_is_the_days_from_the_last_opening_of_the_session(now: str, since: str) -> None:
+def test_the_figures_day_turns_at_the_rules_time_on_a_trading_day(now: str, since: str) -> None:
     at = datetime.fromisoformat(now).replace(tzinfo=NY)
     expected = datetime.fromisoformat(since).replace(tzinfo=NY)
-    assert collection(at)._turn(at) == expected
+    assert collection(at)._turn(at) == (expected, expected.date())
 
 
 def test_what_is_not_collected_has_no_value() -> None:
@@ -373,23 +433,23 @@ async def test_a_batch_that_was_never_sent_is_asked_again(tmp_path: Path) -> Non
 async def test_an_expiration_that_states_an_earlier_day_is_not_swept_without_a_pause(
     tmp_path: Path,
 ) -> None:
-    """One summary with a later day ends the kept values. An expiration whose contracts still
-    state the earlier day was then swept again at every look of its view, 5 s apart: 58 sweeps
-    and 7,994 of 8,000 changes a minute on the fake. Two days at one moment the fake does not
-    make (every contract states the same day), so the later day is set by hand here."""
+    """A feed that has not turned by the rule's turn: its summaries state Thursday on Friday.
+    Their values are not the day's, and the expiration was swept again at every look of its
+    view, 5 s apart: 58 sweeps and 7,994 of 8,000 changes a minute on the fake (WP-1.5R). It is
+    left alone for `retry_s`. Until 2026-12-08 the earlier day was set by hand here (`_latest`);
+    the fake states it now."""
     more = CHAIN + "[interest]\nretry_s = 120.0\n"
     async with chains(tmp_path, more) as rig:
+        rig.surface.api.fake.dxlink.ticks.fixed_summary_day = date(2026, 11, 19)
         key, e, streams = await expiration(rig)
         view = await rig.open("SPY", Window(key, e.strikes[100], e.strikes[104]), extras=True)
         await swept(rig)
-        assert interest(rig).day("SPY", key) == FRIDAY
-        interest(rig)._latest = date(2026, 11, 23)  # as from a summary of another underlying
-        await rig.surface.api.pass_time(60)
-        # Once more at once, as decided: its values are not the day's any more. It states
-        # Friday again, and is then left alone for the pause.
-        assert interest(rig).status().sweeps == 2
         assert interest(rig).day("SPY", key) is None
+        assert all(math.isnan(v) for v in interest(rig).values(streams))
+        await rig.surface.api.pass_time(60)
+        assert interest(rig).status().sweeps == 1  # not at every look
+        rig.surface.api.fake.dxlink.ticks.fixed_summary_day = None  # the feed turns
         await rig.surface.api.pass_time(70)
-        await swept(rig, 3)
-        assert interest(rig).status().sweeps == 3
+        await swept(rig, 2)
+        assert interest(rig).day("SPY", key) == FRIDAY
         view.close()

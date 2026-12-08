@@ -106,9 +106,10 @@ message ChainExpiration {
   // Its open interest is being collected, or waits for its turn.
   bool open_interest_sweeping = 28;
   // A sweep of its open interest could not be sent: the stream was away, or the budget cut it.
-  // It is asked again when a view states the expiration, 30 s later or more.
-  // `open_interest_sweeping` is set too. For people: not collected and asked again, which is
-  // not "being collected" (decided 2026-12-05, WP-1.5R).
+  // It is asked again when a view states the expiration, 30 s later or more. Or no contract
+  // answered the sweep: asked again the same way, `[interest] retry_s` later (decided
+  // 2026-12-08). `open_interest_sweeping` is set too. For people: not collected and asked
+  // again, which is not "being collected" (decided 2026-12-05, WP-1.5R).
   bool open_interest_unsent = 29;
   // The time of the data of the fit that the forward, the at-the-money IV and the smile of the
   // expiration are of. Unset while it has no slice of a fit. The page judges those figures by

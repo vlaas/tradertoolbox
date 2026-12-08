@@ -343,6 +343,40 @@ test('the open interest of an opened expiration is collected when its column is 
   expect(errors).toEqual([])
 })
 
+test('the open interest is of its figure’s day when the summary states a later day', async ({
+  page,
+  control,
+  errors,
+}) => {
+  test.setTimeout(90_000)
+  // The live feed turns the day of its summaries hours before their figure (note B, the addendum
+  // of 2026-12-08): in the night a summary states the next day with the figure of the day before.
+  // Until 2026-12-08 the head said the summary's day. An expiration that no other test shows the
+  // columns of.
+  const key = 'SPXW:2026-12-11'
+  await control.summaryDay('2026-11-23')
+  try {
+    await logIn(page, `/#/workbench?symbol=SPX&open=${encodeURIComponent(key)}`, 'Workbench')
+    await expect(page.getByTestId('money')).toBeVisible()
+    await expect(
+      grid(page)
+        .locator('[data-col="call.bid"]')
+        .filter({ hasText: /^\d+\.\d\d$/ })
+        .first(),
+    ).toBeVisible()
+    await page.getByRole('separator').focus()
+    await page.keyboard.press('ArrowRight')
+    await page.keyboard.press('ArrowRight')
+    await expect(head(page, key).getByTestId('interest')).toHaveText('OI of 2026-11-20', {
+      timeout: 40_000,
+    })
+    await page.getByRole('separator').dblclick()
+  } finally {
+    await control.summaryDay(null)
+  }
+  expect(errors).toEqual([])
+})
+
 test('the dragged divider is caught at the width the chain opens with', async ({ page }) => {
   await logIn(page, '/#/workbench?symbol=SPX', 'Workbench')
   await expect(page.getByTestId('money')).toBeVisible()

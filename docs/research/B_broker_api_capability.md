@@ -908,3 +908,40 @@ no connection to the platform's host. Its questions, with what the above adds:
 What the application does about an index without a price is not the study's to decide. Two ways
 are noted in the plan, section 8: a price from a REST read of the broker, or the money from the
 options themselves.
+
+## Addendum 2026-12-08 (the backend session, second half): when the summary's day and open interest turn
+
+The stated live check of SUB-06 (`backend/tools/interest_check.py`, the owner's go-ahead of
+2026-12-04): one read-only stream session from 2026-12-04 16:11 to 2026-12-08 09:40 New York,
+holding the Summary of 20 options (SPY and SPXW, the five strikes nearest the money on each side,
+the expiration of 2026-12-14) and the Trade of SPY and SPX as a control. Every 30 minutes the 20
+summaries were let go and asked again, so that a turn the feed does not push would be seen
+(178 renewals). Read with `--summary`: times and counts only, by root; no figure. Measured.
+
+- **The Summary turns its day before its open interest.** The day (`dayId`) of an SPXW option
+  turned to the next trading day at 20:05:00 to 20:05:02 on the evening before (Sunday 12-06 for
+  Monday, Monday 12-07 for Tuesday); that of an SPY option at 03:00:00 to 03:00:18 of the day.
+  The open interest of all 20 turned at 06:30:01 to 06:30:03 on both trading days. Every turn was
+  pushed: a subscription that stays sees it at once.
+- **Between the two, a Summary states the new day with the figure of the day before.** 600
+  events came in those hours (SPXW 440, SPY 160; 40 pushed, 560 the answers of a new
+  subscription), every one with the figure of before. So the day of a Summary is not the day of its
+  open interest for 3 h 30 min (SPY) to 10 h 25 min (SPXW) a night, and a subscription made then answers
+  with yesterday's figure under today's day.
+- **Nothing turned on Friday evening or on Saturday:** Friday's day stood until Sunday 20:05
+  (SPXW) and Monday 03:00 (SPY). Nothing changed in the session, as the owner's dumps of SPXW
+  showed (addendum of 2026-11-24; requirements, section 3, "WP-1.5, part 2").
+- **The session was lost every evening at about 19:08 New York** (19:08:23, 19:08:44, 19:09:06,
+  19:09:27 on four days in a row, about 21 s later each day), and also at 12-04 18:11, 12-07
+  07:24, 09:30:07 and 09:31:32 (a session of 84 s at the open), 12-08 07:39. On Saturday 12-05
+  16 attempts to connect failed, from 20:21 to 20:23 and at 20:50. Twelve sessions in all; the
+  longest lasted 24.0 hours. Why the session ends at about 19:08 is not known.
+
+**Not covered:** a holiday, a half day, the day of expiry, a stock's options, a thin name, a
+futures option, a new listing, summer time (EST only), a second expiration of the same root.
+
+**Consequences taken on 2026-12-08 (owner):** the application's rule of the day takes the figure
+of a trading day from 07:45 New York (06:30 measured, an hour for a feed that might keep its time
+in UTC in summer, a quarter of an hour more), and a value carries the day of its figure, never the
+later day of its Summary (requirements, section 3, "The backend session, second half";
+`s3t.analysis.interest`). The fake broker's Summary turns as measured.

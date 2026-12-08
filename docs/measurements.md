@@ -127,6 +127,7 @@ i9-10850K at 3.6 GHz, 10 cores and 20 threads, 64 GB, macOS 15.7 (recorded 2026-
 | 2026-12-07 | WP-1.6 | `make check` twice, `make properties` twice and `make e2e` in full (the package's definition of done), on the final tree | `make check`: 2,140 backend tests in 311 and 310 s (as before the package: nothing of the backend changed), 379 frontend tests (327 before), types, the generated code current, licences. `make properties`: 33 passed, 13 s each. `make e2e`: 270 of 270 in the three engines (216 before), 7.6 minutes | 9.9, 10.5, 9.7 at the start of the first `make check` (the machine was busy: not idle); 2.1, 4.8, 7.2 at the second; 2.3 and 1.9 at the two `make properties`; 1.8 to 2.6 over `make e2e` | `make check`, `make properties`, `make e2e` |
 | 2026-12-08 | Backend session, first half | **How long a market-implied number is not live after the stream comes back, with the fit due at the return** (decided 2026-12-08): the same tool and method as the row of 2026-12-07 above, on the changed backend | **Not live after the return: median 0.776 s, 95th percentile 0.780 s, maximum 0.780 s, minimum 0.770 s** (10 drops; before: median 17.8 s, 0.8 to 28.7 s). The panel turned live within 1 ms of the frame. The stream came back 0.72 to 24.6 s after a drop (median 8.5 s; before 0.15 to 1.2 s). That is the client's wait between attempts (1, 3, 7, 15 s with jitter, until a session has lasted 30 s): the number is live within a second now, so the next drop comes after its pause alone and the sessions are shorter. It is outside the figure, which counts from the new session. What is left is the feed sending the set again, the looks every 0.25 s, the fit and the evaluation. Wall times of frames in the test's process; no CPU time | 1.84, 1.69, 2.96 at the start; 1.15, 1.47, 2.56 at the end (none taken in the middle) | `make notlive` (`frontend/e2e/measure/notlive.spec.ts`, Chromium, port 4188, the fake broker, an SPX iron condor of four legs); figures in `frontend/test-results/notlive.json` |
 | 2026-12-08 | Backend session, first half | `make check` twice, `make properties` twice and `make e2e` in full, on the final tree | `make check`: 2,154 backend tests in 324 and 327 s (2,140 before), 379 frontend tests, types, the generated code current, licences; 6 min each. `make properties`: 34 passed (33 before), 13 s each. `make e2e`: 270 of 270 in the three engines, 7.3 minutes | 1.43, 1.50, 2.49 at the start of the first `make check` and 1.46, 1.39, 2.08 at its end; 1.34, 1.37, 2.07 and 1.62, 1.60, 1.95 at the second; 1.65 and 1.86 at the two `make properties`; 1.98 at the start of `make e2e` and 2.75, 3.54, 2.96 at its end | `make check`, `make properties`, `make e2e` |
+| 2026-12-08 | Backend session, second half | **When the feed's summary turns its day and its open interest** (SUB-06): the stated live check, one read-only stream session from 2026-12-04 16:11:19 to 2026-12-08 09:40:00 New York holding the summary of 20 options (SPY and SPXW, 5 strikes each side nearest the money, the expiration of 2026-12-14) and the trade of SPY and SPX as a control; the 20 summaries let go and asked again every 30 minutes (178 renewals). Counts and times, no timing | 4,260 summary events of 20 contracts. **The day turns before the figure, by root:** SPXW stated the next trading day from 20:05:00 to 20:05:02 on the evening before (Sunday 12-06 for Monday, Monday 12-07 for Tuesday), SPY from 03:00:00 to 03:00:18 of the day; all pushed. **The open interest turned at 06:30:01 to 06:30:03 on both trading days, all 20 contracts, pushed;** it did not change with the day. **Between a contract's turn of the day and its turn of the figure came 600 events (SPXW 440: 20 pushed, 420 answers of a new subscription; SPY 160: 20 and 140), every one with the figure of before.** Nothing turned on Friday evening or on Saturday: Friday's day stood until Sunday 20:05 (SPXW) and Monday 03:00 (SPY). Nothing changed in the session. The stream: 12 sessions, the shortest 84 s (from 2026-12-07 09:30:08), the longest 24.0 h; lost every evening at 19:08:23, 19:08:44, 19:09:06 and 19:09:27 (about 21 s later each day), and at 12-04 18:11, 12-07 07:24, 09:30:07 and 09:31:32, 12-08 07:39; 16 attempts failed on Saturday 12-05, 20:21 to 20:23 and at 20:50 | not taken (counts) | `tools/interest_check.py --summary` on `<data_dir>/measurements/interest-20261204-1611.jsonl` (git-ignored, market data; it stays there). The summary prints times and counts only, by root; the figures are in no document |
 
 WP-0.1 has no performance requirement and took no timings.
 
@@ -450,7 +451,8 @@ are not:
   2026-12-04 rests on: one figure a day, standing still in the session. They cover SPXW only.
 - **When the feed turns to the new day is not measured.** No recording covers the night. A
   stated live check runs from 2026-12-04, 16:11 New York, to 2026-12-08, 09:40
-  (`tools/interest_check.py`); its row is added when it has ended.
+  (`tools/interest_check.py`); its row is added when it has ended. **Added 2026-12-08** (the
+  backend session, second half; its notes below).
 - **The sweep was not timed,** neither on the fake broker nor live: how long an expiration of
   SPX takes is to be taken at WP-1.9. On the fake broker an expiration of SPY with 338 contracts
   was swept in two batches within a few seconds of the virtual clock (seen in the tests, not a
@@ -541,3 +543,19 @@ WP-1.4T (2026-12-06): the reference market. What its rows are and are not:
   exactly on the smile and are not on a tick grid.
 - **The injected errors were five single lines.** A convention can be wrong in a place that
   none of them touched.
+
+The backend session, second half (2026-12-08): when the feed's summary turns. What its row is and
+is not:
+
+- **It is a count of events on the live feed, not a timing.** The times are the receipt times of
+  the events in New York, to the second; the figures were compared, never printed.
+- **What it covers:** two trading days' turns (Monday 2026-12-07 and Tuesday 08) and one weekend;
+  two roots, an index's weekly options (SPXW) and an ETF's (SPY), one expiration ten days out, the
+  five strikes nearest the money on each side; winter time (EST).
+- **What it does not cover:** a holiday, a half day, the day of expiry, a stock's options, a thin
+  name, a futures option, a new listing, summer time. The rule of the day built on it
+  (`s3t.analysis.interest`) assumes them; the requirements' block "The backend session, second
+  half" says which part is measured and which assumed.
+- **The stream's losses are what the file states;** why the session ended at about 19:08 every
+  evening is not known. The hourly counts of the control's trades were not looked at.
+

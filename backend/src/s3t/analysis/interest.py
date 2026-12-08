@@ -21,21 +21,44 @@ whether the next look starts another:
   stated ``SEND_S`` later or more. Until then it was marked collected for the day without a
   value, against the decision that its contracts are asked again;
 - an expiration whose sweep ended and whose values are **not the day's** (its contracts state
-  an earlier day than another summary did) is not swept again within ``retry_s``. Until then it
-  was swept at every look, 5 s apart, for as long as the two days stood side by side: 58 sweeps
-  and nearly the whole change budget a minute on the synthetic feed.
+  an earlier day than the rule's) is not swept again within ``retry_s``. Until then it was
+  swept at every look, 5 s apart, for as long as the two days stood side by side: 58 sweeps and
+  nearly the whole change budget a minute on the synthetic feed. A sweep whose values are not the
+  day's only because the turn came while it ran is swept again at the next look;
+- an expiration that **no contract answered** is not collected either (2026-12-08): it says what
+  one whose batch was never sent says, and is swept again when it is stated ``retry_s`` later or
+  more. Until then it counted as collected without a day, and its row read as one that no view
+  had asked for.
 
 Its consumer of the feed, ``interest``, is in the class of the views and is not held after its
 release, as no sweep is. It is registered when a sweep starts and closed when it ends, so it
 stands behind the consumers of the chain and of the surface, which were there before it: a short
 budget cuts the sweep before a quote. Its pairs do not rest: nothing here follows a scroll.
 
-**The day of a value.** The feed's summary states the day it is of, and the value is kept with
-it. Until it is measured when the feed turns to the new day's figure, a kept value serves from
-its collection to the next opening of the regular session (decided 2026-12-04: "a value
-collected before 09:30 New York is collected again at the first opening after it"), and not
-beyond the first summary that states a later day. :meth:`OpenInterest._turn` is that rule, in
-one place.
+**The day of a value** (decided 2026-12-08, owner; the backend session, second half). The live
+check of 2026-12-04 to 08 (note B, its addendum of 2026-12-08) found that the feed's summary
+turns its day before its figure: an index's options (SPXW) state the next trading day from 20:05
+New York the evening before, an ETF's (SPY) from 03:00 of the day, and both carry the figure of
+the day before until 06:30, when the new figure is pushed. So the summary's day is not the day of
+its figure. The rule, in :meth:`OpenInterest._turn`: the figure of a trading day is the feed's
+from ``[interest] turn`` (07:45 New York) of that day until the same time of the next trading
+day. A value carries the day of its figure: the day its summary states, but never later than the
+trading day of the last turn before it was collected. It is the day's while that is the rule's
+day now. So a value collected between the day's turn and the figure's is the figure of the day
+before, and says so; and the day of one underlying's summaries says nothing of another's.
+
+Measured (two trading days, a weekend, SPY and SPXW, one expiration each): the turn of the figure
+at 06:30:01 to 06:30:03, the day before it, nothing on Friday evening or Saturday. The rule's
+07:45 adds an hour for a feed that might keep its time in UTC (a winter measurement cannot tell),
+and a quarter. Assumed: on a holiday nothing turns, as on the weekend; a half day, the day of
+expiry, a stock, a thin name and a futures option turn as measured; the figure never comes after
+07:45. A summary that states a day earlier than the rule's (a feed that has not turned) gives a
+value that is not the day's; its expiration is not swept again within ``retry_s``.
+
+Until 2026-12-08 a kept value served from its collection to the next opening of the regular
+session (decided 2026-12-04), and no longer than until any summary stated a later day (decided
+2026-12-05): a summary of SPXW at 20:05 would have ended every value of SPY, and labelled its own
+figure of the day before with the next day.
 
 **Kept** in memory and, where there is a state file, in its table ``open_interest`` by contract
 (``s3t.store.interest``), so that a restart collects nothing again. What is no longer the day's
@@ -48,7 +71,7 @@ import asyncio
 import logging
 import math
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -81,8 +104,9 @@ type Name = tuple[str, str]
 class InterestStatus:
     """For the health route."""
 
-    day: date | None
-    """The latest day that a summary stated."""
+    day: date
+    """The day whose figures are the day's now, by the rule (until 2026-12-08: the latest day
+    that a summary stated)."""
     contracts: int
     """Contracts with a value of the day."""
     expirations: int
@@ -115,21 +139,25 @@ class OpenInterest:
         self._config, self._feed, self._calendar = config, feed, calendar
         self._now, self._sleep, self._source, self._store = now, sleep, source, store
         self._kept: dict[str, InterestRow] = {}
-        self._latest: date | None = None
-        self._done: dict[Name, tuple[datetime, date | None]] = {}
-        """The expirations swept, with the time of the sweep and the day of their values."""
+        """By contract, each value with the day of its figure (:meth:`_figure_day`)."""
+        self._done: dict[Name, tuple[datetime, date]] = {}
+        """The expirations swept, with the time of the sweep and the earliest day of their
+        values."""
         self._silent: dict[str, datetime] = {}
         """The contracts that gave no answer, with the time of that sweep."""
         self._again: dict[Name, datetime] = {}
         """The expirations that are not swept again before a time: one whose batch was never
-        sent, one whose values were not the day's when its sweep ended."""
+        sent, one that no contract answered, one whose values were not the day's when its sweep
+        ended."""
         self._unsent: set[Name] = set()
-        """Of them, those that wait because a batch was never sent: not collected."""
+        """Of them, those that are not collected: a batch was never sent, or no contract
+        answered."""
         self._queue: dict[Name, tuple[str, ...]] = {}
         self._sweeping: Name | None = None
         self._task: asyncio.Task[None] | None = None
         self._listeners: list[Callable[[str, str], None]] = []
-        self._turned: tuple[datetime, datetime] | None = None
+        self._turned: tuple[datetime, datetime, date] | None = None
+        """The last turn that :meth:`_turn` found, the next, and the day of the first."""
         self._closed = False
         self._sweeps = self._asked = self._unanswered = 0
         self._last_s: float | None = None
@@ -144,9 +172,9 @@ class OpenInterest:
         source = self._source
         rows = await self._store.read(lambda conn: list_interest(conn, source))
         for row in rows:
-            self._kept[row.contract] = row
-            if self._latest is None or row.day > self._latest:
-                self._latest = row.day
+            # A file written before 2026-12-08 kept the day the summary stated.
+            day = self._figure_day(row.day, row.collected_at)
+            self._kept[row.contract] = row if day == row.day else replace(row, day=day)
 
     def listen(self, changed: Callable[[str, str], None]) -> None:
         """Be told the underlying and the key of an expiration when its sweep starts and when
@@ -159,19 +187,19 @@ class OpenInterest:
         """The open interest of these contracts; NaN where none of the day is kept."""
         if not self._kept:
             return [math.nan] * len(streams)
-        since = self._turn(self._now())
+        today = self._turn(self._now())[1]
         kept = self._kept
         found: list[float] = []
         for stream in streams:
             row = kept.get(stream)
-            found.append(row.value if row is not None and self._current(row, since) else math.nan)
+            found.append(row.value if row is not None and row.day >= today else math.nan)
         return found
 
     def day(self, underlying: str, key: str) -> date | None:
-        """The day of the values of an expiration that was collected; None while it was not,
+        """The day of the figures of an expiration that was collected; None while it was not,
         or not for the day."""
         done = self._done.get((underlying, key))
-        if done is None or not self._swept(done, self._turn(self._now())):
+        if done is None or done[1] < self._turn(self._now())[1]:
             return None
         return done[1]
 
@@ -182,9 +210,10 @@ class OpenInterest:
         return name == self._sweeping or name in self._queue or name in self._unsent
 
     def unsent(self, underlying: str, key: str) -> bool:
-        """Whether a sweep of the expiration could not be sent and waits to be asked again: it
-        is, when a view states it. :meth:`sweeping` is true of it too (WP-1.5R: the page says
-        "not collected, asked again", not "being collected")."""
+        """Whether a sweep of the expiration could not be sent, or no contract answered it, and
+        it waits to be asked again: it is, when a view states it. :meth:`sweeping` is true of it
+        too (WP-1.5R: the page says "not collected, asked again", not "being collected"; the
+        sweep without an answer since 2026-12-08)."""
         return (underlying, key) in self._unsent
 
     def want(self, underlying: str, key: str, streams: Sequence[str]) -> None:
@@ -202,16 +231,18 @@ class OpenInterest:
                 return  # swept a moment ago, to no end: not before its pause is over
             del self._again[name]
             self._unsent.discard(name)
-        since = self._turn(now)
+        since, today = self._turn(now)
         done = self._done.get(name)
-        if done is not None and self._swept(done, since) and not self._retry(streams, now):
+        if done is not None and done[1] >= today and not self._retry(streams, now):
             return
-        missing = self._missing(streams, now, since)
+        missing = self._missing(streams, now, since, today)
         if not missing:
             # Kept from before a restart, or collected with another expiration's name.
-            rows = [self._kept[s] for s in streams if s in self._kept]
-            at = min((row.collected_at for row in rows), default=now)
-            self._done[name] = (at, max((row.day for row in rows), default=None))
+            kept = self._kept
+            rows = [row for s in streams if (row := kept.get(s)) is not None and row.day >= today]
+            if rows:
+                at = min(row.collected_at for row in rows)
+                self._done[name] = (at, min(row.day for row in rows))
             self._tell(name)
             return
         self._queue[name] = missing
@@ -220,18 +251,12 @@ class OpenInterest:
         self._tell(name)
 
     def status(self) -> InterestStatus:
-        since = self._turn(self._now()) if self._kept or self._done else None
+        today = self._turn(self._now())[1]
         sweeping = self._sweeping
         return InterestStatus(
-            day=self._latest,
-            contracts=(
-                0
-                if since is None
-                else sum(1 for r in self._kept.values() if self._current(r, since))
-            ),
-            expirations=(
-                0 if since is None else sum(1 for d in self._done.values() if self._swept(d, since))
-            ),
+            day=today,
+            contracts=sum(1 for row in self._kept.values() if row.day >= today),
+            expirations=sum(1 for done in self._done.values() if done[1] >= today),
             sweeping=None if sweeping is None else f"{sweeping[0]} {sweeping[1]}",
             waiting=len(self._queue),
             sweeps=self._sweeps,
@@ -251,49 +276,49 @@ class OpenInterest:
 
     # ------------------------------------------------------------------ the day
 
-    def _turn(self, at: datetime) -> datetime:
-        """The instant from which a collected value is the day's: the last opening of the
-        regular session at or before ``at``. **The rule that stands until the feed's own turn is
-        measured** (the module's header); a kept value is also never the day's once a summary has
-        stated a later day (:meth:`_current`)."""
+    def _turn(self, at: datetime) -> tuple[datetime, date]:
+        """The last turn of the figure at or before ``at``: ``[interest] turn`` New York time on
+        a trading day, and that trading day, whose figures are the day's until the next turn
+        (the module's header). New York's time, so that a turn in summer time is at 07:45 there
+        too."""
         turned = self._turned
         if turned is not None and turned[0] <= at < turned[1]:
-            return turned[0]
-        calendar = self._calendar
+            return turned[0], turned[2]
+        calendar, turn = self._calendar, self._config.turn
         day = at.astimezone(_NY).date()
-        opened: datetime | None = None
+        start: datetime | None = None
         for _ in range(16):  # a closure of two weeks would be the longest
-            session = calendar.session(day) if calendar.is_trading_day(day) else None
-            if session is not None and session[0] <= at:
-                opened = session[0]
-                break
+            if calendar.is_trading_day(day):
+                instant = datetime.combine(day, turn, _NY)
+                if instant <= at:
+                    start = instant
+                    break
             day = calendar.previous_trading_day(day)
-        if opened is None:
-            return at - timedelta(days=1)
-        ahead = calendar.next_trading_day(day)
-        following = calendar.session(ahead)
-        until = following[0] if following is not None else opened + timedelta(days=1)
-        self._turned = (opened, until)
-        return opened
+        if start is None:
+            before = at - timedelta(days=1)
+            return before, before.astimezone(_NY).date()
+        until = datetime.combine(calendar.next_trading_day(day), turn, _NY)
+        self._turned = (start, until, day)
+        return start, day
 
-    def _current(self, row: InterestRow, since: datetime) -> bool:
-        latest = self._latest
-        return row.collected_at >= since and (latest is None or row.day >= latest)
+    def _figure_day(self, stated: date | None, at: datetime) -> date:
+        """The day of the figure of a summary collected at ``at`` that states this day: never
+        later than the trading day of the last turn before it. A summary whose day has turned
+        and whose figure has not yet (measured: for hours in the night) carries the day
+        before's."""
+        turned = self._turn(at)[1]
+        return turned if stated is None or stated > turned else stated
 
-    def _swept(self, done: tuple[datetime, date | None], since: datetime) -> bool:
-        """Whether a sweep of an expiration still counts: as a value of it would."""
-        at, day = done
-        latest = self._latest
-        return at >= since and (day is None or latest is None or day >= latest)
-
-    def _missing(self, streams: Sequence[str], now: datetime, since: datetime) -> tuple[str, ...]:
+    def _missing(
+        self, streams: Sequence[str], now: datetime, since: datetime, today: date
+    ) -> tuple[str, ...]:
         """The contracts to ask: without a value of the day, and not silent a moment ago."""
         again = timedelta(seconds=self._config.retry_s)
         kept, silent = self._kept, self._silent
         missing: list[str] = []
         for stream in dict.fromkeys(streams):
             row = kept.get(stream)
-            if row is not None and self._current(row, since):
+            if row is not None and row.day >= today:
                 continue
             quiet = silent.get(stream)
             if quiet is not None and quiet >= since and now - quiet < again:
@@ -349,10 +374,7 @@ class OpenInterest:
                     values, days = item.column("open_interest"), item.column("day")
                     for symbol, value, number in zip(symbols, values, days, strict=True):
                         if symbol in wanted and value == value and value >= 0:
-                            day = (
-                                day_of(number)
-                                or self._turn(item.received_at).astimezone(_NY).date()
-                            )
+                            day = self._figure_day(day_of(number), item.received_at)
                             answers[symbol] = InterestRow(
                                 symbol, day, float(value), item.received_at
                             )
@@ -395,21 +417,26 @@ class OpenInterest:
         for stream, row in answers.items():
             self._kept[stream] = row
             self._silent.pop(stream, None)
-            if self._latest is None or row.day > self._latest:
-                self._latest = row.day
-        days = [row.day for row in answers.values()]
+        retry = timedelta(seconds=self._config.retry_s)
         if unsent:
             # Not collected: its contracts are asked again, and not at the next look.
             self._done.pop(name, None)
             self._again[name] = ended + timedelta(seconds=SEND_S)
             self._unsent.add(name)
+        elif not answers:
+            # No contract answered: not collected either (2026-12-08), and asked again after
+            # the pause of a contract without an answer, not after the 30 s of an unsent sweep.
+            self._done.pop(name, None)
+            self._again[name] = ended + retry
+            self._unsent.add(name)
         else:
-            done = (started, max(days, default=None))
-            self._done[name] = done
-            if not self._swept(done, self._turn(ended)):
-                # Its contracts state an earlier day than another summary did: the same
-                # sweep at the next look would bring the same.
-                self._again[name] = ended + timedelta(seconds=self._config.retry_s)
+            rows = answers.values()
+            self._done[name] = (started, min(row.day for row in rows))
+            if any(row.day < self._turn(row.collected_at)[1] for row in rows):
+                # The feed stated an earlier day than the rule's: the same sweep at the next
+                # look would bring the same. A sweep that the turn overtook is asked again at
+                # the next look.
+                self._again[name] = ended + retry
         self._sweeps += 1
         self._asked += len(streams)
         self._unanswered += len(unanswered)
@@ -418,21 +445,21 @@ class OpenInterest:
 
     async def _keep(self, rows: list[InterestRow], at: datetime) -> None:
         """Write a sweep's values, and drop what is no longer the day's, here and in the file."""
-        since = self._turn(at)
-        for stream in [s for s, row in self._kept.items() if not self._current(row, since)]:
+        since, today = self._turn(at)
+        for stream in [s for s, row in self._kept.items() if row.day < today]:
             del self._kept[stream]
         for stream in [s for s, quiet in self._silent.items() if quiet < since]:
             del self._silent[stream]
-        for name in [n for n, done in self._done.items() if not self._swept(done, since)]:
+        for name in [n for n, done in self._done.items() if done[1] < today]:
             del self._done[name]
         for name in [n for n, until in self._again.items() if until <= at]:
             if name not in self._unsent:
                 del self._again[name]
         if self._store is None:
             return
-        source, latest = self._source, self._latest
+        source = self._source
         try:
-            await self._store.write(lambda conn: keep_interest(conn, source, rows, since, latest))
+            await self._store.write(lambda conn: keep_interest(conn, source, rows, since, today))
         except Exception:
             LOG.exception("interest: the values could not be written; they are kept in memory")
 

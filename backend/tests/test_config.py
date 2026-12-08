@@ -1,7 +1,7 @@
 """Configuration loading (GEN-08)."""
 
 import re
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, time
 from pathlib import Path
 
 import pytest
@@ -385,7 +385,12 @@ def test_the_section_of_the_chain(tmp_path: Path) -> None:
         "margin_views": 1.0,
         "stops_within_days": 7,
     }
-    assert plain.interest.model_dump() == {"batch": 200, "wait_s": 5.0, "retry_s": 600.0}
+    assert plain.interest.model_dump() == {
+        "batch": 200,
+        "wait_s": 5.0,
+        "retry_s": 600.0,
+        "turn": time(7, 45),
+    }
     more = "[chain]\nstale_after_s = 30.0\nmost_strikes = 60\n"
     config = load_config(write(tmp_path, VALID.format(address="127.0.0.1") + more))
     assert (config.chain.stale_after_s, config.chain.most_strikes) == (30.0, 60)

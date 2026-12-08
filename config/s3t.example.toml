@@ -236,8 +236,12 @@ state_file = "../data/state.sqlite"
 # value.
 # wait_s = 5.0
 # A contract that gave no answer is asked again when its expiration is opened this many seconds
-# later, or more.
+# later, or more. So is an expiration that no contract answered.
 # retry_s = 600.0
+# The New York time of a trading day from which the feed's open interest is that day's figure.
+# The live feed turned it at 06:30 (2026-12-07 and 08); the margin covers a feed that keeps its
+# time in UTC in summer time. A value collected before it is the figure of the trading day before.
+# turn = 07:45:00
 
 [ticket]
 # Optional. The tickets.
