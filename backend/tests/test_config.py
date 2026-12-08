@@ -389,6 +389,7 @@ def test_the_section_of_the_chain(tmp_path: Path) -> None:
         "batch": 200,
         "wait_s": 5.0,
         "retry_s": 600.0,
+        "change_share": 0.5,
         "turn": time(7, 45),
     }
     more = "[chain]\nstale_after_s = 30.0\nmost_strikes = 60\n"

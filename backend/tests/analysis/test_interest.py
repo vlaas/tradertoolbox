@@ -336,8 +336,9 @@ async def test_the_sweep_stands_behind_the_quotes_in_its_class(tmp_path: Path) -
         assert names.index("chain") < names.index("surface") < names.index(CONSUMER)
         use = next(c for c in rig.surface.api.backend.feed.status().consumers if c.name == CONSUMER)
         assert use.priority.name == "VIEWS" and not use.hold
-        resting = rig.surface.api.backend.feed._consumers[CONSUMER].since  # type: ignore[attr-defined]
-        assert not resting  # nothing of a sweep follows a scroll
+        demand = rig.surface.api.backend.feed._consumers[CONSUMER]  # type: ignore[attr-defined]
+        assert not demand.since  # nothing of a sweep follows a scroll
+        assert demand.share == (CONSUMER, 0.5)  # half of the change budget at most (2026-12-08)
         await swept(rig)
         view.close()
 

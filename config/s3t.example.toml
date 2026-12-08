@@ -93,6 +93,10 @@ state_file = "../data/state.sqlite"
 # candle_reserve = 5
 # changes_per_minute = 10000
 # change_reserve = 2000
+# Changes a second of the refill after a return of the stream, when the session before lasted
+# 60 s at least; every other change goes at 150 a second. The minute's budget holds for both,
+# and a "rate is too high" from the server ends the fast rate for 10 minutes.
+# refill_rate = 1000.0
 # Seconds a pair stays subscribed after the last view, ticket or list let it go. Asked for
 # again in that time it costs no subscription change and has its value at once. 0: not held.
 # hold_s = 15.0
@@ -242,6 +246,9 @@ state_file = "../data/state.sqlite"
 # The live feed turned it at 06:30 (2026-12-07 and 08); the margin covers a feed that keeps its
 # time in UTC in summer time. A value collected before it is the figure of the trading day before.
 # turn = 07:45:00
+# The share of the change budget (changes_per_minute less change_reserve) that the sweeps take
+# at most in any minute: the rest stays free for the views and a refill after a return.
+# change_share = 0.5
 
 [ticket]
 # Optional. The tickets.

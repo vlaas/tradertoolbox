@@ -17,6 +17,14 @@ on 2026-11-23 (requirements, section 3):
   change budget in any 60 s. When the server says the rate is too high, every change waits,
   the rate is halved, and what was sent for that event type in the 2 s before is sent
   again: the server confirms nothing, and sending an accepted pair twice is harmless.
+- **The refill after a return goes faster** (decided 2026-12-08, owner): it tells the pacer
+  when a session opens and ends, and when its fill is sent; a fill after a session of 60 s or
+  more goes at ``[subscriptions] refill_rate`` (1,000 a second), after a shorter one at 150.
+  The minute's budget holds over every session.
+- **A consumer may have a share of the change budget** (the same day; the sweeps of the open
+  interest, half): the pairs that only such consumers want count in it, are planned after the
+  other pairs of their class, and a chunk of them whose share is used up lets the next chunk
+  of the plan go first. A reserve for the views and for a refill, whether they wait or not.
 - **It knows what the connection holds for certain** (:meth:`LocalFeed.held`; 2026-11-28,
   WP-1.3R). A pair that was added and not removed since is held. A removal that a rate error
   followed is in doubt: its pairs are not held, the removal is repeated, and a pair of it that
@@ -94,7 +102,7 @@ from s3t.broker.interface import (
     StreamState,
     Sub,
 )
-from s3t.broker.limits import ChangePacer, Clock, Sleep
+from s3t.broker.limits import ChangePacer, Clock, Share, Sleep
 from s3t.config import SubscriptionsConfig
 from s3t.subs.budget import EMPTY, Grant, Limits, Wanted, allocate
 from s3t.subs.feed import (
@@ -123,12 +131,17 @@ _ALWAYS = float("-inf")
 LOG = logging.getLogger(__name__)
 
 type _Kind = Literal["add", "remove"]
-type _Chunk = tuple[_Kind, EventType, tuple[Sub, ...]]
+type _Chunk = tuple[_Kind, EventType, tuple[Sub, ...], Share | None]
+"""A message to send: additions or removals of one event type, and the share of the change
+budget its changes count in, if any."""
 
 
 class _Demand:
-    def __init__(self, feed: "LocalFeed", name: str, priority: Priority, hold: bool) -> None:
+    def __init__(
+        self, feed: "LocalFeed", name: str, priority: Priority, hold: bool, share: float | None
+    ) -> None:
         self._feed, self._name, self._priority, self._hold = feed, name, priority, hold
+        self.share: Share | None = None if share is None else (name, share)
         self.subs: tuple[Sub, ...] = ()
         self.since: dict[Sub, float] = {}
         """The marked pairs, each with the time since which it stands in the demand."""
@@ -256,7 +269,10 @@ class LocalFeed:
         self._clock, self._sleep, self._gather = clock, sleep, gather
         self._now = broker.data_time
         self._pacer = pacer or ChangePacer(
-            window_cap=config.change_budget, clock=clock, sleep=sleep
+            window_cap=config.change_budget,
+            refill_rate=config.refill_rate,
+            clock=clock,
+            sleep=sleep,
         )
         self._stream = broker.stream(self._on_item)
         # demand and grant
@@ -278,6 +294,9 @@ class LocalFeed:
         consumer was told of its own pairs holds until then (:meth:`_own`)."""
         self._doubt: set[Sub] = set()
         """Pairs of a change that may not have counted. Held or not: not known."""
+        self._share_of: dict[Sub, Share] = {}
+        """The pairs that only consumers with a share of the change budget want, or wanted when
+        they were last granted: their additions and removals count in that share."""
         self._released = Released(config.hold_s, config.most_released)
         """The pairs that nothing asks for and the connection holds for a time (SUB-04)."""
         self._rest = config.rest_s
@@ -324,10 +343,17 @@ class LocalFeed:
             self._stream.start()
             self._task = asyncio.create_task(self._run(), name="feed-manager")
 
-    def consumer(self, name: str, priority: Priority, *, hold: bool = False) -> Demand:
+    def consumer(
+        self, name: str, priority: Priority, *, hold: bool = False, share: float | None = None
+    ) -> Demand:
         if name in self._consumers:
             raise ValueError(f"a consumer named {name} is registered already")
-        demand = self._consumers[name] = _Demand(self, name, priority, hold)
+        pacer = self._pacer
+        if share is not None and not (0 < share <= 1 and share * pacer.window_cap >= pacer.burst):
+            raise ValueError(
+                f"the share of {name} is a fraction of the change budget that holds a chunk"
+            )
+        demand = self._consumers[name] = _Demand(self, name, priority, hold, share)
         return demand
 
     def reader(
@@ -364,7 +390,7 @@ class LocalFeed:
             candles=grant.candles,
             candle_budget=self._limits.candles,
             sent=len(self._sent),
-            pending=sum(len(subs) for _, _, subs in self._plan),
+            pending=sum(len(chunk[2]) for chunk in self._plan),
             changes_last_minute=self._pacer.used(),
             change_budget=self._pacer.window_cap,
             rate_errors=self._pacer.rate_errors,
@@ -450,12 +476,30 @@ class LocalFeed:
                 over = Reduction(at, use.name, use.priority, use.wanted, use.granted, ())
                 self._publish(over)
         self._told = {name: reduction.cut for name, reduction in cuts.items()}
+        self._shares()
         self._moves += 1
         self._blocked = False
         self._release(before, cuts.values())
         self._replan()
         if not self._dirty:
             self._regranted.set()
+
+    def _shares(self) -> None:
+        """Which granted pairs count in a share of the change budget: those that only
+        consumers with a share want. A pair that left the grant keeps its share until its
+        removal is sent."""
+        consumers = self._consumers.values()
+        if not self._share_of and all(d.share is None for d in consumers):
+            return  # the usual case: a change of a view costs nothing more
+        free = {sub for d in consumers if d.share is None for sub in d.subs}
+        share_of, granted = self._share_of, self._granted
+        for d in consumers:
+            if d.share is not None:
+                for sub in d.subs:
+                    if sub in granted and sub not in free:
+                        share_of[sub] = d.share
+        for sub in [s for s in share_of if s in free]:
+            del share_of[sub]
 
     def _counting(self, demand: _Demand) -> tuple[Sub, ...]:
         """The pairs of a demand that count now: all but the marked ones that still rest. A
@@ -546,22 +590,36 @@ class LocalFeed:
                 last = last[over:]
         size = self._pacer.burst
         self._plan_removals(first, size)
-        adds: dict[tuple[Priority, int], list[Sub]] = {}
+        # The highest class first; in a class, the pairs of a share after the others (a sweep
+        # stands behind a view's Greeks: 2026-12-08).
+        share_of = self._share_of
+        adds: dict[tuple[Priority, str, int], list[Sub]] = {}
+        shares: dict[str, Share] = {}
         for sub in added:
-            adds.setdefault((granted[sub], _EVENT_ORDER[sub.event]), []).append(sub)
+            share = share_of.get(sub)
+            if share is not None:
+                shares[share[0]] = share
+            name = "" if share is None else share[0]
+            adds.setdefault((granted[sub], name, _EVENT_ORDER[sub.event]), []).append(sub)
         for key in sorted(adds):
-            subs = adds[key]
+            subs, share = adds[key], shares.get(key[1])
             for i in range(0, len(subs), size):
-                self._plan.append(("add", subs[0].event, tuple(subs[i : i + size])))
+                self._plan.append(("add", subs[0].event, tuple(subs[i : i + size]), share))
         self._plan_removals(last, size)
 
     def _plan_removals(self, subs: Sequence[Sub], size: int) -> None:
-        removes: dict[EventType, list[Sub]] = {}
+        """Removals by event type, those that count in a share after the others."""
+        share_of = self._share_of
+        removes: dict[tuple[str, EventType], tuple[Share | None, list[Sub]]] = {}
         for sub in subs:
-            removes.setdefault(sub.event, []).append(sub)
-        for event, of_event in removes.items():
+            share = share_of.get(sub)
+            key = ("" if share is None else share[0], sub.event)
+            removes.setdefault(key, (share, []))[1].append(sub)
+        for (_, event), (share, of_event) in sorted(
+            removes.items(), key=lambda item: item[0][0] != ""
+        ):
             for i in range(0, len(of_event), size):
-                self._plan.append(("remove", event, tuple(of_event[i : i + size])))
+                self._plan.append(("remove", event, tuple(of_event[i : i + size]), share))
 
     # ------------------------------------------------------------------ the stream's items
 
@@ -592,15 +650,25 @@ class LocalFeed:
         self._connected = state.phase == "connected"
         self._filling = False
         if self._connected:
-            # A session that has just opened holds nothing: the whole grant is to be sent.
+            # A session that has just opened holds nothing: the whole grant is to be sent, at
+            # the refill rate after a steady session (2026-12-08).
             self._blocked = False
+            self._share_of = {s: share for s, share in self._share_of.items() if s in self._granted}
             self._replan()
+            fast = self._pacer.opened()
             if self._plan:
                 self._filling = True
-                pending = sum(len(subs) for _, _, subs in self._plan)
+                pending = sum(len(chunk[2]) for chunk in self._plan)
                 fill = FillState(state.at, "resubscribing", len(self._granted), pending)
                 self._publish(fill)
+                if fast:
+                    LOG.info(
+                        "feed: %d pairs go again at %.0f a second", pending, self._pacer.refill_rate
+                    )
+            else:
+                self._pacer.filled()
         else:
+            self._pacer.closed()
             self._plan.clear()
             self._version += 1
         self._wake.set()
@@ -654,7 +722,7 @@ class LocalFeed:
             # The chunk that is being sent: the worker puts it in doubt when its send returns.
             self._overtaken = True
             taken += len(sending[2])
-        for at, (kind, sent_event, subs) in self._recent:
+        for at, (kind, sent_event, subs, _) in self._recent:
             if now - at > RESEND_WINDOW_S or event not in (None, sent_event):
                 continue
             taken += len(subs)
@@ -704,14 +772,16 @@ class LocalFeed:
             if not self._plan:
                 if self._filling:
                     self._filling = False
+                    self._pacer.filled()
                     self._publish(FillState(self._now(), "resubscribed", len(self._granted), 0))
                 if rested is None:
                     self._settled.set()  # a pair that rests is asked for and not sent yet
                 await self._until(min((t for t in (due, rested) if t is not None), default=None))
                 continue
             version, session = self._version, self._session
-            kind, event, subs = chunk = self._plan[0]
-            if not await self._turn(len(subs), rested):
+            index = self._next()
+            kind, event, subs, share = chunk = self._plan[index]
+            if not await self._turn(len(subs), rested, share):
                 continue  # something changed during the wait: decide again
             if version != self._version or self._dirty:
                 continue  # the demand or the connection changed during the wait
@@ -753,12 +823,14 @@ class LocalFeed:
                 self._not_held(subs)
                 for sub in subs:
                     self._late.pop(sub, None)
+                    if sub not in self._granted:
+                        self._share_of.pop(sub, None)
             now = self._clock()
             self._recent.append((now, chunk))
             while self._recent and now - self._recent[0][0] > RESEND_WINDOW_S:
                 self._recent.popleft()
             if version == self._version:
-                self._plan.popleft()
+                del self._plan[index]
             else:
                 # A notice about another event type made the plan anew while this chunk was
                 # being sent: it counted, and the plan is made once more with it.
@@ -771,7 +843,19 @@ class LocalFeed:
         else:
             await self._first(self._sleep(max(at - self._clock(), 0.0)))
 
-    async def _turn(self, count: int, until: float | None = None) -> bool:
+    def _next(self) -> int:
+        """The chunk to send next: the first of the plan, unless its share has no room left in
+        this minute; then the first whose share has room, or that has none (2026-12-08: a
+        sweep's chunk that waits for its share does not hold a view's back)."""
+        plan, pacer = self._plan, self._pacer
+        for index, (_, _, subs, share) in enumerate(plan):
+            if share is None or pacer.room(share) >= len(subs):
+                return index
+        return 0
+
+    async def _turn(
+        self, count: int, until: float | None = None, share: Share | None = None
+    ) -> bool:
         """Wait for the pacer to let ``count`` changes through. The wait ends when something
         changes: the demand, the session, or a notice of the server (2026-11-28, WP-1.3R). It
         used to run to its end, up to a minute at the cap of changes, and until then the grant
@@ -780,7 +864,7 @@ class LocalFeed:
         False: the wait was ended and nothing was counted. The pacer counts the changes only
         when it returns, so a wait that is cancelled costs none. It ends at ``until`` too: a
         pair has rested then, and the grant is to be computed again."""
-        return await self._first(self._pacer.acquire(count), until)
+        return await self._first(self._pacer.acquire(count, share=share), until)
 
     async def _first(self, work: Awaitable[None], until: float | None = None) -> bool:
         """Wait for ``work``, for the worker to be woken, or for the time ``until`` of the

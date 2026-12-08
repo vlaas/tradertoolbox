@@ -4223,7 +4223,8 @@ broker. `make notlive` ran once, on a machine that was not wholly idle.
 **Decided 2026-12-08 (owner), after the close: a return of the stream gets more of the change
 budget, within sane limits, with a backoff against a connection that flaps.** Not built; with
 the second half of the backend session, which changes the same budget (the sweeps of the open
-interest at half of it).
+interest at half of it). **Built 2026-12-09** (below, "The backend session, second half", B); its
+live check waits for the owner's word.
 
 - **The refill of a new session goes at 1,000 changes a second** (2,200 pairs in about 2.2 s, where
   150 a second took 14.0 and 14.7 s live on 2026-12-01). Ordinary changes stay at 150 a second.
@@ -4327,6 +4328,39 @@ with the next day.
 - **The summary of the live check** prints by root, the events between the two turns, and the
   sessions of the stream (`tools/interest_check.py --summary`): what the documents say of the check
   is what it prints.
+
+**B, built 2026-12-09** (`s3t.broker.limits.ChangePacer`, `s3t.subs.local`, `s3t.subs.feed`;
+`[subscriptions] refill_rate`, `[interest] change_share`), from tests written first
+(`tests/broker/test_limits.py`, `tests/subs/test_feed_refill.py`, `tests/subs/test_feed_share.py`).
+On the committed code before it, six of the eight tests of the feed failed for their reason (the
+refill at 150, no share); two passed, as they must: a return after a short session goes at 150,
+and a connection that flaps keeps to the minute (the pacer's minute spanned the sessions already).
+
+- **The pacer** is told by the feed when a session opens and ends and when its fill is sent; a
+  fill after a session of 60 s or more goes at `refill_rate`. A share counts its changes in a
+  minute of its own. A rate error ends the fast rate and keeps it off for `recover_after`.
+- **The feed** plans the pairs of a share after the other pairs of their class, and lets the next
+  chunk go first when a share's chunk has no room. The sweep registers with `change_share`.
+- **Found and mended: a chunk that had waited the exact time for its tokens waited 0.01 s more,**
+  a hair short of them in floating point: about 148 changes a second for 150, and about 909 for
+  1,000 (seen in the pacer's test). A tolerance of a millionth of a token. It moved the timing of
+  `tests/analysis/test_surface_service.py::test_a_set_is_not_filled_while_the_feed_still_sends_its_pairs`,
+  which read the feed's whole pending at the fill and found 0 by the timing: half a second later
+  the pairs that the first fits ask (592 wings) were pending, none of the set's (a probe). It reads
+  the set's own pairs now, as its name says.
+- **The test of PRF-05 does not see the fast refill:** its session before the drop is shorter than
+  60 s. A probe of its scenario after a steady session (not kept; `docs/measurements.md`): the
+  longest step of the backend 3.6 ms at 1,000 a second and 5.1 ms at 150, of the fake 44.3 and
+  43.0 ms; in the test as it is, 3.2 and 84.5 ms. The fake's step did not grow with the rate.
+- **The browser suite's backend** keeps the defaults: its refills go fast after a steady session.
+  `make e2e` passed in full with it (273 of 273, 2026-12-09).
+
+**C, 2026-12-09:** `make notlive` after B, a market-implied number not live for 0.762 to 0.773 s
+(median 0.768 s; before 0.77 to 0.78 s): no change, as most of its refills follow a short session
+(`docs/measurements.md`). **The stated live check of the faster rate has not run:** B was done
+after the session; it waits for the owner's word at a moment in the regular session, and is carried
+to WP-1.9 if not given. On the fake broker the tool's drop refilled 2,211 pairs in 2.12 s, 1,043 a
+second; the fake refuses only beyond 10,000 a minute, so it says nothing of the live server.
 
 **Found while planning:** the decision on the refill above quotes "150 a second took 14.0 and 14.7 s
 live on 2026-12-01"; the measurements have 14.02 and 14.71 s on 2026-11-27 with 2,008 pairs, and

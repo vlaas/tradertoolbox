@@ -3884,10 +3884,54 @@ Found but not planned into a package yet.
     holiday, the day of expiry, a futures option. In summer time (from 2027-03-14) whether the
     figure still turns at 06:30 New York; then 07:45 can become 07:00.
   - **For R3:** the background sweep of the marked underlyings and the daily snapshot (VOL-09) read
-    the open interest by the same rule: after 07:45 New York for the day's figures.
-  - **Not verified (A):** nothing live but the check's own session; no page looked at, the browser
-    test read the head's text. The rule's assumptions are assumptions. The suites of the close are
-    run at the end of the half.
+    the open interest by the same rule: after 07:45 New York for the day's figures. A background
+    sweep gets a share of the change budget as the sweep of an opened expiration does
+    (`Feed.consumer(..., share=)`); whether it shares the half or has its own is for R3.
+  - **A was committed on the owner's word (2026-12-09, `af92d5a`)** after `make check` passed once
+    (2,166 backend tests, 379 of the app; load average 6.9 at the start, 9.7 at the end).
+  - **B, built 2026-12-09** (requirements, the same block): the refill at 1,000 a second after a
+    session of 60 s or more, at 150 after a shorter one and in the first session; the minute's cap
+    over every session; a rate error ends the fast rate for 600 s and halves the ordinary one; a
+    consumer's share of the change budget, the sweep's half, a reserve, its pairs planned after the
+    others of their class and passed by the next chunk when its share is used. Tests written first;
+    six of the eight of the feed failed on the code before, the other two hold what held already.
+  - **Found in B:**
+    - **The pacer lost 0.01 s a chunk to rounding:** a chunk that had waited the exact time for
+      its tokens found a hair less and waited again; about 148 a second for 150, 909 for 1,000.
+      Mended with a tolerance. It moved a test of the surface that had read the feed's whole
+      pending at a fill and found 0 by the timing; it reads the set's own pairs now (said in the
+      test, with the probe that showed it).
+    - **The feed's tests need a ticking stream for a minute of virtual time:** without it the
+      session is taken for stalled after 60 s, and a return comes that the test did not make.
+    - **The test of PRF-05 does not see the fast refill** (its session before the drop is under
+      60 s). A probe after a steady session: the backend's longest step 3.6 ms at 1,000 a second,
+      the fake's 44.3 ms; the fake's 80 ms after a return comes in the test as it is (84.5 ms),
+      not from the rate (`docs/measurements.md`).
+    - **`tools/live_day.py` on the fake broker** (2026-12-08, 18:07 New York, one drop at +2
+      minutes): the first fill of 2,211 pairs in 14.11 s, the refill in 2.12 s, 1,043 a second, no
+      rate error. The fake refuses only beyond 10,000 a minute: whether the live server takes 1,000
+      a second is what the live check is for.
+  - **C:** `make notlive` again after B: a number is not live for 0.762 to 0.773 s (median 0.768 s;
+    before 0.77 to 0.78 s); the returns 0.33 to 24.8 s (before 0.7 to 24.6 s), the client's waits.
+    No change, as expected: its drops come 0 to 30 s apart, so most refills there follow a short
+    session (`docs/measurements.md`; load 2.2 to 3.9, not idle). **The stated live check of the
+    faster rate has not run:** B was done at 18:08 New York, after the session, and the check is
+    planned for the regular session; it waits for the owner's word at that moment, and is carried
+    to WP-1.9 if not given (requirements, the same block, decision 7). Its tool is ready
+    (`tools/live_day.py`, the drop line with the refill's time, pace and rate errors).
+  - **For WP-1.9, from B:** a forced drop on a trading day (`tools/day_run.sh --now -- --drops`)
+    now writes the refill's own time and pace, and the rate errors of the drop: whether 1,000 a
+    second holds on the live server, and how long a return of a day's demand takes. The Status
+    screen's "Changes, last minute" shows the refill as before; the sweeps' share used and the
+    pacer's rate are not on any screen (proposed for later, not decided).
+  - **The runs of the close (2026-12-09):** `make check` passed twice (2,180 backend tests, 2,166
+    after A; 379 of the app; 336 and 336 s; load average 3.2 and 2.6 at their starts),
+    `make properties` passed twice (34 tests; 2.7 and 3.0), `make e2e` passed in full (273 of 273
+    in the three engines, 7.3 minutes; 2.8 at the start, 3.0 at the end). Not an idle machine.
+  - **Not verified (the half):** nothing live but the check of 2026-12-04 to 08; the faster refill
+    not on the live server; no page looked at (the browser test read the head's text). The rule's
+    assumptions (a holiday, a half day, the day of expiry, a stock, a thin name, a futures option,
+    summer time) are assumptions. The share was seen on the fake broker's virtual clock only.
 
 ## 9. Starting a package in a fresh session
 

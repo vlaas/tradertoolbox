@@ -14,7 +14,7 @@ from s3t.broker.interface import (
     NotFound,
     RateLimited,
 )
-from s3t.broker.limits import Backoff, TokenBucket, parse_retry_after
+from s3t.broker.limits import Backoff, ChangePacer, Share, TokenBucket, parse_retry_after
 from s3t.broker.tastytrade.rest import TastytradeRest
 
 from .conftest import MakeClient
@@ -250,3 +250,115 @@ async def test_an_unexpected_status_is_a_protocol_error(
     with pytest.raises(BrokerProtocolError) as info:
         await client.equity("SPY")
     assert info.value.status == 418
+
+
+# ---------------------------------------------------------------------- the change pacer (SUB-02)
+# The refill after a return of the stream and the sweeps' share of the budget (decided 2026-12-08,
+# owner; requirements, section 3, "The backend session, first half" and "... second half").
+
+
+def change_pacer(**options: float) -> tuple[ChangePacer, FakeClock]:
+    clock = FakeClock()
+    return ChangePacer(clock=clock.monotonic, sleep=clock.sleep, **options), clock  # type: ignore[arg-type]
+
+
+async def send(
+    pacer: ChangePacer, clock: FakeClock, changes: int, share: Share | None = None
+) -> float:
+    """Let ``changes`` through in chunks of 100; the seconds it took. The minute's cap and the
+    share are never passed on the way."""
+    start = clock.monotonic()
+    while changes > 0:
+        n = min(100, changes)
+        await pacer.acquire(n, share=share)
+        changes -= n
+        assert pacer.used() <= pacer.window_cap
+        if share is not None:
+            assert pacer.used(share[0]) <= int(share[1] * pacer.window_cap)
+    return clock.monotonic() - start
+
+
+def a_session(pacer: ChangePacer, clock: FakeClock, seconds: float) -> bool:
+    """A session that lasts so long and ends; whether the fill of the next one goes fast."""
+    pacer.opened()
+    clock.advance(seconds)
+    pacer.closed()
+    return pacer.opened()
+
+
+async def test_a_refill_after_a_steady_session_goes_at_the_refill_rate() -> None:
+    pacer, clock = change_pacer()
+    assert not pacer.opened()  # the first session of the process is no return
+    pacer.closed()
+    assert a_session(pacer, clock, 60.0) and pacer.fast
+    # 2,200 pairs: the burst of 100 at once, the rest at 1,000 a second.
+    assert 2.0 <= await send(pacer, clock, 2200) <= 2.2
+    pacer.filled()  # the ordinary rate again: 150 a second
+    assert not pacer.fast
+    assert 1.9 <= await send(pacer, clock, 300) <= 2.1
+
+
+async def test_a_refill_after_a_short_session_goes_at_the_ordinary_rate() -> None:
+    pacer, clock = change_pacer()
+    assert a_session(pacer, clock, 120.0)
+    pacer.closed()
+    assert not a_session(pacer, clock, 59.9)
+    assert 1.9 <= await send(pacer, clock, 400) <= 2.1
+
+
+async def test_a_refill_larger_than_the_minutes_cap_stops_at_the_cap() -> None:
+    pacer, clock = change_pacer(window_cap=1000)
+    assert a_session(pacer, clock, 61.0)
+    assert await send(pacer, clock, 1000) <= 1.0
+    # The rest goes when the first of the minute is a minute old, and not before.
+    assert 59.0 <= await send(pacer, clock, 500) <= 61.0
+
+
+async def test_the_minutes_cap_holds_across_sessions() -> None:
+    """A connection that flaps: each return refills, at the fast rate after a steady session,
+    and the changes of the sessions before count in the minute (the pacer outlives them)."""
+    pacer, clock = change_pacer(window_cap=1000)
+    pacer.opened()
+    await send(pacer, clock, 800)  # the first fill, at 150 a second
+    clock.advance(56.0)
+    pacer.closed()
+    assert pacer.opened()  # a steady session before: fast
+    # Held back by the minute: 0.7 s at 1,000 a second, but half of it waits for the first fill's
+    # chunks to be a minute old.
+    assert await send(pacer, clock, 800) > 2.0
+    clock.advance(2.0)
+    pacer.closed()
+    assert not pacer.opened()  # a short one before: slow
+    await send(pacer, clock, 800)
+
+
+async def test_a_rate_error_at_the_fast_rate_leaves_the_ordinary_rate_halved() -> None:
+    pacer, clock = change_pacer()
+    assert a_session(pacer, clock, 61.0)
+    await send(pacer, clock, 300)
+    assert pacer.on_rate_error() == 5.0
+    assert not pacer.fast and pacer.rate == 75.0
+    took = await send(pacer, clock, 300)
+    assert took >= 5.0 + 200 / 75.0 - 0.1  # the pause, then 75 a second
+    # No fast refill for 600 s after the error, though the session before was steady.
+    pacer.closed()
+    assert not a_session(pacer, clock, 100.0)
+    pacer.closed()
+    assert a_session(pacer, clock, 600.0)
+    await send(pacer, clock, 100)
+    assert pacer.rate == 150.0  # recovered too
+
+
+async def test_a_share_takes_at_most_its_part_of_the_minute() -> None:
+    pacer, clock = change_pacer(window_cap=1000)
+    sweeps: Share = ("interest", 0.5)
+    pacer.opened()
+    # Within its share a sweep goes at the full rate: 500 at 150 a second.
+    assert 2.5 <= await send(pacer, clock, 500, sweeps) <= 2.8
+    assert pacer.room(sweeps) == 0 and pacer.used("interest") == 500
+    # The rest of the minute is free for the others.
+    assert await send(pacer, clock, 400) <= 3.0
+    # The share's next chunk waits for its own minute.
+    assert await send(pacer, clock, 100, sweeps) >= 54.0
+    with pytest.raises(ValueError, match="share"):
+        await pacer.acquire(100, share=("tiny", 0.05))

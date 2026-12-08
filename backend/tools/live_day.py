@@ -24,7 +24,9 @@ same process, it measures what WP-0.9 asks (plan, sections 4 and 7):
   lost batches, the REST client, the daily copy of the state file.
 - **Forced drops** (BRK-02): at the times given, the tool closes the session's socket, as
   ``tools/stream_check.py`` does, and notes when the session is connected again, when the manager
-  has sent everything again, and when the first data comes.
+  has sent everything again, and when the first data comes; the refill's own time and pace, and
+  the rate errors meanwhile (2026-12-08: the live check of the faster refill, one drop at +5
+  minutes in a run of 15, ``--removal-at ''``).
 - **Removal through the manager:** once, the SPY quote leaves the demand for a minute, and the
   SPY quotes that still come after 2 s are counted.
 
@@ -283,6 +285,7 @@ class Day:
             return
         LOG.warning("live_day: forced drop of the stream now (look at the app)")
         dropped_at = datetime.now(UTC)
+        errors_before = self.backend.feed.status().rate_errors
         at = time.monotonic()
         await conn.close()
         connected = await self.reader.first_mark("phase:connected", at, 120)
@@ -293,6 +296,9 @@ class Day:
         def since(t: float | None) -> float | None:
             return None if t is None else round(t - at, 2)
 
+        # The refill's own time, from the new session to the last pair sent, and its pace
+        # (2026-12-08: 1,000 a second after a steady session, 150 after a short one).
+        refill = None if connected is None or filled is None else filled - connected
         self.write(
             "drop",
             done=True,
@@ -300,6 +306,9 @@ class Day:
             connected_s=since(connected),
             resubscribed_s=since(filled),
             first_data_s=since(data),
+            refill_s=None if refill is None else round(refill, 2),
+            refill_per_s=None if not refill else round(status.granted / refill),
+            rate_errors=status.rate_errors - errors_before,
             granted=status.granted,
             sent=status.sent,
             subscribed=status.stream.subscribed,

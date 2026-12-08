@@ -430,7 +430,13 @@ async def test_two_watches_share_one_surface_and_the_last_release_ends_everythin
 async def test_a_set_is_not_filled_while_the_feed_still_sends_its_pairs(tmp_path: Path) -> None:
     """The manager sends 150 pairs a second, in the order of the demand: with three underlyings
     at once the pairs of the last wait for those of the first. Its set fills when they came, not
-    when nothing came for a while."""
+    when nothing came for a while.
+
+    Until 2026-12-08 the test read the feed's whole pending at the fill, and found it 0. With the
+    pacer's exact 150 a second (it had lost 0.01 s a chunk to rounding: the backend session,
+    second half) the fill of SPY is seen half a second later, when the pairs that the first fits
+    ask (the wings) are pending already: 592 of them, none of its set's (a probe of that day). So
+    it reads what its name says: none of the set's own pairs waits to be sent."""
     async with surfaces(tmp_path) as rig:
         names = ("SPY", "SPX", "AAPL")
         watches = {name: await rig.asking(name, 30) for name in names}
@@ -440,15 +446,18 @@ async def test_a_set_is_not_filled_while_the_feed_still_sends_its_pairs(tmp_path
             for name in names:
                 status, fit = rig.status(name), watches[name].latest
                 if name not in filled and fit is not None and not status.filling:
-                    pending = rig.api.backend.feed.status().pending
-                    present = sum(rig.service._watched[name].present.values())
-                    filled[name] = (status.pairs - 2, present, pending)
+                    watched, demand = rig.service._watched[name], rig.service._demand
+                    assert watched.rows is not None and demand is not None
+                    mine = {sub for subs in watched.rows.by_key.values() for sub in subs}
+                    unsent = len(mine & demand.own().unsent)
+                    present = sum(watched.present.values())
+                    filled[name] = (status.pairs - 2, present, unsent)
             return len(filled) == len(names)
 
         await rig.until(all_filled, 180)
         for name in names:
-            pairs, present, pending = filled[name]
-            assert (present, pending) == (pairs, 0), name
+            pairs, present, unsent = filled[name]
+            assert (present, unsent) == (pairs, 0), name
         await rig.api.pass_time(2)
         for name in names:
             fit = await rig.on_demand(watches[name])

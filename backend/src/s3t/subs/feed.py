@@ -246,13 +246,20 @@ class Feed(Protocol):
         """Begin connecting. Returns at once."""
         ...
 
-    def consumer(self, name: str, priority: Priority, *, hold: bool = False) -> Demand:
+    def consumer(
+        self, name: str, priority: Priority, *, hold: bool = False, share: float | None = None
+    ) -> Demand:
         """Register a consumer. Inside a class the one registered first keeps its pairs
         when the budget is short. With ``hold`` the feed keeps a pair that it lets go
         subscribed for the hold (SUB-04), when no other consumer asks for it: say so for a
         demand that follows what a person looks at, and not for a recording or a sweep, whose
         releases would push everything else out. A pair of several consumers is held when
-        one that asks for the hold was among the last to want it."""
+        one that asks for the hold was among the last to want it.
+
+        With ``share`` (a fraction of the change budget) the changes of the pairs that only
+        such consumers want take at most that much of any minute, and go after the other
+        pairs of the class: a reserve for the others (2026-12-08: the sweeps of the open
+        interest, half). A share must hold a message of changes."""
         ...
 
     def reader(

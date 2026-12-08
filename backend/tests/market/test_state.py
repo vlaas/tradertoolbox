@@ -16,7 +16,7 @@ from broker.test_stream_session import option_quotes
 from s3t.broker.fake.clock import VirtualClock
 from s3t.broker.fake.market import SyntheticMarket
 from s3t.broker.interface import CandlePeriod, EventBatch, EventType, Quote, Sub, Trade
-from s3t.broker.limits import ChangePacer
+from s3t.broker.limits import ChangePacer, Share
 from s3t.config import SubscriptionsConfig
 from s3t.market.state import EVENTS, YIELD_EVERY, Flush, MarketState
 from s3t.subs.feed import Lost, Priority
@@ -267,10 +267,10 @@ class HeldPacer(ChangePacer):
 
     hold = False
 
-    async def acquire(self, n: int) -> None:
+    async def acquire(self, n: int, *, share: Share | None = None) -> None:
         while self.hold:
             await self._sleep(0.1)
-        await super().acquire(n)
+        await super().acquire(n, share=share)
 
 
 async def test_a_view_changed_and_changed_back_loses_no_value(

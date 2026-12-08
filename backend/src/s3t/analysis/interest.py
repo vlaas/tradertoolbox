@@ -31,9 +31,12 @@ whether the next look starts another:
   had asked for.
 
 Its consumer of the feed, ``interest``, is in the class of the views and is not held after its
-release, as no sweep is. It is registered when a sweep starts and closed when it ends, so it
-stands behind the consumers of the chain and of the surface, which were there before it: a short
-budget cuts the sweep before a quote. Its pairs do not rest: nothing here follows a scroll.
+release, as no sweep is. Its changes take at most ``[interest] change_share`` (half) of the
+change budget in any minute, as a reserve for the views and for a refill after a return
+(decided 2026-12-08, owner); within it they go at the full rate. It is registered when a sweep
+starts and closed when it ends, so it stands behind the consumers of the chain and of the
+surface, which were there before it: a short budget cuts the sweep before a quote. Its pairs do
+not rest: nothing here follows a scroll.
 
 **The day of a value** (decided 2026-12-08, owner; the backend session, second half). The live
 check of 2026-12-04 to 08 (note B, its addendum of 2026-12-08) found that the feed's summary
@@ -363,7 +366,9 @@ class OpenInterest:
         started = self._now()
         answers: dict[str, InterestRow] = {}
         got = asyncio.Event()
-        demand = self._feed.consumer(CONSUMER, Priority.VIEWS, hold=False)
+        demand = self._feed.consumer(
+            CONSUMER, Priority.VIEWS, hold=False, share=config.change_share
+        )
         reader = self._feed.reader(CONSUMER, events=(_SUMMARY,))
         wanted = set(streams)
 

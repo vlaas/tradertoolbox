@@ -209,6 +209,10 @@ class SubscriptionsConfig(_Section):
     candle_reserve: int = Field(default=5, ge=0)
     changes_per_minute: int = Field(default=10_000, ge=100)
     change_reserve: int = Field(default=2_000, ge=0)
+    refill_rate: float = Field(default=1_000.0, ge=150, le=10_000)
+    """Changes a second of the refill after a return of the stream, when the session before
+    lasted 60 s at least; after a shorter one, and for every other change, 150 a second
+    (decided 2026-12-08, owner). The minute's budget holds for both; a rate error ends it."""
     hold_s: float = Field(default=15.0, ge=0, le=3600)
     """Seconds the feed holds a pair that left every demand, when its consumer asked for the
     hold (SUB-04; decided 2026-12-02): asked for again in that time it costs no subscription
@@ -444,6 +448,10 @@ class InterestConfig(_Section):
     retry_s: float = Field(default=600.0, ge=1, le=86_400)
     """A contract that gave no answer is asked again when its expiration is opened this much
     later, or more. So is an expiration that no contract answered."""
+    change_share: float = Field(default=0.5, gt=0, le=1)
+    """The share of ``[subscriptions] change_budget`` that the sweeps take at most in any minute,
+    as a reserve for the views and a refill after a return (decided 2026-12-08, owner). Within it
+    a sweep goes at the full rate."""
     turn: time = time(7, 45)
     """The New York time of a trading day from which the feed's open interest is that day's
     figure (decided 2026-12-08, owner): measured 06:30 on the live feed (2026-12-07 and 08), with
