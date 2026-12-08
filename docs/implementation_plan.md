@@ -3793,10 +3793,11 @@ Found but not planned into a package yet.
     - A fit due at the return of the stream (From WP-1.6): **built. Measured: a number is not live
       for 0.77 to 0.78 s after a return (median 0.78 s; before 0.8 to 28.7 s, median 17.8 s),** on
       the fake broker, `make notlive`, load 1.2 to 1.8 (`docs/measurements.md`).
-  - **Six details as built, each a proposal** (requirements, the same block): a turn judges a change
-    by the receipts the last fit took; the quiet looks of the wait count once a quote is confirmed;
-    the wait lasts one turn at most; the judging of a look is a step of `loop_ms_max`; the functions
-    that say the note; the measure of the test of PRF-05.
+  - **Seven details as built, decided by the owner on 2026-12-08, every one as built**
+    (requirements, the same block): a turn judges a change by the receipts the last fit took; the
+    quiet looks of the wait count once a quote is confirmed; the wait lasts one turn at most; the
+    judging of a look is a step of `loop_ms_max`; the functions that say the note; the measure of
+    the test of PRF-05; a column at a date carries none of the three texts.
   - **Found:**
     - **The turn after the fit at the return fitted the same quotes again** on a market that does
       not move: the flush that carried the last quotes sent again reached the surface after the fit

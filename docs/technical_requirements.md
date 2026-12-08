@@ -4173,7 +4173,7 @@ without C all six tests of the return fail, without the gate the one of PRF-05 (
 pool at once), without the check of the receipts (detail 1 below) the two of the turn that follows,
 in most runs.
 
-**Details as built, each a proposal:**
+**Details as built. Decided 2026-12-08 (owner): every one as built.**
 
 1. **A turn judges a change by the receipts the last fit took** (`s3t.analysis.surface`,
    `_changed`). Found by the test of C: after the fit at the return, the turn that followed fitted
@@ -4192,6 +4192,8 @@ in most runs.
    in one turn of the loop, as no real timer does, and the fake sends a minute's worth of quotes
    again in one step of 80 ms (seen). It makes the three underlyings due at once with a large
    change budget, and its pool's fits take 3 s, so that they would overlap without the gate.
+7. **A column of P(below) at a date, not an expiration, carries none of the three texts:** the
+   decisions name an expiration.
 
 **Measured** (`docs/measurements.md`, 2026-12-08): a market-implied number is not live for 0.77 to
 0.78 s after a return of the stream (median 0.78 s, 10 drops; before 0.8 to 28.7 s, median 17.8 s),
