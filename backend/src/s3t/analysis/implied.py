@@ -37,7 +37,15 @@ on real quotes, requirements, section 3, "WP-1.4, part 2", item 5):
   strikes where the loss still changes with the price;
 - ``estimated``: a leg of the ticket is valued by the pricing model; legs of a later
   expiration (their value at the first one is a model's); a level beyond the fitted strikes;
-  an expected P/L that still changes beyond them.
+  an expected P/L that still changes beyond them. "Changes" is by more than a cent over the
+  width of the fitted range (``s3t.pricing.implied.CENT``; 2026-12-08): the computed slope of a
+  flat piece is about 1e-13, and a defined-risk ticket was marked for it.
+
+**What the assumptions say beside the model** (decided 2026-12-03 and 04, built 2026-12-08, the
+backend session): an AM-settled expiration settles to the opening settlement price; the parity
+forward of American options beyond a year is biased low. The value is the same with or without
+them. That a number rests on quotes that no longer trade is said by ``s3t.analysis.ticket``, of
+both models.
 
 No percentage chance of early assignment, no Kelly fraction and no edge exist as a kind
 (product definition 6.4, "not shown").
@@ -54,6 +62,7 @@ import numpy as np
 from s3t.analysis.probability import Kind, LevelOf, Probability
 from s3t.pricing import implied as model
 from s3t.pricing import svi
+from s3t.pricing.parity import PARITY
 from s3t.pricing.payoff import Line
 from s3t.pricing.surface import SSVI, Marginal, Slice
 
@@ -183,6 +192,37 @@ def _prices(forward: float, k_min: float, k_max: float) -> tuple[float, float]:
     return low, high
 
 
+def _settles_at_the_open(expiry: "Expiry") -> tuple[str, ...]:
+    """What is to be assumed of an AM-settled expiration (decided 2026-12-03, owner; built
+    2026-12-08, the backend session): it settles to the opening settlement price, which is made
+    from the opening trades of the index's members and can differ from the index's first print."""
+    if expiry.settlement != "am":
+        return ()
+    return (
+        f"{expiry.key} is AM-settled: it settles to the opening settlement price of "
+        f"{expiry.expiration_date.isoformat()}, made from the opening trades of the index's "
+        "members, which can differ from the index's first value that morning",
+    )
+
+
+def _biased_low(expiry: "Expiry", smile: Slice) -> tuple[str, ...]:
+    """What is to be assumed of a parity forward on American quotes beyond a year (decided
+    2026-12-04, owner; built 2026-12-08, the backend session). On SPY and AMD the forwards beyond
+    a year lay 17 and 70 basis points below the model's, 0.3 to 0.4 points of P(below the
+    forward) (requirements, section 3, "WP-1.4, part 2", item 8): the early exercise of the puts,
+    which the forward does not handle. The figures of two symbols on one day are not said of
+    another. Said of American options, which is a stock's or an ETF's today, and not of a model
+    forward. No American pricer (PRC-10)."""
+    if not (expiry.american and smile.forward_source == PARITY and expiry.tau > 1.0):
+        return ()
+    return (
+        f"the forward of {expiry.key} is biased low: it comes from put-call parity on American "
+        "quotes, whose puts can be exercised early, and the expiration lies more than a year "
+        "away (in a study of SPY and AMD on 2026-11-30, a few tenths of a point of P(below the "
+        "forward))",
+    )
+
+
 def _at_expiration(expiry: "Expiry", smile: Slice, at: datetime | None = None) -> _Smile:
     marginal = smile.marginal()
     assert marginal is not None
@@ -192,6 +232,8 @@ def _at_expiration(expiry: "Expiry", smile: Slice, at: datetime | None = None) -
         f"{expiry.key}, from the smile of the application's surface: {source}",
         f"the application's forward ({smile.forward_source}) and its time to the "
         "settlement instant; the smile is kept at each forward moneyness since its fit",
+        *_biased_low(expiry, smile),
+        *_settles_at_the_open(expiry),
         RISK_NEUTRAL,
         "the value at the settlement only: early exercise and the path are not in it",
     )

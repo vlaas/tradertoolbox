@@ -23,7 +23,8 @@ from scipy.special import ndtr, ndtri
 from s3t.pricing import implied
 from s3t.pricing.black76 import black_price
 from s3t.pricing.bsm import bsm_price
-from s3t.pricing.payoff import Line
+from s3t.pricing.payoff import Carry, Legs, Line
+from s3t.pricing.payoff import line as payoff_line
 from s3t.pricing.surface import OK, SSVI, SVI, Marginal, Slice, SliceInput, fit_surface
 
 F0 = 412.0
@@ -368,6 +369,33 @@ def test_the_share_of_the_tail_outside_the_fitted_strikes() -> None:
     assert implied.cvar(marginal, put, 0.05).outside == 0.0  # no range given: nothing outside
 
 
+def test_a_flat_piece_whose_computed_slope_is_not_zero() -> None:
+    """The slope of a piece is a quotient of two computed P/L values, so a flat piece can come
+    out at about 1e-13 dollars a point (found 2026-12-06 on T1 of the reference market; 576 of
+    4,000 flat pieces of made-up put spreads, 1.1e-13 at most). It is flat: a slope counts when
+    it moves the P/L by more than a cent over the width of the fitted range (decided
+    2026-12-08, the backend session)."""
+    marginal = flat(0.24, 30 / 365, 250.0)
+    spread = line_of([(-1, "P", 240.0), (1, "P", 228.0)], entry=-150.0)
+    ys = spread.ys.copy()
+    ys[0] -= 1e-13 * float(spread.xs[1])  # the piece from zero to 228 rises by 1e-13 a point
+    noisy = spread._replace(ys=ys)
+    slope = (noisy.ys[1] - noisy.ys[0]) / (noisy.xs[1] - noisy.xs[0])
+    assert 0.0 < slope < 1e-12
+    whole = implied.part(marginal, noisy, low=215.0, high=280.0)
+    assert whole.outside > 0.0 and not whole.sloped
+    # A tail larger than the atom at the maximum loss holds the whole flat piece below it.
+    found = implied.cvar(marginal, noisy, 0.2, low=215.0, high=280.0)
+    assert found.outside > 0.0 and not found.sloped
+    # One share a point is a slope: a short put with shares bought against a part of it.
+    hedged = line_of([(-1, "P", 240.0), (1, "S", 0.0)], entry=-210.0)
+    assert implied.part(marginal, hedged, low=215.0, high=280.0).sloped
+    assert implied.cvar(marginal, hedged, 0.2, low=215.0, high=280.0).sloped
+    # Without a fitted bound above, the width is the price of the bound below.
+    assert not implied.part(marginal, noisy, low=215.0).sloped
+    assert implied.part(marginal, hedged, low=215.0).sloped
+
+
 # --- a forward with a dividend yield and another rate --------------------------------------------
 
 
@@ -530,3 +558,65 @@ def test_the_expected_pl_of_two_tickets_is_the_sum(case, first, second) -> None:
     scale = max(1.0, float(np.max(np.abs(both.ys))), abs(both.up) * F0)
     total = implied.expected(marginal, a) + implied.expected(marginal, b)
     assert implied.expected(marginal, both) == pytest.approx(total, abs=1e-8 * scale)
+
+
+def _vertical(right: str, inner: float, width: float, quantity: int, entries, naked: bool):
+    """The line of the application's own payoff (``s3t.pricing.payoff.line``) for a vertical
+    spread at its expiration: short ``inner``, long the strike ``width`` further out. The P/L
+    values are computed, so a flat piece has a slope of rounding."""
+    is_call = right == "C"
+    strikes = [inner, inner + width if is_call else inner - width]
+    quantities = [-quantity, quantity]
+    if naked:
+        strikes, quantities, entries = strikes[:1], quantities[:1], entries[:1]
+    n = len(strikes)
+    legs = Legs(
+        quantity=np.array(quantities, dtype=float),
+        multiplier=np.full(n, MULT),
+        stock=np.zeros(n, dtype=bool),
+        strike=np.array(strikes, dtype=float),
+        is_call=np.full(n, is_call),
+        sigma=np.full(n, 0.2),
+        entry=np.array(entries, dtype=float),
+    )
+    carry = Carry(
+        spot=F0,
+        tau=np.full(n, TAU),
+        df=np.full(n, math.exp(-0.04 * TAU)),
+        forward=np.full(n, F0),
+        proportional=np.zeros(n, dtype=bool),
+    )
+    return payoff_line(legs, carry)
+
+
+PRICE = st.floats(0.05, 40.0).map(lambda p: round(p, 2))
+
+
+@given(
+    CASE,
+    st.sampled_from(["C", "P"]),
+    st.floats(0.85, 1.15).map(lambda m: round(F0 * m * 2) / 2),
+    st.integers(1, 80).map(lambda n: n / 2),
+    st.integers(1, 5),
+    st.tuples(PRICE, PRICE),
+    st.floats(0.6, 0.97),
+    st.floats(1.03, 1.5),
+)
+def test_a_vertical_spread_is_flat_beyond_its_strikes(
+    case, right, inner, width, quantity, entries, below, above
+) -> None:
+    """Decided 2026-12-08 (the backend session): a defined-risk ticket is flat beyond its
+    strikes, and nothing of it is said to change with the price there, whatever the rounding of
+    its computed P/L. Its naked short leg still is: the loss grows without end on its side."""
+    marginal, _ = CASES[case]
+    assert marginal is not None
+    spread = _vertical(right, inner, width, quantity, entries, naked=False)
+    strikes = spread.xs[1:]
+    low, high = float(strikes.min()) * below, float(strikes.max()) * above
+    assert spread.up == 0.0
+    assert not implied.part(marginal, spread, low=low, high=high).sloped
+    for tail in (0.05, 0.3):
+        assert not implied.cvar(marginal, spread, tail, low=low, high=high).sloped
+    naked = _vertical(right, inner, width, quantity, entries, naked=True)
+    outside = implied.outside(marginal, low, high)[1 if right == "C" else 0]
+    assert implied.part(marginal, naked, low=low, high=high).sloped == (outside > 1e-12)

@@ -242,6 +242,7 @@ async def open_backend(
             clock=clocks.clock,
             # As long as the feed holds the pairs that the surface lets go (WP-1.4D).
             keep_s=config.subscriptions.hold_s if config.subscriptions.most_released else 0.0,
+            workers=config.numerics.workers,
         )
         closing.push_async_callback(surface.aclose)
         # Nothing runs in it without a sweep. It reads what the state file keeps (SUB-06).

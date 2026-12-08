@@ -475,6 +475,35 @@ def test_an_ex_dividend_date_inside_the_life_is_not_checked() -> None:
     assert not numbers(evaluate(PUT, past, TASTY, replica=RULES))["pop"].unreliable
 
 
+def test_a_number_of_an_am_settled_expiration_is_unreliable() -> None:
+    """Decided 2026-12-03 (owner): the replica counts the time to 16:00 New York on the
+    expiration day, 6.5 hours past the settlement of an AM-settled expiration (SPXO, the SPX
+    monthlies), and nobody compared that rule with the platform. Its numbers are marked and keep
+    their values; the replica is not changed (built 2026-12-08, the backend session). The mark
+    reads the expiration's settlement, which is no input of the replica."""
+    am = context(PUT_QUOTE, expiries={KEY: expiry(settlement="am"), LATER: expiry(LATER)})
+    plain = evaluate(PUT, context(PUT_QUOTE), TASTY, replica=RULES)
+    found = evaluate(PUT, am, TASTY, replica=RULES)
+    gathered = replica.gather(found.legs, found.totals, am, found.estimated)
+    assert gathered.inputs is not None
+    result = simulate(gathered.inputs, RULES)
+    outcome = Outcome(1, gathered.inputs, am.iv_at, False, (), result, None, gathered.unchecked)
+    marked = replica.with_simulation(found.probabilities, outcome, 1, RULES, found.payoff)
+    unmarked = outcome_of(plain, context(PUT_QUOTE))
+    assert [p.value for p in marked] == [p.value for p in unmarked]
+    said = (
+        f"{KEY} is AM-settled: the replica counts the time to 16:00 New York on the expiration "
+        "day, and the platform's rule of time was not compared for an AM-settled expiration"
+    )
+    for p in marked:
+        assert p.unreliable and p.notes[-1] == said, p.kind
+    assert not any(p.unreliable for p in unmarked)
+    # The probability below a price at the expiration, from the same distribution.
+    values, reason, weak = replica.below([480.0, 500.0], am, KEY, RULES)
+    assert values is not None and reason is None and weak == (said,)
+    assert replica.below([480.0, 500.0], context(PUT_QUOTE), KEY, RULES)[2] == ()
+
+
 def test_a_cvar_from_the_mid_needs_a_mid() -> None:
     """With ``cvar_start = "mid"`` and a limit entered on a leg without a mid, the CVaR was NaN:
     no value, no reason, and a run every 30 s, because a signature with NaN in it never equals

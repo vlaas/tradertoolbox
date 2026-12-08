@@ -81,8 +81,9 @@ whichever view asks it. An expiration says of which day its figures are, and tha
 
 **The last trading instant** of an expiration is the broker's (decided 2026-12-03: read the
 field, state no rule). The chain of an equity or an index does not state it, so one contract is
-read for an expiration that has a window, and for one whose row of the list is in view and that
-expires within ``stops_within_days`` days: there the instant matters. Once a day each.
+read for an expiration that has a window, and for one whose row of the list is in view, or that
+a ticket's leg is in (2026-12-08), and that expires within ``stops_within_days`` days: there the
+instant matters. Once a day each.
 
 Without a view the service does nothing: no consumer, no taker, no watch, no task.
 """
@@ -1286,10 +1287,13 @@ class ChainService:
         today = self._now().astimezone(_NY).date()
         near = today + timedelta(days=self._config.stops_within_days)
         keys = {w.expiration for v in book.views for w in v.asked.windows}
+        # A row of the list in view, and the expiration of a ticket's leg (2026-12-08: a number
+        # of a ticket on quotes that no longer trade says so), when it expires soon.
+        soon = {key for v in book.views for key in v.asked.listed}
+        soon |= {c.expiration for v in book.views for c in v.asked.legs}
         keys |= {
             key
-            for v in book.views
-            for key in v.asked.listed
+            for key in soon
             if (x := book.by_key.get(key)) is not None and x.expiration.expiration_date <= near
         }
         fresh = [key for key in keys if key in book.by_key and key not in book.stops_asked]

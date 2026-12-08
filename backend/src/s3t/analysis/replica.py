@@ -30,7 +30,8 @@ underlying has no two-sided quote and its last trade stands in for the mid. ``un
 ``tt/FINDINGS.md``: a simulation run at a weekend (the platform starts at the next trading
 day), a horizon beyond a year, a CVaR below about 300 dollars a unit of the order that is not
 the ticket's maximum loss, and an ex-dividend date inside the life of the ticket (per unit and
-the ex-dividend date since 2026-12-05, WP-1.5R).
+the ex-dividend date since 2026-12-05, WP-1.5R). And an AM-settled expiration, whose rule of
+time nobody compared with the platform (decided 2026-12-03; built 2026-12-08).
 
 **The simulation** runs in the process pool on its own cadence (``s3t.analysis.tickets``), so a
 P50 or a CVaR has its own time of data. Until the first run of a revision it says "not computed
@@ -158,7 +159,23 @@ def gather(
         context.iv_at,
         estimated,
         tuple(notes),
-        _ex_dividend(expiry, context.today),
+        (*_ex_dividend(expiry, context.today), *_am_settled(expiry)),
+    )
+
+
+def _am_settled(expiry: "Expiry") -> tuple[str, ...]:
+    """What is to be said of an AM-settled expiration (decided 2026-12-03, owner; built
+    2026-12-08, the backend session). The replica counts the time to 16:00 New York on the
+    expiration day, 6.5 hours past the settlement at the open, and ``tt`` holds no capture of an
+    AM-settled ticket: nobody compared that rule with the platform. The replica is not changed;
+    the settlement marks the numbers and is no input of it, as the schedule of
+    :func:`_ex_dividend` is none."""
+    if expiry.settlement != "am":
+        return ()
+    return (
+        f"{expiry.key} is AM-settled: the replica counts the time to 16:00 New York on the "
+        "expiration day, and the platform's rule of time was not compared for an AM-settled "
+        "expiration",
     )
 
 
@@ -385,7 +402,8 @@ def below(
     days = (expiry.expiration_date - _today(context.at)).days
     weak = ("a horizon beyond a year was not checked against the platform",)
     weak = weak if days > rules_of.UNCHECKED_DAYS else ()
-    return values, None, (*weak, *_old_figures(context.iv_at, context.session_open))
+    old = _old_figures(context.iv_at, context.session_open)
+    return values, None, (*weak, *old, *_am_settled(expiry))
 
 
 BELOW_ASSUMPTIONS = (

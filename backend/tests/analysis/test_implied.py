@@ -28,11 +28,11 @@ from analysis.test_replica import (
     ticket,
 )
 from analysis.test_replica import expiry as bare_expiry
-from s3t.analysis import implied
+from s3t.analysis import implied, replica
 from s3t.analysis.chain import DateFacts
 from s3t.analysis.probability import Kind, Probability
 from s3t.analysis.replica import Outcome, with_simulation
-from s3t.analysis.replica_task import Inputs, Simulated
+from s3t.analysis.replica_task import Inputs, Simulated, simulate
 from s3t.analysis.ticket import (
     Below,
     BelowRequest,
@@ -46,6 +46,8 @@ from s3t.analysis.ticket import (
     check_below,
     evaluate,
     snapshot,
+    stopped_of,
+    with_run,
 )
 from s3t.pricing import svi
 from s3t.pricing.surface import OK, SPARSE, SSVI, SVI, Slice, Surface
@@ -750,3 +752,109 @@ def test_a_column_at_a_date_says_an_old_fit_too() -> None:
     assert aged.values == young.values and aged.unreliable
     assert any("23 minutes before these marks" in note for note in aged.notes)
     assert aged.fit_at == facts.fit_at and aged.not_live == 2
+
+
+# --- three texts that the backend did not make (the backend session, 2026-12-08) -----------------
+
+AM_SAID = (
+    f"{KEY} is AM-settled: it settles to the opening settlement price of 2026-12-15, made from "
+    "the opening trades of the index's members, which can differ from the index's first value "
+    "that morning"
+)
+FAR = "SPY:2028-01-21"
+FAR_SAID = (
+    f"the forward of {FAR} is biased low: it comes from put-call parity on American quotes, "
+    "whose puts can be exercised early, and the expiration lies more than a year away (in a "
+    "study of SPY and AMD on 2026-11-30, a few tenths of a point of P(below the forward))"
+)
+STOPPED_SAID = (
+    f"the options of {KEY} stopped trading at 09:30 New York on 2026-12-01 (the broker's time): "
+    "this number rests on their last quotes"
+)
+
+
+def test_a_number_of_an_am_settled_expiration_assumes_the_opening_settlement_price() -> None:
+    """Decided 2026-12-03 (owner): an AM-settled option settles to the opening settlement price,
+    made from the opening trades of the index's members. The assumptions of a market-implied
+    number of such an expiration say so; its value and its marks are those of a PM one. A touch
+    is about the path, not the settlement value, and says nothing of it."""
+    am = market(PUT_QUOTE, expiries={KEY: expiry(settlement="am"), LATER: expiry(LATER)})
+    found, plain = numbers(own(where=am)), numbers(own())
+    assert [p.kind for p in found] == [p.kind for p in plain]
+    for p, q in zip(found, plain, strict=True):
+        assert (p.value, p.estimated, p.unreliable, p.notes) == (
+            q.value,
+            q.estimated,
+            q.unreliable,
+            q.notes,
+        )
+        assert AM_SAID not in q.assumptions
+        assert (AM_SAID in p.assumptions) == (p.kind != "touch"), p.kind
+    (column,) = ask(where=am).columns
+    assert AM_SAID in column.assumptions
+    (column,) = ask().columns
+    assert AM_SAID not in column.assumptions
+
+
+def test_the_forward_of_american_options_beyond_a_year_is_said_to_be_biased_low() -> None:
+    """Decided 2026-12-04 (owner): on SPY and AMD beyond a year the parity forward lay below the
+    model forward (requirements, section 3, "WP-1.4, part 2", item 8), which fits the early
+    exercise of American puts. Said where the forward is parity's on American quotes and the
+    expiration lies more than a year away; not of European options, not of a model forward,
+    not within a year."""
+    far_put = ticket(opt(-1, 470.0, "put", FAR), limit=30.0)
+
+    def where(**more: Any) -> Context:
+        return market(PUT_QUOTE, expiries={FAR: expiry(FAR, **more)})
+
+    assert where().expiries[FAR].tau > 1.0
+    found = numbers(own(far_put, where()))
+    assert found and all(FAR_SAID in p.assumptions for p in found if p.kind != "touch")
+    plain = {p.kind: p.value for p in found}
+    for other in (
+        where(american=False),
+        where(american=None),
+        where(smile=smile(FAR, forward_source="model")),
+    ):
+        unsaid = numbers(own(far_put, other))
+        assert not any(FAR_SAID in p.assumptions for p in unsaid)
+    assert {p.kind: p.value for p in numbers(own(far_put, where(american=False)))} == plain
+    assert not any("biased low" in a for p in numbers(own()) for a in p.assumptions)
+
+
+def test_a_number_on_quotes_that_no_longer_trade_says_so() -> None:
+    """Decided 2026-12-03 (owner): a number of a ticket on quotes that no longer trade says so.
+    The broker's instant is read and no rule of the application's own is stated; an instant
+    that is not known says nothing. Both models' numbers with a value, and the expiration's
+    column of either model, get the note; values and marks stay."""
+    stopped = AT - timedelta(hours=1)  # 09:30 New York
+    where = market(
+        PUT_QUOTE, expiries={KEY: expiry(stops_trading_at=stopped), LATER: expiry(LATER)}
+    )
+    found = evaluate(PUT, where, TASTY, replica=RULES, implied=TAIL)
+    plain = evaluate(PUT, market(PUT_QUOTE), TASTY, replica=RULES, implied=TAIL)
+    assert {p.model for p in found.probabilities} == {"market_implied", "tastytrade_replica"}
+    for p, q in zip(found.probabilities, plain.probabilities, strict=True):
+        assert (p.value, p.estimated, p.unreliable) == (q.value, q.estimated, q.unreliable)
+        assert p.notes == (q.notes if p.value is None else (*q.notes, STOPPED_SAID)), p.kind
+    # The simulation's numbers come later, from its run.
+    gathered = replica.gather(found.legs, found.totals, where, found.estimated)
+    assert gathered.inputs is not None
+    run = Outcome(1, gathered.inputs, where.iv_at, False, (), simulate(gathered.inputs, RULES))
+    after = with_run(found.probabilities, run, 1, RULES, found.payoff, stopped_of(PUT, where))
+    simulated = [p for p in after if p.kind in ("p50", "cvar") and p.model == "tastytrade_replica"]
+    assert simulated and all(p.value is not None for p in simulated)
+    assert all(p.notes.count(STOPPED_SAID) == 1 for p in after if p.value is not None)
+    # Before the instant, and without one, nothing is said.
+    for instant in (AT + timedelta(minutes=1), None):
+        ahead = market(
+            PUT_QUOTE, expiries={KEY: expiry(stops_trading_at=instant), LATER: expiry(LATER)}
+        )
+        said = evaluate(PUT, ahead, TASTY, replica=RULES, implied=TAIL)
+        assert not any(STOPPED_SAID in p.notes for p in said.probabilities)
+    # The expiration's column of each model.
+    for model in ("market_implied", "tastytrade_replica"):
+        (column,) = ask(where=where, model=model).columns
+        assert column.values is not None and column.notes[-1] == STOPPED_SAID, model
+        (column,) = ask(model=model).columns
+        assert STOPPED_SAID not in column.notes

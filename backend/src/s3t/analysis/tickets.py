@@ -100,6 +100,7 @@ from s3t.analysis.ticket import (
     model_failures,
     shown_date,
     snapshot,
+    stopped_of,
     to_json,
     with_run,
 )
@@ -277,6 +278,10 @@ class _Shown:
         self.ready = False
         """The last evaluation had everything a run needs."""
         self.wake = asyncio.Event()
+        self.alarm: asyncio.Task[None] | None = None
+        """Evaluates the ticket again at the next last trading instant of an expiration of its
+        legs: from then on its numbers say that their quotes no longer trade (2026-12-08)."""
+        self.alarm_at: datetime | None = None
 
     def tell(self) -> None:
         for waiter in self.waiters:
@@ -741,6 +746,9 @@ class TicketService:
         shown.following = []
         for task in shown.tasks:
             task.cancel()
+        alarm, shown.alarm, shown.alarm_at = shown.alarm, None, None
+        if alarm is not None:
+            alarm.cancel()
         lapse, shown.lapse = shown.lapse, None
         if lapse is not None and lapse is not asyncio.current_task():
             lapse.cancel()
@@ -905,8 +913,9 @@ class TicketService:
             shown.ticket, context, self._margin, replica=self._rules, implied=self._tail
         )
         shown.base = found.probabilities
-        shown.evaluation = self._with_run(shown, found)
+        shown.evaluation = self._with_run(shown, found, context)
         shown.context = context
+        self._set_alarm(shown, context)
         shown.number += 1
         self.evaluate_timings.append((time.perf_counter() - started, time.thread_time() - used))
         self._evaluations += 1
@@ -918,14 +927,38 @@ class TicketService:
             shown.wake.set()
         shown.ready = ready
 
-    def _with_run(self, shown: _Shown, found: Evaluation) -> Evaluation:
-        """The evaluation with the last run of the simulation in its numbers."""
+    def _with_run(self, shown: _Shown, found: Evaluation, context: Context | None) -> Evaluation:
+        """The evaluation with the last run of the simulation in its numbers. They say what the
+        evaluation's say of quotes that no longer trade, at the time of ``context``."""
         if self._rules is None or shown.outcome is None:
             return found
+        said = () if context is None else stopped_of(found.ticket, context)
         numbers = with_run(
-            shown.base, shown.outcome, found.ticket.revision, self._rules, found.payoff
+            shown.base, shown.outcome, found.ticket.revision, self._rules, found.payoff, said
         )
         return found if numbers == found.probabilities else replace(found, probabilities=numbers)
+
+    def _set_alarm(self, shown: _Shown, context: Context) -> None:
+        """Evaluate the ticket again at the next last trading instant of an expiration of its
+        legs that lies ahead (2026-12-08): the market may not move after it, and the numbers
+        say from that instant on that their quotes no longer trade."""
+        ahead = [
+            x.stops_trading_at
+            for x in context.expiries.values()
+            if x.stops_trading_at is not None and x.stops_trading_at > context.at and not x.settled
+        ]
+        when = min(ahead, default=None)
+        if when == shown.alarm_at and (shown.alarm is None or not shown.alarm.done()):
+            return
+        if shown.alarm is not None:
+            shown.alarm.cancel()
+        shown.alarm, shown.alarm_at = None, when
+        if when is not None:
+            shown.alarm = self._start(self._ring(shown, when), f"ticket-stops:{shown.ticket.id}")
+
+    async def _ring(self, shown: _Shown, when: datetime) -> None:
+        await self._sleep(max((when - self._market.now()).total_seconds(), 0.0))
+        shown.changed.set()
 
     async def _simulate(self, shown: _Shown) -> None:
         """The replica's simulation of a ticket that a window shows, on its own cadence
@@ -987,7 +1020,9 @@ class TicketService:
             )
             current = shown.evaluation
             if current is not None and current.ticket.revision == revision:
-                merged = self._with_run(shown, replace(current, probabilities=shown.base))
+                merged = self._with_run(
+                    shown, replace(current, probabilities=shown.base), shown.context
+                )
                 if merged.probabilities != current.probabilities:
                     shown.evaluation = merged
                     shown.number += 1
@@ -1039,6 +1074,7 @@ class TicketService:
                 smile_not_live=pricing.smile_not_live,
                 smile_old_after_s=pricing.smile_old_after_s,
                 ex_dividends=ahead,
+                stops_trading_at=info.stops_trading_at,
             )
         spot = math.nan if head is None else head.spot
         spot_received = None if head is None else head.spot_received_at

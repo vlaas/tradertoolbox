@@ -55,6 +55,9 @@ from s3t.pricing.surface import Marginal
 
 MODEL, VERSION = "market_implied", "1"
 TAIL = 0.05
+CENT = 0.01
+"""Dollars. A piece of the line counts as sloped when its slope moves the P/L by more than this
+over the width of the fitted range (decided 2026-12-08, the backend session)."""
 
 
 class Part(NamedTuple):
@@ -67,7 +70,11 @@ class Part(NamedTuple):
     outside: float
     """The probability of those among them whose price lies outside the given prices."""
     sloped: bool
-    """Whether the P/L changes with the price somewhere in that outside part."""
+    """Whether the P/L changes with the price somewhere in that outside part: by more than
+    ``CENT`` over the width of the fitted range (:func:`_moves`). The slope of a piece is a
+    quotient of two computed P/L values, so a flat piece comes out at about 1e-13 dollars a point
+    and not at zero; until 2026-12-08 any slope but zero counted, and a defined-risk ticket was
+    marked about one time in four when probability lay beyond the fitted strikes."""
 
 
 class Tail(NamedTuple):
@@ -100,6 +107,18 @@ def _pieces(line: Line, level: float, strict: bool):
     return x, y, slope, lo, np.maximum(hi, lo)
 
 
+def _moves(slope: np.ndarray, low: float, high: float) -> np.ndarray:
+    """Whether each slope moves the P/L by more than a cent over the width of the fitted range.
+    Without a bound above the width is the price of the bound below: the outside part there runs
+    from zero to it. Without either bound there is no outside part, and nothing counts. The
+    smallest slope of a real ticket of one expiration is a share, a dollar a point; the slope of
+    a flat piece is about 1e-13: the threshold lies far from both."""
+    width = high - low if math.isfinite(high) else low
+    if not width > 0.0:
+        return np.zeros(slope.shape, dtype=bool)
+    return np.abs(slope) * width > CENT
+
+
 def part(
     marginal: Marginal,
     line: Line,
@@ -129,7 +148,7 @@ def part(
     b = np.where(np.isfinite(slope), slope, 0.0)
     mean = float(np.sum(y * dq + b * (dm - x * dq)))
     out = between(i_lo, i_low, q, above) + between(i_high, i_hi, q, above)
-    sloped = bool(np.any((b != 0.0) & (out > 1e-12)))
+    sloped = bool(np.any(_moves(b, low, high) & (out > 1e-12)))
     return Part(float(np.sum(dq)), mean, float(np.sum(out)), sloped)
 
 

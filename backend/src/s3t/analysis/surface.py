@@ -69,7 +69,8 @@ was fitted without its wing. Now: an expiration counts its quiet looks by itself
 own sending, its own new values and new strikes of its own start the count anew; a cut is seen
 at the look that the feed's :class:`~s3t.subs.feed.Reduction` wakes, and an expiration that was
 cut waits for its quotes again when the cut ends, because the market state does not keep the
-values of a cut pair. A lost session changes nothing for a set that has its values.
+values of a cut pair. A lost session changes nothing for a set that has its values: it stays
+whole, and the new session is waited for by the rule of "When it fits".
 
 **Helpers.** A smile in use that is whole and has no own fit (too few quotes that can be fitted,
 or no solution free of arbitrage) takes the SSVI shape of its nearest listed neighbours in
@@ -91,8 +92,28 @@ and Friday's fit read on Sunday gave a short put that expires on Monday a POP of
 quotes price 85.9. While a set fills it looks every ``FILL_S`` seconds instead, and every ``SOON_S``
 while a smile in use is not whole, so that a number waits for its quotes and not for a timer;
 such a look fits only when a set has got its values. A fit on demand runs at once, whatever
-changed; before the first values are there it waits for them. The fits of one underlying run
-one after the other, each warm from the one before.
+changed; before the first values are there it waits for them. Whether a quote changed is judged
+by the receipts the last fit took: a flush that brings only quotes the fit took already does
+not count (2026-12-08: after a return the last quotes sent again came after the fit that took
+them, and the turn fitted them again).
+
+**At a new session of the stream** (decided 2026-12-08, the backend session): the latest fit
+took quotes that the new session has not confirmed, and a number read from it is not live until
+a fit takes them again. From the session's start the service looks every ``SOON_S``. The fit is
+due as soon as the session has confirmed the quotes of the whole set: the feed holds each pair
+(``Demand.own``), and each value was received in the session. It is also due when ``FILL_LOOKS``
+looks, ``FILL_S`` apart, bring no new one once some came, since a contract without a market sends
+nothing again; a session that sends nothing is a stalled one, and its fit would make no number
+live. The wait lasts one turn of the timer at most, and the turn of the timer starts again from
+that fit. A drop that is held makes nothing due. A session that ends before its quotes are
+confirmed is waited for again at the next one. The fits that a return makes due go to the pool
+at most ``[numerics] workers`` less one at a time, and at least one: every watched underlying is
+due at once at a return, and this leaves a worker to the other services (PRF-05). The rows are
+waited for with the smiles, since the chain's figures of a row come from the same fit. The feed
+sends the set again at its own pace (``[subscriptions] changes_per_minute`` less the reserve:
+about 133 pairs a second), so the fit comes when the last pair of the set is back.
+
+The fits of one underlying run one after the other, each warm from the one before.
 
 **Which quotes a fit uses.** The stored values, live or not: the result carries the time of the
 data and the count of the values that the current session has not confirmed. An expiration is
@@ -102,8 +123,9 @@ left out from its settlement instant on.
 time. The broker's documents are read once per New York day of the data; when they cannot be
 read, the read is tried again and the ones of the day before stay in use.
 
-**What runs on the event loop** is the choice of the set, the statement of the demand and the
-gathering of the inputs; the longest of them is in the status (PRF-05). The fit itself, with the
+**What runs on the event loop** is the choice of the set, the statement of the demand, the
+judging of the set at a look and the gathering of the inputs; the longest of them is in the
+status (PRF-05; the judging since 2026-12-08). The fit itself, with the
 forwards and the IV of the mids, runs in a worker (``s3t.analysis.surface_task``).
 """
 
@@ -128,6 +150,7 @@ from s3t.broker.interface import (
     ForbiddenCall,
     NotFound,
     RateLimited,
+    StreamState,
     Sub,
 )
 from s3t.broker.limits import Sleep
@@ -460,7 +483,13 @@ class _Underlying:
         self.spot_subs: tuple[Sub, ...] = ()
         self.symbols: frozenset[str] = frozenset()
         self.changed = False
-        """A quote of the set changed since the inputs of the last fit were taken."""
+        """A quote of the set changed since the inputs of the last fit were taken: set by the
+        market's flushes, and checked against :attr:`taken` before a turn fits for it."""
+        self.taken: tuple[datetime | None, ...] | None = None
+        """The receipt times of the set's quotes and of the underlying's quote and trade when the
+        last fit took its inputs. A flush can come after a fit that took its quotes already: the
+        last ones sent again after a return of the stream did, and the turn after the fit at
+        the return fitted the same quotes again (found 2026-12-08)."""
         self.wake = asyncio.Event()
         self.news = asyncio.Event()
         """Set, and replaced, whenever a fit ended or the state changed for good."""
@@ -506,6 +535,20 @@ class _Underlying:
         Such a one stays whole when the money moves and it gets other strikes: its smile is
         read on, from the strikes it has, and does not go away for the seconds its new quotes
         take."""
+        self.session: datetime | None = None
+        """The start of a new session of the stream whose confirmation of the set's quotes the
+        underlying waits for (the module's header, "When it fits"); None when it waits for none."""
+        self.session_from = 0.0
+        """When that wait began, on the service's clock: it lasts one turn of the timer at most."""
+        self.confirmed = -1
+        """The set's quotes that the session had confirmed at the last look of the wait."""
+        self.confirm_quiet = 0
+        """Looks in a row, ``FILL_S`` apart, while the feed held every pair of the set, that
+        brought no newly confirmed quote."""
+        self.confirm_looked: float | None = None
+        self.returning = False
+        """The fit that is due was made due by a new session: it waits for its turn at the
+        service's gate of the pool (PRF-05)."""
         self.fits = self.skipped = self.failures = 0
         self.problem: str | None = None
         self.final = False
@@ -649,8 +692,13 @@ class SurfaceService:
         sleep: Sleep = asyncio.sleep,
         clock: Callable[[], float] = time.monotonic,
         keep_s: float = 0.0,
+        workers: int = 2,
     ) -> None:
         self._config, self._pool, self._feed, self._market = config, pool, feed, market
+        self._returns = asyncio.Semaphore(max(1, workers - 1))
+        """The fits that a new session made due pass here: at most ``[numerics] workers`` less
+        one of them at a time, at least one, so that every watched underlying due at once leaves
+        a worker to the other services (PRF-05; 2026-12-08)."""
         self._instruments, self._dividends, self._calendar = instruments, dividends, calendar
         self._curve, self._sleep, self._clock = curve, sleep, clock
         self._keep = timedelta(seconds=keep_s)
@@ -807,6 +855,7 @@ class SurfaceService:
         u.fit_subs = {}
         u.settled, u.short, u.due = set(), {}, False
         u.rested, u.fit_whole, u.once = set(), frozenset(), set()
+        u.session, u.returning, u.taken = None, False, None
         u.changed = True  # what moved while nobody watched is not known
         u.wake = asyncio.Event()
         return u
@@ -910,10 +959,17 @@ class SurfaceService:
         """A reduction of this consumer began, changed or ended: every underlying looks at
         once, so that a cut is seen within the feed's gathering time and not at the next turn
         of a timer. All of them: the consumer is one, and the cores of one underlying stand
-        before the wings of another."""
+        before the wings of another. A new session of the stream: every underlying waits for
+        the session to confirm the quotes of its set (2026-12-08; :meth:`_confirm`)."""
         async for item in reader:
             if isinstance(item, Reduction) and item.consumer == CONSUMER:
                 for u in self._watched.values():
+                    u.wake.set()
+            elif isinstance(item, StreamState) and item.phase == "connected":
+                now = self._clock()
+                for u in self._watched.values():
+                    u.session, u.session_from = item.at, now
+                    u.confirmed, u.confirm_quiet, u.confirm_looked = -1, 0, None
                     u.wake.set()
 
     # ------------------------------------------------------------------ one underlying
@@ -940,6 +996,8 @@ class SurfaceService:
         """How long until the next look: short while something that is asked waits for its
         strikes or its values, so that a row or a number waits for its quotes and not for a
         timer."""
+        if u.session is not None and self._market.live_since is not None:
+            return SOON_S  # a new session is to confirm the quotes of the set
         if not u.filling:
             return self._config.refresh_s
         if u.due or (u.rows is None and (u.want_rows or u.want_smiles)):
@@ -1071,7 +1129,11 @@ class SurfaceService:
             self._news(u)
         if u.rows is None:
             return
+        started = time.perf_counter()
         self._judge(u)  # with no wait between it and the taking of the quotes
+        if u.session is not None:
+            self._confirm(u)
+        u.step(started)
         if not self._can_fit(u):
             return
         if any(k not in u.fit_whole and u.whole(k) for k in u.choices):
@@ -1082,11 +1144,28 @@ class SurfaceService:
             pass  # asked for, or a set has got its values: at once
         elif since < (FILL_S if u.filling else self._config.refresh_s) - SOON_S / 2:
             return  # a short look between two turns
-        elif not u.changed and not self._aged(u, at):
+        elif not self._changed(u) and not self._aged(u, at):
             u.skipped += 1
             u.fitted_at = now
             return
         await self._fit(u, at)
+
+    def _receipts(self, u: _Underlying) -> tuple[datetime | None, ...]:
+        rows = u.rows
+        assert rows is not None and u.security is not None
+        stream = u.security.stream_symbol
+        return (
+            *self._market.received(_QUOTE, rows.calls + rows.puts),
+            *self._market.received(_QUOTE, [stream]),
+            *self._market.received(_TRADE, [stream]),
+        )
+
+    def _changed(self, u: _Underlying) -> bool:
+        """Whether a quote of the set changed since the last fit took its inputs: a flush said
+        so, and a receipt is not the one the fit took (:attr:`_Underlying.taken`)."""
+        if u.changed and u.taken is not None and self._receipts(u) == u.taken:
+            u.changed = False
+        return u.changed
 
     def _aged(self, u: _Underlying, at: datetime) -> bool:
         """Whether the latest fit is so old that the same quotes are fitted again: the time to
@@ -1163,13 +1242,77 @@ class SurfaceService:
         if told:
             u.tell()  # what may be read has changed: a reader of ``why`` learns it now
 
+    def _confirm(self, u: _Underlying) -> None:
+        """After a new session of the stream: whether it has confirmed the quotes of the set, so
+        that the fit is due at once (decided 2026-12-08; the module's header, "When it fits").
+
+        Confirmed means two things: the feed holds every pair of the set (``Demand.own``), and
+        every value of the set was received in the session. The first alone is not enough: the
+        feed counts a pair as held when it was sent, before its value comes, and a fit then
+        would still take the values of the session before. A contract without a market sends
+        nothing again, so the fit is also due when the feed holds every pair, the session has
+        confirmed some of them, and ``FILL_LOOKS`` looks, ``FILL_S`` apart, brought no newly
+        confirmed value. A session that has confirmed nothing is a stalled one, and a fit of the
+        values before it would make no number live. The wait lasts one turn of the timer at
+        most: after it the timer's rule stands, as before."""
+        rows, demand, fit, session = u.rows, self._demand, u.latest, u.session
+        since = self._market.live_since
+        if session is None:
+            return
+        if rows is None or demand is None or fit is None:
+            u.session = None  # nothing was fitted yet: the fill fits it
+            return
+        if since is None or since < session:
+            return  # no session (a drop that is held), or the market has not taken it yet
+        now = self._clock()
+        if (fit.at >= since and fit.not_live == 0) or now - u.session_from >= (
+            self._config.refresh_s
+        ):
+            u.session = None  # a fit of the session took them all, or the timer's turn came
+            return
+        received = self._market.received(_QUOTE, rows.calls + rows.puts)
+        old = sum(r is not None and r < since for r in received)
+        confirmed = sum(r is not None and r >= since for r in received)
+        own = demand.own()
+        waiting = frozenset() if own is NOTHING else own.unsent | own.resting
+        mine = (sub for subs in rows.by_key.values() for sub in subs)
+        held = not waiting or waiting.isdisjoint(mine)
+        if held and old == 0:
+            self._due_at_return(u)
+            return
+        if confirmed > u.confirmed:
+            u.confirmed, u.confirm_quiet, u.confirm_looked = confirmed, 0, now
+        elif (
+            held
+            and confirmed > 0
+            and (u.confirm_looked is None or now - u.confirm_looked >= FILL_S - SOON_S / 2)
+        ):
+            u.confirm_quiet, u.confirm_looked = u.confirm_quiet + 1, now
+            if u.confirm_quiet >= FILL_LOOKS:
+                self._due_at_return(u)
+
+    @staticmethod
+    def _due_at_return(u: _Underlying) -> None:
+        u.due, u.returning, u.session = True, True, None
+
     async def _fit(self, u: _Underlying, at: datetime) -> None:
+        """A fit that a new session made due waits for its turn at the gate (PRF-05), and then
+        takes the quotes as they are."""
+        if not u.returning:
+            await self._fitting(u, at)
+            return
+        u.returning = False
+        async with self._returns:
+            await self._fitting(u, self._now())
+
+    async def _fitting(self, u: _Underlying, at: datetime) -> None:
         started = time.perf_counter()
         u.changed, u.due = False, False
         u.fitted_at = self._clock()
         u.runs += 1
         number = u.runs
         inputs, expiries, spot, values, not_live_of = self._gather(u, at)
+        u.taken = self._receipts(u)
         whole = u.fit_whole = frozenset(k for k in u.choices if u.whole(k))
         u.once |= whole
         assert u.rows is not None

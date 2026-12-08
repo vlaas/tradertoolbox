@@ -37,14 +37,23 @@ ticket without a payoff and a margin: the far wing of a real condor often has no
 **Buying power** (PRC-11) is the Reg-T requirement of all legs by ``s3t.pricing.margin``, and
 the effect of the new legs: the requirement of all, less that of the held legs alone, less the
 cash the new legs bring, less the value of new stock. Both are estimates and are named so.
+
+**Quotes that no longer trade** (decided 2026-12-03, owner; built 2026-12-08, the backend
+session). From the broker's last trading instant of an expiration of a leg on, until it settles,
+every number of the ticket with a value, of either model, says that it rests on their last quotes,
+and so does the expiration's column of the probability below a price. It is said here, where the
+application has both models' numbers; the value and the marks stay. The broker's instant is read
+and no rule of the application's own is stated (Cboe moves the time); an instant that is not
+known says nothing.
 """
 
 import logging
 import math
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
 from typing import Any, Literal, NamedTuple
+from zoneinfo import ZoneInfo
 
 import numpy as np
 
@@ -350,6 +359,11 @@ class Expiry:
     ex_dividends: tuple[tuple[date, float, bool], ...] = ()
     """The ex-dates up to the expiration, each with its cash a share and whether it is
     projected from the last payment: for the assignment flag."""
+    stops_trading_at: datetime | None = None
+    """UTC. The broker's last trading instant of the expiration's options, where the chain has
+    read it (WP-1.5, part 2); None while it is not known. From it on a number of the ticket
+    rests on quotes that no longer trade, and says so (decided 2026-12-03; built 2026-12-08,
+    the backend session). No rule of the application's own: Cboe moves the time."""
 
 
 @dataclass(frozen=True)
@@ -1101,6 +1115,40 @@ def _numbers(
 
 MARKET_KINDS: tuple[Kind, ...] = ("pop", "expected_pl", "cvar")
 PLATFORM_KINDS: tuple[Kind, ...] = ("pop", "p50", "cvar")
+_NEW_YORK = ZoneInfo("America/New_York")
+
+
+def stopped_trading(context: Context, keys: Sequence[str]) -> tuple[str, ...]:
+    """What is to be said of these expirations whose options no longer trade (the module's
+    header): from the broker's last trading instant on, until the expiration settles."""
+    said: list[str] = []
+    for key in sorted(set(keys)):
+        expiry = context.expiries.get(key)
+        stops = None if expiry is None else expiry.stops_trading_at
+        if expiry is None or stops is None or expiry.settled or context.at < stops:
+            continue
+        local = stops.astimezone(_NEW_YORK)
+        said.append(
+            f"the options of {key} stopped trading at {local:%H:%M} New York on "
+            f"{local:%Y-%m-%d} (the broker's time): this number rests on their last quotes"
+        )
+    return tuple(said)
+
+
+def _with_said(numbers: Sequence[Probability], said: Sequence[str]) -> tuple[Probability, ...]:
+    """Each number with a value says these, once and last; its value and marks stay."""
+    if not said:
+        return tuple(numbers)
+    return tuple(
+        p if p.value is None else replace(p, notes=(*(n for n in p.notes if n not in said), *said))
+        for p in numbers
+    )
+
+
+def stopped_of(ticket: Ticket, context: Context) -> tuple[str, ...]:
+    """:func:`stopped_trading` of the expirations of the ticket's legs."""
+    keys = [leg.expiration for leg in ticket.body.legs if leg.expiration is not None]
+    return stopped_trading(context, keys)
 
 
 def with_run(
@@ -1109,12 +1157,15 @@ def with_run(
     revision: int,
     rules: Rules,
     figures: PayoffFigures | None,
+    said: Sequence[str] = (),
 ) -> tuple[Probability, ...]:
     """The numbers with the latest run of the platform's simulation in them
     (``s3t.analysis.replica.with_simulation``), under the same rule: an error leaves every other
-    number, and the two that waited for the run say that the model failed."""
+    number, and the two that waited for the run say that the model failed. ``said``: what the
+    ticket's numbers say of quotes that no longer trade (:func:`stopped_trading`), which the
+    run's numbers say too."""
     try:
-        return sound(platform.with_simulation(numbers, outcome, revision, rules, figures))
+        found = sound(platform.with_simulation(numbers, outcome, revision, rules, figures))
     except Exception as e:
         reason = _model_failed(platform.MODEL, e)
         return tuple(
@@ -1123,6 +1174,7 @@ def with_run(
             else p
             for p in numbers
         )
+    return _with_said(found, said)
 
 
 def evaluate(
@@ -1168,44 +1220,66 @@ def evaluate(
         european_formula=_early_exercise(body, context),
         notes=tuple(notes),
         estimated=bool(estimated),
-        probabilities=(
-            *(
-                ()
-                if implied is None
-                else _numbers(
-                    market.MODEL,
-                    market.VERSION,
-                    MARKET_KINDS,
-                    context.at,
-                    lambda: market.probabilities(
-                        marks,
-                        context,
-                        line,
-                        figures,
-                        payoff_note,
-                        bool(estimated),
-                        implied,
-                        credited=credited,
-                    ),
-                )
+        probabilities=_with_said(
+            (
+                *_market_numbers(
+                    implied, marks, context, line, figures, payoff_note, estimated, credited
+                ),
+                *_platform_numbers(replica, marks, totals, context, estimated),
             ),
-            *(
-                ()
-                if replica is None
-                else _numbers(
-                    platform.MODEL,
-                    platform.VERSION,
-                    PLATFORM_KINDS,
-                    context.at,
-                    lambda: platform.probabilities(
-                        marks, totals, context, bool(estimated), replica
-                    ),
-                )
-            ),
+            stopped_of(ticket, context),
         ),
         assignments=_assignments(marks, context),
         dividends=credited,
         spot_received_at=context.spot_received_at,
+    )
+
+
+def _market_numbers(
+    implied: float | None,
+    marks: Sequence[LegMark],
+    context: Context,
+    line: Line | None,
+    figures: PayoffFigures | None,
+    payoff_note: str | None,
+    estimated: int,
+    credited: Sequence[tuple[date, float, bool]],
+) -> tuple[Probability, ...]:
+    if implied is None:
+        return ()
+    return _numbers(
+        market.MODEL,
+        market.VERSION,
+        MARKET_KINDS,
+        context.at,
+        lambda: market.probabilities(
+            marks,
+            context,
+            line,
+            figures,
+            payoff_note,
+            bool(estimated),
+            implied,
+            credited=credited,
+        ),
+    )
+
+
+def _platform_numbers(
+    replica: Rules | None,
+    marks: Sequence[LegMark],
+    totals: Totals,
+    context: Context,
+    estimated: int,
+) -> tuple[Probability, ...]:
+    if replica is None:
+        return ()
+    return _numbers(
+        platform.MODEL,
+        platform.VERSION,
+        PLATFORM_KINDS,
+        context.at,
+        lambda: platform.probabilities(marks, totals, context, bool(estimated), replica),
     )
 
 
@@ -1407,6 +1481,9 @@ def below(
         columns.append(
             _column(market.MODEL, last, lambda: market.expiration_column(last, prices, expiry, at))
         )
+    stopped = stopped_trading(context, [key])
+    if stopped and columns[-1].values is not None:
+        columns[-1] = replace(columns[-1], notes=(*columns[-1].notes, *stopped))
     version = platform.VERSION if replica_model else market.VERSION
     return Below(request.model, version, at, context.spot, key, prices, tuple(columns))
 

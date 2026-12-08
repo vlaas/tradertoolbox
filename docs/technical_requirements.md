@@ -4112,6 +4112,108 @@ over the fit's cycle; the wait is the rest of the 30 s cycle.
 not by a test. The three texts of the backend are not shown, because the backend does not make them. The panels' cost to the
 chain's frames (PRF-08) was not measured; it is measured again with WP-1.9.
 
+**The backend session, first half (2026-12-08): the slope of a flat piece, three texts, a fit due
+at the return of the stream.** It belongs to no package and changes the backend alone (plan,
+section 10). The open interest's rule of the day is the other half. **The plan was approved by the
+owner on 2026-12-08, with every proposal in it as proposed:**
+
+1. **A slope counts when it moves the P/L by more than a cent over the width of the fitted range**
+   (`s3t.pricing.implied`, `part`; `CENT`). The width is `high − low`; without a fitted bound above
+   it is the price of the bound below; without either there is no outside part. The slope of a flat
+   piece is a quotient of two computed P/L values, about 1e-13 dollars a point; the threshold, about
+   5e-6 dollars a point for a range of 2,000, lies seven orders of magnitude from it and from the
+   smallest real slope of one expiration (a share, a dollar a point). The values are unchanged: only
+   the flag reads it. Weighed and not taken: exact slopes from the legs (a new field of the line,
+   and a curve of later legs still needs a tolerance); a tolerance of rounding (a real but
+   negligible slope would still mark); a cent of the expected value (a new rule of what rests on the
+   extrapolation); a cent of the P/L's own change outside, piece by piece (closest to the note's
+   words, the same answer on every case thought of, harder to state). It mends the expected P/L
+   `estimated` and the CVaR `unreliable` of a defined-risk ticket "where the P/L still changes"
+   (plan, section 8, "From WP-1.4T").
+2. **The AM-settled assumption of a market-implied number** (decided 2026-12-03), on POP, the
+   expected P/L, the CVaR, `below` and the expiration's column, not on `touch`, which is about the
+   path: "{key} is AM-settled: it settles to the opening settlement price of {date}, made from the
+   opening trades of the index's members, which can differ from the index's first value that
+   morning".
+3. **The replica's numbers of an AM-settled expiration are `unreliable`** (decided 2026-12-03), POP,
+   P50, CVaR and the `below` column, put on in the adapter (`s3t.analysis.replica`; the port is not
+   changed): "{key} is AM-settled: the replica counts the time to 16:00 New York on the expiration
+   day, and the platform's rule of time was not compared for an AM-settled expiration".
+4. **The forward biased low beyond a year** (decided 2026-12-04), an assumption where the options are
+   American (`Expiry.american`), the forward is parity's and the expiration lies more than a year
+   away (tau > 1): "the forward of {key} is biased low: it comes from put-call parity on American
+   quotes, whose puts can be exercised early, and the expiration lies more than a year away (in a
+   study of SPY and AMD on 2026-11-30, a few tenths of a point of P(below the forward))". **The
+   condition is American exercise and not "stock or ETF":** the bias comes from parity on American
+   quotes; today the two pick the same expirations. **The 17 and 70 basis points are not in the
+   text:** they were measured on two symbols on one day, and stay in item 8 of "WP-1.4, part 2".
+5. **A number on quotes that no longer trade** (decided 2026-12-03), a note on every number of a
+   ticket with a value, of both models, and on the expiration's column of either, from the broker's
+   last trading instant of an expiration of a leg until it settles: "the options of {key} stopped
+   trading at {HH:MM} New York on {date} (the broker's time): this number rests on their last
+   quotes". In New York time, said in words. Values and marks stay. It is said in
+   `s3t.analysis.ticket`, where the application has both models' numbers; the run of the replica's
+   simulation gets it too (`with_run`). The chain reads the instant for the expiration of a ticket's
+   leg within `stops_within_days` as for a row of the list in view, and a shown ticket is evaluated
+   again at the instant.
+6. **A fit due at the return of the stream** (agreed 2026-12-07): the words of the module's header of
+   `s3t.analysis.surface`, "When it fits", **with the whole set waited for, rows too,** since the
+   chain's figures of a row come from the same fit. Confirmed is two things: the feed holds each
+   pair (`Demand.own`), and each value was received in the session; the feed counts a pair as held
+   when it was sent, before its value comes. A contract that sends nothing again holds the fit
+   `FILL_LOOKS` looks, `FILL_S` apart. **The fits that a return makes due pass a gate of
+   `[numerics] workers` less one, at least one** (PRF-05); ordinary fits are not gated.
+
+**Built the same day on those decisions,** each fix from a test that failed for the reason found
+(the test of A on a flat piece of 1e-13, T1 of the reference market, a property of vertical
+spreads on the application's own payoff line; the four texts in `tests/analysis/test_implied.py`,
+`test_replica.py` and `test_ticket_service.py`; the fit at the return in
+`tests/analysis/test_surface_return.py`). Each part of C was taken out again in a run of its own:
+without C all six tests of the return fail, without the gate the one of PRF-05 (three fits in the
+pool at once), without the check of the receipts (detail 1 below) the two of the turn that follows,
+in most runs.
+
+**Details as built, each a proposal:**
+
+1. **A turn judges a change by the receipts the last fit took** (`s3t.analysis.surface`,
+   `_changed`). Found by the test of C: after the fit at the return, the turn that followed fitted
+   the same quotes again on a market that does not move. The market's flush that carried the last
+   quotes sent again reached the service after the fit had taken them. The rule of "When it fits"
+   is not changed: a flush that brings only quotes the fit took does not count.
+2. **The quiet looks of the wait count only once the session has confirmed a quote:** a session
+   that sends nothing is a stalled one, and a fit of the values before it would make no number live.
+3. **The wait lasts one turn of the timer at most;** after it the timer's rule stands.
+4. **The judging of a look is a step of `loop_ms_max`** (the status, PRF-05); it was not timed.
+5. **`Expiry.stops_trading_at`** is a field of the ticket's expiration (not of the wire), and
+   `stopped_trading`, `stopped_of` and `with_run(..., said)` are the functions of
+   `s3t.analysis.ticket` that say it.
+6. **The test of PRF-05 measures the longest step of a task of the backend in CPU time,** with the
+   fake broker's and the test's own steps left out: a turn of the virtual clock wakes many sleepers
+   in one turn of the loop, as no real timer does, and the fake sends a minute's worth of quotes
+   again in one step of 80 ms (seen). It makes the three underlyings due at once with a large
+   change budget, and its pool's fits take 3 s, so that they would overlap without the gate.
+
+**Measured** (`docs/measurements.md`, 2026-12-08): a market-implied number is not live for 0.77 to
+0.78 s after a return of the stream (median 0.78 s, 10 drops; before 0.8 to 28.7 s, median 17.8 s),
+on the fake broker, load 1.2 to 1.8.
+
+**Found:**
+
+- **After a return the feed sends the set again at its own pace:** `[subscriptions]
+  changes_per_minute` less the reserve, about 133 pairs a second. Three underlyings of 1,730 pairs
+  were back after some 13 s on the fake, and each was due when its last pair came. With a day's
+  demand of about 2,200 pairs (WP-0.9) that is some 16 s before every number is live again, and
+  the surface cannot shorten it. Seen on the fake broker; the live pace was not looked at.
+- **The returns of `make notlive` took longer than before** (0.7 to 24.6 s, against 0.15 to
+  1.2 s): the client waits between attempts until a session has lasted 30 s, and the sessions are
+  shorter now that the number is live within a second. Outside the figure.
+- **Without the alarm the note of B3 came at the next turn of the surface** (5 s in the test),
+  since every fit tells the ticket. With it, at the instant.
+
+**Not verified:** nothing live, no real quotes. The texts were read in tests, not on a page; the
+panel shows what comes, and no page was looked at. The resend's pace was not seen on the live
+broker. `make notlive` ran once, on a machine that was not wholly idle.
+
 ## 4. Requirements
 
 ### 4.1 General

@@ -1130,3 +1130,48 @@ async def test_a_shown_ticket_states_the_receipt_of_its_legs_and_of_the_price(
         assert bought.received_at is not None and bought.received_at < back
         assert math.isfinite(bought.bid) and (after.spot, bought.bid) == (found.spot, bought.bid)
         view.close()
+
+
+# ------------------------------------------- three texts that the backend did not make (2026-12-08)
+
+BEFORE_THE_STOP = datetime(2026, 12, 17, 21, 14, tzinfo=UTC)
+"""Thursday 16:14 New York. SPX's monthly of 2026-12-18 is AM-settled: on the fake broker its
+options stop trading at 16:15 the afternoon before, and it settles at the next open."""
+
+
+async def test_a_ticket_on_quotes_that_no_longer_trade_says_so_from_the_instant(
+    tmp_path: Path,
+) -> None:
+    """Decided 2026-12-03 (owner): a number of a ticket on quotes that no longer trade says so;
+    the broker's instant is read (built 2026-12-08, the backend session). The chain reads it for
+    the expiration of a ticket's leg that no window shows, and the ticket is evaluated again at
+    the instant: the market after the close does not move, so nothing else would. The numbers
+    of the AM-settled expiration carry the two AM texts from the first evaluation on."""
+    async with tickets(tmp_path, BEFORE_THE_STOP, more=PLATFORM) as rig:
+        key, (strike,) = await rig.near("SPX", 0, -3, root="SPX")
+        assert key == "SPX:2026-12-18"
+        made = await rig.service.create("SPX", Body((Leg(-1, key, strike, "put"),)))
+        view = await rig.shown(made.id)
+        first = await rig.until(
+            view,
+            lambda e: all(p.value is not None for p in e.probabilities if p.kind == "pop"),
+        )
+        said = (
+            f"the options of {key} stopped trading at 16:15 New York on 2026-12-17 (the "
+            "broker's time): this number rests on their last quotes"
+        )
+        stops = datetime(2026, 12, 17, 21, 15, tzinfo=UTC)
+        assert first.at < stops
+        assert not any(said in p.notes for p in first.probabilities)
+        pops = {p.model: p for p in first.probabilities if p.kind == "pop"}
+        assert pops["tastytrade_replica"].unreliable
+        assert any("is AM-settled" in n for n in pops["tastytrade_replica"].notes)
+        assert any("is AM-settled" in a for a in pops["market_implied"].assumptions)
+
+        # At the instant itself. Otherwise the next turn of the surface brings it (5 s here, 30
+        # by default): without the alarm it came at 21:15:01 (seen 2026-12-08).
+        found = await rig.until(view, lambda e: any(said in p.notes for p in e.probabilities))
+        assert found.at == stops
+        for p in found.probabilities:
+            assert (said in p.notes) == (p.value is not None), (p.model, p.kind)
+        view.close()

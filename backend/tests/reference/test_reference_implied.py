@@ -136,6 +136,22 @@ async def test_the_expected_pl_is_the_mean_of_the_pl_at_the_expiration(
             assert -6.5 < number.value < -6.2
 
 
+async def test_a_defined_risk_ticket_is_not_marked_for_a_flat_piece(
+    tmp_path: Path, market: None
+) -> None:
+    """T1 is a put spread: beyond the fitted strikes its P/L is flat on both sides. Its
+    expected P/L was marked `estimated`, "where the P/L still changes with the price", by a
+    computed slope of about 1e-13 on the flat piece (found 2026-12-06, WP-1.4T; mended
+    2026-12-08, the backend session)."""
+    async with reference(tmp_path) as rig:
+        _, _, found = await numbers(rig, "T1")
+        mean = next(p for p in implied(found) if p.kind == "expected_pl")
+        risk = next(p for p in implied(found) if p.kind == "cvar")
+        assert mean.value is not None and risk.value is not None
+        assert not mean.estimated and not any("still changes" in n for n in mean.notes)
+        assert not risk.unreliable and not any("still changes" in n for n in risk.notes)
+
+
 async def test_a_number_of_a_fit_that_could_not_be_made_again(tmp_path: Path, market: None) -> None:
     """WP-1.5R, part 1, decision 1. T1, half a day after its fit: the machine slept, and the
     pool that fits does not answer. The numbers are read from the old fit with its IV kept and

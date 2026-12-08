@@ -3770,6 +3770,73 @@ Found but not planned into a package yet.
     (2026-12-07), not by a test. The panels' cost to the chain's frames (PRF-08) is not measured;
     again with WP-1.9.
 
+- From the backend session, first half (2026-12-08):
+  - **The plan was approved by the owner on 2026-12-08, every proposal in it as proposed**
+    (requirements, section 3, "The backend session, first half"): the threshold of a slope, the
+    wording of the four texts (without the basis points; the time in New York), American exercise
+    as the condition of the biased forward, the rule of a fit at the return in the words of the
+    module, the whole set waited for, the gate of the pool. It belongs to no package; the status
+    table has no row of it. The open interest is the other half.
+  - **Built:** the slope of a flat piece (`s3t.pricing.implied`, `part`); the AM-settled assumption
+    and the forward biased low (`s3t.analysis.implied`), the replica's AM mark
+    (`s3t.analysis.replica`), the note on quotes that no longer trade (`s3t.analysis.ticket`), the
+    chain's instant for a ticket's leg and the ticket evaluated again at it (`s3t.analysis.chain`,
+    `s3t.analysis.tickets`); the fit due at the return, its gate, and the receipts of a turn
+    (`s3t.analysis.surface`). The wire and the page are not changed; `s3t.pricing.tastytrade_replica`
+    is not touched. Each fix from a test that failed for the reason found.
+  - **What the items addressed to the session became:**
+    - The expected P/L and the CVaR of a defined-risk ticket marked without cause (From WP-1.4T;
+      From WP-1.6): **mended.** T1 has no mark now; a property of vertical spreads on the
+      application's own payoff line holds it, and failed under the old rule.
+    - The three texts (From WP-1.6, From WP-1.4, part 2, From WP-1.4G): **built.** The panel shows
+      what comes; no page was looked at.
+    - A fit due at the return of the stream (From WP-1.6): **built. Measured: a number is not live
+      for 0.77 to 0.78 s after a return (median 0.78 s; before 0.8 to 28.7 s, median 17.8 s),** on
+      the fake broker, `make notlive`, load 1.2 to 1.8 (`docs/measurements.md`).
+  - **Six details as built, each a proposal** (requirements, the same block): a turn judges a change
+    by the receipts the last fit took; the quiet looks of the wait count once a quote is confirmed;
+    the wait lasts one turn at most; the judging of a look is a step of `loop_ms_max`; the functions
+    that say the note; the measure of the test of PRF-05.
+  - **Found:**
+    - **The turn after the fit at the return fitted the same quotes again** on a market that does
+      not move: the flush that carried the last quotes sent again reached the surface after the fit
+      had taken them. Mended with detail 1. Its test shows it when it runs alone (four runs of
+      four), not always in a run of the whole file: when the flush comes varies with the store's
+      threads.
+    - **After a return the feed sends the set again at its own pace,** about 133 pairs a second
+      (`[subscriptions] changes_per_minute` less the reserve). Three underlyings of 1,730 pairs
+      were back after some 13 s on the fake; at a day's demand of about 2,200 pairs that is some
+      16 s before every number is live, and the surface cannot shorten it. **To put to the owner:**
+      whether a return may take more of the change budget, or send the views' pairs before the
+      background's. Not decided; the live pace was not seen.
+    - **The returns of `make notlive` took 0.7 to 24.6 s** (before 0.15 to 1.2 s): the client waits
+      between attempts until a session has lasted 30 s, and the drops now come sooner after one
+      another, since the number is live within a second. Outside the figure.
+    - **Without the alarm the note on quotes that no longer trade came at the next turn of the
+      surface,** which tells the ticket at every fit (5 s in the test, 30 by default).
+    - **The fake sends a minute's worth of quotes again in one step of 80 ms** after a return with a
+      large change budget. The fake is not in the backend's process in production; the test of
+      PRF-05 leaves its steps out.
+  - **Left as the brief said:** the 422 in the browser's console, the chain's muted text and the
+    estimated far puts of the fake after its close stay as "From WP-1.6" has them.
+  - **For WP-1.6Z:** the note on quotes that no longer trade reads the expirations of every leg of the
+    record (`stopped_of`): a leg kept at zero or left out still names its expiration there, unless
+    the package gives it the legs that are evaluated. The note comes last among a number's notes,
+    after the model's own; the replica's AM mark comes with its other marks of what was not checked
+    (`Gathered.unchecked`).
+  - **For WP-1.7:** a column of P(below) at an expiration carries the AM-settled and the biased
+    forward assumptions (market-implied), the replica's AM mark, and the note on quotes that no
+    longer trade; a column at a date carries none of them, since the decisions name an expiration.
+    After a return the market-implied figures are live again within a second on the fake, or when
+    the set has been sent again, where much is watched.
+  - **The runs of the close (2026-12-08):** `make check` passed twice (2,154 backend tests, 2,140
+    before, in 324 and 327 s; 379 of the app; load average 1.4 and 1.3 at their starts),
+    `make properties` passed twice (34 tests, 33 before; 1.7 and 1.9), `make e2e` passed in full
+    (270 of 270 in the three engines, 7.3 minutes; 2.0 at the start, 2.8 at the end). No browser
+    test failed on a new text.
+  - **Not verified:** nothing live, no real quotes, no page looked at. The pace of the resend was not
+    seen live. `make notlive` ran once, on a machine that was not wholly idle.
+
 ## 9. Starting a package in a fresh session
 
 1. Read `CLAUDE.md`, then this plan's section for the package, then the documents it names
