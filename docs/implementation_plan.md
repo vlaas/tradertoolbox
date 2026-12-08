@@ -3806,9 +3806,10 @@ Found but not planned into a package yet.
     - **After a return the feed sends the set again at its own pace,** about 133 pairs a second
       (`[subscriptions] changes_per_minute` less the reserve). Three underlyings of 1,730 pairs
       were back after some 13 s on the fake; at a day's demand of about 2,200 pairs that is some
-      16 s before every number is live, and the surface cannot shorten it. **To put to the owner:**
-      whether a return may take more of the change budget, or send the views' pairs before the
-      background's. Not decided; the live pace was not seen.
+      16 s before every number is live, and the surface cannot shorten it. The views' pairs go
+      first already (the highest class first). **Decided 2026-12-08 (owner), after the close:** a
+      refill after a steady session (at least 60 s) goes at 1,000 changes a second, after a shorter
+      one at 150; the cap of 8,000 in any minute holds (requirements, the same block). Not built.
     - **The returns of `make notlive` took 0.7 to 24.6 s** (before 0.15 to 1.2 s): the client waits
       between attempts until a session has lasted 30 s, and the drops now come sooner after one
       another, since the number is live within a second. Outside the figure.
@@ -3834,6 +3835,10 @@ Found but not planned into a package yet.
     `make properties` passed twice (34 tests, 33 before; 1.7 and 1.9), `make e2e` passed in full
     (270 of 270 in the three engines, 7.3 minutes; 2.0 at the start, 2.8 at the end). No browser
     test failed on a new text.
+  - **For the second half of the backend session:** the faster refill as decided, in
+    `s3t.broker.limits.ChangePacer` and the feed, together with the sweeps of the open interest at
+    half of the change budget, so that the pacer is changed once; a stated live check of the
+    faster rate with it, when the owner allows it. After it `make notlive` is taken again.
   - **Not verified:** nothing live, no real quotes, no page looked at. The pace of the resend was not
     seen live. `make notlive` ran once, on a machine that was not wholly idle.
 

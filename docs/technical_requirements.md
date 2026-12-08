@@ -4214,6 +4214,23 @@ on the fake broker, load 1.2 to 1.8.
 panel shows what comes, and no page was looked at. The resend's pace was not seen on the live
 broker. `make notlive` ran once, on a machine that was not wholly idle.
 
+**Decided 2026-12-08 (owner), after the close: a return of the stream gets more of the change
+budget, within sane limits, with a backoff against a connection that flaps.** Not built; with
+the second half of the backend session, which changes the same budget (the sweeps of the open
+interest at half of it).
+
+- **The refill of a new session goes at 1,000 changes a second** (2,200 pairs in about 2.2 s, where
+  150 a second took 14.0 and 14.7 s live on 2026-12-01). Ordinary changes stay at 150 a second.
+  The cap of 8,000 changes in any 60 s (the published 10,000 less the reserve) holds for both, and
+  a "rate is too high" error pauses and halves the rate as before. The 150 a second is `tt`'s
+  safety margin; the broker publishes only the minute's limit.
+- **The fast rate only after a steady session:** when the session before lasted at least 60 s.
+  After a shorter one the refill goes at 150 a second. With the minute's cap and the client's
+  reconnect waits (1 s doubling to 30 s), that is the backoff against a connection that flaps.
+- **The views' pairs already go first:** the feed sends the highest class first. Nothing to change.
+- **A stated live check of the faster rate** comes with the build, when the owner allows it: a
+  forced drop with a day's demand, and whether the server answers "rate is too high".
+
 ## 4. Requirements
 
 ### 4.1 General
