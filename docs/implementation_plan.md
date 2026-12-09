@@ -3991,11 +3991,18 @@ session; it describes how the work was run until then, and the owner can change 
 
 **Open on 2026-12-08, beside the packages of the status table:**
 
-- **A backend session** that belongs to no package: the summary of the open interest's live
-  check (it ends 2026-12-08, 09:40 New York) with the rule of the day, the latest day by
-  underlying and the sweeps at half of the change budget; the slope of a flat piece (section 8,
-  "From WP-1.4T"); the three texts that WP-1.6 could not show; a fit due when the stream comes
-  back (section 8, "From WP-1.6").
+- **A backend session** that belongs to no package, cut in two on 2026-12-08 (owner, as the
+  coordinating session proposed), since the live check of the open interest had not ended.
+  - **The first half is done 2026-12-08:** the slope of a flat piece, the three texts that
+    WP-1.6 could not show, a fit due when the stream comes back (section 8, "From the backend
+    session, first half").
+  - **The second half is open:** the open interest and the change budget. The live check ended
+    on 2026-12-08, 09:40 New York, and its file is whole (the coordinating session ran
+    `--summary` once the same day: 4,260 events of 20 contracts). To do: the summary, the rule
+    of the day as a proposal to the owner, the latest day by underlying, a sweep that no
+    contract answered, the sweeps at half of the change budget, the faster refill after a
+    return of the stream (decided 2026-12-08; requirements, section 3, "The backend session,
+    first half") with its stated live check, `make notlive` again, the addendum to note B.
 - **The owner's wishes of 2026-12-07,** each for a session of its own and none a package yet:
   beta-weighted figures; the use of screen space; how the expected P/L is shown and named; the
   two models together on the screen. To be placed with the owner: in R1, or after it.
@@ -4003,7 +4010,8 @@ session; it describes how the work was run until then, and the owner can change 
   what follows).
 - **Not decided:** how the strikes of an index without a price are placed (RUT). **Not read:**
   the broker's API terms. **Open since the start:** the licence and the final name.
-- The order as the last coordinating session would take it: the backend session; WP-1.6Z, which
+- The order as the last coordinating session would take it: the backend session (its second
+  half is what is left of it); WP-1.6Z, which
   changes what a leg is, before WP-1.7 reads the legs; WP-1.7; WP-1.8; the review; WP-1.9.
   WP-1.4F beside any of them.
 
