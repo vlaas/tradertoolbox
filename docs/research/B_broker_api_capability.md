@@ -945,3 +945,19 @@ of a trading day from 07:45 New York (06:30 measured, an hour for a feed that mi
 in UTC in summer, a quarter of an hour more), and a value carries the day of its figure, never the
 later day of its Summary (requirements, section 3, "The backend session, second half";
 `s3t.analysis.interest`). The fake broker's Summary turns as measured.
+
+## Addendum 2026-12-09 (the backend session, second half): a refill at 1,000 subscription changes a second
+
+The stated live check of the faster refill (decided 2026-12-08, owner; run by the owner with
+`tools/day_run.sh`): one stream session with 2,211 pairs (Quote, Trade, Summary and Profile of SPY
+and SPX, of the front /ES without Profile; Quote and Greeks of 1,100 options), its socket closed
+after about five minutes, and the whole set sent again on the new session at 1,000 changes a
+second, in messages of 100. Measured, 2026-12-09, 09:54 New York:
+
+- **The server took it without a "rate is too high":** 2,211 additions in 2.14 s (1,034 a
+  second); every pair was held again, and the first data came 1.37 s after the drop.
+- The first fill of the same session went at 150 a second: 14.13 s.
+- The broker publishes a limit of 10,000 changes a minute and no limit by the second (section 7).
+  This is one burst of 2,211 within a minute; a burst near 10,000, or several close together, was
+  not tried.
+

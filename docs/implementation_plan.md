@@ -3915,21 +3915,24 @@ Found but not planned into a package yet.
     before 0.77 to 0.78 s); the returns 0.33 to 24.8 s (before 0.7 to 24.6 s), the client's waits.
     No change, as expected: its drops come 0 to 30 s apart, so most refills there follow a short
     session (`docs/measurements.md`; load 2.2 to 3.9, not idle). **The stated live check of the
-    faster rate has not run:** B was done at 18:08 New York, after the session, and the check is
-    planned for the regular session; it waits for the owner's word at that moment, and is carried
-    to WP-1.9 if not given (requirements, the same block, decision 7). Its tool is ready
-    (`tools/live_day.py`, the drop line with the refill's time, pace and rate errors).
+    faster rate, run by the owner on 2026-12-09** (09:49 to 10:04 New York, 2,211 pairs, one
+    forced drop after about five minutes; load 1.1): the refill took 2.14 s, 1,034 a second,
+    everything sent again 3.38 s after the drop, the first data after 1.37 s; no "rate is too
+    high". At 150 a second the same demand took 15.9 and 16.1 s (2026-11-30). It was added to the
+    documents after the commit of B and C.
   - **For WP-1.9, from B:** a forced drop on a trading day (`tools/day_run.sh --now -- --drops`)
-    now writes the refill's own time and pace, and the rate errors of the drop: whether 1,000 a
-    second holds on the live server, and how long a return of a day's demand takes. The Status
+    now writes the refill's own time and pace, and the rate errors of the drop. Measured once on
+    2026-12-09 (2,211 pairs in 2.14 s, no rate error); not measured: a refill near the minute's cap,
+    two refills close together, a drop at the open (the check of the open interest saw two at
+    09:30 on 2026-12-07). The Status
     screen's "Changes, last minute" shows the refill as before; the sweeps' share used and the
     pacer's rate are not on any screen (proposed for later, not decided).
   - **The runs of the close (2026-12-09):** `make check` passed twice (2,180 backend tests, 2,166
     after A; 379 of the app; 336 and 336 s; load average 3.2 and 2.6 at their starts),
     `make properties` passed twice (34 tests; 2.7 and 3.0), `make e2e` passed in full (273 of 273
     in the three engines, 7.3 minutes; 2.8 at the start, 3.0 at the end). Not an idle machine.
-  - **Not verified (the half):** nothing live but the check of 2026-12-04 to 08; the faster refill
-    not on the live server; no page looked at (the browser test read the head's text). The rule's
+  - **Not verified (the half):** on the live broker only the check of 2026-12-04 to 08 and the one
+    refill of 2026-12-09; no page looked at (the browser test read the head's text). The rule's
     assumptions (a holiday, a half day, the day of expiry, a stock, a thin name, a futures option,
     summer time) are assumptions. The share was seen on the fake broker's virtual clock only.
 

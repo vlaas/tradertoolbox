@@ -4224,7 +4224,7 @@ broker. `make notlive` ran once, on a machine that was not wholly idle.
 budget, within sane limits, with a backoff against a connection that flaps.** Not built; with
 the second half of the backend session, which changes the same budget (the sweeps of the open
 interest at half of it). **Built 2026-12-09** (below, "The backend session, second half", B); its
-live check waits for the owner's word.
+live check passed the same day: 2,211 pairs in 2.14 s, no rate error.
 
 - **The refill of a new session goes at 1,000 changes a second** (2,200 pairs in about 2.2 s, where
   150 a second took 14.0 and 14.7 s live on 2026-12-01). Ordinary changes stay at 150 a second.
@@ -4357,10 +4357,12 @@ and a connection that flaps keeps to the minute (the pacer's minute spanned the 
 
 **C, 2026-12-09:** `make notlive` after B, a market-implied number not live for 0.762 to 0.773 s
 (median 0.768 s; before 0.77 to 0.78 s): no change, as most of its refills follow a short session
-(`docs/measurements.md`). **The stated live check of the faster rate has not run:** B was done
-after the session; it waits for the owner's word at a moment in the regular session, and is carried
-to WP-1.9 if not given. On the fake broker the tool's drop refilled 2,211 pairs in 2.12 s, 1,043 a
-second; the fake refuses only beyond 10,000 a minute, so it says nothing of the live server.
+(`docs/measurements.md`). **The stated live check of the faster rate, run by the owner the same
+day** (09:49 to 10:04 New York, 2,211 pairs, one forced drop after a session of about five
+minutes): the refill took 2.14 s, 1,034 a second, everything sent again 3.38 s after the drop; the
+server answered no "rate is too high". At 150 a second the same demand took 15.9 and 16.1 s
+(2026-11-30). Measured once, for one demand of 2,211 pairs: not near the minute's cap, not two
+refills close together. On the fake broker the tool's drop had refilled the same in 2.12 s.
 
 **Found while planning:** the decision on the refill above quotes "150 a second took 14.0 and 14.7 s
 live on 2026-12-01"; the measurements have 14.02 and 14.71 s on 2026-11-27 with 2,008 pairs, and
