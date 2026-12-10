@@ -4569,8 +4569,8 @@ of the app, 379 before), `make properties` twice (40 tests, 34 before), `make e2
 1440 by 900, 1024 by 600 and 800 by 560, the light theme at the largest. A leg that counts, one at
 zero, one left out, held shares left out; the control open and pressed in the ticket; the chain's
 control on a leg at zero; a ticket in which nothing counts. The three engines agree. The change
-of detail 4 was tested in the three engines and not looked at. **The owner's look is still to
-come.**
+of detail 4 was tested in the three engines and not looked at by the session. **The owner closed
+the look, and with it the package, on 2026-12-10.**
 
 ## 4. Requirements
 
@@ -5026,7 +5026,7 @@ seen by the owner on the fake broker at two looks.
 - Not verified live or on real quotes.
 
 State after WP-1.6Z (2026-12-10; section 3, "WP-1.6Z"): on the fake broker, in three browsers;
-looked at by the session, not by the owner yet.
+looked at by the session and by the owner, who closed the package the same day.
 - WB-04 and WB-05: a leg stepped to zero stays in the ticket, and a leg can be left out of the
   calculation by its quantity control, in the ticket and in the chain. Such a leg has its row and
   its mark, grey and in italics, and is in no figure. Remove and Clear take it away.

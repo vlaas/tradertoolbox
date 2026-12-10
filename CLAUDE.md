@@ -46,6 +46,10 @@ holds.
   It takes the broker's figures only; the application's own IV, surface, forward and settlement
   instant belong to the market-implied model. A new version of the replica is ported again; the
   tests marked `captures` say when (they run where `../tt` is there).
+- **The figures of a ticket are of the legs that count.** A leg at a quantity of 0 and a leg that
+  is left out (`out`) stay in the record and have their rows; they are in no figure. One place on
+  each side says whether a leg counts: `Leg.counts` with `counted` in `s3t.analysis.ticket`, and
+  `counts` in `lib/ticket/step.ts`. No reader tests a quantity.
 
 ## How to work here
 
