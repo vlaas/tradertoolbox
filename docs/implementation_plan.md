@@ -4040,6 +4040,36 @@ Found but not planned into a package yet.
     note of cut quotes (requirements, "What follows"). A build before this package was not run on
     a body with such a leg. The colours of the grey rows are held by the accessibility tests in
     headless engines, not judged by eye beyond the session's screenshots.
+- From the coordinating session's check after WP-1.6Z (2026-12-10):
+  - **`make check` passed** (2,209 backend tests, 391 of the app; load average 1.2 at its start).
+  - **`make properties` fails, and will fail in every session on this machine until the fault is
+    mended:** the profile keeps its database, so the example repeats. The test is
+    `test_the_numbers_keep_their_order` (`tests/pricing/test_implied.py`), the input the case
+    `between`, a bought call at 412, a bought put at 464 and a bought call at 309, the entry
+    0.9664808416212433, no shares. Seen twice, 2026-12-10, load average 2.3.
+  - **The fault is in `cvar` of `s3t.pricing.implied`, and it is old.** The line of that ticket is
+    flat between 309 and 412, and the P/L at the two ends differs by a rounding
+    (15499.033519158378 and 15499.03351915838). At a tail of 40 % the level falls between the
+    two: the function returns a mean of 18,496.32 for the worst outcomes with a level of
+    15,499.03, and the mean of every outcome is 16,778.86. A mean of the worst outcomes cannot
+    lie above their level. The tails of 5 % and 20 % give 15,499.03, which is right. The code of
+    2026-12-08 before the backend session (`aeba803`) gives the same numbers: the session's
+    change of the slope did not make it, and does not mend it. It is the same kind of fault: a
+    flat piece that is not flat to the last digit.
+  - **It reaches the application's own tail of 5 %, rarely.** Of 6,000 made-up tickets of two to
+    four legs on the test's four marginals, 680 had two values of the line a rounding apart, and
+    3 had a CVaR at 5 % above its level, the worst by 20 % of the line's largest value (a one-off
+    script, computed, not kept). So a market-implied CVaR on a screen can be wrong by much, about
+    once in 2,000 such tickets.
+  - **Not fixed: the coordinating session builds nothing.** Proposed: a small backend session
+    before WP-1.7, since no package can close while `make properties` fails. In it the values of
+    the line that lie a rounding apart become one level, by a rule in the words of the slope's
+    (requirements, section 3, "The backend session, first half"); the input above is pinned with
+    `@example`; a test holds that the mean of the worst outcomes is not above their level.
+    Proposed with it, since WP-1.7 shows both: the strike of zero that is asked of a smile (From
+    WP-1.6Z). `Smile._k` takes the logarithm of the strike over the forward without a guard, and
+    the routes of the grid and of `below` take the lowest price as the page gives it (read in the
+    code; what a number then says was not computed).
 
 ## 9. Starting a package in a fresh session
 
@@ -4115,6 +4145,9 @@ session; it describes how the work was run until then, and the owner can change 
 - **Not decided:** how the strikes of an index without a price are placed (RUT). **Not read:**
   the broker's API terms. **Open since the start:** the licence and the final name.
 - The order as the last coordinating session would take it: the backend session (done
-  2026-12-09); WP-1.6Z, which changes what a leg is, before WP-1.7 reads the legs; WP-1.7;
-  WP-1.8; the review; WP-1.9. WP-1.4F beside any of them.
+  2026-12-09); WP-1.6Z, which changes what a leg is, before WP-1.7 reads the legs (done
+  2026-12-10); WP-1.7; WP-1.8; the review; WP-1.9. WP-1.4F beside any of them.
+- **Found on 2026-12-10, and proposed before WP-1.7:** a small backend session for the CVaR of
+  a line with a flat piece, which makes `make properties` fail (section 8, "From the
+  coordinating session's check after WP-1.6Z"). Not decided by the owner.
 
