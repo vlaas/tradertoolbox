@@ -73,7 +73,7 @@ names its split point.
 | WP-1.5R | Fixes from the review of 2026-12-05 | M | part 1 (the backend) done 2026-12-05: the rule of the evaluation (an error of one model stays on its numbers), the replica's marks, the dividends of a stock leg, the feed's fact about a consumer's own pairs (`Demand.own`) and a notice inside a send, the surface on its own pairs (a cut that comes later, a fill that other pages cannot delay, the rest of a date, a fit told to the chain, the fit by age), the open interest's unsent batch and its pause, the margin property. The plan's four decisions were taken by the owner the same day, each as proposed (requirements, section 3, "WP-1.5R, part 1"); the twelve details as built were decided by the owner the same day, every one as built, with three more: the cost of a change of a view is left until a package adds standing pairs, the sweeps of the open interest get half of the change budget at most (to build with the rule of the day), and SUB-01 and PRC-08 are reworded. Each fix from a test that failed for the reason found. The wire and the page are not changed: part 2, with the fields listed there. Carried: the latest day of the open interest per underlying, with the rule of the day, after the live check that ends 2026-12-08. On the fake broker and made-up inputs: not verified live or on real quotes. **Part 2 was cut in two at the wire (owner, 2026-12-06). The wire half is done 2026-12-06:** the plan's three decisions taken by the owner on 2026-12-05, each as proposed (the live rule of the chain and the ticket from receipt times, as the quote list's; a symbol keeps its working ticket; a state of its own for a sweep of the open interest that was never sent); one change of the wire with part 1's fields, the receipts, the bounds of a view, the source of a row's IV and the count of model failures; the rule of a `Change`, with a statement's number on every message; the chain view's waiting rows kept by key (a fault found with it); a drop of the fake stream that can be held (requirements, section 3, "WP-1.5R, part 2, the wire half"). **The page half is done 2026-12-06, and with it the package:** the five details as built of the wire half decided by the owner with its plan, each as built; a `Change` that could take the place of a snapshot found in the wire half's backend and mended on the owner's word; the base of the topic stores with the live rule and its reason; the rule of a change on the page (numbered statements, a book that takes a statement's windows when it is named, a table read again that keeps its values); the bounds from the head and a refused view that mends itself; the live state of a side, of the price in the bar and of a fit; the control that closed itself; the working ticket behind one guard and one queue, and the symbol that keeps its ticket; the made-up chain of the browser suite in a mode that sends only what changed. Each fix from a test that failed for the reason found, but decision 2, which is a new rule. Looked at by the owner on the fake broker on 2026-12-06: found good, with the stale tint of the light theme made stronger. The eleven details as built were decided by the owner the same day, every one as built (requirements, section 3, "WP-1.5R, part 2, the page half"). Carried: the latest day of the open interest per underlying with the rule of the day, after the live check that ends 2026-12-08; a fit due at the return of the stream. On the fake broker and a made-up chain: not verified live or on real quotes. Proposed as a package on 2026-12-05 (section 8, "From the review of 2026-12-05") |
 | WP-1.6 | Ticket and probability panels | M | done 2026-12-07 and closed by the owner the same day, in the frontend alone (requirements, section 3, "WP-1.6"). The plan was approved by the owner on 2026-12-06, with one question answered: three texts that the documents gave WP-1.6 to show and the backend does not make are carried to the backend session. Built: the ticket panel (rows from the record with the evaluated values, totals, every breakeven, the signed limit, the name, Load, Save, Clear, stock and held positions with their price, the switch of cost and now, event dates) and the probabilities column (one model at a time, market-implied first, POP first, each number with its marks, reason, times and notes, the levels, early assignment), drawing the store's live states and `behind`. Looked at by the session in three engines at three sizes, and by the owner twice on 2026-12-07: the feedback of the first look built and seen at the second, the second's built the same day (13 decisions). WB-05, WB-06, WB-08, WB-09 (tickets), WB-12 to WB-15 (frontend part), UI-06 and UI-07 are met. Measured: a market-implied number is not live for up to 28.7 s after a return of the stream (median 17.8 s); a fit due at the return was agreed, for the backend session. Carried: legs kept at zero and left out of the evaluation (WP-1.6Z), beta-weighted figures, and three more sessions the owner named (section 8). On the fake broker: not verified live or on real quotes |
 | WP-1.6Z | Legs at zero, and legs left out | S | done 2026-12-10 and closed by the owner the same day, after the owner's look; built 2026-12-09 and 10, on both sides in one session, and looked at by the session in three engines at three sizes. The plan's eight decisions were taken by the owner on 2026-12-09, two of them not as proposed (the feed is asked for such a leg as for any; a ticket in which nothing counts can be saved): requirements, section 3, "WP-1.6Z". Built: a quantity of 0 and the flag `out` in the record, the REST record and the wire (`TicketLeg.out`, one `make gen`); one place on each side where a leg counts (`Leg.counts` with `counted`, and `counts` in `lib/ticket/step.ts`); every figure made from the legs that count, the rows from every leg; the control that leaves a leg out in the quantity pop-up of the ticket and of the chain; the leg kept at zero, removed by the control and by Clear; the stand-in of WP-1.6 gone. Held by a property test of six properties and by the reference market, compared without a tolerance: a ticket with such a leg gives what the ticket without it gives. The 14 details as built were decided by the owner on 2026-12-10, every one as built but the line beneath the legs, which now says the number of legs and the legs out of view at once (built). Found and not repaired: a fault of the accessibility of a ticket with more than four legs (section 8, "From WP-1.6Z"). On the fake broker: not verified live or on real quotes |
-| WP-1.7 | Payoff panel | M | not started; WP-1.5R is done (2026-12-06) |
+| WP-1.7 | Payoff panel | L | part A (the graph with its lines, band, marks, pointer line and controls) built 2026-12-10, in the frontend alone; the plan approved by the owner the same day with every proposal as proposed, and D1 decided after a trial: an own canvas, not ECharts (requirements, section 3, "WP-1.7, part A"). `make check` passed; the payoff's browser tests 36 of 36 in three engines; looked at by the session in three engines at three sizes. At the split the owner found vertical space the main challenge, likely of every screen: a session of its own comes first, a brainstorm, then the changes (section 10). Part B (the table, the maximised panel, PRF-02, the close) not started. Sized M in the plan; it takes two sessions. Part A was committed on the owner's word before the owner's own look of it. On the fake broker: not verified live or on real quotes |
 | WP-1.8 | Symbols, watchlists, windows | S | not started; can start (WP-1.4D is done) |
 | WP-1.9 | R1 acceptance | M | not started |
 
@@ -1269,6 +1269,39 @@ only: a difference it finds is reported, not repaired in passing)
   - **Not mended, and seen in the figures the panel shows:** in a very large ticket (a thousand
     index spreads typed at a net price of 0) a flat part at a P/L of zero can read as a profit:
     a breakeven and POP then differ by the flat part (section 8).
+- *Part A built 2026-12-10* (requirements, section 3, "WP-1.7, part A"; section 8, "From WP-1.7,
+  part A"). The plan of the session, with its fourteen decisions and the ten differences from the
+  mock-up, was approved by the owner the same day, every proposal as proposed; what it decided is
+  in the requirements block, and what part B needs of it below. **Split at the plan's
+  point** (the graph done; the table, the maximised panel and PRF-02 not): the owner chose a fresh
+  session at 59 % of the context, and before part B a session on vertical space (section 10).
+- *For part B* (the plan's decisions hold; read the requirements block first, then
+  `stores/payoff.svelte.ts` and `components/payoff/PayoffPanel.svelte`):
+  - **The table (D7):** rows are prices of the grid at a step that is a multiple of the grid's
+    (`store.prices.step`; about 25 rows, 50 maximised; high to low; the row nearest the price
+    with an edge, not orange text); columns 7 of the grid's dates, now, five between, the expiry,
+    and the selected date as an eighth where it is none of them; cells from `store.dated` (the
+    shifted grid while a shift is asked), whole dollars, five tints of profit and loss. A native
+    `<table>` with a sticky head in a `div role="region"` with `scrollable`: the scroll around
+    the table, not inside it (the fault of WP-1.6Z). Only the cells whose text or tint changed
+    are written: count the writes in a browser test (a `MutationObserver`). The accessibility
+    test with the table overflowing, both themes. A Graph and Table switch in the header; the
+    legend line of the table (profit, loss, the nearest price, the shift). The summary for a
+    screen reader then names the Table view.
+  - **The maximised panel (D8):** a toggle in the header and Esc; `payoff=max` in the address;
+    hides the chain, the divider and the top of the right side; a strip of the ticket's and the
+    probabilities' figures from the pure modules, with the model switch (`model` and
+    `chooseModel` of `Workbench.svelte`). What the session on vertical space decides may change
+    where these stand: build part B after it.
+  - **PRF-02 (D14):** `e2e/measure/prf02.spec.ts`, `playwright.prf02.config.ts` on port 4192
+    (control 4193), `make prf02` in the Makefile and in `CLAUDE.md`; the engines one after the
+    other, the load average with every row; from the input event to the first frame drawn from
+    the new answer, for the date, the shift, the range, the model and a leg step. The graph has
+    `data-drawn` (a count of canvas draws) and `data-revision`; a mark of the time of a draw is
+    still to add. The first probability of a newly chosen date waits for its quotes and is
+    reported on a line of its own (proposed with the plan, approved).
+  - **The close of the package** as the starting prompt of WP-1.7 has it (its item 15): the runs
+    twice, `make properties` twice, `make e2e` in full, the documents, milestone M2.
 
 **WP-1.8 Symbols, watchlists, windows** (S)
 - *Build:* symbol search; watchlists with the `quotes` topic; each screen in its own window
@@ -4182,6 +4215,57 @@ Found but not planned into a package yet.
     of later legs was not tried with the CVaR: the nearly flat piece of the test is made by
     hand on a put spread. The rule of one level was not tried on the application's own payoff
     line beyond what the existing tests of the slope hold.
+- From WP-1.7, part A (2026-12-10):
+  - **Decided by the owner on 2026-12-10:** the plan, every proposal as proposed; D1 after a
+    trial in the session's scratch directory: an own canvas, not ECharts 6.1.0 (no difference in
+    frames; four workarounds; 168 kB gzip more; `docs/measurements.md`). ECharts is not
+    installed. The rules as built are in the requirements, section 3, "WP-1.7, part A".
+  - **What the documents addressed to WP-1.7, and what became of it (part A):** `shown` for the
+    selected date, the first answer of a date asked again, the need kept within 15 s, a hidden
+    page that asks nothing (From WP-1.4D): **built**. The panel reads the store the chain edits,
+    `record.revision` asks again, `behind` drawn, REST answers looked at when they come (From
+    WP-1.5, part 2; WP-1.5R): **built**, the questions as jobs of the working ticket's one queue.
+    `BelowColumn.fit_at` and `not_live` judged with `numberLive`: **built**. The legs drawn are
+    those that count (`counts`), a ticket in which nothing counts asks nothing (From WP-1.6Z):
+    **built**. A breakeven at 0 named in the left edge mark, and no question from a price of zero
+    (From the backend fix session): **built**, held by unit tests; the browser suite has no
+    ticket with a breakeven at 0. The table, the maximised panel, PRF-02 and the cost of drawing
+    many cells in WebKit: **part B's**.
+  - **Found and mended while building** (requirements, the same block): the grid refused with 503
+    ("no IV for …") while the evaluation had a payoff, so the panel waits for the IV of every leg;
+    the summary for a screen reader made the page scroll; a fresh answer asked a moment after the
+    page's differs by the fake market's move, so the interpolation test asks beside the page.
+  - **Found, and not repaired:**
+    - **A ticket deleted while the panel asks** gives a 404 in the browser's console (seen once,
+      in a test that cleared its tickets). The edits of the working ticket have the same race.
+    - **The first probability of a newly chosen date** took more than 20 s once in WebKit with
+      three engines and their backends running (load 3.4); alone a few seconds. The tests allow
+      45 s. Not looked into on the backend's side.
+    - **Each evaluation of the ticket redraws the canvas** (12 to 49 draws in 2.5 to 8 s of a
+      look): cheap, but it is every message of the ticket's topic. To watch with PRF-02.
+    - **The grid's bounds are the page's constants** (B1): a smaller bound in the configuration
+      gives a 422 that the panel shows. To put on the wire if the owner wants it (a backend change).
+  - **Seen at the split by the owner: vertical space is the main challenge,** of the workbench
+    and likely of every screen. At 1440 by 900 the plot is about 190 px high under the ticket and
+    the probabilities, the controls take two rows; at 1024 by 600 the payoff lies below the
+    stacked probabilities and the right side scrolls to it (the layout WP-1.6 left). The owner's
+    wish of 2026-12-07, "the use of screen space", becomes the next session (section 10).
+  - **For the session on vertical space:** the payoff's parts and their heights at 1440 by 900,
+    about, read from the session's screenshots: header 30 px, controls 26 px a row (two rows), legend 16 to 34, readout 34, the plot the rest
+    (at least 160), the price ticks 18. The ticket keeps one height (WP-1.6); the probabilities
+    take its height side by side and 320 px stacked; the payoff's area is at least 300 px, 380 px
+    where the areas stack (`Workbench.svelte`). The maximised panel of part B (D8) is one answer
+    to the height of the graph, and depends on what the session decides.
+  - **The runs (2026-12-10, the machine not idle):** `make check` passed three times on the way,
+    the last on the final code (2,224 backend tests, 484 of the app, 391 before; load average
+    1.80 at its start, 1.82 at its end); the first stopped at an unused import of a test.
+    `make e2e` ran twice in full: 305 of 321 (the 503s and the scrolling page, both mended), then
+    320 of 321 (the interpolation test, mended); the payoff's tests then 36 of 36 in three
+    engines (load 2.5 at the start, 1.9 at the end). `make e2e` was not run in full after that
+    last change, which touched that test alone. `make properties` was not run: nothing of the
+    backend changed.
+  - **Not verified:** the owner's look; nothing live, no real quotes, no touch, Safari itself;
+    PRF-02.
 
 ## 9. Starting a package in a fresh session
 
@@ -4264,4 +4348,12 @@ session; it describes how the work was run until then, and the owner can change 
   coordinating session's check after WP-1.6Z"). **Done 2026-12-10, the backend fix session**
   (section 8, "From the backend fix session"; requirements, section 3): `make properties`
   passes again. What it leaves for WP-1.7 is in that package's text.
+- **WP-1.7 was split on 2026-12-10, and a session on vertical space comes between its parts**
+  (the owner, at the split): part A (the graph) is built and committed; the owner found vertical
+  space the main challenge, likely of every screen, and asked for a fresh session that
+  brainstorms first and then makes the changes. Its input: the owner's wish of 2026-12-07 ("the
+  use of screen space"), the heights in section 8, "From WP-1.7, part A", and the screens as they
+  are. Part B of WP-1.7 (the table, the maximised panel, PRF-02, the close) comes after it. The
+  order as proposed now: the session on vertical space; WP-1.7, part B; WP-1.8; the review;
+  WP-1.9. To be placed with the owner.
 

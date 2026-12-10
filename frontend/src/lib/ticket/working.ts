@@ -13,8 +13,9 @@
  *   of a route. A mark of the chain follows the record, never a click alone.
  * - **One queue for everything** that reads or changes the ticket through the routes: an edit of
  *   its body (the legs, the limit, the name, the basis), load, save, delete, the look for the
- *   symbol's ticket, and the saved tickets' list and delete (WP-1.6). Each waits its turn, and is
- *   made from the record that the one before it left.
+ *   symbol's ticket, the saved tickets' list and delete (WP-1.6), and the payoff panel's
+ *   questions, the grid and the probability below a price (`ask`, WP-1.7). Each waits its turn,
+ *   and is made from the record that the one before it left.
  * - **An edit waits until the selection was told once,** and makes no ticket before the
  *   symbol's own was looked for: else a click in the first moment of a page made a second
  *   ticket beside the one that the selection names.
@@ -40,7 +41,17 @@ import {
   type TicketLeg as WireLeg,
   TicketRight,
 } from '../../gen/s3t/wire/v1/ticket_pb'
-import type { SavedRecord, SelectionRecord, TicketBody, TicketLeg, TicketRecord } from '../api'
+import type {
+  BelowQuery,
+  BelowRecord,
+  GridQuery,
+  GridRecord,
+  SavedRecord,
+  SelectionRecord,
+  TicketBody,
+  TicketLeg,
+  TicketRecord,
+} from '../api'
 import { CallFailed } from '../api'
 
 /** What the page holds of a ticket. */
@@ -68,10 +79,22 @@ export interface Calls {
   /** The saved tickets of an underlying. */
   savedList(underlying: string): Promise<SavedRecord[]>
   savedDelete(id: string): Promise<void>
+  /** The P/L over price and date (WP-1.7). */
+  grid(id: string, query: GridQuery): Promise<GridRecord>
+  /** The probability below a price (WP-1.7). */
+  below(id: string, query: BelowQuery): Promise<BelowRecord>
 }
 
 /** What a look at the saved tickets gave: the list, or why there is none. */
 export type SavedAnswer = { saved: SavedRecord[] } | { error: string }
+
+/** What a question of a panel gave, of the ticket and the revision it was asked of: the answer,
+ * or the error of the route. Null: there was no ticket to ask of, or the answer came after the
+ * store moved on (see `ask`). */
+export type Asked<T> =
+  | { id: string; revision: number; answer: T }
+  | { id: string; revision: number; error: unknown }
+  | null
 
 /** How long an edit waits for the selection to be told, before it says that it could not be
  * made: the limit of a call (`lib/api.ts`). */
@@ -148,6 +171,8 @@ function guarded(calls: Calls, epoch: () => number, orphan: (made: TicketRecord)
     select: (selection) => look(calls.select(selection)),
     savedList: (underlying) => look(calls.savedList(underlying)),
     savedDelete: (id) => look(calls.savedDelete(id)),
+    grid: (id, query) => look(calls.grid(id, query)),
+    below: (id, query) => look(calls.below(id, query)),
   }
 }
 
@@ -327,6 +352,31 @@ export class Working {
       }
     }, true)
     return got.error ?? null
+  }
+
+  /** A question of a panel about the working ticket (WP-1.7): one question, as a quiet job of
+   * the one queue, behind the guard, so that it is one at a time with the edits. It does not wait
+   * for the selection: it asks of the record as it is when its turn comes, and asks nothing while
+   * there is none. A quiet job says nothing, so its error is handed back, as `saved` does.
+   *
+   * The answer is dropped (null) when the store was closed or told to follow another ticket
+   * (`MOVED`), and also when the record's id or revision changed meanwhile: `find` and `adopt`
+   * change the followed ticket without `MOVED`, and an answer of the routes carries no revision. */
+  async ask<T>(question: (record: Held, calls: Calls) => Promise<T>): Promise<Asked<T>> {
+    const got: { asked?: Asked<T> } = {}
+    await this.enqueue(async () => {
+      const record = this.record
+      if (record === null) return
+      const { id, revision } = record
+      const same = () => this.record?.id === id && this.record.revision === revision
+      try {
+        const answer = await question(record, this.routes)
+        if (same()) got.asked = { id, revision, answer }
+      } catch (e) {
+        if (e !== MOVED && same()) got.asked = { id, revision, error: e }
+      }
+    }, true)
+    return this.closed ? null : (got.asked ?? null)
   }
 
   /** A word to the user from the panel, in the same place as the words of the routes: why what

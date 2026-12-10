@@ -5,7 +5,11 @@ import { create } from '@bufbuild/protobuf'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { TicketBasis, TicketRight, TicketSchema } from '../../gen/s3t/wire/v1/ticket_pb'
 import {
+  type BelowQuery,
+  type BelowRecord,
   CallFailed,
+  type GridQuery,
+  type GridRecord,
   type SavedRecord,
   type TicketBody,
   type TicketLeg,
@@ -168,6 +172,35 @@ class Backend implements Calls {
     await this.came('select', `select ${selection.ticket}`)
     this.selected = selection.ticket ?? null
     return { symbol: 'SPX', ticket: this.selected }
+  }
+
+  async grid(id: string, query: GridQuery): Promise<GridRecord> {
+    const revision = this.tickets.get(id)?.revision
+    await this.came('grid', `grid ${id} at ${revision} from ${query.low}`)
+    this.have(id)
+    return {
+      at: '2026-12-05T15:00:00Z',
+      spot: 6000,
+      horizon: CALL.expiration,
+      prices: [query.low, query.high],
+      instants: ['2026-12-05T15:00:00Z'],
+      values: [[-1, 1]],
+      estimated: false,
+    }
+  }
+
+  async below(id: string, query: BelowQuery): Promise<BelowRecord> {
+    await this.came('below', `below ${id} shown ${query.shown}`)
+    this.have(id)
+    return {
+      model: query.model,
+      version: '1',
+      at: '2026-12-05T15:00:00Z',
+      spot: 6000,
+      expiration: CALL.expiration,
+      prices: [query.low, query.high],
+      columns: [],
+    }
   }
 }
 
@@ -879,5 +912,121 @@ describe('an answer that comes after the store has moved on', () => {
     await Promise.all(all)
     expect(backend.log).toEqual(['create SPX', 'select t1', 'replace t1 at 1'])
     expect(legsOf(working)).toEqual([{ ...CALL, quantity: 2, held: false, out: false }])
+  })
+})
+
+describe('a question of a panel (WP-1.7)', () => {
+  const GRID: GridQuery = { low: 5900, high: 6100, prices: 2, dates: 1, shift: 0 }
+  const grid =
+    (low = GRID.low) =>
+    (record: { id: string }, calls: Calls) =>
+      calls.grid(record.id, { ...GRID, low })
+
+  it('asks of the record as it is when its turn comes, after the edits that wait', async () => {
+    const { backend, working } = await setUp()
+    await working.edit(buy(CALL))
+    backend.log = []
+    const gate = backend.hold('replace')
+    const edit = working.edit(buy(CALL))
+    const asked = working.ask(grid())
+    await gate.reached
+    expect(backend.log).toEqual(['replace t1 at 1']) // the question waits its turn
+    gate.open()
+    await edit
+    const got = await asked
+    expect(backend.log).toEqual(['replace t1 at 1', 'grid t1 at 2 from 5900'])
+    expect(got).toMatchObject({ id: 't1', revision: 2, answer: { prices: [5900, 6100] } })
+  })
+
+  it('is quiet: nothing pending, no word to the user, and no wait for the selection', async () => {
+    const { backend, working, changes } = await setUp()
+    await working.edit(buy(CALL))
+    backend.log = []
+    const before = changes()
+    const asked = working.ask(grid())
+    expect(working.pending).toBe(0)
+    await asked
+    expect(changes()).toBe(before)
+    expect(backend.log).toEqual(['grid t1 at 1 from 5900']) // no list, no read, no select
+  })
+
+  it('asks nothing while there is no ticket', async () => {
+    const { backend, working } = await setUp()
+    expect(await working.ask(grid())).toBeNull()
+    expect(backend.log).toEqual([])
+  })
+
+  it('hands back the error of the route, and says nothing of it', async () => {
+    const { backend, working } = await setUp()
+    await working.edit(buy(CALL))
+    backend.fail.set('grid', [new CallFailed(503, 'not_valued', 'the ticket has no values yet')])
+    const got = await working.ask(grid())
+    expect(got).not.toBeNull()
+    expect(got && 'error' in got && got.error).toBeInstanceOf(CallFailed)
+    expect(got && 'error' in got && (got.error as CallFailed).status).toBe(503)
+    expect(working.said).toBeNull()
+  })
+
+  it('drops an answer that comes after the revision moved on', async () => {
+    const { backend, working } = await setUp()
+    await working.edit(buy(CALL))
+    const gate = backend.hold('grid')
+    const asked = working.ask(grid())
+    await gate.reached
+    // The topic tells an edit made elsewhere.
+    working.told(create(TicketSchema, { id: 't1', underlying: 'SPX', revision: 2 }))
+    gate.open()
+    expect(await asked).toBeNull()
+  })
+
+  it('drops an answer, and an error, that come after the store follows another ticket', async () => {
+    for (const fails of [false, true]) {
+      const { backend, working } = await setUp()
+      await working.edit(buy(CALL))
+      if (fails) backend.fail.set('grid', [new CallFailed(503, 'not_valued', 'not yet')])
+      const gate = backend.hold('grid')
+      const asked = working.ask(grid())
+      await gate.reached
+      working.follow({ symbol: 'SPX', ticket: 'other' })
+      gate.open()
+      expect(await asked).toBeNull()
+      expect(working.said).toBeNull()
+    }
+  })
+
+  it('drops an answer that comes after the store was closed', async () => {
+    const { backend, working } = await setUp()
+    await working.edit(buy(CALL))
+    const gate = backend.hold('below')
+    const asked = working.ask((record, calls) =>
+      calls.below(record.id, {
+        low: 5900,
+        high: 6100,
+        prices: 2,
+        dates: 1,
+        model: 'market_implied',
+        shown: 0,
+      }),
+    )
+    await gate.reached
+    working.close()
+    gate.open()
+    expect(await asked).toBeNull()
+  })
+
+  it('an edit that comes while a question is under way waits for it, and is then made', async () => {
+    const { backend, working } = await setUp()
+    await working.edit(buy(CALL))
+    backend.log = []
+    const gate = backend.hold('grid')
+    const asked = working.ask(grid())
+    await gate.reached
+    const edit = working.edit(sell(PUT))
+    await settled()
+    expect(backend.log).toEqual(['grid t1 at 1 from 5900'])
+    gate.open()
+    await Promise.all([asked, edit])
+    expect(backend.log).toEqual(['grid t1 at 1 from 5900', 'replace t1 at 1'])
+    expect(await asked).not.toBeNull() // the answer came before the edit was made
   })
 })

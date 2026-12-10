@@ -19,6 +19,11 @@ export type TicketBody = components['schemas']['BodyRecord']
 export type TicketLeg = components['schemas']['LegRecord']
 export type SelectionRecord = components['schemas']['SelectionRecord']
 export type SavedRecord = components['schemas']['SavedRecord']
+export type GridQuery = components['schemas']['GridQuery']
+export type GridRecord = components['schemas']['GridRecord']
+export type BelowQuery = components['schemas']['BelowQuery']
+export type BelowRecord = components['schemas']['BelowRecord']
+export type BelowColumn = components['schemas']['BelowColumn']
 
 type LoginBody = paths['/api/login']['post']['requestBody']['content']['application/json']
 type CreateBody = paths['/api/tickets']['post']['requestBody']['content']['application/json']
@@ -211,6 +216,22 @@ export function ticketSave(id: string): Promise<SavedRecord> {
 export function ticketLoad(id: string, revision: number, saved: string): Promise<TicketRecord> {
   const request: LoadBody = { revision, saved }
   return call(TICKET_LOAD.replace('{ticket_id}', encodeURIComponent(id)), sent('POST', request))
+}
+
+const TICKET_GRID = '/api/tickets/{ticket_id}/grid' satisfies keyof paths
+const TICKET_BELOW = '/api/tickets/{ticket_id}/below' satisfies keyof paths
+
+/** The P/L of the working ticket over price and date, with the what-if shifts (PRC-09, PRB-12):
+ * of its legs that count. 503 while it cannot be valued, 422 for a request out of bounds. */
+export function ticketGrid(id: string, query: GridQuery): Promise<GridRecord> {
+  return call(TICKET_GRID.replace('{ticket_id}', encodeURIComponent(id)), sent('POST', query))
+}
+
+/** The probability that the underlying is below each of some prices, at an expiration of the
+ * ticket and at dates before it, from the model named (PRB-15). 422 for a range that does not
+ * rise from above zero and for a ticket without an option leg that counts. */
+export function ticketBelow(id: string, query: BelowQuery): Promise<BelowRecord> {
+  return call(TICKET_BELOW.replace('{ticket_id}', encodeURIComponent(id)), sent('POST', query))
 }
 
 /** The saved tickets of an underlying. */

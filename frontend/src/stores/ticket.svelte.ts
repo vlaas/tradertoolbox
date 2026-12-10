@@ -34,8 +34,10 @@ import {
   savedDelete,
   savedList,
   selectionSet,
+  ticketBelow,
   ticketCreate,
   ticketDelete,
+  ticketGrid,
   type TicketLeg,
   ticketList,
   ticketLoad,
@@ -61,6 +63,7 @@ import {
   without,
 } from '../lib/ticket/step'
 import {
+  type Asked,
   type Calls,
   type Edit,
   type Held,
@@ -84,6 +87,8 @@ const CALLS: Calls = {
   select: selectionSet,
   savedList,
   savedDelete,
+  grid: ticketGrid,
+  below: ticketBelow,
 }
 
 const TICKET: Reader<Ticket | null> = {
@@ -270,6 +275,13 @@ export class TicketStore {
   /** Delete a saved ticket: null when it is gone, else why not. */
   forget(saved: string): Promise<string | null> {
     return this.working.forget(saved)
+  }
+
+  /** A question of the payoff panel about the working ticket (WP-1.7): one at a time with the
+   * edits, behind the guard (`Working.ask`). Null when there is no ticket, or the store moved on
+   * before the answer came. */
+  ask<T>(question: (record: Held, calls: Calls) => Promise<T>): Promise<Asked<T>> {
+    return this.working.ask(question)
   }
 
   /** A word to the user from the panel, where the words of the edits stand. */

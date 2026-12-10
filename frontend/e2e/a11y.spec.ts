@@ -255,6 +255,46 @@ for (const colorScheme of ['dark', 'light'] as const) {
       }
     })
 
+    test('the workbench: the payoff graph, its pointer and its pop-ups', async ({
+      page,
+      baseURL,
+    }) => {
+      // WP-1.7: a calendar, so that the shifts per expiration open; the pointer by the keys, the
+      // information box, the pop-up of the shifts.
+      test.setTimeout(60_000)
+      await logIn(page)
+      const api = new Api(page, baseURL ?? '')
+      await api.clear()
+      const calendar = await api.create(
+        'SPX',
+        [
+          { quantity: -1, expiration: 'SPXW:2026-12-18', strike: 6000, right: 'call', held: false },
+          { quantity: 1, expiration: 'SPXW:2026-12-31', strike: 6000, right: 'call', held: false },
+        ],
+        { limit: -40 },
+      )
+      await api.select(calendar.id)
+      await page.goto('/#/workbench?symbol=SPX')
+      const payoff = page.getByTestId('payoff')
+      await expect(page.getByTestId('payoff-graph')).toHaveAttribute('data-revision', '1')
+      expect(await violations(page)).toEqual([])
+
+      await page.getByTestId('payoff-plot').focus()
+      await page.keyboard.press('ArrowRight')
+      await expect(page.getByTestId('payoff-readout')).toContainText(/^SPX /)
+      expect(await violations(page)).toEqual([])
+
+      await payoff.getByRole('button', { name: 'About Payoff' }).click()
+      await expect(page.getByRole('region', { name: 'About Payoff' })).toBeVisible()
+      expect(await violations(page)).toEqual([])
+      await page.keyboard.press('Escape')
+
+      await page.getByTestId('payoff-shifts').click()
+      await expect(page.getByRole('dialog', { name: 'IV shift per expiration' })).toBeVisible()
+      expect(await violations(page)).toEqual([])
+      await page.keyboard.press('Escape')
+    })
+
     test('the status screen while the connection is lost', async ({ page, control }) => {
       test.setTimeout(60_000)
       await logIn(page)

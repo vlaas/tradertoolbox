@@ -4678,6 +4678,87 @@ tests, 2,209 before; 391 of the app), `make properties` five times (41 tests, 40
 e2e` in full (279 of 279 in three engines). All passed; the load averages are in the plan,
 section 8. **Not verified:** nothing live, no real quotes; the page was not looked at.
 
+**WP-1.7, part A (2026-12-10): the payoff graph with its lines, band, marks, pointer line and
+controls.** Built in `frontend/` alone: no `.proto` file, no route and nothing under `backend/` is
+changed. New: `lib/payoff/` (`sizes`, `range`, `scale`, `interpolate`, `asking`, `marks`, `words`,
+`draw`, each but `draw` with its unit tests), `stores/payoff.svelte.ts`,
+`components/payoff/PayoffPanel.svelte` and `PayoffGraph.svelte`, `e2e/payoff.spec.ts`, a test of
+the panel in `e2e/a11y.spec.ts`; `ticketGrid` and `ticketBelow` in `lib/api.ts`, `Working.ask`
+with `grid` and `below` in `Calls`, `connection.hidden`, `dayOf` in `lib/format.ts`. Part B (the
+table, the maximised panel, PRF-02) is not built. On the fake broker: nothing live, no real quotes.
+
+**Decided 2026-12-10 (owner): the plan of the package, with every proposal in it as proposed**
+(D1 to D14, B1, B2, and ten differences from the mock-up; the plan's text is in the plan, section
+4, WP-1.7, "Part A built"). The rules, as built:
+
+1. **D1, the renderer: an own canvas** (owner, 2026-12-10, after a trial of both). The canvas
+   draws what has no text; every text, the pointer line and the edge marks are DOM above it. The
+   trial, on one grid of the fake broker, the pointer moved for 10 s with the data swapped every
+   second, load 1.6 to 1.9: no difference in frames (WebKit 0 late of 301 for both, Firefox 0,
+   Chromium 1 of 600 each); ECharts 6.1.0 needed workarounds (its edge marks as `markPoint`
+   labels without a symbol did not show; its breakeven labels turned vertical; its pointer put a
+   dot on every line; the keys need a pointer dispatched at a computed pixel) and adds 496 kB
+   (168 kB gzip) to a script of 374 kB (`docs/measurements.md`). ECharts is not installed.
+2. **D2, the lines:** at expiry thin and solid with the profit and loss tinted under it, without
+   the shift ("At the first expiry, DATE" with later legs, "(model values)" when the payoff is not
+   exact); the selected date with the shift, thick, on top; now dashed, without the shift. Told
+   apart by width and dash; the legend draws each stroke beside its name.
+3. **D3, the range:** auto by default, from the strikes that count, the breakevens above zero
+   and the money ± 2 expected moves of the first expiry, a tenth wider on each side, rounded up
+   to a step of the ladder on each side; a moved control sets ±1, 2, 3, 4, 5, 6, 8, 10, 12, 15,
+   20, 25, 30, 40, 50, 60, 75 or 90 %; the centre is the price when it was set, moved when the
+   price leaves a quarter of the half-width; never zero; Reset takes it back to auto.
+4. **D4, the date:** a slider over the grid's 61 instants, now to the first expiry; no
+   interpolation in time; `below`'s column is the one of the same index, seconds apart.
+5. **D5, the shift:** −30 to +30 points; per expiration in a pop-up, each "as all" until moved.
+6. **D6, the grid:** the prices step by the least step of a ladder that divides every strike that
+   counts, so the line at expiry of one expiration is exact between two prices; 61 dates and at
+   most min(400, 120,000 / (legs × 61)) prices; `below` with the same range, prices and dates,
+   `expiration` the payoff's horizon and `shown` always sent; the replica at the expiration alone.
+7. **D9, when asked:** a control at once, behind what is in flight; a new revision once its
+   evaluation has come with a payoff; the grids again at most every 5 s while the evaluation
+   moves, `below` every 10 s, a date without values every second up to 20 tries; nothing while
+   the page is hidden or before its ticket's topic speaks again; nothing known to be refused.
+   Interpolated in price only.
+8. **D10 to D12:** the panel's words in its header's chip; the readout a strip of two lines of a
+   fixed height; the plot a slider for the keys; the edge marks read from the grid's line and the
+   legs, the number at zero the payoff's `at_zero`.
+9. **D13:** each question a quiet job of the working ticket's one queue (`Working.ask`), dropped
+   when the store moved on or the record's id or revision changed.
+10. **B1:** the grid's bounds are the backend's defaults, kept as constants in `lib/payoff/sizes.ts`
+    (not on the wire). **B2:** the right edge of a bounded line has no number.
+
+**Changed while building** (each from a fault seen, each held by a test):
+
+1. **A payoff does not promise a grid.** Right after a click the evaluation had a payoff from the
+   mids while a leg had no IV yet, and the grid was refused: "no IV for the 5800 put of
+   SPXW:2026-12-31" (503, in the browser suite, six tests in two engines). The panel asks only
+   when every option leg that counts and has not settled has its IV and the underlying a price
+   (`priced`, `lib/payoff/asking.ts`).
+2. **The summary of the graph for a screen reader made the page scroll:** an element placed
+   absolutely against the page, far down the right side's own scrolling area (four layout tests
+   of the chain, in two engines). The graph is the place it is set against now.
+3. **The interpolation test asks its fresh answer beside the page's own,** at the same moment:
+   asked a moment later it differed by the fake market's move, $1.81 and $6.01 on the line of
+   now and 0.27 to 0.32 points of the probability below.
+
+**Details as built, not decided:** the legend names the date's line "Selected date, IV …" (the
+date stands in the control's label); the method of the expected move in its title; legs on one
+strike share one mark ("6000 −1C +1C"); the controls wrap into two or three rows by the width;
+the payoff's area at least 300 px high, 380 px where the areas stack; the date's first values may
+take 45 s in the browser tests (once more than 20 s with three engines at a load of 3.4).
+
+**Verified:** `make check` passed (2,224 backend tests, 484 of the app); the payoff's browser tests
+36 of 36 in three engines; `make e2e` 320 of 321 before the last change of the interpolation test,
+which then passed alone in three engines; looked at by the session in the three engines at
+1440 by 900, 1024 by 600 and 800 by 560, both themes. **Not verified:** the owner's look; nothing
+live, no real quotes, no touch, Safari itself; `make properties` was not run (nothing of the
+backend changed); PRF-02 is not measured.
+
+**Seen at the split (the owner, 2026-12-10): vertical space is the main challenge,** and likely a
+change of every screen: for a session of its own, a brainstorm first, before part B (plan, section
+10).
+
 ## 4. Requirements
 
 ### 4.1 General
@@ -5140,6 +5221,19 @@ looked at by the session and by the owner, who closed the package the same day.
 - UI-06: the state is italics, a muted colour and an edge, and words in the names and titles; the
   accessibility tests see it on both themes.
 - Not verified live or on real quotes.
+
+State after WP-1.7, part A (2026-12-10; section 3, "WP-1.7, part A"): on the fake broker, in three
+browsers, looked at by the session; not yet by the owner. None of the four is closed before part B.
+- WB-07: the graph over price with the date and volatility controls is built and tested
+  (`frontend/e2e/payoff.spec.ts`); the table and the maximised panel are part B's.
+- WB-10: a change of a leg, the date, the shift or the model redraws the panel without a reload;
+  between two prices of an answer the page reads straight across, tested against fresh answers of
+  the backend (the condor's line at expiry within $0.02, curves within $1 or a thousandth of their
+  span, the probability below within 0.2 points). Its M is PRF-02, part B's.
+- WB-16: the pointer line with the price, below and above at expiry and on the date, and the P/L
+  of the three lines, by the mouse and by the keys; tested.
+- WB-17: the range control and the edge marks (unlimited; the value at zero; a line that goes on
+  beyond a range cut short); tested.
 
 ### 4.14 Chart
 

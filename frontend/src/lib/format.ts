@@ -101,6 +101,12 @@ export function dateTime(us: number | null | undefined, zone: string = MARKET_ZO
   return `${formatIn(zone, 'day').format(d)} ${formatIn(zone, 'seconds').format(d)} ${zoneName(zone, d)}`
 }
 
+/** The date of an instant in a zone, in numbers: 2026-12-15. */
+export function dayOf(us: number | null | undefined, zone: string = MARKET_ZONE): string {
+  const d = date(us)
+  return d === null ? MISSING : formatIn(zone, 'day').format(d)
+}
+
 /** An ISO instant of the REST answers, in microseconds; null for none. */
 export function micros(iso: string | null | undefined): number | null {
   if (iso === null || iso === undefined) return null

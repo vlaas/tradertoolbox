@@ -76,6 +76,9 @@ class ConnectionStore {
   })
   /** The time of the data, from the last heartbeat: a signal of its own (every 5 s). */
   dataTimeUs = $state<number | null>(null)
+  /** The page is hidden. A REST question that keeps a need of the backend (the payoff panel's,
+   * WP-1.7) is not asked while it is: the hidden page does not end such a need by itself. */
+  hidden = $state(document.hidden)
 }
 
 export const connection = new ConnectionStore()
@@ -96,7 +99,10 @@ const core = new Connection({
 
 // A page that is hidden gives up what it shows, and takes it again when it is shown (WP-1.4D).
 core.page(document.hidden)
-document.addEventListener('visibilitychange', () => core.page(document.hidden))
+document.addEventListener('visibilitychange', () => {
+  connection.hidden = document.hidden
+  core.page(document.hidden)
+})
 
 /** Calls `end` when the login session has ended. */
 export function whenEnded(end: (reason: string) => void): void {

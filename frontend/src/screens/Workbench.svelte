@@ -1,7 +1,7 @@
 <script lang="ts">
   // The trade workbench (product definition 6.3; WB-01 to WB-03): the option chain on the left, a
   // divider, and on the right the ticket and the probabilities side by side (WP-1.6), and below
-  // them the place of the payoff (WP-1.7). WP-1.5: the chain, with its streaming values and the
+  // them the payoff (WP-1.7). WP-1.5: the chain, with its streaming values and the
   // clicks that make the legs of the working ticket (`stores/ticket.svelte.ts`), which the
   // ticket panel shows and edits through the same store.
   //
@@ -21,6 +21,7 @@
   import { untrack } from 'svelte'
   import Chain from '../components/chain/Chain.svelte'
   import Divider from '../components/Divider.svelte'
+  import PayoffPanel from '../components/payoff/PayoffPanel.svelte'
   import ProbabilitiesPanel from '../components/probabilities/ProbabilitiesPanel.svelte'
   import TicketPanel from '../components/ticket/TicketPanel.svelte'
   import { MARKET_IMPLIED, type Model, REPLICA } from '../lib/ticket/numbers'
@@ -232,7 +233,11 @@
         {/if}
       </div>
       <div class="payoff">
-        <p class="muted">The payoff is not built yet.</p>
+        {#if store && ticket && ticket.underlying === store.underlying}
+          {#key ticket}
+            <PayoffPanel {ticket} chain={store} {model} />
+          {/key}
+        {/if}
       </div>
     </section>
   </div>
@@ -318,15 +323,14 @@
       contain: none;
     }
   }
-  /* The place of the payoff panel (WP-1.7): the rest of the height. */
+  /* The payoff panel (WP-1.7): the rest of the height, at least the room for its controls and a
+     graph of 160 px. */
   .payoff {
-    flex: 1 0 220px;
-    padding: var(--space-4);
-    border: 1px dashed var(--border);
-    border-radius: 4px;
-  }
-  .payoff p {
-    margin: 0;
+    display: flex;
+    flex: 1 0 auto;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 300px;
   }
   /* Below laptop size the areas stack and the page scrolls (UI-08). The chain keeps a height of
      its own there: its rows are placed by it. */
@@ -347,6 +351,10 @@
     }
     .right {
       flex: none;
+    }
+    .payoff {
+      flex: none;
+      height: 380px;
     }
   }
 </style>

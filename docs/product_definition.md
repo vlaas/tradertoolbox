@@ -252,6 +252,23 @@ Workbench:
   - Wanted, each in a session of its own: beta-weighted delta, gamma, theta, vega and risk,
     switched with the raw figure by a click on its box; how the expected P/L is shown; a way to
     combine the two models; the use of screen space.
+- Decided 2026-12-10 (owner, with the plan of WP-1.7; technical requirements, section 3, "WP-1.7,
+  part A"), and built for the graph:
+  - The graph is drawn on an own canvas, its texts above it; no chart library (after a trial of
+    ECharts).
+  - Three lines: at expiry (thin, without the IV shift, the profit and loss tinted under it), the
+    selected date with the IV shift (thick), and now (dashed, without the shift). Told apart by
+    width and dash, named in the legend line above the graph.
+  - The pointer's values stand in a strip of two lines under the legend, not in a box beside the
+    pointer; the graph is reached by the keys as a slider.
+  - The date steps through the grid's dates from now to the first expiry; the IV shift runs from
+    −30 to +30 points, and can be set per expiration; the range is auto until moved, then ±1 to
+    90 % in steps; Reset takes all three back.
+  - The edge marks: "Profit unlimited" or "Loss unlimited" on the right; on the left the value at a
+    price of zero where the line goes on below the range; a bounded line cut by the range "rises
+    on" or "falls on", without a number.
+  - Seen at the first look (the owner, 2026-12-10): vertical space is the main challenge of the
+    screen, likely a change of every screen; a session of its own, a brainstorm first.
 
 Chart:
 
