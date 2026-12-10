@@ -221,6 +221,24 @@ Workbench:
     long and back without being lost; a leg can be left out of the calculation for a while,
     keeping its quantity and side. Until a package of its own (WP-1.6Z) such a leg stays only
     while its quantity control is open.
+- Decided 2026-12-09 (owner, with the plan of WP-1.6Z; technical requirements, section 3,
+  "WP-1.6Z"), and built:
+  - A leg at zero and a leg left out stay in the ticket. A leg counts when its quantity is not 0
+    and it is not left out; a leg that does not count is in no figure of the ticket: the name, the
+    prices, the payoff, the buying power and the probabilities are those of the other legs.
+  - Both are grey and in italics, in the ticket's row and in the chain's mark. The quantity ("0",
+    "+2") tells them apart. The chain does not tint the bid or ask of such a leg, and a closed
+    expiration counts only the legs that count.
+  - The quantity control, in the ticket and in the chain, has a button that leaves a leg out and
+    takes it back in. A step changes the quantity and never that state; a click on a bid or an ask
+    in the chain is such a step.
+  - A leg goes for good by the control's remove, at any quantity, and by Clear. Zero keeps it,
+    also after a click in the chain.
+  - The row of such a leg shows what the row of any leg shows, and its quotes stay asked, so it is
+    back at once.
+  - A ticket in which no leg counts is an empty ticket with its rows. It can be saved.
+  - Such legs are among the most legs of a ticket (16). Save keeps them, and Load brings them
+    back.
   - Stock is stepped by 1 and by 100, and its quantity can be typed; below zero it is short. A
     held leg can turn short too.
   - A held leg's purchase price can be changed from its row.

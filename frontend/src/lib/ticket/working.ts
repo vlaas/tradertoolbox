@@ -78,7 +78,8 @@ export type SavedAnswer = { saved: SavedRecord[] } | { error: string }
 export const SELECTION_MS = 10_000
 
 function legOf(leg: WireLeg): TicketLeg {
-  if (leg.stock) return { quantity: leg.quantity, held: leg.held, cost: leg.cost ?? null }
+  if (leg.stock)
+    return { quantity: leg.quantity, held: leg.held, cost: leg.cost ?? null, out: leg.out }
   return {
     quantity: leg.quantity,
     expiration: leg.expiration,
@@ -86,6 +87,7 @@ function legOf(leg: WireLeg): TicketLeg {
     right: leg.right === TicketRight.CALL ? 'call' : leg.right === TicketRight.PUT ? 'put' : null,
     held: leg.held,
     cost: leg.cost ?? null,
+    out: leg.out,
   }
 }
 

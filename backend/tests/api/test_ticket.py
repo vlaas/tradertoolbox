@@ -94,7 +94,7 @@ async def test_a_ticket_over_rest(rig: ApiRig) -> None:
     ticket = changed.json()
     assert ticket["revision"] == 2 and ticket["body"]["name"] == "Mine"
     assert ticket["body"]["limit"] == 1.5 and len(ticket["body"]["legs"]) == 4
-    assert ticket["body"]["legs"][0] == {**legs[0], "held": False, "cost": None}
+    assert ticket["body"]["legs"][0] == {**legs[0], "held": False, "cost": None, "out": False}
     assert ticket["created_at"] == empty["created_at"]
 
     # The second window edits the revision it knows, and is refused.
@@ -114,6 +114,37 @@ async def test_a_ticket_over_rest(rig: ApiRig) -> None:
     assert (await rig.http.delete(path)).status_code == 404
 
 
+async def test_a_leg_at_zero_and_a_leg_left_out_over_rest(rig: ApiRig) -> None:
+    """WP-1.6Z (decided 2026-12-09): a record holds a leg at zero and a leg that is left out
+    with its quantity. Until then a quantity of 0 was answered 422, "a quantity is not zero"."""
+    await rig.log_in()
+    _, legs = await condor(rig)
+    stated = [
+        {**legs[0], "quantity": 0},
+        {**legs[1], "out": True},
+        {"quantity": 0, "held": True, "cost": 98.4, "out": True},
+        legs[2],
+    ]
+    made = await rig.http.post("/api/tickets", json={"underlying": "SPY", "body": {"legs": stated}})
+    assert made.status_code < 300, made.text
+    ticket = made.json()
+    kept = [(leg["quantity"], leg["out"]) for leg in ticket["body"]["legs"]]
+    assert kept == [
+        (0, False),
+        (legs[1]["quantity"], True),
+        (0, True),
+        (legs[2]["quantity"], False),
+    ]
+    path = f"/api/tickets/{ticket['id']}"
+    assert (await rig.http.get(path)).json() == ticket
+    # Back in: the flag is a field of the leg as any other.
+    again = [{**leg, "out": False} for leg in ticket["body"]["legs"]]
+    changed = await rig.http.put(path, json={"revision": 1, "body": {"legs": again}})
+    assert changed.status_code == 200, changed.text
+    assert not any(leg["out"] for leg in changed.json()["body"]["legs"])
+    assert (await rig.http.delete(path)).status_code == 204
+
+
 async def test_a_stock_leg_on_an_index_is_refused(rig: ApiRig) -> None:
     await rig.log_in()
     body = {"underlying": "SPX", "body": {"legs": [{"quantity": 100}]}}
@@ -126,7 +157,7 @@ async def test_a_stock_leg_on_an_index_is_refused(rig: ApiRig) -> None:
     "body,why",
     [
         ({"underlying": ""}, "symbol"),
-        ({"underlying": "SPY", "body": {"legs": [{"quantity": 0}]}}, "not zero"),
+        ({"underlying": "SPY", "body": {"legs": [{"quantity": 1000001}]}}, "at most 1000000"),
         ({"underlying": "SPY", "body": {"legs": [{"quantity": 1, "strike": 5}]}}, "no strike"),
         ({"underlying": "SPY", "body": {"legs": [{"quantity": 1, "side": "buy"}]}}, "side"),
         ({"underlying": "SPY", "body": {"legs": [{"quantity": 1.5}]}}, "quantity"),

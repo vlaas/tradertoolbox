@@ -784,6 +784,11 @@ export interface components {
              * @default false
              */
             held: boolean;
+            /**
+             * Out
+             * @default false
+             */
+            out: boolean;
             /** Quantity */
             quantity: number;
             /** Right */

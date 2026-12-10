@@ -75,6 +75,7 @@ def leg_message(mark: LegMark) -> wire.TicketLeg:
         note=mark.note or "",
         estimated=mark.estimated,
         received_us=_instant(mark.received_at),
+        out=leg.out,
     )
 
 
@@ -168,7 +169,9 @@ def ticket_message(found: Evaluation) -> wire.Ticket:
         data_time_us=micros(found.at),
         spot=_optional(found.spot),
         spot_source=found.spot_source,
-        leg=[leg_message(mark) for mark in found.legs],
+        # Every leg of the record, the legs that do not count among them: the page makes its
+        # record from this list (WP-1.6Z).
+        leg=[leg_message(mark) for mark in found.rows],
         totals=wire.TicketTotals(
             units=totals.units,
             per=totals.per,

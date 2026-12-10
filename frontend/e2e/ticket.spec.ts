@@ -160,7 +160,7 @@ test('an iron condor shows its legs, its totals, its breakevens, its name and bo
   expect(errors).toEqual([])
 })
 
-test("a click in the chain makes a row, and the row's control steps it through zero in its place and removes it", async ({
+test("a click in the chain makes a row, and the row's control steps it through zero in its place, where it stays, and removes it", async ({
   page,
   baseURL,
   errors,
@@ -190,32 +190,177 @@ test("a click in the chain makes a row, and the row's control steps it through z
   await more.click()
   await expect(control.getByLabel('Quantity')).toHaveText('−1')
   await more.click()
-  // At zero the record has no leg (the backend's rule), and the chain no mark; the row stays in
-  // its place, grey, and so does the control (the owner, 2026-12-07).
+  // At zero the leg stays, in the record and in its place: its row grey and in italics, the
+  // chain's mark too, and the control open (the owner, 2026-12-07; in the record since WP-1.6Z:
+  // until then the record held no leg at zero and the chain showed none).
   await expect(control.getByLabel('Quantity')).toHaveText('0')
-  await expect(row).toHaveClass(/zero/)
+  await expect(row).toHaveClass(/idle/)
   await expect(row.getByTestId('ticket-quantity')).toHaveText('0')
-  await expect(chainCell(page, 6050, 'call.quantity')).toHaveText('')
-  expect((await api.working()).body.legs.map((one) => one.quantity)).toEqual([1])
-  // One step more makes it again, bought, in its place: first.
+  await expect(row.getByTestId('ticket-quantity')).toHaveAccessibleName(
+    'Quantity of the 6050 call of 2026-12-31: 0, not counted',
+  )
+  await expect(chainCell(page, 6050, 'call.quantity')).toHaveText('0')
+  await expect(chainCell(page, 6050, 'call.quantity').getByTestId('quantity')).toHaveClass(/idle/)
+  expect((await api.working()).body.legs.map((one) => one.quantity)).toEqual([0, 1])
+  // It counts for nothing: the ticket is the put bought alone, and the line beneath says so.
+  await expect(panel(page).getByTestId('ticket-name')).toHaveValue(/^Long put SPX /)
+  await expect(panel(page).getByTestId('ticket-more')).toHaveText('1 leg, 1 not counted')
+  // One step more gives it a side again, bought, where it stands: first.
   await more.click()
   await expect(row.getByTestId('ticket-quantity')).toHaveText('+1')
-  await expect(row).not.toHaveClass(/zero/)
+  await expect(row).not.toHaveClass(/idle/)
   expect(await rows(page).evaluateAll((all) => all.map((r) => r.getAttribute('data-leg')))).toEqual(
     ['new|SPXW:2026-12-31|6050|call', 'new|SPXW:2026-12-31|6050|put'],
   )
 
-  // Remove takes the leg away at once, and the control with it.
-  await control.getByRole('button', { name: 'Remove the 6050 call of 2026-12-31' }).click()
-  await expect(control).toBeHidden()
-  await expect(rows(page)).toHaveCount(1)
-  // A leg left at zero goes when its control closes.
-  await leg(page, 'new|SPXW:2026-12-31|6050|put').getByTestId('ticket-quantity').click()
+  // A leg left at zero stays when its control closes, and through a reload of the page.
+  const put = leg(page, 'new|SPXW:2026-12-31|6050|put')
+  await page.keyboard.press('Escape')
+  await put.getByTestId('ticket-quantity').click()
   await control.getByRole('button', { name: 'One less of the 6050 put of 2026-12-31' }).click()
-  await expect(leg(page, 'new|SPXW:2026-12-31|6050|put')).toHaveClass(/zero/)
+  await expect(put).toHaveClass(/idle/)
   await page.keyboard.press('Escape')
   await expect(control).toBeHidden()
+  await expect(rows(page)).toHaveCount(2)
+  await expect(put).toHaveClass(/idle/)
+  // Its row has its quote, as any leg's.
+  await expect(put.locator('[role="cell"]').nth(7)).toHaveText(/\d+\.\d\d/)
+  await page.reload()
+  await expect(rows(page)).toHaveCount(2)
+  await expect(leg(page, 'new|SPXW:2026-12-31|6050|put')).toHaveClass(/idle/)
+
+  // Remove takes a leg away for good, at zero too, and the control with it.
+  await leg(page, 'new|SPXW:2026-12-31|6050|put').getByTestId('ticket-quantity').click()
+  await expect(control.getByLabel('Quantity')).toHaveText('0')
+  await control.getByRole('button', { name: 'Remove the 6050 put of 2026-12-31' }).click()
+  await expect(control).toBeHidden()
+  await expect(rows(page)).toHaveCount(1)
+  await expect(chainCell(page, 6050, 'put.quantity')).toHaveText('')
+  expect((await api.working()).body.legs.map((one) => one.quantity)).toEqual([1])
+  expect(errors).toEqual([])
+})
+
+test('a leg is left out by its quantity control and taken back in: its row stays, and the figures are those of the other legs', async ({
+  page,
+  baseURL,
+  errors,
+}) => {
+  // WP-1.6Z (decided 2026-12-09): the control is in the quantity pop-up; the leg keeps its
+  // quantity and its side, and is in no figure while it is out. A straddle sold at a strike that
+  // the chain has in view, so that its marks are seen too.
+  const { api } = await open(page, baseURL, 'SPX', [
+    option(-1, 6050, 'call'),
+    option(-1, 6050, 'put'),
+  ])
+  const name = panel(page).getByTestId('ticket-name')
+  await expect(name).toHaveValue(/^Short straddle SPX /)
+  const breakevens = panel(page).getByTestId('ticket-breakevens')
+  await expect(breakevens).toHaveText(/\d+\.\d\d\s*\/?\s*[\d,.]+/)
+  const two = (await breakevens.innerText()).trim()
+  const put = leg(page, 'new|SPXW:2026-12-31|6050|put')
+  await put.getByTestId('ticket-quantity').click()
+  const control = page.getByTestId('ticket-quantity-control')
+  const out = control.getByRole('button', { name: 'Leave the 6050 put of 2026-12-31 out' })
+  await expect(out).toHaveAttribute('aria-pressed', 'false')
+  await out.click()
+
+  // The control stays open, pressed; the row is grey and in italics, with its quantity.
+  await expect(out).toHaveAttribute('aria-pressed', 'true')
+  await expect(control).toBeVisible()
+  await expect(control.getByLabel('Quantity')).toHaveText('−1')
+  await expect(put).toHaveClass(/idle/)
+  await expect(put).toHaveAttribute('data-counts', 'false')
+  await expect(put.getByTestId('ticket-quantity')).toHaveText('−1')
+  await expect(put.getByTestId('ticket-quantity')).toHaveAccessibleName(
+    'Quantity of the 6050 put of 2026-12-31: −1, left out',
+  )
+  await expect(put).toHaveAttribute('title', /Left out of the calculation/)
+  // It keeps its quote, and brings no credit and no debit as it stands.
+  await expect(put.locator('[role="cell"]').nth(7)).toHaveText(/^\d+\.\d\d/)
+  await expect(put.locator('.leg-side')).toHaveText('')
+  await expect(leg(page, 'new|SPXW:2026-12-31|6050|call').locator('.leg-side')).toHaveText('cr')
+  const stored = (await api.working()).body.legs
+  expect(stored.map((one) => [one.quantity, one.out])).toEqual([
+    [-1, false],
+    [-1, true],
+  ])
+  // The ticket is the call sold alone: its name, one breakeven, the line beneath the legs.
+  await expect(name).toHaveValue(/^Short call SPX /)
+  await expect(panel(page).getByTestId('ticket-more')).toHaveText('1 leg, 1 not counted')
+  await expect(breakevens).not.toHaveText(two)
+  // The chain: the mark muted with its quantity, the bid not tinted; the other leg as it was.
+  const mark = chainCell(page, 6050, 'put.quantity').getByTestId('quantity')
+  await expect(mark).toHaveText('−1')
+  await expect(mark).toHaveClass(/idle/)
+  await expect(chainCell(page, 6050, 'put.bid')).not.toHaveClass(/sold/)
+  await expect(chainCell(page, 6050, 'call.bid')).toHaveClass(/sold/)
+
+  // A step changes its quantity and leaves it out.
+  await control.getByRole('button', { name: 'One less of the 6050 put of 2026-12-31' }).click()
+  await expect(control.getByLabel('Quantity')).toHaveText('−2')
+  await expect(out).toHaveAttribute('aria-pressed', 'true')
+  await expect(name).toHaveValue(/^Short call SPX /)
+  await control.getByRole('button', { name: 'One more of the 6050 put of 2026-12-31' }).click()
+  await expect(control.getByLabel('Quantity')).toHaveText('−1')
+
+  // Back in: the figures of the straddle again.
+  await out.click()
+  await expect(out).toHaveAttribute('aria-pressed', 'false')
+  await expect(put).not.toHaveClass(/idle/)
+  await expect(name).toHaveValue(/^Short straddle SPX /)
+  await expect(panel(page).getByTestId('ticket-more')).toHaveText('2 legs')
+  await expect(chainCell(page, 6050, 'put.bid')).toHaveClass(/sold/)
+  expect((await api.working()).body.legs.every((one) => one.out === false)).toBe(true)
+  await page.keyboard.press('Escape')
+  expect(errors).toEqual([])
+})
+
+test('a ticket whose legs all do not count is an empty ticket with its rows, and is saved and loaded with them', async ({
+  page,
+  baseURL,
+  errors,
+}) => {
+  // Decided 2026-12-09: evaluated as the empty ticket is; Save is allowed, and keeps the legs.
+  const parked: Leg[] = [{ ...option(0, 5900, 'put') }, { ...option(-1, 6100, 'call'), out: true }]
+  const { api } = await open(page, baseURL, 'SPX')
+  const made = await api.create('SPX', parked)
+  await api.select(made.id)
+  await expect(rows(page)).toHaveCount(2)
+  await expect(rows(page).nth(0)).toHaveClass(/idle/)
+  await expect(rows(page).nth(1)).toHaveClass(/idle/)
+  await expect(panel(page).getByTestId('ticket-name')).toHaveValue('New ticket')
+  await expect(panel(page).getByTestId('ticket-mid')).toHaveText('—')
+  await expect(panel(page).getByTestId('ticket-dte')).toHaveText('')
+  await expect(panel(page).getByTestId('ticket-more')).toHaveText('0 legs, 2 not counted')
+  // The rows have their quotes all the same.
+  await expect(rows(page).nth(1).locator('[role="cell"]').nth(7)).toHaveText(/^\d+\.\d\d/)
+  // No number has a value: there is nothing to count, and the number says why, as an empty
+  // ticket's does.
+  await expect(number(page, 'market_implied', 'POP')).toBeVisible()
+  await expect(number(page, 'market_implied', 'POP')).not.toContainText(/\d %/)
+
+  const save = panel(page).getByRole('button', { name: 'Save' })
+  await expect(save).toBeEnabled()
+  await save.click()
+  await expect(save).toHaveClass(/saved/)
+  const clear = panel(page).getByRole('button', { name: 'Clear' })
+  await expect(clear).toBeEnabled()
+  await clear.click()
   await expect(rows(page)).toHaveCount(0)
+  expect((await api.working()).body.legs).toEqual([])
+
+  await panel(page).getByRole('button', { name: 'Load' }).click()
+  const list = page.getByRole('dialog', { name: 'Saved tickets' })
+  await expect(list).toContainText('0 legs, 2 not counted')
+  await list
+    .getByRole('button', { name: /New ticket/ })
+    .first()
+    .click()
+  await expect(rows(page)).toHaveCount(2)
+  expect((await api.working()).body.legs.map((one) => [one.quantity, one.out])).toEqual([
+    [0, false],
+    [-1, true],
+  ])
   expect(errors).toEqual([])
 })
 
@@ -457,13 +602,28 @@ test('a held position is entered with its purchase price, and the switch shows c
   await expect(stock.getByTestId('ticket-cost')).toHaveText('575.50')
   expect((await api.working()).body.legs[0]).toMatchObject({ held: true, cost: 575.5 })
 
-  // A held leg goes through zero in its place, and on to short, with its purchase price.
+  // A held leg goes through zero in its place, and on to short, with its purchase price. At
+  // zero it is a leg of the record, with its dashed line and its price (WP-1.6Z).
   await stock.getByTestId('ticket-quantity').click()
-  const fewer = page
-    .getByTestId('ticket-quantity-control')
-    .getByRole('button', { name: '100 fewer of the held shares' })
+  const held = page.getByTestId('ticket-quantity-control')
+  const fewer = held.getByRole('button', { name: '100 fewer of the held shares' })
   await fewer.click()
-  await expect(stock).toHaveClass(/zero/)
+  await expect(stock).toHaveClass(/idle/)
+  await expect(stock.getByTestId('ticket-quantity')).toHaveClass(/held/)
+  await expect(stock.getByTestId('ticket-cost')).toHaveText('575.50')
+  expect((await api.working()).body.legs[0]).toMatchObject({ quantity: 0, held: true, cost: 575.5 })
+  // Typed back and left out: stock and held legs have the same control.
+  await held.getByLabel('Quantity').fill('100')
+  await held.getByLabel('Quantity').press('Enter')
+  await expect(stock).not.toHaveClass(/idle/)
+  const out = held.getByRole('button', { name: 'Leave the held shares out' })
+  await out.click()
+  await expect(stock).toHaveClass(/idle/)
+  await expect(stock.getByTestId('ticket-quantity')).toHaveText('+100')
+  expect((await api.working()).body.legs[0]).toMatchObject({ quantity: 100, out: true })
+  await out.click()
+  await expect(stock).not.toHaveClass(/idle/)
+  await fewer.click()
   await fewer.click()
   await expect(stock.getByTestId('ticket-quantity')).toHaveText('−100')
   expect((await api.working()).body.legs[0]).toMatchObject({
@@ -680,14 +840,38 @@ test('clear empties the working ticket, and no older ticket of the symbol takes 
   expect(errors).toEqual([])
 })
 
-test('legs that do not fit are said beneath them', async ({ page, baseURL, errors }) => {
-  // Four rows are in view; the others are counted below or above (the owner, 2026-12-07).
-  await open(page, baseURL, 'SPX', [...CONDOR, option(1, 5700, 'put'), option(1, 6300, 'call')])
+test('legs that do not fit are said beneath them, with how many legs there are', async ({
+  page,
+  baseURL,
+  errors,
+}) => {
+  // Four rows are in view; the others are counted below or above (the owner, 2026-12-07). The
+  // number of legs, and of those that do not count, stays beside them (the owner, 2026-12-10:
+  // until then the line said the one or the other).
+  await open(page, baseURL, 'SPX', [
+    ...CONDOR,
+    option(0, 5700, 'put'),
+    { ...option(1, 6300, 'call'), out: true },
+  ])
   const more = panel(page).getByTestId('ticket-more')
-  await expect(more).toHaveText('▼ 2 more below')
-  await panel(page)
-    .locator('.legs .body')
-    .evaluate((body) => (body.scrollTop = body.scrollHeight))
-  await expect(more).toHaveText('▲ 2 more above')
+  const count = more.getByTestId('ticket-legs-count')
+  const body = panel(page).locator('.legs .body')
+  await expect(count).toHaveText('4 legs, 2 not counted')
+  await expect(more).toContainText('▼ 2 more below')
+  await expect(more).not.toContainText('above')
+  await body.evaluate((element) => (element.scrollTop = element.scrollHeight))
+  await expect(more).toContainText('▲ 2 more above')
+  await expect(more).not.toContainText('below')
+  await expect(count).toHaveText('4 legs, 2 not counted')
+  // Both ways at once, the longest the line gets: it fits its place, also in a narrow window.
+  await body.evaluate((element) => (element.scrollTop = 28))
+  await expect(more).toContainText('▲ 1 more above')
+  await expect(more).toContainText('▼ 1 more below')
+  await expect(count).toHaveText('4 legs, 2 not counted')
+  const fits = () => more.evaluate((line) => line.scrollWidth <= line.clientWidth)
+  expect(await fits()).toBe(true)
+  await page.setViewportSize({ width: 800, height: 560 })
+  await expect(count).toBeVisible()
+  expect(await fits()).toBe(true)
   expect(errors).toEqual([])
 })

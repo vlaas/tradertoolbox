@@ -32,6 +32,13 @@ shares. A ticket stored before that rule is valued as it was, and says so.
 
 **The selection** is the symbol and the working ticket that the windows follow. It is kept in
 the settings, per source.
+
+**A leg that does not count** (at zero, or left out; ``s3t.analysis.ticket``, WP-1.6Z) is a leg
+of the record here: stored, saved, shown as a row, and asked of the feed as any leg, its
+contract and the smile of its expiration (decided 2026-12-09, owner), so that it is back at once.
+The context of a shown ticket is therefore the market of every leg. Where the service itself
+reads the legs or the expirations for a figure, it takes the pair of ``counted``: the bound of a
+grid, the expiration and the date of a question, the alarm, the note of shares on an index.
 """
 
 import asyncio
@@ -92,6 +99,7 @@ from s3t.analysis.ticket import (
     check,
     check_below,
     check_grid,
+    counted,
     evaluate,
     expiration_date,
     from_json,
@@ -460,7 +468,8 @@ class TicketService:
     async def save(self, ticket_id: str) -> Saved:
         """Keep a copy of the ticket under its name, with the context of this moment (STO-05,
         WB-09). A copy of the same name is replaced. Raises :class:`TicketUnknown` and
-        :class:`TicketInvalid` (an empty ticket)."""
+        :class:`TicketInvalid` (an empty ticket). A ticket whose legs all do not count is
+        saved: its record has legs (decided 2026-12-09)."""
         if not (await self.get(ticket_id)).body.legs:
             raise TicketInvalid("an empty ticket is not saved")
         view = await self.open(ticket_id)
@@ -473,8 +482,10 @@ class TicketService:
             assert evaluation is not None and context is not None
         finally:
             view.close()
-        legs = ticket.body.legs
-        name = ticket.body.name or generated_name(ticket.underlying, legs, context.today)
+        # The generated name is of the legs that count, as the evaluation has it.
+        name = ticket.body.name or generated_name(
+            ticket.underlying, ticket.body.counted, context.today
+        )
         doc, context_doc, at = to_json(ticket.body), snapshot(evaluation, context), self._now()
         saved_id = secrets.token_hex(6)
         row = await self._store.write(
@@ -518,7 +529,8 @@ class TicketService:
 
         An index has no shares, so a stock leg on one is refused (2026-11-28, WP-1.3R; it was
         valued as shares at the index level). The broker is asked only for a body with a stock
-        leg. A symbol that the broker does not know is left to the evaluation, as before."""
+        leg, also one at zero or left out: an index has none to step or to leave out. A symbol
+        that the broker does not know is left to the evaluation, as before."""
         checked = check(body, self._config.most_legs)
         if any(leg.stock for leg in checked.legs):
             try:
@@ -584,7 +596,8 @@ class TicketService:
         try:
             shown = view._shown
             most = self._config.grid_values
-            if len(shown.ticket.body.legs) * request.prices * request.dates > most:
+            # The legs of the grid are those that count.
+            if len(shown.ticket.body.counted) * request.prices * request.dates > most:
                 raise TicketInvalid(
                     f"a grid has at most {most:,} values: its legs by its prices by its dates"
                 )
@@ -595,7 +608,7 @@ class TicketService:
             took, cpu = time.perf_counter() - started, time.thread_time() - used
         finally:
             view.close()
-        cells = len(shown.ticket.body.legs) * len(found.instants) * len(found.prices)
+        cells = len(shown.ticket.body.counted) * len(found.instants) * len(found.prices)
         self.grid_timings.append((cells, took, cpu))
         self._grids += 1
         return found
@@ -616,12 +629,14 @@ class TicketService:
             def dated(when: datetime) -> Any:
                 return None if chain is None else chain.dated(when)
 
-            context = self._context(shown)
+            # The expirations of the legs that count: the first of them is the one asked at
+            # without a name, and the date in use lies before that one.
+            ticket, context = counted(shown.ticket, self._context(shown))
             if request.model == IMPLIED_MODEL:
                 key = request.expiration or min(context.expiries, key=expiration_date, default=None)
                 expiry = None if key is None else context.expiries.get(key)
                 self._date(shown, shown_date(context, expiry, request))
-            found = below(shown.ticket, context, request, dated, self._rules)
+            found = below(ticket, context, request, dated, self._rules)
             took, cpu = time.perf_counter() - started, time.thread_time() - used
         finally:
             view.close()
@@ -941,7 +956,9 @@ class TicketService:
     def _set_alarm(self, shown: _Shown, context: Context) -> None:
         """Evaluate the ticket again at the next last trading instant of an expiration of its
         legs that lies ahead (2026-12-08): the market may not move after it, and the numbers
-        say from that instant on that their quotes no longer trade."""
+        say from that instant on that their quotes no longer trade. Of the legs that count: no
+        number speaks of another expiration."""
+        _, context = counted(shown.ticket, context)
         ahead = [
             x.stops_trading_at
             for x in context.expiries.values()
@@ -1085,7 +1102,7 @@ class TicketService:
             for leg in ticket.body.legs
         )
         kind = None if head is None else head.kind
-        if kind == "index" and any(leg.stock for leg in ticket.body.legs):
+        if kind == "index" and any(leg.stock for leg in ticket.body.counted):
             notes.append("a stock leg on an index: an index has no shares")
         return Context(
             at=at,

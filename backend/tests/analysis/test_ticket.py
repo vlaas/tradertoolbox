@@ -106,11 +106,69 @@ def test_a_body_survives_its_stored_form() -> None:
         from_json({**stored, "v": 2})
 
 
+def test_a_leg_at_zero_and_a_leg_left_out_are_legs_of_the_record() -> None:
+    """WP-1.6Z (decided 2026-12-09): a leg stepped to zero stays in the ticket, and a leg can be
+    left out of the evaluation with its quantity and side. Until then a quantity of 0 was no
+    ticket (422)."""
+    body = Body(
+        (
+            opt(0, 95.0, "put"),
+            opt(-2, 100.0, "put", out=True),
+            shares(0, held=True, cost=98.4),
+            shares(100, out=True),
+            opt(1, 105.0, "call", JAN),
+        )
+    )
+    checked = check(body, 16)
+    assert checked == body
+    assert [leg.counts for leg in checked.legs] == [False, False, False, False, True]
+    assert checked.counted == (opt(1, 105.0, "call", JAN),)
+    stored = json.loads(json.dumps(to_json(checked)))
+    assert from_json(stored) == checked
+    # The flag is stored as ``held`` is: only where it is set. The version is the same.
+    assert stored["v"] == 1
+    assert ["out" in leg for leg in stored["legs"]] == [False, True, False, True, False]
+    assert stored["legs"][0]["quantity"] == 0
+
+
+def test_a_leg_counts_when_it_has_a_quantity_and_is_not_left_out() -> None:
+    """The one place of the rule in the backend (``Leg.counts``)."""
+    assert opt(1, 95.0, "put").counts and opt(-3, 95.0, "put").counts
+    assert not opt(0, 95.0, "put").counts
+    assert not opt(1, 95.0, "put", out=True).counts
+    assert not opt(0, 95.0, "put", out=True).counts
+    assert shares(-100).counts and not shares(0).counts and not shares(100, out=True).counts
+
+
+def test_a_body_stored_before_the_flag_reads_as_it_was() -> None:
+    """A stored leg without the key is not left out (the stored form of 2026-12-09)."""
+    stored = {
+        "v": 1,
+        "legs": [
+            {"quantity": -1, "expiration": DEC, "strike": 95.0, "right": "put"},
+            {"quantity": 100, "held": True, "cost": 98.4},
+        ],
+        "name": None,
+        "limit": None,
+        "basis": "cost",
+    }
+    body = from_json(stored)
+    assert body == Body((opt(-1, 95.0, "put"), shares(100, held=True, cost=98.4)))
+    assert all(leg.counts and not leg.out for leg in body.legs)
+    assert to_json(body) == stored
+
+
 @pytest.mark.parametrize(
     "body,why",
     [
-        (Body((opt(0, 95.0, "put"),)), "not zero"),
-        (Body((opt(1001, 95.0, "put"),)), "at most 1000"),
+        (Body((opt(1001, 95.0, "put"),)), "a quantity is at most 1000"),
+        (Body((opt(-1001, 95.0, "put"),)), "a quantity is at most 1000"),
+        (Body((shares(1_000_001),)), "a quantity is at most 1000000"),
+        (Body((opt(1, 95.0, "put", out="yes"),)), "left out"),  # type: ignore[arg-type]
+        # A leg that does not count is a leg of the record: one of a contract, and among the most.
+        (Body((opt(0, 95.0, "put"), opt(-2, 95.0, "put"))), "add their quantities"),
+        (Body((opt(1, 95.0, "put", out=True), opt(-2, 95.0, "put"))), "add their quantities"),
+        (Body(tuple(opt(0, 90.0 + i, "put") for i in range(17))), "at most 16 legs"),
         (Body((opt(1, -5.0, "put"),)), "strike"),
         (Body((opt(1, math.nan, "put"),)), "strike"),
         (Body((opt(1, 95.0, "both"),)), "call or put"),
@@ -455,7 +513,10 @@ def test_the_context_snapshot_is_json_without_gaps_made_up() -> None:
     assert [leg["bid"] for leg in back["legs"]] == [0.38, None, 1.08, 0.48]
     assert back["legs"][0]["iv"] == 0.2 and back["legs"][0]["delta"] == 0.3
     assert back["totals"]["mid"] is None and back["totals"]["breakevens"] == []
-    assert {x["key"] for x in back["expirations"]} == {DEC, JAN}
+    # The expirations of the ticket's legs that count; the market of this test has one more.
+    # Until WP-1.6Z (2026-12-09) the list was whatever the context held, which in the service
+    # was the same thing.
+    assert {x["key"] for x in back["expirations"]} == {DEC} and JAN in market.expiries
 
 
 # ---------------------------------------------------------------------- a leg without a mid

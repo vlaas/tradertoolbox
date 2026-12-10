@@ -1130,6 +1130,11 @@
             "title": "Held",
             "type": "boolean"
           },
+          "out": {
+            "default": false,
+            "title": "Out",
+            "type": "boolean"
+          },
           "quantity": {
             "title": "Quantity",
             "type": "integer"

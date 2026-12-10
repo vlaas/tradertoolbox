@@ -41,7 +41,8 @@ class LegRecord(_Request):
     """A leg: an option, or stock when it names no expiration."""
 
     quantity: int
-    """Signed: contracts of an option, shares of stock; positive bought."""
+    """Signed: contracts of an option, shares of stock; positive bought. At 0 the leg has no
+    side and counts for no figure of the ticket; it stays a leg of the record (WP-1.6Z)."""
     expiration: str | None = None
     """The key of the expiration, ``SPXW:2026-12-18``."""
     strike: float | None = None
@@ -49,6 +50,9 @@ class LegRecord(_Request):
     held: bool = False
     cost: float | None = None
     """The purchase price per share of a held leg."""
+    out: bool = False
+    """Left out of the evaluation for a while, with its quantity and its side: it counts for no
+    figure of the ticket and stays a leg of the record (WP-1.6Z)."""
 
 
 class BodyRecord(_Request):
@@ -192,7 +196,7 @@ class SelectionRecord(_Request):
 
 def _body(record: BodyRecord) -> Body:
     legs = tuple(
-        Leg(leg.quantity, leg.expiration, leg.strike, leg.right, leg.held, leg.cost)
+        Leg(leg.quantity, leg.expiration, leg.strike, leg.right, leg.held, leg.cost, leg.out)
         for leg in record.legs
     )
     return Body(legs, record.name, record.limit, record.basis)
@@ -207,6 +211,7 @@ def _body_record(body: Body) -> BodyRecord:
             right=leg.right,
             held=leg.held,
             cost=leg.cost,
+            out=leg.out,
         )
         for leg in body.legs
     ]

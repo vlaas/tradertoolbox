@@ -141,8 +141,16 @@
     if (action === 'sell') return `Sell one ${contract}, bid ${text}${stale}`
     if (action === 'buy') return `Buy one ${contract}, ask ${text}${stale}`
     const mark = legs?.[column.side]
-    const fresh = mark === undefined || mark.fresh === 0 ? '0' : signed(mark.fresh)
-    const held = mark === undefined || mark.held === 0 ? '' : `, held ${signed(mark.held)}`
+    // A leg that does not count says so: grey and italics say nothing to a screen reader.
+    const idle = mark?.freshOut ? ', left out' : ', not counted'
+    const fresh =
+      mark === undefined || mark.fresh === null
+        ? '0'
+        : `${signed(mark.fresh)}${mark.freshCounts ? '' : idle}`
+    const held =
+      mark === undefined || mark.held === null
+        ? ''
+        : `, held ${signed(mark.held)}${mark.heldCounts ? '' : ', not counted'}`
     return `Quantity of the ${contract}: ${fresh}${held}; Enter changes it`
   }
 
@@ -173,10 +181,19 @@
       const mark = legs?.[column.side]
       if (mark === undefined) return undefined
       const parts: string[] = []
-      if (mark.fresh !== 0)
-        parts.push(`new leg ${signed(mark.fresh)}: click to change or remove it`)
-      if (mark.held !== 0) {
-        parts.push(`held ${signed(mark.held)}: not changed from the chain; click for a new leg`)
+      if (mark.fresh !== null) {
+        const what = mark.freshCounts
+          ? `new leg ${signed(mark.fresh)}`
+          : mark.freshOut
+            ? `new leg ${signed(mark.fresh)}, left out of the calculation`
+            : 'new leg at zero, which counts for nothing'
+        parts.push(`${what}: click to change or remove it`)
+      }
+      if (mark.held !== null) {
+        const idle = mark.heldCounts ? '' : ', which does not count'
+        parts.push(
+          `held ${signed(mark.held)}${idle}: not changed from the chain; click for a new leg`,
+        )
       }
       return parts.join('; ')
     }
@@ -214,8 +231,8 @@
       class:range={column.side === null && inRange}
       class:old
       class:acts={side?.listed && (column.price || column.field === 'quantity')}
-      class:sold={column.field === 'bid' && mark !== undefined && mark.fresh < 0}
-      class:bought={column.field === 'ask' && mark !== undefined && mark.fresh > 0}
+      class:sold={column.field === 'bid' && mark?.freshCounts === true && (mark.fresh ?? 0) < 0}
+      class:bought={column.field === 'ask' && mark?.freshCounts === true && (mark.fresh ?? 0) > 0}
       role={column.field === 'strike' ? 'rowheader' : 'gridcell'}
       tabindex={active === column.id ? 0 : undefined}
       title={titleOf(column, old)}
@@ -224,12 +241,17 @@
       data-at="{expiration}|{row}|{column.id}"
     >
       {#if column.field === 'quantity'}
-        {#if mark !== undefined && mark.fresh !== 0}
-          <span class="mark" class:plus={mark.fresh > 0} data-testid="quantity"
-            >{signed(mark.fresh)}</span
+        {#if mark !== undefined && mark.fresh !== null}
+          <span
+            class="mark"
+            class:plus={mark.fresh > 0}
+            class:idle={!mark.freshCounts}
+            data-testid="quantity">{signed(mark.fresh)}</span
           >
-        {:else if mark !== undefined && mark.held !== 0}
-          <span class="mark held" data-testid="quantity-held">{signed(mark.held)}</span>
+        {:else if mark !== undefined && mark.held !== null}
+          <span class="mark held" class:idle={!mark.heldCounts} data-testid="quantity-held"
+            >{signed(mark.held)}</span
+          >
         {/if}
       {:else}
         {text}{#if column.field === 'delta' && side?.broker}<abbr title="the broker's Greeks"
@@ -409,6 +431,18 @@
     font-weight: 400;
     color: var(--muted);
     background: none;
+    border: 1px dashed var(--border);
+  }
+  /* A leg that does not count, at zero or left out (WP-1.6Z): grey and in italics, without the
+     tint of a side, and its bid or ask is not tinted. A held one keeps its dashed line. */
+  .mark.idle {
+    font-style: italic;
+    font-weight: 400;
+    color: var(--muted);
+    background: none;
+    border: 1px dotted var(--muted);
+  }
+  .mark.held.idle {
     border: 1px dashed var(--border);
   }
 </style>

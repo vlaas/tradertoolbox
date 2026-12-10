@@ -11,6 +11,20 @@ quantity: contracts or shares, positive bought. A held leg is one that is owned 
 its purchase price. A held and a new leg of one contract are two legs. The ticket has one basis
 for its held legs: their profit counts from the purchase price (``cost``) or from now (``now``).
 
+**A leg that does not count** (WP-1.6Z; decided 2026-12-09, owner). A leg may stand at a quantity
+of zero, where it has no side, and a leg may be left out (``out``), keeping its quantity and its
+side. Either stays a leg of the record: it has its row, it is stored and saved, it is one of the
+most legs of a ticket, and no second leg of its kind and contract is taken. **It counts for no
+figure.** A ticket with such a leg gives what the ticket without it gives: the name, the units,
+the prices and totals, the payoff, the margin, the numbers of both models, the dividends, the
+assignment flags, the notes. One place says whether a leg counts, :attr:`Leg.counts`, and one
+function takes such legs away, :func:`counted`: :func:`evaluate`, :func:`grid`, :func:`below`,
+:func:`stopped_of` and :func:`snapshot` begin with it, and everything behind them sees the ticket
+of the legs that count and the market of those alone. No reader tests a quantity. The page has
+the same rule once (``lib/ticket/step.ts``, ``counts``): it marks the chain from the record
+before the evaluation speaks. The row of such a leg shows what the row of any leg shows
+(:attr:`Evaluation.rows`), and the service asks the feed for it as for any leg.
+
 **Prices** are per share of one unit, credit positive. A unit is the legs divided by what their
 quantities have in common: two iron condors are two units, and their price is one condor's, as
 a broker quotes it. ``per`` says how many dollars one point of price is: 100 times the units,
@@ -128,10 +142,18 @@ class Leg:
     held: bool = False
     cost: float | None = None
     """The purchase price per share of a held leg."""
+    out: bool = False
+    """Left out of the evaluation for a while; its quantity and its side are kept."""
 
     @property
     def stock(self) -> bool:
         return self.expiration is None
+
+    @property
+    def counts(self) -> bool:
+        """Whether the leg counts for the figures of the ticket: it has a quantity and is not
+        left out. **The one place of this rule in the backend** (the module's header)."""
+        return self.quantity != 0 and not self.out
 
     @property
     def contract(self) -> tuple[str, float, str] | None:
@@ -151,6 +173,11 @@ class Body:
     limit: float | None = None
     """Per share of one unit, credit positive; None: it follows the mid."""
     basis: Basis = "cost"
+
+    @property
+    def counted(self) -> tuple[Leg, ...]:
+        """The legs that count (:attr:`Leg.counts`), in their order."""
+        return tuple(leg for leg in self.legs if leg.counts)
 
 
 @dataclass(frozen=True)
@@ -172,7 +199,9 @@ def expiration_date(key: str) -> date:
 
 
 def check(body: Body, most_legs: int) -> Body:
-    """The body, with its name trimmed. Raises :class:`TicketInvalid`."""
+    """The body, with its name trimmed. Raises :class:`TicketInvalid`. A leg that does not count
+    is a leg of the record: it is among the most legs, and no second one of its contract is
+    taken."""
     if len(body.legs) > most_legs:
         raise TicketInvalid(f"a ticket has at most {most_legs} legs")
     seen: set[tuple[bool, object]] = set()
@@ -180,8 +209,10 @@ def check(body: Body, most_legs: int) -> Body:
         most = MOST_SHARES if leg.stock else MOST_CONTRACTS
         if isinstance(leg.quantity, bool) or not isinstance(leg.quantity, int):
             raise TicketInvalid("a quantity is a whole number")
-        if leg.quantity == 0 or abs(leg.quantity) > most:
-            raise TicketInvalid(f"a quantity is not zero and at most {most}")
+        if abs(leg.quantity) > most:
+            raise TicketInvalid(f"a quantity is at most {most}")
+        if not isinstance(leg.out, bool):
+            raise TicketInvalid("a leg is left out or it is not")
         if leg.stock:
             if leg.strike is not None or leg.right is not None:
                 raise TicketInvalid("a stock leg has no strike and no right")
@@ -216,7 +247,9 @@ def check(body: Body, most_legs: int) -> Body:
 
 
 def to_json(body: Body) -> dict[str, Any]:
-    """The stored form."""
+    """The stored form. ``out`` is a key of a leg that is left out only, as ``held`` is one of a
+    held leg, and the version is the same (decided 2026-12-09): a body stored before the flag
+    reads as it was. A build before WP-1.6Z misreads a body with a leg that does not count."""
     legs: list[dict[str, Any]] = []
     for leg in body.legs:
         doc: dict[str, Any] = {"quantity": leg.quantity}
@@ -224,6 +257,8 @@ def to_json(body: Body) -> dict[str, Any]:
             doc |= {"expiration": leg.expiration, "strike": leg.strike, "right": leg.right}
         if leg.held:
             doc |= {"held": True, "cost": leg.cost}
+        if leg.out:
+            doc["out"] = True
         legs.append(doc)
     return {"v": FORMAT, "legs": legs, "name": body.name, "limit": body.limit, "basis": body.basis}
 
@@ -240,6 +275,7 @@ def from_json(doc: Mapping[str, Any]) -> Body:
             right=item.get("right"),
             held=bool(item.get("held", False)),
             cost=item.get("cost"),
+            out=bool(item.get("out", False)),
         )
         for item in doc["legs"]
     )
@@ -490,6 +526,13 @@ class Evaluation:
     spot: float
     spot_source: str
     legs: tuple[LegMark, ...]
+    """The marks of the legs that count (:attr:`Leg.counts`), in their order: what every figure
+    here is made from, and what a reader of the legs is to take (WP-1.6Z)."""
+    rows: tuple[LegMark, ...]
+    """A mark of every leg of the record, in its order: the legs that count, which are those of
+    ``legs``, and among them the legs at zero and the legs left out, each with what the market
+    says of it as of any leg. For the rows of a screen and the list of a saved copy's snapshot;
+    no figure reads it."""
     totals: Totals
     payoff: PayoffFigures | None
     margin: Margin
@@ -544,6 +587,30 @@ class Grid:
 # ---------------------------------------------------------------------- the evaluation
 
 _NAN = math.nan
+
+
+def counted(ticket: Ticket, context: Context) -> tuple[Ticket, Context]:
+    """The ticket of the legs that count, and the market of them alone: their quotes, and the
+    expirations that they are in. **Every figure of a ticket is made from this pair** (the
+    module's header; WP-1.6Z), so a leg at zero or left out cannot reach one: not as a strike,
+    not as a second expiration, not as a leg without a price. ``context`` is the market of the
+    ticket as it is given, a quote per leg of the record; the pair that comes out is one of
+    its own kind, and asking again changes nothing."""
+    body = ticket.body
+    kept = [
+        (leg, quote) for leg, quote in zip(body.legs, context.quotes, strict=True) if leg.counts
+    ]
+    keys = {leg.expiration for leg, _ in kept if leg.expiration is not None}
+    if len(kept) == len(body.legs) and context.expiries.keys() <= keys:
+        return ticket, context
+    return (
+        replace(ticket, body=replace(body, legs=tuple(leg for leg, _ in kept))),
+        replace(
+            context,
+            quotes=tuple(quote for _, quote in kept),
+            expiries={key: x for key, x in context.expiries.items() if key in keys},
+        ),
+    )
 
 
 def _no_quote(leg: Leg) -> Quote:
@@ -1146,7 +1213,8 @@ def _with_said(numbers: Sequence[Probability], said: Sequence[str]) -> tuple[Pro
 
 
 def stopped_of(ticket: Ticket, context: Context) -> tuple[str, ...]:
-    """:func:`stopped_trading` of the expirations of the ticket's legs."""
+    """:func:`stopped_trading` of the expirations of the ticket's legs that count."""
+    ticket, context = counted(ticket, context)
     keys = [leg.expiration for leg in ticket.body.legs if leg.expiration is not None]
     return stopped_trading(context, keys)
 
@@ -1189,9 +1257,14 @@ def evaluate(
     replica it has the platform mode's numbers too (``s3t.analysis.replica``): POP, and P50 and
     CVaR as "not computed yet", which the service replaces when its simulation has run. With
     ``implied``, the tail of its CVaR, it has the market-implied model's numbers before them
-    (``s3t.analysis.implied``). The two models read different figures of the context."""
+    (``s3t.analysis.implied``). The two models read different figures of the context.
+
+    The figures are those of the legs that count (:func:`counted`): from the second line on,
+    ``ticket`` and ``context`` are that pair, and nothing below it knows of another leg."""
+    record, rows = ticket, _marks(ticket, context)
+    ticket, context = counted(ticket, context)
     body = ticket.body
-    marks = _marks(ticket, context)
+    marks = tuple(m for m in rows if m.leg.counts)
     totals, adjust = _totals(body, marks)
     figures, payoff_note, line = _payoff(marks, context, adjust)
     notes = list(context.notes)
@@ -1207,13 +1280,14 @@ def evaluate(
             "prices, the P/L, the Greeks, the payoff and the margin contain it"
         )
     return Evaluation(
-        ticket=ticket,
+        ticket=record,
         strategy=strategy(body.legs),
         generated_name=generated_name(ticket.underlying, body.legs, context.today),
         at=context.at,
         spot=context.spot,
         spot_source=context.spot_source,
         legs=marks,
+        rows=rows,
         totals=totals,
         payoff=figures,
         margin=_margin(marks, totals, context, margin),
@@ -1300,7 +1374,8 @@ def check_grid(request: GridRequest, most_prices: int, most_dates: int) -> None:
 
 def grid(ticket: Ticket, context: Context, request: GridRequest) -> Grid:
     """The P/L of the ticket over price and date in one call (PRC-09), with the what-if shifts
-    (PRB-12). Raises :class:`NotValued`."""
+    (PRB-12): of its legs that count (:func:`counted`). Raises :class:`NotValued`."""
+    ticket, context = counted(ticket, context)
     marks = _marks(ticket, context)
     _, adjust = _totals(ticket.body, marks)
     legs, carry, kept = _arrays(marks, context, model=True)
@@ -1420,7 +1495,9 @@ def below(
 ) -> Below:
     """P(below each price) at the expiration and at the dates before it. ``dated`` gives the
     facts of a date that is no expiration (``ChainView.dated``). Raises :class:`TicketInvalid`
-    for an expiration that is not the ticket's."""
+    for an expiration that is not the ticket's: one that only legs that do not count are in is
+    none of its expirations (:func:`counted`)."""
+    ticket, context = counted(ticket, context)
     keys = sorted(
         {leg.expiration for leg in ticket.body.legs if leg.expiration},
         key=lambda k: expiration_date(k),
@@ -1494,7 +1571,12 @@ def snapshot(evaluation: Evaluation, context: Context) -> dict[str, Any]:
     WP-1.4 also the broker's IV figures and the probability numbers, each with its model, the
     model's version, its seed and its own time of data (GEN-06); since part 2 what a number is
     about (a price, a date) and the assignment flags. New keys under the same format number:
-    a stored snapshot without them is an older one."""
+    a stored snapshot without them is an older one.
+
+    ``legs`` has an entry for every leg of the record, in its order, so that it lies beside the
+    saved body leg by leg: a leg at zero and a leg left out are saved with the ticket (decided
+    2026-12-09, WP-1.6Z). Everything else, the expirations too, is of the legs that count."""
+    _, context = counted(evaluation.ticket, context)
 
     def number(x: float) -> float | None:
         return x if math.isfinite(x) else None
@@ -1563,7 +1645,7 @@ def snapshot(evaluation: Evaluation, context: Context) -> dict[str, Any]:
                 "estimated": m.estimated,
                 "broker_iv": number(m.broker_iv),
             }
-            for m in evaluation.legs
+            for m in evaluation.rows
         ],
         "expirations": [
             {

@@ -6,10 +6,11 @@ What a ticket is and the arithmetic of its figures are tested without a backend 
 test_ticket.py; here they meet the chain, the surface and the state file."""
 
 import asyncio
+import json
 import math
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -22,12 +23,14 @@ from s3t.analysis import replica_task
 from s3t.analysis.chain import ExpirationInfo, Row, Side, Window
 from s3t.analysis.probability import Probability
 from s3t.analysis.ticket import (
+    BelowRequest,
     Body,
     Evaluation,
     GridRequest,
     Leg,
     NotValued,
     TicketInvalid,
+    to_json,
 )
 from s3t.analysis.tickets import (
     Selection,
@@ -41,8 +44,10 @@ from s3t.broker.fake.ticks import RATE
 from s3t.broker.interface import BrokerUnavailable, EventType, Greeks
 from s3t.refdata.dividends import DividendSource
 from s3t.store.settings import get_setting
+from s3t.store.tickets import add_ticket
 
 from .conftest import NY, SMALL, SMALL_SURFACE, InPlace, SurfaceRig, surfaces
+from .test_ticket_counted import differs
 
 pytestmark = pytest.mark.anyio
 
@@ -183,9 +188,12 @@ async def test_what_is_no_ticket_is_not_stored(tmp_path: Path) -> None:
         with pytest.raises(TicketInvalid, match="symbol"):
             await service.create(" SPY")
         made = await service.create("SPY")
-        with pytest.raises(TicketInvalid, match="not zero"):
-            await service.replace(made.id, 1, Body((Leg(0),)))
+        with pytest.raises(TicketInvalid, match="a quantity is at most 1000000"):
+            await service.replace(made.id, 1, Body((Leg(1_000_001),)))
         assert (await service.get(made.id)).revision == 1
+        # A leg at zero is a leg of the record since WP-1.6Z (2026-12-09); it was refused.
+        kept = await service.replace(made.id, 1, Body((Leg(0), Leg(100, held=True, cost=98.4))))
+        assert kept.revision == 2 and [leg.quantity for leg in kept.body.legs] == [0, 100]
 
 
 async def test_a_ticket_of_another_source_is_refused_with_the_reason(tmp_path: Path) -> None:
@@ -1175,3 +1183,324 @@ async def test_a_ticket_on_quotes_that_no_longer_trade_says_so_from_the_instant(
         for p in found.probabilities:
             assert (said in p.notes) == (p.value is not None), (p.model, p.kind)
         view.close()
+
+
+# ------------------------------------- WP-1.6Z: a leg at zero, and a leg left out (2026-12-09)
+
+ROWS_OF_TODAY = Path(__file__).with_name("ticket_rows_2026-12-09.json")
+"""The rows of the two ticket tables as the service wrote them before WP-1.6Z, the texts of the
+body and the snapshot as stored. A state file itself is not kept: the repository takes no SQLite
+file (GEN-07, ``tests/test_repo.py``), and the schema is the same before and after."""
+
+
+async def test_the_tickets_of_a_state_file_written_before_the_flag_open(tmp_path: Path) -> None:
+    """The stored form of a leg got one optional key under the same version. What a state file
+    held on 2026-12-09 reads as it was written: every leg counts, none is left out, and writing
+    it again gives the text that was stored."""
+    rows = json.loads(ROWS_OF_TODAY.read_text())
+    async with tickets(tmp_path) as rig:
+        service, store = rig.service, rig.surface.api.backend.store
+        assert (await store.status()).version == rows["schema_version"]
+
+        def put(conn: Any) -> None:
+            for r in rows["ticket"]:
+                conn.execute(
+                    "INSERT INTO ticket (id, source, underlying, revision, body, created_at_us, "
+                    "updated_at_us) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    tuple(r.values()),
+                )
+            for r in rows["saved_ticket"]:
+                conn.execute(
+                    "INSERT INTO saved_ticket (id, source, underlying, name, body, snapshot, "
+                    "saved_at_us) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    tuple(r.values()),
+                )
+
+        await store.write(put)
+        plain, full = rows["ticket"]
+        working = {t.id: t for t in await service.working("SPY")}
+        assert set(working) == {plain["id"], full["id"]}
+        near, far = "SPY:2026-12-11", "SPY:2027-01-15"
+        condor_legs = (
+            Leg(1, near, 589.0, "put"),
+            Leg(-1, near, 591.0, "put"),
+            Leg(-1, near, 599.0, "call"),
+            Leg(1, near, 601.0, "call"),
+        )
+        assert working[plain["id"]].body == Body(condor_legs)
+        body = working[full["id"]].body
+        assert body == Body(
+            (
+                *condor_legs,
+                Leg(2, far, 597.0, "call", True, 3.15),
+                Leg(100),
+                Leg(-50, held=True, cost=98.4),
+            ),
+            "my condor",
+            -1.25,
+            "now",
+        )
+        assert all(leg.counts and not leg.out for leg in body.legs) and body.counted == body.legs
+        for row in rows["ticket"]:
+            stored = json.dumps(to_json(working[row["id"]].body), separators=(",", ":"))
+            assert stored == row["body"]
+
+        # The saved copy with its snapshot, and its body in place of a working ticket's.
+        (listed,) = await service.saved("SPY")
+        copy = await service.saved_copy(listed.id)
+        assert copy.name == "my condor" and copy.body == body
+        assert copy.snapshot is not None
+        assert copy.snapshot == json.loads(rows["saved_ticket"][0]["snapshot"])
+        assert len(copy.snapshot["legs"]) == len(body.legs)
+        loaded = await service.load(plain["id"], 1, copy.id)
+        assert loaded.body == body and loaded.revision == 2
+
+        # It is shown and valued as any ticket: the legs are the seven of the record.
+        view = await rig.shown(full["id"])
+        found = await rig.valued(view)
+        assert [m.leg for m in found.legs] == list(body.legs)
+        assert found.ticket.body.name == "my condor" and found.totals.limit_entered
+        view.close()
+
+
+def beside(body: Body, *more: Leg) -> Body:
+    """The body with legs that do not count put in: before, between and behind its own."""
+    legs = list(body.legs)
+    for i, leg in enumerate(more):
+        legs.insert(min(2 * i, len(legs)), leg)
+    return replace(body, legs=tuple(legs))
+
+
+async def test_a_leg_that_does_not_count_keeps_its_row_and_changes_no_figure(
+    tmp_path: Path,
+) -> None:
+    """Decided 2026-12-09: a leg at zero and a leg left out stay in the ticket, and a ticket with
+    one gives what the ticket without it gives. Both are shown here at one instant, on one
+    chain: a leg of a later expiration, stock and a strike more change nothing."""
+    async with tickets(tmp_path) as rig:
+        service = rig.service
+        key, body = await condor(rig)
+        later, (far,) = await rig.near("SPY", 50, 2)
+        _, (other,) = await rig.near("SPY", 20, 1)
+        more = (
+            Leg(0, key, other, "call"),
+            Leg(-2, later, far, "put", out=True),
+            Leg(100, out=True),
+        )
+        with_them = beside(body, *more)
+        assert [leg.counts for leg in with_them.legs] == [
+            False,
+            True,
+            False,
+            True,
+            False,
+            True,
+            True,
+        ]
+        made = await service.create("SPY", with_them)
+        plain = await service.create("SPY", body)
+        assert made.body == with_them
+        view, bare = await rig.shown(made.id), await rig.shown(plain.id)
+        await rig.valued(view)
+        await rig.valued(bare)
+        await rig.until(
+            view, lambda e: all(m.leg.stock or (m.bid == m.bid and m.iv == m.iv) for m in e.rows)
+        )
+        for held in (view, bare):  # both at this instant: the market after the close does not move
+            service._evaluate(held._shown)
+        found, without = view.snapshot(), bare.snapshot()
+        assert differs(found, without, but=("ticket", "rows")) is None
+        assert found.strategy == "Iron condor" and " / " not in found.generated_name
+        assert found.payoff is not None and found.payoff.exact and found.payoff.horizon == key
+        assert (found.totals.units, found.totals.per) == (1, 100.0) and not found.dividends
+        assert all(p.kind != "pop" or p.value is not None for p in found.probabilities)
+
+        # The rows are the record's, each with what the chain says of its contract, as any leg.
+        assert [m.leg for m in found.rows] == list(with_them.legs)
+        assert [m.leg for m in found.legs] == list(body.legs)
+        zero, out, stock = (m for m in found.rows if not m.leg.counts)
+        assert zero.symbol and zero.iv_source == "own" and zero.mid == (zero.bid + zero.ask) / 2
+        assert out.symbol and out.iv_source == "own" and out.expiration_date is not None
+        assert stock.mid == found.spot and stock.symbol == "SPY"
+        view.close()
+        bare.close()
+
+
+async def test_the_feed_is_asked_for_a_leg_that_does_not_count_as_for_any_leg(
+    tmp_path: Path,
+) -> None:
+    """Decided 2026-12-09 (the owner; the proposal was its own contract alone): the contract and
+    the smile of its expiration stay asked, so its row shows what it showed and the leg is back
+    at once. The demand of a ticket is that of the same legs all counting."""
+
+    def stated(name: str) -> set[Any]:
+        consumers = rig.surface.api.backend.feed._consumers  # type: ignore[attr-defined]
+        return set(consumers[name].subs) if name in consumers else set()
+
+    async with tickets(tmp_path) as rig:
+        key, body = await condor(rig)
+        later, (far,) = await rig.near("SPY", 50, 2)
+        _, (other,) = await rig.near("SPY", 20, 1)
+        counting = (Leg(1, key, other, "call"), Leg(-2, later, far, "put"))
+        not_counting = (Leg(0, key, other, "call"), Leg(-2, later, far, "put", out=True))
+        asked = []
+        for more in (counting, not_counting):
+            made = await rig.service.create("SPY", beside(body, *more))
+            view = await rig.shown(made.id)
+            await rig.valued(view)
+            status = rig.surface.status("SPY")
+            asked.append((stated("chain"), stated("surface"), status.smiles, view._shown.asked))
+            view.close()
+            await rig.surface.until(lambda: rig.service.status().shown == 0)
+        assert asked[0] == asked[1]
+        chain, _, smiles, _ = asked[1]
+        assert smiles == 2 and len({s.symbol for s in chain}) == 1 + 6
+
+
+async def test_save_keeps_the_legs_that_do_not_count(tmp_path: Path) -> None:
+    """Decided 2026-12-09: the saved body is the ticket as it stands, the snapshot has an entry
+    for every leg in its order, and the rest of it, the name too, is of the legs that count. A
+    ticket whose legs all do not count is saved as well: the record has legs."""
+    async with tickets(tmp_path) as rig:
+        service = rig.service
+        key, body = await condor(rig)
+        later, (far,) = await rig.near("SPY", 50, 2)
+        with_them = beside(body, Leg(0, key, far, "call"), Leg(-2, later, far, "put", out=True))
+        made = await service.create("SPY", with_them)
+        view = await rig.shown(made.id)
+        found = await rig.valued(view)
+        await rig.until(view, lambda e: all(m.bid == m.bid for m in e.rows))
+        saved = await rig.call(service.save(made.id))
+        assert saved.body == with_them and saved.name == found.generated_name
+        assert saved.name.startswith("Iron condor SPY ") and " / " not in saved.name
+        snap = saved.snapshot
+        assert snap is not None and len(snap["legs"]) == len(with_them.legs) == 6
+        assert all(leg["bid"] is not None and leg["symbol"] for leg in snap["legs"])
+        assert [x["key"] for x in snap["expirations"]] == [key]
+        assert snap["totals"]["units"] == 1 and snap["totals"]["max_loss"] is not None
+        # Load brings them back, flags and all.
+        other = await service.create("SPY")
+        assert (await service.load(other.id, 1, saved.id)).body == with_them
+        view.close()
+
+        nothing = Body((Leg(0, key, far, "call"), Leg(100, out=True)))
+        parked = await service.create("SPY", nothing)
+        view = await rig.shown(parked.id)
+        empty = await rig.until(view, lambda e: e.rows[0].bid == e.rows[0].bid)
+        assert empty.legs == () and len(empty.rows) == 2 and empty.payoff is None
+        assert empty.generated_name == "New ticket"
+        kept = await rig.call(service.save(parked.id))
+        assert kept.name == "New ticket" and kept.body == nothing
+        assert kept.snapshot is not None and len(kept.snapshot["legs"]) == 2
+        assert kept.snapshot["expirations"] == [] and kept.snapshot["totals"]["mid"] is None
+        view.close()
+        bare = await service.create("SPY")
+        with pytest.raises(TicketInvalid, match="empty"):  # a record without a leg, as before
+            await service.save(bare.id)
+
+
+async def test_the_bound_of_a_grid_is_of_the_legs_that_count(tmp_path: Path) -> None:
+    """4 legs by 300 prices by 100 dates are the bound of 120,000 values. Three legs more that
+    do not count are not in the grid, and do not count against its size."""
+    async with tickets(tmp_path) as rig:
+        key, body = await condor(rig)
+        later, (far,) = await rig.near("SPY", 50, 2)
+        more = (Leg(0, key, far, "call"), Leg(-2, later, far, "put", out=True), Leg(0))
+        made = await rig.service.create("SPY", beside(body, *more))
+        plain = await rig.service.create("SPY", body)
+        view, bare = await rig.shown(made.id), await rig.shown(plain.id)
+        await rig.valued(view)
+        await rig.valued(bare)
+        request = GridRequest(1.0, 2.0, 300, 100)
+        found = await rig.service.grid(made.id, request)
+        assert len(found.values) == 100 and found.horizon == key
+        assert rig.service.grid_timings[-1][0] == 4 * 300 * 100
+        assert differs(found, await rig.service.grid(plain.id, request), but=("at",)) is None
+        with pytest.raises(TicketInvalid, match="at most 120,000 values"):
+            await rig.service.grid(made.id, GridRequest(1.0, 2.0, 400, 100))
+        view.close()
+        bare.close()
+
+
+async def test_below_a_price_is_asked_at_an_expiration_of_the_legs_that_count(
+    tmp_path: Path,
+) -> None:
+    """A leg that does not count lies in an earlier expiration than the others: the question
+    without an expiration is about the first of the legs that count, and the dates between are
+    those around it. The earlier one is no expiration of the ticket."""
+    async with tickets(tmp_path) as rig:
+        service = rig.service
+        early, (strike,) = await rig.near("SPY", 20, 0)
+        later, (p1, c1) = await rig.near("SPY", 50, -5, 5)
+        assert early < later
+        legs = (
+            Leg(-1, early, strike, "put", out=True),
+            Leg(-1, later, p1, "put"),
+            Leg(0, early, strike, "call"),
+            Leg(-1, later, c1, "call"),
+        )
+        made = await service.create("SPY", Body(legs))
+        view = await rig.shown(made.id)
+        valued = await rig.valued(view)
+        assert valued.payoff is not None and valued.payoff.horizon == later
+        spot = valued.spot
+        request = BelowRequest(spot - 30, spot + 30, prices=5, dates=3)
+        found = await rig.call(service.below(made.id, request))
+        assert found.expiration == later
+        # The date in use lies half way to the later expiration: the expirations around it are
+        # behind the earlier one, which a question at that one would not have reached.
+        assert view._shown.dated and all(key > early for key in view._shown.dated)
+        assert found.columns[-1].values is not None, found.columns[-1].reason
+        with pytest.raises(TicketInvalid, match=f"{early} is no expiration of this ticket"):
+            await rig.call(service.below(made.id, replace(request, expiration=early)))
+        view.close()
+
+
+async def test_stock_on_an_index_is_refused_at_any_quantity(tmp_path: Path) -> None:
+    """A rule of the record: an index has no shares to step or to leave out. A ticket that a
+    state file holds all the same says so only of shares that count."""
+    async with tickets(tmp_path) as rig:
+        service, store = rig.service, rig.surface.api.backend.store
+        for shares in (Leg(0), Leg(100, out=True)):
+            with pytest.raises(TicketInvalid, match="an index has no shares"):
+                await rig.call(service.create("SPX", Body((shares,))))
+        key, (strike,) = await rig.near("SPX", 20, 0, root="SPXW")
+        said = "a stock leg on an index: an index has no shares"
+        option = {"quantity": 1, "expiration": key, "strike": strike, "right": "call"}
+        for ticket_id, shares, noted in (
+            ("0123456789ab", {"quantity": 100, "out": True}, False),
+            ("0123456789ac", {"quantity": 100}, True),
+        ):
+            doc = {"v": 1, "legs": [option, shares], "name": None, "limit": None, "basis": "cost"}
+            now = rig.surface.api.backend.market.now()
+            await store.write(
+                lambda conn, i=ticket_id, d=doc, at=now: add_ticket(conn, i, "fake", "SPX", d, at)
+            )
+            view = await rig.shown(ticket_id)
+            found = await rig.until(view, lambda e: e.rows[0].bid == e.rows[0].bid)
+            assert (said in found.notes) == noted, found.notes
+            view.close()
+
+
+async def test_the_ticket_is_evaluated_again_at_the_stop_of_a_leg_that_counts(
+    tmp_path: Path,
+) -> None:
+    """The alarm of 2026-12-08 reads the expirations of the legs that count: a leg at zero in an
+    expiration that stops trading in a minute asks for no evaluation then."""
+    stops = datetime(2026, 12, 17, 21, 15, tzinfo=UTC)
+    async with tickets(tmp_path, BEFORE_THE_STOP) as rig:
+        soon, (strike,) = await rig.near("SPX", 0, -3, root="SPX")
+        assert soon == "SPX:2026-12-18"
+        later, (other,) = await rig.near("SPX", 20, -3, root="SPXW")
+        counting = await rig.service.create(
+            "SPX", Body((Leg(-1, soon, strike, "put"), Leg(-1, later, other, "put")))
+        )
+        not_counting = await rig.service.create(
+            "SPX", Body((Leg(0, soon, strike, "put"), Leg(-1, later, other, "put")))
+        )
+        view, bare = await rig.shown(counting.id), await rig.shown(not_counting.id)
+        await rig.until(view, lambda e: view._shown.alarm_at is not None, seconds=20)
+        assert view._shown.alarm_at == stops
+        assert bare._shown.alarm_at is None or bare._shown.alarm_at > stops
+        view.close()
+        bare.close()

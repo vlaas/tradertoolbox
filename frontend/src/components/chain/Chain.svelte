@@ -58,7 +58,9 @@
         Click a bid to sell one contract and an ask to buy one: the leg goes into the working
         ticket. The mark beside the strike shows the quantity of the leg. Click that place, with a
         mark or without one, to set the quantity: less and more step through zero from bought to
-        sold, and remove takes the leg away. A held leg is shown muted and is not changed here.
+        sold, and remove takes the leg away. A leg at zero stays in the ticket, and the control can
+        leave a leg out of the calculation for a while: either is marked grey and in italics, and
+        its bid or ask is not tinted. A held leg is shown muted and is not changed here.
       </p>
       <p>
         Drag the divider at the right edge for open interest, volume, theta and gamma. With the

@@ -524,6 +524,7 @@ TICKET_FULL_VALUES: dict[str, Any] = {
                 "extrinsic": 0.0,
                 "note": "",
                 "estimated": False,
+                "out": False,
             },
             {
                 "quantity": -2,
@@ -551,6 +552,7 @@ TICKET_FULL_VALUES: dict[str, Any] = {
                 "extrinsic": 4.15,
                 "note": "the broker's Greeks",
                 "estimated": False,
+                "out": False,
             },
             {
                 "quantity": 3,
@@ -580,6 +582,8 @@ TICKET_FULL_VALUES: dict[str, Any] = {
                 "note": "no bid: the model's value at the smile's IV",
                 "estimated": True,
                 "received_us": 1795186790000000.0,
+                # Left out of the evaluation, with its quantity and side (WP-1.6Z).
+                "out": True,
             },
         ],
         "totals": {

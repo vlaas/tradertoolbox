@@ -7,9 +7,14 @@
   // - A native popover, as the information icon's box: drawn in the top layer above every
   //   scrolling area (UI-09), closed by Esc and by a click outside.
   // - It stays open after less and more, so that a quantity is set in one visit, also at zero:
-  //   the leg has gone then, and one step more makes it on the other side (the owner,
-  //   2026-12-05). It can be opened at zero, for a contract that has no leg yet. Its owner closes
-  //   it on remove.
+  //   the leg stays there, without a side, and one step more gives it the other side (the owner,
+  //   2026-12-05; kept in the record since WP-1.6Z). It can be opened at zero, for a contract
+  //   that has no leg yet. Its owner closes it on remove, which takes the leg away for good.
+  // - **It leaves a leg out of the calculation and takes it back in** (WP-1.6Z; decided
+  //   2026-12-09: the control is here, in the ticket and in the chain, and the rows keep their
+  //   columns). A button that stays pressed while the leg is left out; the leg keeps its
+  //   quantity and its side, and the steps go on changing the quantity. It stays open, so a leg
+  //   is switched out and in while the figures are watched. Where there is no leg it is off.
   // - It shows the quantity of the record, not of the click: a step is made over the backend.
   // - The keys (WCAG 2.1.1; Safari does not reach a button with the Tab key unless the person
   //   has asked for that): Left and Right move between the buttons, Home and End to the first and
@@ -17,7 +22,7 @@
   // - For stock (the ticket, WP-1.6; the owner, 2026-12-07): steps of 100 beside the steps of
   //   one, and a field in which the quantity is typed and sent by Enter or by leaving it. In the
   //   field the keys type: a minus there is a sign, not a step.
-  import { signed } from '../lib/ticket/step'
+  import { counts, signed } from '../lib/ticket/step'
 
   let {
     quantity,
@@ -28,6 +33,8 @@
     onmore,
     onbig,
     onset,
+    out = null,
+    onout,
     onremove,
     onclose,
   }: {
@@ -45,6 +52,10 @@
     onbig?: (by: number) => void
     /** The quantity can be typed: a whole number, below zero sold. */
     onset?: (quantity: number) => void
+    /** Whether the leg is left out of the calculation; null where there is no leg to leave out. */
+    out?: boolean | null
+    /** Leave the leg out, or take it back in. Without it the control has no such button. */
+    onout?: (out: boolean) => void
     onremove: () => void
     /** The pop-up has closed, by whatever. */
     onclose?: () => void
@@ -54,6 +65,8 @@
   let first = $state<HTMLButtonElement>()
   /** What is typed in the field of the quantity, until it is sent. */
   let typed = $state<string | null>(null)
+  /** The leg counts: the tint of its side is a figure's, and a leg that does not count has none. */
+  const counting = $derived(counts({ quantity, out: out === true }))
 
   function send(): void {
     const text = typed
@@ -159,19 +172,23 @@
   {#if onset}
     <input
       class="typed"
-      class:bought={quantity > 0}
-      class:sold={quantity < 0}
+      class:bought={counting && quantity > 0}
+      class:sold={counting && quantity < 0}
+      class:idle={!counting}
       aria-label="Quantity"
       inputmode="numeric"
       autocomplete="off"
-      value={typed ?? (quantity === 0 ? '0' : signed(quantity))}
+      value={typed ?? signed(quantity)}
       onfocus={(event) => (typed = event.currentTarget.value)}
       oninput={(event) => (typed = event.currentTarget.value)}
       onblur={send}
     />
   {:else}
-    <output class:bought={quantity > 0} class:sold={quantity < 0} aria-label="Quantity"
-      >{quantity === 0 ? '0' : signed(quantity)}</output
+    <output
+      class:bought={counting && quantity > 0}
+      class:sold={counting && quantity < 0}
+      class:idle={!counting}
+      aria-label="Quantity">{signed(quantity)}</output
     >
   {/if}
   <button type="button" aria-label="One more of {what}" onclick={onmore}>+</button>
@@ -179,6 +196,27 @@
     <button type="button" class="big" aria-label="{big} more of {what}" onclick={() => onbig?.(big)}
       >+{big}</button
     >
+  {/if}
+  {#if onout}
+    <button
+      type="button"
+      class="out"
+      aria-pressed={out === true}
+      aria-label="Leave {what} out of the calculation"
+      title={out === null
+        ? 'No leg to leave out'
+        : out
+          ? 'Left out of the calculation: click to take it back in'
+          : 'Leave it out of the calculation for a while; it keeps its quantity'}
+      disabled={out === null}
+      data-testid="{testid}-out"
+      onclick={() => onout(!out)}
+    >
+      <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="8" />
+        <path d="M6.5 17.5l11-11" />
+      </svg>
+    </button>
   {/if}
   <button type="button" class="remove" aria-label="Remove {what}" onclick={onremove}>
     <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24">
@@ -239,8 +277,18 @@
   .sold {
     background: var(--sold);
   }
+  /* A leg that does not count: no tint of a side, and italics. The full text colour stays: the
+     muted one misses 4.5:1 on the pop-up of the dark theme (computed). */
+  .idle {
+    font-style: italic;
+  }
   .remove {
     color: var(--muted);
+  }
+  /* Pressed while the leg is left out: an edge and a tint in the accent, not a colour of text. */
+  .out[aria-pressed='true'] {
+    background: var(--range);
+    border-color: var(--accent);
   }
   svg {
     fill: none;

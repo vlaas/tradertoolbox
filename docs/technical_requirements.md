@@ -1117,7 +1117,9 @@ items 2, 3, 4, 11 (the bound), 14 and 19. The others were accepted together.
    expiration as the chain has it, a strike, a right) or stock, with a signed whole quantity:
    contracts or shares, positive bought. A held leg has its purchase price (WB-14). A held and a
    new leg of one contract are two legs; two legs of the same kind and contract are refused. At
-   most `[ticket] most_legs = 16`.
+   most `[ticket] most_legs = 16`. **Since WP-1.6Z (decided 2026-12-09):** a quantity may be 0,
+   and a leg may be left out (`out`); such a leg is a leg of the record and counts for no figure
+   (below, "WP-1.6Z").
 2. **One basis for the held legs of a ticket** (WB-15): from the purchase price, or from now.
    WB-15 could be read as a switch per leg; the mock-up has one for the ticket, and so it is.
    WB-15's wording was made exact with this decision.
@@ -1222,7 +1224,8 @@ items 2, 3, 4, 11 (the bound), 14 and 19. The others were accepted together.
     underlying), `/api/saved-tickets/{id}` (read with the snapshot, delete), `/api/selection`.
     A list is a record with one field, as API-02 asks. 404 for a ticket that is not there or of
     another source, 409 for an older revision, 422 for what is no ticket, 503 for one that cannot
-    be valued now.
+    be valued now. Until WP-1.6Z a quantity of 0 was no ticket ("a quantity is not zero"); since
+    2026-12-09 it is a leg, and the bound says "a quantity is at most N".
 21. **PRC-10:** the ticket says when one of its options can be exercised early and is valued as
     if it could not. The exercise style of a root is read once from one of its contracts, as
     `Instruments.exercise` does; while it is not known, a stock's or an ETF's option counts as
@@ -4370,6 +4373,205 @@ live on 2026-12-01"; the measurements have 14.02 and 14.71 s on 2026-11-27 with 
 after a return** is put down above to the minute's cap less the reserve; for 1,730 pairs the cap does
 not bind, and the pacer's 150 a second does.
 
+**WP-1.6Z (2026-12-09 and 10): legs at zero, and legs left out.** The one package on both sides:
+the record and the evaluation (`s3t.analysis.ticket`), the service (`s3t.analysis.tickets`), the REST
+record and the wire (`LegRecord.out`, `TicketLeg.out = 28`, one `make gen`), and the page
+(`lib/ticket/step.ts`, `live.ts`, `panel.ts`, the store, `QuantityControl`, `TicketPanel`, the chain's
+grid and rows). `s3t.pricing.tastytrade_replica`, the reference tool and its frozen market, the chain
+service, the demand of the feed, the schema of the state file and the mock-ups are not changed. On
+the fake broker: nothing live, no real quotes.
+
+**The rule that holds the package:** a ticket with a leg that does not count gives what the ticket
+without that leg gives, in every figure: the name, the units, the prices and totals, the payoff, the
+margin, the numbers of both models, the dividends, the assignment flags, the notes, the grid, the
+probability below a price, and what the replica's simulation is handed.
+
+**Decided 2026-12-09 (owner, with the plan):**
+
+1. *Two facts, one rule, one look.* The record holds the quantity, where 0 is allowed and has no
+   side, and a flag `out`: the leg is left out and keeps its quantity and its side. **A leg counts
+   when its quantity is not 0 and it is not left out.** Both are drawn grey and in italics; the
+   quantity ("0", "+2") and the pressed control tell them apart. A step changes the quantity and
+   never the flag.
+2. *The control that leaves a leg out is in the quantity control,* the pop-up, in the ticket and in
+   the chain. The rows keep their columns.
+3. *Out for good:* the quantity control's remove (and Delete, Backspace), in the ticket and in the
+   chain, at any quantity; and Clear. Zero keeps the leg everywhere, also after a click in the chain.
+4. *The chain's mark* of such a leg is its quantity in grey italics, with a dotted edge and no tint;
+   its bid or ask is not tinted. A click on its bid or ask steps the quantity as on any leg and
+   leaves the flag. A closed expiration counts the legs that count.
+5. *The row and the feed: everything, as for a leg that counts.* The proposal was the leg's own
+   contract alone. The contract and the smile of its expiration stay asked, the row shows all it
+   showed, a model's estimate included, and the leg is back at once. The ticket's demand of the feed
+   is not changed.
+6. *A ticket whose legs all do not count* is evaluated as the empty ticket is ("New ticket", no
+   payoff, no number with a value), with its rows. **Save is allowed:** the record has legs. The
+   proposal was to refuse it.
+7. *Such legs count towards `[ticket] most_legs`:* the bound is of the record.
+8. *Save keeps them.* The saved body is the ticket as it stands. The snapshot's list of legs stays
+   one entry per leg of the body, in its order; everything else in it is of the legs that count. The
+   stored form keeps its version (`v: 1`): one optional key `out`, as `held` is.
+
+**What follows from the decisions** (said in the plan, which the owner approved on 2026-12-09):
+
+- *From 5:* under a subscription budget that cuts, such a leg's pairs compete as a counting leg's
+  do, and the chain's note of cut quotes counts them. The rule above is shown where the budget does
+  not cut. The chain is not told which contracts count.
+- *From 8:* a build before this package misreads a body with such a leg. It counts a left-out leg,
+  and a leg at zero breaks its evaluation (a division by the units; read in the code, not run).
+  Going back to an older build needs the backup of the state file.
+- *From 3:* a buy and a sell in the chain leave a leg at zero. It is one of the 16, holds its pairs,
+  and a closed expiration does not say it.
+- *From 1:* "+ Stock" on a left-out stock leg steps it and no figure moves; its row says why.
+
+**One place where a leg counts, on each side.**
+
+- **The backend:** `Leg.counts`, and `counted(ticket, context)`: the ticket of the legs that count
+  and the market of them alone, their quotes and the expirations they are in. `evaluate`, `grid`,
+  `below`, `stopped_of` and `snapshot` begin with it; what follows is the code of before, on the
+  reduced pair. So the rule holds by construction, and no reader tests a quantity.
+- **The page:** `counts(leg)` in `lib/ticket/step.ts`, for a leg of the record and of the wire.
+- The rule is stated once on each side because the chain is marked from the REST record, before
+  the evaluation speaks. Both headers say so, and a test on each side pins it.
+
+**Every reader of the legs, and what it does with a leg that does not count.**
+
+| Reader | With such a leg |
+|---|---|
+| `s3t.analysis.ticket.check` | accepts it; the bound of a quantity, the one leg of a contract and `most_legs` include it |
+| `to_json`, `from_json` | stored with `out` where it is set; a body without the key reads as before |
+| `_marks` | makes its mark, as for any leg (decision 5) |
+| `strategy`, `generated_name`, `units_of`, `_totals`, `_payoff`, `_credited`, `_margin`, `_early_exercise`, `_assignments`, the note "estimated: n legs", both models' numbers, `stopped_of` | never see it: they run on the counted pair |
+| `grid` | not in the grid |
+| `below` | an expiration that only such legs are in is no expiration of the ticket (422) |
+| `snapshot` | an entry in `legs`; the rest, its expirations too, is of the legs that count |
+| `s3t.analysis.tickets.save` | kept in the body; the generated name is of the legs that count |
+| `._checked` | stock on an index is refused at any quantity |
+| `.grid` (bound, cells) | not counted |
+| `.below` (the default expiration, the date in use), `._set_alarm` | read the reduced context |
+| `._context` (the note of shares on an index) | from the legs that count |
+| `._follow`, `._facts`, `._context` (quotes, expirations) | as any leg: not changed (decision 5) |
+| `._simulate`, `._with_run` | the marks of the legs that count; `stopped_of` reduces |
+| `s3t.api.ticket_rows.ticket_message` | sends `Evaluation.rows`: every leg, with `out` |
+| `s3t.api.ticket_routes` | `LegRecord.out`, passed both ways |
+| `s3t.analysis.strategy`, `.implied`, `.replica`, `.replica_task`, `.chain`, `s3t.pricing.payoff`, `.margin`, `.tastytrade_replica` | not changed: never handed such a leg (the chain is handed contracts without a quantity) |
+| `lib/ticket/step.ts` `step`, `stepLeg`, `setQuantity` | keep it at zero where it stands; `Place` is gone |
+| `without`, `removeLeg` | take it away for good |
+| `setOut` | sets the flag and nothing else |
+| `marksOf` | a mark with its quantity, null where there is no leg, and whether it counts |
+| `legCounts` | not counted |
+| `lib/ticket/panel.ts` `rowsOf` | a row, joined to its leg of the wire as any |
+| `eventsOf`, `firstExpiration`, `legsText`, the list "Valued at" | read the legs that count |
+| `lib/ticket/live.ts` `totalsLive`, `totalsLine` | none of the legs that are judged or said |
+| `lib/ticket/working.ts` `legOf`, `heldOf` | carry `out` |
+| `TicketPanel`, `QuantityControl`, `ChainGrid`, `StrikeRow`, `ExpirationRow`, `LoadMenu`, `ProbabilitiesPanel` | draw what the above say; none tests a quantity for it |
+
+**How it is built.**
+
+- **`Evaluation.legs` is the marks of the legs that count,** so a new reader of the legs gets the
+  right ones unasked. **`Evaluation.rows`** (new, without a default) is a mark of every leg of the
+  record in its order: for the wire and for the list of a snapshot.
+- **The page makes its record again from every message of the topic** (`working.ts`, `told`). So
+  the message has every leg, and `legOf` carries `out`: a test on each side holds it. A list of
+  the legs that count alone would lose the others at the next edit.
+- **The stand-in of WP-1.6 is gone:** `drawn` in `TicketPanel.svelte`, `Place` in `step.ts`. Every
+  edit, the new one too (`TicketStore.leaveOut`), goes through the one queue and guard of
+  `lib/ticket/working.ts`.
+- **The 422 "a quantity is not zero and at most N" is now "a quantity is at most N".** Three backend
+  tests and seven browser tests leaned on the old rule and were turned over.
+
+**The tests.** Each change of a rule began with a test that failed for the reason.
+
+- **A property test of six properties** (`tests/analysis/test_ticket_counted.py`; `make properties`
+  draws it): a ticket and its market are drawn, with legs that count in two expirations, stock and
+  held legs, and among them at any place legs that do not count: at zero, left out or both; of the
+  same expirations, of one that has settled, of one that the market does not have; with a quote,
+  with none, with one that is no number or is crossed. The evaluation but its `ticket` and `rows`,
+  the grid, the probability below a price of both models, `stopped_of`, the snapshot but its `legs`,
+  and the replica's inputs, need and signature are those of the ticket without them, to the last
+  bit. All six failed before the reduction, each on a figure that took the leg.
+- **On the reference market** (`tests/reference/test_reference_counted.py`): T1, T2, T4, T5 and T6,
+  each beside a copy with legs that do not count put in (a strike more, a leg of an earlier or a
+  later expiration, shares, a held leg), by the service. Both are shown on one chain and one fit
+  and evaluated at one instant, and compared without a tolerance: every figure, the replica's
+  simulated numbers of T6 with the pool, the grid, the probability below a price asked twice. Once
+  on the wire (T4): the message has every leg, and the rest of it is the plain ticket's field by
+  field. `tools/reference_market.py` and `market.json` are not touched.
+- **With the old rule put back** (every leg counts, by a throw-away plugin) 17 of the new tests
+  fail; the one that passes is the test of the demand, which must be the same either way.
+- **A state file of before.** A committed SQLite file fails the repository's own guard (GEN-07,
+  `tests/test_repo.py`), so the test is not the one the starting prompt asked for. Before any change
+  a state file was written by the service of 2026-12-09 on the fake broker, and the rows of its two
+  ticket tables are kept as they were stored (`tests/analysis/ticket_rows_2026-12-09.json`: two
+  working tickets, a saved copy with its snapshot; synthetic quotes). The test puts them into a new
+  state file and reads them through the service: the bodies as they were, every leg counting, the
+  stored text the same when written again, the copy loaded, the ticket valued.
+- **The service:** the row of such a leg and no figure changed, the demand of the feed, Save and
+  Load, the bound of a grid, the expiration and the date of a question below a price, shares on an
+  index, the alarm (`tests/analysis/test_ticket_service.py`, seven tests).
+- **The page:** `step.test.ts`, `live.test.ts`, `panel.test.ts`, `working.test.ts`. **The browser
+  suite:** a leg stepped to zero stays through a closed control and a reload, and is removed for
+  good; a leg left out and taken back in, with the chain's mark; a ticket whose legs all do not
+  count, saved, cleared and loaded; a held leg at zero and left out; the chain's control. **The
+  accessibility tests** (`a11y.spec.ts`) see such rows and marks on both themes, also on the stale
+  tint after a drop of the stream, and the controls open and pressed: no violation.
+
+**Details as built. Decided 2026-12-10 (owner): every one as built, but detail 4, which was
+changed.** With them the test of a state file of before, which keeps rows and not a file ("The
+tests", above): as built.
+
+1. The row of a leg that does not count shows no cr or db: it brings no credit and costs no debit as
+   it stands. The plan gave another reason, a tinted mark; the cr and db of a leg's row are muted
+   text.
+2. Its quantity has an edge in the muted colour: dotted for a new leg, dashed for a held one. The
+   chain's held mark keeps its own dashed edge.
+3. The names and titles say "not counted" for a leg at zero and "left out" for a leg left out: grey
+   and italics say nothing to a screen reader.
+4. The line beneath the legs says "2 legs, 1 not counted"; the Load list says the same of a saved
+   ticket. As built, the line said the legs out of view in place of it while some were out of
+   view. **Changed (owner, 2026-12-10): both at once,** "4 legs, 2 not counted ▲ 1 more above ▼ 1
+   more below". Built the same day, from a browser test that failed for it and that also holds
+   that the longest line fits its place at 800 by 560.
+5. The event marks (WB-08), "DTE", the list "Valued at" of the information box and the "D" of the
+   shares read the legs that count. The switch of cost and now stays enabled for any held leg: it
+   changes what its row shows.
+6. The control's button is a circle with a stroke through it. Pressed, it has an edge and a tint in
+   the accent colour. Where the chain's control is open on a contract without a leg, it is off.
+7. In the pop-up the quantity of such a leg is in italics, without the tint of a side, in the full
+   text colour: the muted one misses 4.5:1 on the dark theme's pop-up (computed, not seen).
+8. A step to zero of a leg that is not there makes no leg; leaving out a leg that is not there does
+   nothing. The form of a held position with a quantity of 0 makes a held leg at zero.
+9. `out` is stated on every leg of the REST record and of the wire, as `held` is; the page states it
+   on every leg it builds. Only the stored form leaves it away where it is not set.
+10. The snapshot's list of expirations is of the legs that count. Before, it was whatever the
+    context held, which in the service was the same thing; one test of the pure function changed.
+11. `Mark` of the chain has `fresh` and `held` as null where the ticket has no such leg, and
+    `freshCounts`, `heldCounts`, `freshOut`. `TotalsLive.legs` is the count of the legs that count,
+    and `totalsLine` takes it from there, not from the panels.
+12. `below` asked at an expiration that only such legs are in answers 422, "no expiration of this
+    ticket". The grid of a ticket whose legs all do not count answers 503, as an empty ticket's.
+13. A stock leg on an index is refused at any quantity: a rule of the record.
+14. The reference test wakes the service's own tasks to evaluate two tickets at one instant
+    (`at_one_instant`): the service's turns come when the chain speaks, which is not at one instant
+    for two tickets. A test's tool only.
+
+**Found, and not repaired** (plan, section 8, "From WP-1.6Z"): the scrolling place of the legs
+inside the table fails an accessibility rule once a ticket has more than four legs; any edit asks
+the replica's simulation again; `save` can pair a body with the snapshot of the revision before;
+a strike of zero is asked of a smile (seen once, as warnings); three texts of the code and the
+documents are out of date.
+
+**The runs of the close (2026-12-10):** `make check` twice (2,209 backend tests, 2,154 before; 391
+of the app, 379 before), `make properties` twice (40 tests, 34 before), `make e2e` in full (279 of
+279 in three engines, 273 before). All passed; the load averages are in the plan, section 8.
+
+**Looked at by the session** (2026-12-10, the fake broker, SPY): Chromium, Firefox and WebKit at
+1440 by 900, 1024 by 600 and 800 by 560, the light theme at the largest. A leg that counts, one at
+zero, one left out, held shares left out; the control open and pressed in the ticket; the chain's
+control on a leg at zero; a ticket in which nothing counts. The three engines agree. The change
+of detail 4 was tested in the three engines and not looked at. **The owner's look is still to
+come.**
+
 ## 4. Requirements
 
 ### 4.1 General
@@ -4821,6 +5023,16 @@ seen by the owner on the fake broker at two looks.
   (section 3, "WP-1.6", detail 1). UI-07: fixed decimals per kind of figure, tabular figures.
 - PRB-01 on the screen: one column, a switch, market-implied first, POP first. PRB-06 on the
   screen: the state with the dollars at stake, never a percentage.
+- Not verified live or on real quotes.
+
+State after WP-1.6Z (2026-12-10; section 3, "WP-1.6Z"): on the fake broker, in three browsers;
+looked at by the session, not by the owner yet.
+- WB-04 and WB-05: a leg stepped to zero stays in the ticket, and a leg can be left out of the
+  calculation by its quantity control, in the ticket and in the chain. Such a leg has its row and
+  its mark, grey and in italics, and is in no figure. Remove and Clear take it away.
+- WB-13 and WB-14: stock and held legs the same.
+- UI-06: the state is italics, a muted colour and an edge, and words in the names and titles; the
+  accessibility tests see it on both themes.
 - Not verified live or on real quotes.
 
 ### 4.14 Chart

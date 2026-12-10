@@ -6,6 +6,10 @@
  *
  * - The chain reads `marks` and `counts`: what the ticket holds of each contract and of each
  *   expiration. They follow the record, which the answer of an edit and the topic both tell.
+ * - **The record has every leg; the figures are of the legs that count** (WP-1.6Z; `counts` in
+ *   `lib/ticket/step.ts`). A leg at zero and a leg left out are legs of `record` and rows of
+ *   `ticket.leg`, each with its marks; the totals, the payoff, the numbers and `totals.legs` are
+ *   of the others. A reader that draws a figure of the legs filters by `counts`.
  * - `ticket` is the whole ticket with its evaluation as the topic told it last, for the panels
  *   of WP-1.6. The backend values a ticket while a page subscribes to it. `behind` says that it
  *   is of an older revision than the record: an edit was answered and the topic has not told its
@@ -48,9 +52,9 @@ import {
   type LegKey,
   legCounts,
   marksOf,
-  type Place,
   removeLeg,
   setCost,
+  setOut,
   setQuantity,
   step,
   stepLeg,
@@ -90,7 +94,7 @@ const TICKET: Reader<Ticket | null> = {
   },
 }
 
-const NOTHING: TotalsLive = { state: 'none', quoted: 0, notLive: 0, spot: 'none' }
+const NOTHING: TotalsLive = { state: 'none', legs: 0, quoted: 0, notLive: 0, spot: 'none' }
 
 export class TicketStore {
   readonly underlying: string
@@ -101,9 +105,10 @@ export class TicketStore {
   /** Edits, loads, saves and deletes under way or waiting. */
   pending = $state(0)
 
-  /** The quantities of the new and the held legs, by the contract (`contractId`). */
+  /** The quantities of the new and the held legs, by the contract (`contractId`), and whether
+   * each counts. */
   marks = $derived(marksOf(this.record?.body.legs ?? []))
-  /** The number of legs of each expiration, by its key. */
+  /** The number of legs that count of each expiration, by its key. */
   counts = $derived(legCounts(this.record?.body.legs ?? []))
 
   private readonly working: Working
@@ -171,25 +176,32 @@ export class TicketStore {
     return numberLive(number, this.totals, liveBasis(), this.feed?.fresh ?? false)
   }
 
-  /** Buy (`by` above zero) or sell contracts of the new leg of a contract. */
+  /** Buy (`by` above zero) or sell contracts of the new leg of a contract. At zero the leg
+   * stays. */
   step(contract: Contract, by: number): void {
     void this.working.edit(onLegs((legs) => step(legs, contract, by)))
   }
 
-  /** Remove the new leg of a contract. */
+  /** Remove the new leg of a contract, for good. */
   remove(contract: Contract): void {
     void this.working.edit(onLegs((legs) => without(legs, contract)))
   }
 
-  /** Step one leg of the ticket: a new or held leg, of stock or of an option (the panel). A leg
-   * that went to zero is made again at `place`. */
-  stepLeg(key: LegKey, by: number, place?: Place): void {
-    void this.working.edit(onLegs((legs) => stepLeg(legs, key, by, place)))
+  /** Step one leg of the ticket: a new or held leg, of stock or of an option (the panel). At
+   * zero the leg stays where it stands. */
+  stepLeg(key: LegKey, by: number): void {
+    void this.working.edit(onLegs((legs) => stepLeg(legs, key, by)))
   }
 
-  /** Set the quantity of one leg as typed; zero removes it. */
-  setQuantity(key: LegKey, quantity: number, place?: Place): void {
-    void this.working.edit(onLegs((legs) => setQuantity(legs, key, quantity, place)))
+  /** Set the quantity of one leg as typed; at zero the leg stays. */
+  setQuantity(key: LegKey, quantity: number): void {
+    void this.working.edit(onLegs((legs) => setQuantity(legs, key, quantity)))
+  }
+
+  /** Leave one leg out of the evaluation, or take it back in: its quantity and its side are
+   * kept (WP-1.6Z). An edit as any other, through the one queue. */
+  leaveOut(key: LegKey, out: boolean): void {
+    void this.working.edit(onLegs((legs) => setOut(legs, key, out)))
   }
 
   /** Change the purchase price of a held leg (WB-14). */
@@ -204,7 +216,7 @@ export class TicketStore {
     void this.working.edit(() => ({ legs: [], basis: 'cost', name: null, limit: null }))
   }
 
-  /** Remove one leg of the ticket. */
+  /** Remove one leg of the ticket, for good. */
   removeLeg(key: LegKey): void {
     void this.working.edit(onLegs((legs) => removeLeg(legs, key)))
   }

@@ -124,7 +124,21 @@ for (const colorScheme of ['dark', 'light'] as const) {
       await fresh.locator('[data-col="call.quantity"]').click()
       await expect(page.getByTestId('quantity-control')).toBeVisible()
       expect(await violations(page)).toEqual([])
+      // WP-1.6Z: a leg left out by the control, its mark in grey italics with its quantity and
+      // the control pressed; then a leg at zero on the stale side. Grey must keep 4.5:1.
+      await page
+        .getByTestId('quantity-control')
+        .getByRole('button', { name: /^Leave .* out/ })
+        .click()
+      const muted = fresh.locator('[data-col="call.quantity"]').getByTestId('quantity')
+      await expect(muted).toHaveClass(/idle/)
+      await expect(fresh.locator('[data-col="call.ask"]')).not.toHaveClass(/bought/)
+      expect(await violations(page)).toEqual([])
       await page.keyboard.press('Escape')
+      await sold.locator('[data-col="call.ask"]').click()
+      await expect(sold.locator('[data-col="call.quantity"]')).toHaveText('0')
+      await expect(sold.locator('[data-col="call.bid"]')).not.toHaveClass(/sold/)
+      expect(await violations(page)).toEqual([])
       // The list: AM marks, roots, the broker's figures, an adjusted root further down.
       await grid.evaluate((element) => (element.scrollTop = 0))
       await expect(page.getByTestId('expiration-MADEUPO:2026-11-20')).toBeInViewport()
@@ -151,7 +165,18 @@ for (const colorScheme of ['dark', 'light'] as const) {
           { quantity: 1, expiration: 'SPXW:2026-12-31', strike: 5800, right: 'put', held: false },
           { quantity: -1, expiration: 'SPXW:2026-12-31', strike: 5900, right: 'put', held: false },
           { quantity: -1, expiration: 'SPXW:2026-12-31', strike: 6100, right: 'call', held: false },
-          { quantity: 1, expiration: 'SPXW:2026-12-31', strike: 6200, right: 'call', held: false },
+          // A held leg at zero (WP-1.6Z) where the condor had its wing: its row grey and in
+          // italics, its dashed line kept. Four rows, as before: a fifth makes the place of the
+          // legs scroll, and a scrolling place inside the table is a fault of its own (plan,
+          // section 8, "From WP-1.6Z").
+          {
+            quantity: 0,
+            expiration: 'SPXW:2026-12-31',
+            strike: 6200,
+            right: 'call',
+            held: true,
+            cost: 12,
+          },
         ])
         await api.select(condor.id)
         await page.goto('/#/workbench?symbol=SPX')
@@ -180,7 +205,7 @@ for (const colorScheme of ['dark', 'light'] as const) {
         await expect(ticket.getByRole('button', { name: 'Save', exact: true })).toHaveClass(/saved/)
         await ticket.getByRole('button', { name: 'Load' }).click()
         await expect(page.getByRole('dialog', { name: 'Saved tickets of SPX' })).toContainText(
-          '4 legs',
+          '3 legs, 1 not counted',
         )
         expect(await violations(page)).toEqual([])
         await page.keyboard.press('Escape')
@@ -189,9 +214,23 @@ for (const colorScheme of ['dark', 'light'] as const) {
         expect(await violations(page)).toEqual([])
         await page.keyboard.press('Escape')
         await ticket.getByTestId('ticket-quantity').first().click()
-        await expect(page.getByTestId('ticket-quantity-control')).toBeVisible()
+        const quantity = page.getByTestId('ticket-quantity-control')
+        await expect(quantity).toBeVisible()
+        expect(await violations(page)).toEqual([])
+        // WP-1.6Z: the first leg left out (the control pressed, its row grey with its
+        // quantity), the second stepped to zero, beside the held one at zero. They stay through
+        // the states below: an entered limit, and the stale tint after a drop of the stream.
+        await quantity.getByRole('button', { name: /^Leave .* out/ }).click()
+        await expect(ticket.getByTestId('ticket-leg').first()).toHaveClass(/idle/)
         expect(await violations(page)).toEqual([])
         await page.keyboard.press('Escape')
+        await ticket.getByTestId('ticket-quantity').nth(1).click()
+        await quantity.getByRole('button', { name: /^One more/ }).click()
+        await expect(ticket.getByTestId('ticket-leg').nth(1)).toHaveClass(/idle/)
+        expect(await violations(page)).toEqual([])
+        await page.keyboard.press('Escape')
+        await expect(ticket.locator('.row.idle')).toHaveCount(3)
+        expect(await violations(page)).toEqual([])
 
         // A word to the user, and an entered limit.
         await ticket.getByTestId('limit').fill('abc')

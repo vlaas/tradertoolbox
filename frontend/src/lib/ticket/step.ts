@@ -1,8 +1,20 @@
-/** What a click in the chain does to the legs of a ticket (WB-04; decided 2026-12-04, item 18).
+/** What a click in the chain does to the legs of a ticket (WB-04; decided 2026-12-04, item 18),
+ * and which legs count (WP-1.6Z; decided 2026-12-09, the owner).
  *
  * - A click on a bid sells one contract and a click on an ask buys one: a step of −1 or +1 on
  *   the new leg of that contract. Without such a leg the step makes one.
- * - A leg that reaches zero is removed.
+ * - **A leg that reaches zero stays,** where it stands: it has no side then, and the next step
+ *   gives it one. Until WP-1.6Z it was removed, since a record held no leg of no quantity. A leg
+ *   goes for good by its removal alone (`without`, `removeLeg`), and by Clear.
+ * - **A leg can be left out** (`out`), with its quantity and its side. A step changes the
+ *   quantity and never that flag; `setOut` changes the flag and nothing else.
+ * - **A leg counts** when it has a quantity and is not left out: `counts`. **This is the one
+ *   place of that rule on the page:** the chain's marks and tints, the count of a closed
+ *   expiration, what of the ticket is live, the events and the days to the first expiration
+ *   read it, and none of them tests a quantity. The backend has the same rule once
+ *   (`s3t.analysis.ticket`, `Leg.counts`) and makes every figure of the ticket from the legs
+ *   that count; it is stated here too because the chain is marked from the record, before the
+ *   evaluation speaks.
  * - **A held leg is not changed from the chain.** A held and a new leg of one contract are two
  *   legs (the backend's rule), so a step beside a held leg makes or changes the new one.
  * - No bound of the page's own: the backend says what a ticket is (422).
@@ -20,11 +32,21 @@ export interface Contract {
   right: Right
 }
 
-/** What the chain shows of a contract: the quantity of its new leg and of its held legs, 0 for
- * none. */
+/** Whether a leg counts for the figures of its ticket: it has a quantity and is not left out.
+ * For a leg of the record and for one of the wire, which have the same two fields. */
+export function counts(leg: { quantity: number; out?: boolean }): boolean {
+  return leg.quantity !== 0 && !leg.out
+}
+
+/** What the chain shows of a contract: the quantity of its new leg and of its held leg, null
+ * where the ticket has none (a leg at zero is a leg), whether each counts, and whether the new
+ * one is left out, for its control. */
 export interface Mark {
-  fresh: number
-  held: number
+  fresh: number | null
+  held: number | null
+  freshCounts: boolean
+  heldCounts: boolean
+  freshOut: boolean
 }
 
 export function contractId(expiration: string, strike: number, right: Right): string {
@@ -44,14 +66,12 @@ export function step(legs: readonly TicketLeg[], contract: Contract, by: number)
   const at = legs.findIndex((leg) => !leg.held && isOf(leg, contract))
   if (at < 0) {
     if (by === 0) return [...legs]
-    return [...legs, { ...contract, quantity: by, held: false }]
+    return [...legs, { ...contract, quantity: by, held: false, out: false }]
   }
-  const quantity = legs[at].quantity + by
-  if (quantity === 0) return legs.filter((_, i) => i !== at)
-  return legs.map((leg, i) => (i === at ? { ...leg, quantity } : leg))
+  return setAt(legs, at, legs[at].quantity + by)
 }
 
-/** The legs without the new leg of a contract. */
+/** The legs without the new leg of a contract, whatever its quantity: the leg is gone for good. */
 export function without(legs: readonly TicketLeg[], contract: Contract): TicketLeg[] {
   return legs.filter((leg) => leg.held || !isOf(leg, contract))
 }
@@ -93,61 +113,46 @@ export function stepOf(key: LegKey): number {
   return key.contract === null ? 100 : 1
 }
 
-/** Where a leg stood, and what it was: a leg that went to zero is made again there, with its
- * purchase price, by the next step of the ticket's control (the owner, 2026-12-07). */
-export interface Place {
-  index: number
-  leg: TicketLeg
-}
-
+/** One leg at a quantity, zero too: it keeps its place, its purchase price and its flag. */
 function setAt(legs: readonly TicketLeg[], at: number, quantity: number): TicketLeg[] {
-  if (quantity === 0) return legs.filter((_, i) => i !== at)
   return legs.map((leg, i) => (i === at ? { ...leg, quantity } : leg))
 }
 
-function made(
-  legs: readonly TicketLeg[],
-  key: LegKey,
-  quantity: number,
-  place?: Place,
-): TicketLeg[] {
+/** A leg that is not there, made last. None at zero: a leg at zero is one that was stepped
+ * there, not one made of nothing. */
+function made(legs: readonly TicketLeg[], key: LegKey, quantity: number): TicketLeg[] {
   if (quantity === 0) return [...legs]
-  if (place !== undefined) {
-    const out = [...legs]
-    out.splice(Math.min(place.index, out.length), 0, { ...place.leg, quantity })
-    return out
-  }
   // A held leg is not made without its purchase price.
   if (key.held) return [...legs]
-  if (key.contract !== null) return [...legs, { ...key.contract, quantity, held: false }]
-  return [...legs, { quantity, held: false }]
+  if (key.contract !== null)
+    return [...legs, { ...key.contract, quantity, held: false, out: false }]
+  return [...legs, { quantity, held: false, out: false }]
 }
 
 /** The legs after `by` more (or fewer, below zero) of one leg, new or held, of stock or an
- * option. At zero the leg is removed: a record holds no leg of no quantity (the backend's rule).
- * Without the leg a step makes it: at `place` where it stood, else last as a click makes it. A
- * held leg can turn its side, as a position can (the owner, 2026-12-07). */
-export function stepLeg(
-  legs: readonly TicketLeg[],
-  key: LegKey,
-  by: number,
-  place?: Place,
-): TicketLeg[] {
+ * option. At zero the leg stays where it stands. Without the leg a step makes it, last, as a
+ * click makes it. A held leg can turn its side, as a position can (the owner, 2026-12-07). */
+export function stepLeg(legs: readonly TicketLeg[], key: LegKey, by: number): TicketLeg[] {
   const at = legs.findIndex((leg) => isLeg(leg, key))
-  if (at < 0) return made(legs, key, by, place)
+  if (at < 0) return made(legs, key, by)
   return setAt(legs, at, legs[at].quantity + by)
 }
 
-/** The legs with one leg at a quantity typed for it; zero removes it. */
+/** The legs with one leg at a quantity typed for it; at zero it stays. */
 export function setQuantity(
   legs: readonly TicketLeg[],
   key: LegKey,
   quantity: number,
-  place?: Place,
 ): TicketLeg[] {
   const at = legs.findIndex((leg) => isLeg(leg, key))
-  if (at < 0) return made(legs, key, quantity, place)
+  if (at < 0) return made(legs, key, quantity)
   return setAt(legs, at, quantity)
+}
+
+/** The legs with one leg left out of the evaluation, or taken back in; its quantity and its side
+ * are kept. Nothing for a leg that is not there. */
+export function setOut(legs: readonly TicketLeg[], key: LegKey, out: boolean): TicketLeg[] {
+  return legs.map((leg) => (isLeg(leg, key) ? { ...leg, out } : leg))
 }
 
 /** The legs with the purchase price of a held leg changed. */
@@ -155,7 +160,7 @@ export function setCost(legs: readonly TicketLeg[], key: LegKey, cost: number): 
   return legs.map((leg) => (isLeg(leg, key) ? { ...leg, cost } : leg))
 }
 
-/** The legs without one leg. */
+/** The legs without one leg, whatever its quantity: it is gone for good. */
 export function removeLeg(legs: readonly TicketLeg[], key: LegKey): TicketLeg[] {
   return legs.filter((leg) => !isLeg(leg, key))
 }
@@ -165,31 +170,45 @@ export function addLeg(legs: readonly TicketLeg[], leg: TicketLeg): TicketLeg[] 
   return [...legs, leg]
 }
 
-/** The marks of the option legs, by `contractId`. */
+/** The marks of the option legs, by `contractId`: of every leg of the record, also one that does
+ * not count, which the chain shows muted. */
 export function marksOf(legs: readonly TicketLeg[]): Map<string, Mark> {
   const marks = new Map<string, Mark>()
   for (const leg of legs) {
     if (!leg.expiration || leg.strike == null || leg.right == null) continue
     const id = contractId(leg.expiration, leg.strike, leg.right)
-    const mark = marks.get(id) ?? { fresh: 0, held: 0 }
-    if (leg.held) mark.held += leg.quantity
-    else mark.fresh += leg.quantity
+    const mark = marks.get(id) ?? {
+      fresh: null,
+      held: null,
+      freshCounts: false,
+      heldCounts: false,
+      freshOut: false,
+    }
+    if (leg.held) {
+      mark.held = (mark.held ?? 0) + leg.quantity
+      mark.heldCounts = counts(leg)
+    } else {
+      mark.fresh = (mark.fresh ?? 0) + leg.quantity
+      mark.freshCounts = counts(leg)
+      mark.freshOut = leg.out ?? false
+    }
     marks.set(id, mark)
   }
   return marks
 }
 
-/** How many option legs each expiration has, by its key. */
+/** How many option legs that count each expiration has, by its key. */
 export function legCounts(legs: readonly TicketLeg[]): Map<string, number> {
-  const counts = new Map<string, number>()
+  const found = new Map<string, number>()
   for (const leg of legs) {
-    if (!leg.expiration) continue
-    counts.set(leg.expiration, (counts.get(leg.expiration) ?? 0) + 1)
+    if (!leg.expiration || !counts(leg)) continue
+    found.set(leg.expiration, (found.get(leg.expiration) ?? 0) + 1)
   }
-  return counts
+  return found
 }
 
-/** A quantity with its sign: `+1`, `−2` (a minus sign, not a hyphen). */
+/** A quantity with its sign: `+1`, `−2` (a minus sign, not a hyphen); zero has none, `0`. */
 export function signed(quantity: number): string {
+  if (quantity === 0) return '0'
   return quantity > 0 ? `+${quantity}` : `−${Math.abs(quantity)}`
 }

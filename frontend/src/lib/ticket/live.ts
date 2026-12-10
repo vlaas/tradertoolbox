@@ -15,8 +15,13 @@
  *   live while that fit counted quotes that were not live. So after every return of the stream
  *   it is not live until the next fit.
  * - **A number of the platform's replica** reads the broker's figures of the legs: it goes with
- *   the totals. */
+ *   the totals.
+ * - **The totals are of the legs that count** (`counts`, `lib/ticket/step.ts`; WP-1.6Z). A leg at
+ *   zero or left out has its row and its own state there, and no part in a figure: its quote
+ *   does not make the totals or a number not live, and it is none of the legs that the line
+ *   counts. */
 import { isLive, type LiveBasis, receiptOf, type RowState } from '../live'
+import { counts } from './step'
 
 export const MARKET_IMPLIED = 'market_implied'
 
@@ -43,7 +48,9 @@ export function legLive(
 export interface TotalsLive {
   /** `none`: no leg and no price has a receipt. */
   state: RowState
-  /** The legs that have a receipt, and those of them that are not live. */
+  /** The legs that count: those that the figures are of. */
+  legs: number
+  /** Those of them that have a receipt, and those of them that are not live. */
   quoted: number
   notLive: number
   /** The price of the underlying. */
@@ -51,24 +58,28 @@ export interface TotalsLive {
 }
 
 export function totalsLive(
-  ticket: { leg: readonly { receivedUs?: number }[]; spotReceivedUs?: number },
+  ticket: {
+    leg: readonly { receivedUs?: number; quantity: number; out?: boolean }[]
+    spotReceivedUs?: number
+  },
   basis: LiveBasis,
   current: boolean,
 ): TotalsLive {
-  const legs = ticket.leg.map((leg) => stateOf(leg.receivedUs, basis, current))
+  const legs = ticket.leg.filter(counts).map((leg) => stateOf(leg.receivedUs, basis, current))
   const spot = stateOf(ticket.spotReceivedUs, basis, current)
   const quoted = legs.filter((state) => state !== 'none').length
   const notLive = legs.filter((state) => state === 'stale').length
   const state =
     notLive > 0 || spot === 'stale' ? 'stale' : quoted > 0 || spot === 'live' ? 'live' : 'none'
-  return { state, quoted, notLive, spot }
+  return { state, legs: legs.length, quoted, notLive, spot }
 }
 
-/** The line of totals that are not live, while the stream has a session: how many legs the
- * session has not confirmed. `legs`: the legs of the ticket; `since`: when the session began, as
- * a time with its zone. Null when the totals are live, or have nothing to judge. */
-export function totalsLine(totals: TotalsLive, legs: number, since: string): string | null {
+/** The line of totals that are not live, while the stream has a session: how many of the legs
+ * that count the session has not confirmed. `since`: when the session began, as a time with its
+ * zone. Null when the totals are live, or have nothing to judge. */
+export function totalsLine(totals: TotalsLive, since: string): string | null {
   if (totals.state !== 'stale') return null
+  const legs = totals.legs
   const tail = `not confirmed since the stream came back at ${since}`
   if (totals.notLive === 0) return `The price of the underlying is ${tail}`
   const count = `${totals.notLive} of ${legs} ${legs === 1 ? 'leg' : 'legs'}`

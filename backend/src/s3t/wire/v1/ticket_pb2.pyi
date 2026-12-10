@@ -79,7 +79,7 @@ ASSIGNMENT_STATE_WATCH: AssignmentState
 ASSIGNMENT_STATE_HIGH: AssignmentState
 
 class TicketLeg(_message.Message):
-    __slots__ = ("quantity", "stock", "expiration", "strike", "right", "held", "cost", "symbol", "multiplier", "date", "settles_at_us", "bid", "ask", "mid", "iv", "iv_source", "delta", "gamma", "theta", "vega", "greeks_source", "stale", "entry", "extrinsic", "note", "estimated", "received_us")
+    __slots__ = ("quantity", "stock", "expiration", "strike", "right", "held", "cost", "symbol", "multiplier", "date", "settles_at_us", "bid", "ask", "mid", "iv", "iv_source", "delta", "gamma", "theta", "vega", "greeks_source", "stale", "entry", "extrinsic", "note", "estimated", "received_us", "out")
     QUANTITY_FIELD_NUMBER: _ClassVar[int]
     STOCK_FIELD_NUMBER: _ClassVar[int]
     EXPIRATION_FIELD_NUMBER: _ClassVar[int]
@@ -107,6 +107,7 @@ class TicketLeg(_message.Message):
     NOTE_FIELD_NUMBER: _ClassVar[int]
     ESTIMATED_FIELD_NUMBER: _ClassVar[int]
     RECEIVED_US_FIELD_NUMBER: _ClassVar[int]
+    OUT_FIELD_NUMBER: _ClassVar[int]
     quantity: int
     stock: bool
     expiration: str
@@ -134,7 +135,8 @@ class TicketLeg(_message.Message):
     note: str
     estimated: bool
     received_us: float
-    def __init__(self, quantity: _Optional[int] = ..., stock: _Optional[bool] = ..., expiration: _Optional[str] = ..., strike: _Optional[float] = ..., right: _Optional[_Union[TicketRight, str]] = ..., held: _Optional[bool] = ..., cost: _Optional[float] = ..., symbol: _Optional[str] = ..., multiplier: _Optional[float] = ..., date: _Optional[str] = ..., settles_at_us: _Optional[float] = ..., bid: _Optional[float] = ..., ask: _Optional[float] = ..., mid: _Optional[float] = ..., iv: _Optional[float] = ..., iv_source: _Optional[_Union[IvSource, str]] = ..., delta: _Optional[float] = ..., gamma: _Optional[float] = ..., theta: _Optional[float] = ..., vega: _Optional[float] = ..., greeks_source: _Optional[_Union[_chain_pb2.GreeksSource, str]] = ..., stale: _Optional[bool] = ..., entry: _Optional[float] = ..., extrinsic: _Optional[float] = ..., note: _Optional[str] = ..., estimated: _Optional[bool] = ..., received_us: _Optional[float] = ...) -> None: ...
+    out: bool
+    def __init__(self, quantity: _Optional[int] = ..., stock: _Optional[bool] = ..., expiration: _Optional[str] = ..., strike: _Optional[float] = ..., right: _Optional[_Union[TicketRight, str]] = ..., held: _Optional[bool] = ..., cost: _Optional[float] = ..., symbol: _Optional[str] = ..., multiplier: _Optional[float] = ..., date: _Optional[str] = ..., settles_at_us: _Optional[float] = ..., bid: _Optional[float] = ..., ask: _Optional[float] = ..., mid: _Optional[float] = ..., iv: _Optional[float] = ..., iv_source: _Optional[_Union[IvSource, str]] = ..., delta: _Optional[float] = ..., gamma: _Optional[float] = ..., theta: _Optional[float] = ..., vega: _Optional[float] = ..., greeks_source: _Optional[_Union[_chain_pb2.GreeksSource, str]] = ..., stale: _Optional[bool] = ..., entry: _Optional[float] = ..., extrinsic: _Optional[float] = ..., note: _Optional[str] = ..., estimated: _Optional[bool] = ..., received_us: _Optional[float] = ..., out: _Optional[bool] = ...) -> None: ...
 
 class TicketTotals(_message.Message):
     __slots__ = ("units", "per", "mid", "natural", "limit", "limit_entered", "pnl", "extrinsic", "delta", "gamma", "theta", "vega")

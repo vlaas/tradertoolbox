@@ -10,6 +10,12 @@
   //   there, and the breakevens shrink their type. So nothing below the panel moves either.
   // - **The rows are the record's legs** with the values of the evaluated legs
   //   (`lib/ticket/panel.ts`, `rowsOf`): they follow the chain's marks and the quantity control.
+  // - **A leg that does not count has its row** (WP-1.6Z; decided 2026-12-09): one stepped to
+  //   zero, and one left out by its quantity control, stay in their place, grey and in italics,
+  //   with their quote. Whether a leg counts is `counts` (`lib/ticket/step.ts`), and nothing
+  //   here tests a quantity for it. Such a row has no cr or db, no event mark, and no part in
+  //   the days to the first expiration; the figures are the backend's, of the legs that count.
+  //   Until WP-1.6Z a row at zero was drawn by the panel alone, while its control was open.
   // - **Every change goes through the store's one queue**: the quantity control of a row, stock,
   //   a held position, the basis, the limit, the name, save, load and delete.
   // - **The word to the user** (`said`) stands in the ticket's line, for every edit, from the
@@ -27,11 +33,14 @@
     dividendWords,
     eventsOf,
     figure,
+    firstExpiration,
     greeksOf,
     legDetails,
+    legsText,
     legWords,
     priceOf,
     quantityText,
+    quantityWords,
     type Row,
     rowsOf,
     SIDE_MARK,
@@ -40,7 +49,7 @@
   } from '../../lib/ticket/panel'
   import { placeAt } from '../../lib/place'
   import { scrollable } from '../../lib/scrollable'
-  import { type LegKey, type Place } from '../../lib/ticket/step'
+  import { counts, type LegKey } from '../../lib/ticket/step'
   import type { ChainStore } from '../../stores/chain.svelte'
   import { shownZone } from '../../stores/settings.svelte'
   import type { TicketStore } from '../../stores/ticket.svelte'
@@ -62,25 +71,8 @@
       ? ticket.ticket
       : null,
   )
+  /** The rows: every leg of the record, in its order, also one that does not count. */
   const rows = $derived(rowsOf(ticket.record, ticket.ticket, ticket.legs))
-  /** The rows as drawn: the record's, and the leg of the open quantity control where it went to
-   * zero. Such a leg is in no record (the backend holds no leg of no quantity), so it is drawn
-   * grey and in italics, in its place, while its control is open; a step makes it again there,
-   * on either side (the owner, 2026-12-07). */
-  const drawn = $derived.by((): Row[] => {
-    const open = controlled
-    if (open === null || rows.some((row) => row.id === open.id)) return rows
-    const zero: Row = {
-      id: open.id,
-      key: open.key,
-      leg: { ...open.place.leg, quantity: 0 },
-      values: null,
-      live: null,
-    }
-    const out = [...rows]
-    out.splice(Math.min(open.place.index, out.length), 0, zero)
-    return out
-  })
   const totals = $derived(evaluated?.totals)
   const basis = $derived(ticket.record?.body.basis ?? 'cost')
   const anyHeld = $derived(rows.some((row) => row.key.held))
@@ -96,9 +88,7 @@
     return `Not live: ${ticket.reason}${told ? ` (${told})` : ''}`
   })
   const totalsWords = $derived(
-    evaluated === null || ticket.reason !== null
-      ? null
-      : totalsLine(ticket.totals, evaluated.leg.length, since),
+    evaluated === null || ticket.reason !== null ? null : totalsLine(ticket.totals, since),
   )
   /** The header's place for a state; a word to the user takes it while it stands. */
   const chip = $derived(
@@ -118,20 +108,28 @@
    * (`TicketPayoff.exact` false), and say so. */
   const model = $derived(evaluated?.payoff !== undefined && !evaluated.payoff.exact)
 
-  /** Days to the first expiration of the legs. */
+  /** Days to the first expiration of the legs that count. */
   const days = $derived.by(() => {
-    const dates = rows
-      .map((row) => row.key.contract?.expiration)
-      .filter((key): key is string => key !== undefined)
-      .map(dateOfKey)
-      .sort()
-    if (dates.length === 0 || chain.today === '') return ''
-    return String(daysBetween(chain.today, dates[0]))
+    const first = firstExpiration(ticket.record?.body.legs ?? [])
+    if (first === null || chain.today === '') return ''
+    return String(daysBetween(chain.today, dateOfKey(first)))
   })
+  /** How many legs there are, and how many of them do not count. */
+  const legsWords = $derived(legsText(ticket.record?.body.legs ?? []))
 
-  /** The side of a leg's price by the sign of its quantity: a sold leg is a credit. */
-  function legSide(quantity: number): string {
-    return quantity < 0 ? 'cr' : quantity > 0 ? 'db' : ''
+  /** The side of a leg's price by the sign of its quantity: a sold leg is a credit. A leg that
+   * does not count brings no credit and costs no debit as it stands. */
+  function legSide(row: Row): string {
+    if (!counts(row.leg)) return ''
+    return row.leg.quantity < 0 ? 'cr' : 'db'
+  }
+
+  /** Why a row is grey: it stands at zero, or is left out. */
+  function idleWords(row: Row): string | undefined {
+    if (counts(row.leg)) return undefined
+    return row.leg.out
+      ? 'Left out of the calculation: its quantity control takes it back in'
+      : 'At zero: it counts for nothing until a step gives it a side'
   }
 
   function rowOld(row: Row): boolean {
@@ -140,6 +138,8 @@
 
   function rowTitle(row: Row): string | undefined {
     const parts: string[] = []
+    const idle = idleWords(row)
+    if (idle !== undefined) parts.push(idle)
     if (reasonWords !== null) parts.push(reasonWords)
     else if (row.live?.state === 'stale') parts.push(unconfirmedWords(since))
     if (row.values?.stale) parts.push(staleWords(chain.head?.staleAfterS))
@@ -205,8 +205,6 @@
     key: LegKey
     anchor: HTMLElement
     top: number
-    /** Where its leg stood and what it was: kept up by each step, read when it is at zero. */
-    place: Place
   } | null>(null)
   /** The row whose control was open when the pointer went down: that click closes the control
    * (a click outside a pop-up does), and does not open it again. */
@@ -232,14 +230,7 @@
     const byPointer = event.detail > 0
     if (byPointer && pressed === row.id) return
     const anchor = event.currentTarget as HTMLElement
-    const index = drawn.findIndex((one) => one.id === row.id)
-    controlled = {
-      id: row.id,
-      key: row.key,
-      anchor,
-      top: anchor.getBoundingClientRect().top,
-      place: { index: Math.max(0, index), leg: row.leg },
-    }
+    controlled = { id: row.id, key: row.key, anchor, top: anchor.getBoundingClientRect().top }
     control?.open(anchor)
   }
 
@@ -253,29 +244,27 @@
     }
   }
 
-  /** Where the leg of the open control stands now; at zero, where it stood. */
-  function placeOf(): Place | undefined {
-    const open = controlled
-    if (open === null) return undefined
-    const at = rows.findIndex((row) => row.id === open.id)
-    if (at >= 0) open.place = { index: at, leg: rows[at].leg }
-    return open.place
-  }
-
+  /** The leg goes for good, whatever its quantity: at zero it would stay. */
   function removed(): void {
     if (controlled === null) return
-    if (controlledRow !== undefined) ticket.removeLeg(controlled.key)
+    ticket.removeLeg(controlled.key)
     control?.close()
   }
 
   function stepped(by: number): void {
     if (controlled === null) return
-    ticket.stepLeg(controlled.key, by, placeOf())
+    ticket.stepLeg(controlled.key, by)
   }
 
   function typedQuantity(quantity: number): void {
     if (controlled === null) return
-    ticket.setQuantity(controlled.key, quantity, placeOf())
+    ticket.setQuantity(controlled.key, quantity)
+  }
+
+  /** Leave the leg of the open control out of the calculation, or take it back in. */
+  function leftOut(out: boolean): void {
+    if (controlled === null) return
+    ticket.leaveOut(controlled.key, out)
   }
 
   // ---------------------------------------------------------------- the legs that are out of view
@@ -294,7 +283,7 @@
   }
 
   $effect(() => {
-    void drawn.length
+    void rows.length
     requestAnimationFrame(measured)
   })
 
@@ -393,7 +382,14 @@
         outlined, and keeps its side. MKT makes it follow the mid again. A held leg shows its
         purchase price, which a click on it changes, or the price now: the switch also sets what its
         P/L counts from. The quantity control of stock steps by 1 and by 100, and takes a typed
-        number. A leg stepped to zero stays in its place, grey, while its control is open.
+        number.
+      </p>
+      <p>
+        <strong>Legs that do not count.</strong> A leg stepped to zero stays in its place, grey and in
+        italics: it has no side until a step gives it one. The quantity control can also leave a leg out
+        of the calculation for a while, with its quantity and its side, and take it back in. Neither is
+        in any figure of the ticket: its name, prices, payoff, buying power and probabilities are those
+        of the other legs. The bin of the control takes a leg away for good.
       </p>
       <p>
         Save keeps the ticket under its name; a saved ticket of the same name is replaced. Load puts
@@ -422,6 +418,8 @@
           A held leg: its quantity has a dashed line. It is a position you own, with its purchase
           price; the chain shows it muted and does not change it.
         </dd>
+        <dt><span class="swatch idle">0</span></dt>
+        <dd>A leg that does not count: at zero, or left out. Its row is grey and in italics.</dd>
       </dl>
       {#if evaluated !== null}
         {#if evaluated.europeanFormula}
@@ -457,10 +455,10 @@
           {/each}
         </ul>
       {/if}
-      {#if evaluated !== null && evaluated.leg.length > 0}
+      {#if evaluated !== null && evaluated.leg.some(counts)}
         <p class="head">The legs</p>
         <ul>
-          {#each evaluated.leg as leg, i (i)}
+          {#each evaluated.leg.filter(counts) as leg, i (i)}
             <li>{legDetails(leg)}</li>
           {/each}
         </ul>
@@ -582,29 +580,32 @@
     <!-- Four rows high; a stop of the Tab key while it scrolls (plan, 3.5). -->
     <div class="body" bind:this={legsBody} onscroll={measured} {@attach scrollable}>
       <div role="rowgroup">
-        {#if drawn.length === 0}
+        {#if rows.length === 0}
           <div role="row" class="empty">
             <span role="cell" class="muted">
               No legs yet: click a bid or an ask in the chain, or add stock or a held position.
             </span>
           </div>
         {/if}
-        {#each drawn as row (row.id)}
+        {#each rows as row (row.id)}
           {@const values = row.values}
+          {@const idle = !counts(row.leg)}
           {@const expiration = row.key.contract
             ? byKey.get(row.key.contract.expiration)
             : undefined}
-          {@const mark = row.key.contract ? events.get(row.key.contract.expiration) : undefined}
+          {@const mark =
+            row.key.contract && !idle ? events.get(row.key.contract.expiration) : undefined}
           {@const atCost = row.key.held && basis === 'cost'}
           <div
             class="row"
             class:old={rowOld(row)}
-            class:zero={row.leg.quantity === 0}
+            class:idle
             role="row"
             title={rowTitle(row)}
             data-testid="ticket-leg"
             data-leg={row.id}
             data-state={row.live?.state ?? 'none'}
+            data-counts={!idle}
           >
             <span role="cell">
               <button
@@ -612,7 +613,7 @@
                 class="qty"
                 class:plus={row.leg.quantity > 0}
                 class:held={row.key.held}
-                aria-label="Quantity of {legWords(row.key)}: {quantityText(row.leg.quantity)}"
+                aria-label="Quantity of {legWords(row.key)}: {quantityWords(row.leg)}"
                 data-testid="ticket-quantity"
                 onclick={(event) => openControl(row, event)}
                 >{quantityText(row.leg.quantity)}</button
@@ -638,7 +639,7 @@
                 {/if}
               {:else}
                 <span class="word">Shares</span>
-                {#if (evaluated?.dividend.length ?? 0) > 0}
+                {#if !idle && (evaluated?.dividend.length ?? 0) > 0}
                   <abbr
                     title="The stock is paid {evaluated?.dividend.map(dividendWords).join('; ')}"
                     >D</abbr
@@ -673,7 +674,7 @@
                   )}; change it"
                   data-testid="ticket-cost"
                   onclick={(event) => editCost(row, event)}>{fixed(row.leg.cost, 2)}</button
-                ><span class="leg-side" aria-hidden="true">{legSide(row.leg.quantity)}</span>
+                ><span class="leg-side" aria-hidden="true">{legSide(row)}</span>
               </span>
               <span role="cell" class="num"></span>
             {:else}
@@ -685,11 +686,11 @@
                     title={values.note || 'an estimate'}>e</abbr
                   >{:else if values?.note}<abbr title={values.note}>!</abbr>{/if}<span
                   class="leg-side"
-                  title={row.leg.quantity < 0
+                  title={legSide(row) === 'cr'
                     ? 'Sold: a credit'
-                    : row.leg.quantity > 0
+                    : legSide(row) === 'db'
                       ? 'Bought: a debit'
-                      : undefined}>{legSide(row.leg.quantity)}</span
+                      : undefined}>{legSide(row)}</span
                 >
               </span>
               <span role="cell" class="num mono muted"
@@ -700,14 +701,15 @@
         {/each}
       </div>
     </div>
-    <!-- Legs out of view are said beneath the place of the legs, never left to be overlooked. -->
+    <!-- How many legs there are, and how many of them do not count; and the legs out of view,
+         said beneath the place of the legs, never left to be overlooked. Both at once (the owner,
+         2026-12-10): the number of legs stays while some are out of view. -->
     <div class="more" data-testid="ticket-more">
-      {#if above > 0 || below > 0}
-        {#if above > 0}<span>▲ {above} more above</span>{/if}
-        {#if below > 0}<span>▼ {below} more below</span>{/if}
-      {:else if drawn.length > 0}
-        <span class="muted">{drawn.length} {drawn.length === 1 ? 'leg' : 'legs'}</span>
+      {#if legsWords !== ''}
+        <span class="muted" data-testid="ticket-legs-count">{legsWords}</span>
       {/if}
+      {#if above > 0}<span>▲ {above} more above</span>{/if}
+      {#if below > 0}<span>▼ {below} more below</span>{/if}
     </div>
   </div>
 
@@ -771,6 +773,8 @@
   onmore={() => stepped(1)}
   onbig={(by) => stepped(by)}
   onset={controlled?.key.contract === null ? typedQuantity : undefined}
+  out={controlledRow?.leg.out ?? false}
+  onout={leftOut}
   onremove={removed}
   onclose={controlClosed}
 />
@@ -1009,18 +1013,26 @@
     font-size: 11px;
     line-height: 16px;
     color: var(--accent);
+    white-space: nowrap;
     border-top: 1px solid var(--grid);
   }
-  /* A leg at zero: in no record, kept in its place while its control is open. */
-  .row.zero {
+  /* A leg that does not count, at zero or left out (WP-1.6Z): grey and in italics, its quantity
+     without the tint of a side. The muted colour keeps 4.5:1 on the panel and on the stale tint
+     (the accessibility tests of the browser suite hold it); the edge is muted too, dotted for a
+     new leg and dashed for a held one, as a held leg's is. */
+  .row.idle {
     font-style: italic;
     color: var(--muted);
   }
-  .row.zero .qty {
+  .row.idle .qty {
+    font-style: italic;
     color: var(--muted);
     background: none;
     border-style: dotted;
-    border-color: var(--border);
+    border-color: var(--muted);
+  }
+  .row.idle .qty.held {
+    border-style: dashed;
   }
   .leg-side {
     margin-left: 3px;
@@ -1216,6 +1228,16 @@
     font-size: 10px;
     color: var(--fg);
     border: 1px dashed var(--border);
+  }
+  /* The legend's mark of a leg that does not count: as its quantity is drawn in its row. */
+  .swatch.idle {
+    width: auto;
+    height: auto;
+    padding: 0 3px;
+    font-size: 10px;
+    font-style: italic;
+    color: var(--muted);
+    border: 1px dotted var(--muted);
   }
   .swatch.stale {
     background: linear-gradient(var(--stale-row), var(--stale-row)), var(--panel);

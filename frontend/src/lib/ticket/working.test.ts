@@ -11,7 +11,7 @@ import {
   type TicketLeg,
   type TicketRecord,
 } from '../api'
-import { type Contract, step } from './step'
+import { type Contract, step, without } from './step'
 import { type Calls, heldOf, onLegs, SELECTION_MS, Working } from './working'
 
 const CALL: Contract = { expiration: 'SPXW:2026-12-18', strike: 6000, right: 'call' }
@@ -156,7 +156,11 @@ class Backend implements Calls {
     const record = this.have(id)
     if (record.revision !== revision) throw new CallFailed(409, 'conflict', 'an older revision')
     record.revision += 1
-    record.body = { legs: [{ ...PUT, quantity: 3, held: false }], basis: 'cost', name: saved }
+    record.body = {
+      legs: [{ ...PUT, quantity: 3, held: false, out: false }],
+      basis: 'cost',
+      name: saved,
+    }
     return structuredClone(record)
   }
 
@@ -201,15 +205,15 @@ describe('which ticket', () => {
     // Decided 2026-12-05: a symbol keeps its working ticket. Before, a ticket of a symbol that
     // was left was reached by no path, and the next click made another.
     const { backend, working } = await setUp('SPX', false)
-    backend.put('old', [{ ...PUT, quantity: 1, held: false }])
+    backend.put('old', [{ ...PUT, quantity: 1, held: false, out: false }])
     backend.put('other', [], 1, 'SPY')
-    backend.put('new', [{ ...CALL, quantity: -2, held: false }], 3)
+    backend.put('new', [{ ...CALL, quantity: -2, held: false, out: false }], 3)
     working.follow({ symbol: 'SPY', ticket: 'other' })
     expect(working.id).toBeNull()
     await settled()
     expect(working.id).toBe('new')
     expect(working.record?.revision).toBe(3)
-    expect(legsOf(working)).toEqual([{ ...CALL, quantity: -2, held: false }])
+    expect(legsOf(working)).toEqual([{ ...CALL, quantity: -2, held: false, out: false }])
     // Opening a symbol writes no selection.
     expect(backend.log).toEqual(['list SPX'])
     expect(working.pending).toBe(0)
@@ -226,7 +230,7 @@ describe('which ticket', () => {
 
   it("stays the symbol's own when the selection moves to another symbol", async () => {
     const { backend, working } = await setUp('SPX', false)
-    backend.put('a', [{ ...CALL, quantity: 1, held: false }])
+    backend.put('a', [{ ...CALL, quantity: 1, held: false, out: false }])
     backend.put('b', [], 1, 'SPY')
     working.follow({ symbol: 'SPX', ticket: 'a' })
     working.follow({ symbol: 'SPY', ticket: 'b' })
@@ -272,8 +276,8 @@ describe('which ticket', () => {
     expect(working.record?.revision).toBe(2)
     expect(working.record?.body).toEqual({
       legs: [
-        { ...CALL, quantity: -1, held: true, cost: 1.5 },
-        { quantity: 100, held: false, cost: null },
+        { ...CALL, quantity: -1, held: true, cost: 1.5, out: false },
+        { quantity: 100, held: false, cost: null, out: false },
       ],
       name: null,
       limit: 2.5,
@@ -293,6 +297,35 @@ describe('which ticket', () => {
     const ticket = create(TicketSchema, { id: 'a', underlying: 'SPX', revision: 1, name: 'mine' })
     expect(heldOf(ticket).body).toEqual({ legs: [], name: 'mine', limit: null, basis: 'cost' })
   })
+
+  it('keeps a leg at zero and a leg left out in the record that the topic tells', () => {
+    // The record is made again from every message (`told`), and the next edit sends it whole:
+    // a leg that the mapping lost, or took back in, would be gone or counted at the next click
+    // (WP-1.6Z, 2026-12-09).
+    const ticket = create(TicketSchema, {
+      id: 'a',
+      underlying: 'SPX',
+      revision: 4,
+      leg: [
+        { quantity: 0, expiration: CALL.expiration, strike: CALL.strike, right: TicketRight.CALL },
+        {
+          quantity: -2,
+          expiration: PUT.expiration,
+          strike: PUT.strike,
+          right: TicketRight.PUT,
+          out: true,
+        },
+        { quantity: 0, stock: true, held: true, cost: 98.4, out: true },
+        { quantity: 100, stock: true },
+      ],
+    })
+    expect(heldOf(ticket).body.legs).toEqual([
+      { ...CALL, quantity: 0, held: false, cost: null, out: false },
+      { ...PUT, quantity: -2, held: false, cost: null, out: true },
+      { quantity: 0, held: true, cost: 98.4, out: true },
+      { quantity: 100, held: false, cost: null, out: false },
+    ])
+  })
 })
 
 describe('the first click', () => {
@@ -301,7 +334,7 @@ describe('the first click', () => {
     await working.edit(sell(CALL))
     expect(backend.log).toEqual(['create SPX', 'select t1'])
     expect(working.id).toBe('t1')
-    expect(legsOf(working)).toEqual([{ ...CALL, quantity: -1, held: false }])
+    expect(legsOf(working)).toEqual([{ ...CALL, quantity: -1, held: false, out: false }])
     expect(working.said).toBeNull()
     expect(working.pending).toBe(0)
   })
@@ -309,7 +342,7 @@ describe('the first click', () => {
   it("adds to the symbol's own ticket where the selection has one of another underlying", async () => {
     const { backend, working } = await setUp('SPY', false)
     backend.put('a', [])
-    backend.put('mine', [{ ...PUT, quantity: 1, held: false }], 2, 'SPY')
+    backend.put('mine', [{ ...PUT, quantity: 1, held: false, out: false }], 2, 'SPY')
     working.follow({ symbol: 'SPX', ticket: 'a' })
     await working.edit(buy(CALL))
     // No second ticket of the symbol, and the first edit selects the one it has.
@@ -319,7 +352,7 @@ describe('the first click', () => {
 
   it('reads the ticket of the selection when its topic has not told it yet', async () => {
     const { backend, working } = await setUp('SPX', false)
-    backend.put('a', [{ ...PUT, quantity: 2, held: false }], 4)
+    backend.put('a', [{ ...PUT, quantity: 2, held: false, out: false }], 4)
     working.follow({ symbol: 'SPX', ticket: 'a' })
     await working.edit(buy(CALL))
     expect(backend.log).toEqual(['read a', 'replace a at 4'])
@@ -403,7 +436,7 @@ describe('an edit', () => {
     working.follow({ symbol: 'SPX', ticket: 'a' })
     await working.edit(buy(CALL))
     expect(backend.tickets.get('a')?.body).toEqual({
-      legs: [{ ...CALL, quantity: 1, held: false }],
+      legs: [{ ...CALL, quantity: 1, held: false, out: false }],
       basis: 'cost',
       name: 'kept',
       limit: 1.25,
@@ -413,7 +446,7 @@ describe('an edit', () => {
   it('is a function of the body: the limit, the name and the basis go the same way', async () => {
     // For the panel of WP-1.6 (the review of 2026-12-05: an edit was a function of the legs).
     const { backend, working } = await setUp('SPX', false)
-    backend.put('a', [{ ...CALL, quantity: 1, held: false }])
+    backend.put('a', [{ ...CALL, quantity: 1, held: false, out: false }])
     working.follow({ symbol: 'SPX', ticket: 'a' })
     await Promise.all([
       working.edit((body) => ({ ...body, limit: 2.5 })),
@@ -423,8 +456,8 @@ describe('an edit', () => {
     ])
     expect(backend.tickets.get('a')?.body).toEqual({
       legs: [
-        { ...CALL, quantity: 1, held: false },
-        { ...PUT, quantity: -1, held: false },
+        { ...CALL, quantity: 1, held: false, out: false },
+        { ...PUT, quantity: -1, held: false, out: false },
       ],
       basis: 'now',
       name: null,
@@ -448,16 +481,21 @@ describe('an edit', () => {
     await Promise.all(all)
     expect(backend.log).toEqual(['create SPX', 'select t1', 'replace t1 at 1', 'replace t1 at 2'])
     expect(legsOf(working)).toEqual([
-      { ...CALL, quantity: 2, held: false },
-      { ...PUT, quantity: -1, held: false },
+      { ...CALL, quantity: 2, held: false, out: false },
+      { ...PUT, quantity: -1, held: false, out: false },
     ])
     expect(working.pending).toBe(0)
   })
 
-  it('that empties the ticket leaves an empty ticket', async () => {
+  it('that steps a leg to zero keeps the leg, and its removal leaves an empty ticket', async () => {
     const { backend, working } = await setUp()
     await working.edit(buy(CALL))
     await working.edit(sell(CALL))
+    // Until WP-1.6Z a leg at zero was no leg of a record, and the step removed it.
+    const zero = [{ ...CALL, quantity: 0, held: false, out: false }]
+    expect(legsOf(working)).toEqual(zero)
+    expect(backend.tickets.get('t1')?.body.legs).toEqual(zero)
+    await working.edit(onLegs((legs) => without(legs, CALL)))
     expect(legsOf(working)).toEqual([])
     expect(backend.tickets.get('t1')?.body.legs).toEqual([])
     expect(working.id).toBe('t1')
@@ -473,14 +511,14 @@ describe('an older revision (409)', () => {
     there.revision = 7
     there.body = {
       ...there.body,
-      legs: [...(there.body.legs ?? []), { ...PUT, quantity: -2, held: false }],
+      legs: [...(there.body.legs ?? []), { ...PUT, quantity: -2, held: false, out: false }],
     }
     backend.log = []
     await working.edit(buy(CALL))
     expect(backend.log).toEqual(['replace t1 at 1', 'read t1', 'replace t1 at 7'])
     expect(legsOf(working)).toEqual([
-      { ...CALL, quantity: 2, held: false },
-      { ...PUT, quantity: -2, held: false },
+      { ...CALL, quantity: 2, held: false, out: false },
+      { ...PUT, quantity: -2, held: false, out: false },
     ])
     expect(working.said).toBeNull()
   })
@@ -491,12 +529,12 @@ describe('an older revision (409)', () => {
     backend.before = () => (backend.tickets.get('t1')!.revision += 1)
     await working.edit(buy(CALL))
     expect(working.said).toMatch(/changed elsewhere/)
-    expect(legsOf(working)).toEqual([{ ...CALL, quantity: 1, held: false }])
+    expect(legsOf(working)).toEqual([{ ...CALL, quantity: 1, held: false, out: false }])
     // The next edit that succeeds takes the word away.
     backend.before = null
     await working.edit(buy(CALL))
     expect(working.said).toBeNull()
-    expect(legsOf(working)).toEqual([{ ...CALL, quantity: 2, held: false }])
+    expect(legsOf(working)).toEqual([{ ...CALL, quantity: 2, held: false, out: false }])
   })
 })
 
@@ -510,7 +548,7 @@ describe('a ticket that is gone (404)', () => {
     await working.edit(sell(PUT))
     expect(backend.log).toEqual(['replace t1 at 2', 'create SPX', 'select t2'])
     expect(working.id).toBe('t2')
-    expect(legsOf(working)).toEqual([{ ...PUT, quantity: -1, held: false }])
+    expect(legsOf(working)).toEqual([{ ...PUT, quantity: -1, held: false, out: false }])
     expect(working.said).toBeNull()
   })
 
@@ -532,7 +570,7 @@ describe('a ticket that is gone (404)', () => {
     backend.fail.set('read', [new CallFailed(404, 'ticket', 'no such ticket')])
     await working.edit(buy(PUT))
     expect(working.id).toBe('t2')
-    expect(legsOf(working)).toEqual([{ ...PUT, quantity: 1, held: false }])
+    expect(legsOf(working)).toEqual([{ ...PUT, quantity: 1, held: false, out: false }])
   })
 })
 
@@ -549,7 +587,7 @@ describe('an answer that the page cannot mend', () => {
     await working.edit(buy(CALL))
     expect(backend.log).toEqual(['replace t1 at 1'])
     expect(working.said).toBe(`The ticket was not changed: ${text}`)
-    expect(legsOf(working)).toEqual([{ ...CALL, quantity: 1, held: false }])
+    expect(legsOf(working)).toEqual([{ ...CALL, quantity: 1, held: false, out: false }])
     working.hush()
     expect(working.said).toBeNull()
   })
@@ -568,7 +606,7 @@ describe('load, save and delete', () => {
   // In the queue of the edits (the review of 2026-12-05: they had no place in it).
   async function withTicket() {
     const rig = await setUp('SPX', false)
-    rig.backend.put('a', [{ ...CALL, quantity: 1, held: false }], 2)
+    rig.backend.put('a', [{ ...CALL, quantity: 1, held: false, out: false }], 2)
     rig.working.follow({ symbol: 'SPX', ticket: 'a' })
     return rig
   }
@@ -582,7 +620,7 @@ describe('load, save and delete', () => {
       'load s7 into a at 3',
       'replace a at 4',
     ])
-    expect(legsOf(working)).toEqual([{ ...PUT, quantity: 4, held: false }])
+    expect(legsOf(working)).toEqual([{ ...PUT, quantity: 4, held: false, out: false }])
     expect(working.record?.body.name).toBe('s7')
   })
 
@@ -620,12 +658,12 @@ describe('load, save and delete', () => {
 
   it("a delete takes the ticket, and the symbol's next one is looked for", async () => {
     const { backend, working } = await withTicket()
-    backend.put('older', [{ ...PUT, quantity: 1, held: false }])
+    backend.put('older', [{ ...PUT, quantity: 1, held: false, out: false }])
     backend.tickets.get('older')!.updated_at = '2026-12-01T00:00:00Z'
     await working.remove()
     expect(backend.log).toEqual(['remove a', 'list SPX'])
     expect(working.id).toBe('older')
-    expect(legsOf(working)).toEqual([{ ...PUT, quantity: 1, held: false }])
+    expect(legsOf(working)).toEqual([{ ...PUT, quantity: 1, held: false, out: false }])
     // And with none left, the next click starts afresh.
     await working.remove()
     expect(working.id).toBeNull()
@@ -649,7 +687,7 @@ describe('load, save and delete', () => {
 describe('the saved tickets', () => {
   it('are listed for the symbol after the jobs that wait, and a save is among them', async () => {
     const { backend, working } = await setUp()
-    backend.put('a', [{ ...CALL, quantity: 1, held: false }], 2)
+    backend.put('a', [{ ...CALL, quantity: 1, held: false, out: false }], 2)
     backend.copies.set('s9', { id: 's9', name: 'of SPY', underlying: 'SPY' } as SavedRecord)
     working.follow({ symbol: 'SPX', ticket: 'a' })
     const [, listed] = await Promise.all([working.save(), working.saved()])
@@ -719,7 +757,7 @@ describe('an answer that comes after the store has moved on', () => {
   type Rig = Awaited<ReturnType<typeof setUp>>
   /** A ticket `a` of the symbol that the selection names. */
   const selected = (rig: Rig) => {
-    rig.backend.put('a', [{ ...CALL, quantity: 1, held: false }], 2)
+    rig.backend.put('a', [{ ...CALL, quantity: 1, held: false, out: false }], 2)
     rig.working.follow({ symbol: 'SPX', ticket: 'a' })
   }
   const none = (rig: Rig) => rig.working.follow(NOTHING)
@@ -824,7 +862,7 @@ describe('an answer that comes after the store has moved on', () => {
     again.follow(NOTHING)
     await settled()
     expect(again.id).toBe('t1')
-    expect(again.record?.body.legs).toEqual([{ ...CALL, quantity: 1, held: false }])
+    expect(again.record?.body.legs).toEqual([{ ...CALL, quantity: 1, held: false, out: false }])
   })
 
   it('a change of the followed ticket that the edit made itself does not count', async () => {
@@ -840,6 +878,6 @@ describe('an answer that comes after the store has moved on', () => {
     gate.open()
     await Promise.all(all)
     expect(backend.log).toEqual(['create SPX', 'select t1', 'replace t1 at 1'])
-    expect(legsOf(working)).toEqual([{ ...CALL, quantity: 2, held: false }])
+    expect(legsOf(working)).toEqual([{ ...CALL, quantity: 2, held: false, out: false }])
   })
 })

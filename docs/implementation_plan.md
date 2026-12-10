@@ -72,7 +72,7 @@ names its split point.
 | WP-1.5 | Option chain grid | L | part 1 (the chain laid out) done 2026-12-04, in the frontend alone: the workbench screen with its address, the list of expirations, several open at once, the strikes from the Arrow route (`apache-arrow` 21.2.0), the virtual rows (`@tanstack/virtual-core` 3.19.11) with the pinned titles and head, opening at the expiration nearest 45 days and at the money, the divider with the four revealed columns, the line of the money, the tint and the shade, the keyboard, the accessibility checks, and the rows in view stated with `Change`. The plan of the part, with its twelve proposals, was decided by the owner the same day; ten details changed while building are proposals, to be decided with the plan of part 2 (requirements, section 3, "WP-1.5, part 1"). On the fake broker and on a made-up chain of 60 expirations of 735 strikes, in three browsers; looked at by the session in the three engines at three window sizes, and by the owner on the fake broker, who found it good and asked for four things, none urgent (section 8). WB-01 and WB-03 are met; PRF-08 is not measured. Not verified live or on real quotes. Three things waited for the backend or the wire: the last trading instant of an expiration, an Arrow fixture written by the backend, the IV rank. Part 2 (streaming values, the clicks, open interest once a day, PRF-08): **done 2026-12-05, both halves; closed by the owner the same day with one thing carried, the rule of the day of the open interest, which waits for a live check that ends 2026-12-08 (section 8).** The backend half: the plan of the part was decided by the owner on 2026-12-04, with it the open details of part 1, every one as built (requirements, section 3, "WP-1.5, part 2"). Built: the open interest collected once a day by a sweep of an opened expiration and kept in the state file (SUB-06 for R1, on the fake broker); `extras` asks the trade alone; the last trading instant of an expiration; a row of the list has its own figure a flush after its quotes; a view that comes back has its quotes in its snapshot; the margin of rows as a setting on the wire; the status message with what judging the rest, the hold, the hidden time and the bound needs; the Arrow fixture. Twelve details changed while building were decided by the owner on 2026-12-05, every one as built. The screen half (2026-12-05, in the frontend alone): the working ticket read from the topics `selection` and `ticket` and edited over REST, one edit at a time, with the answers 409, 422, 404 and 503; a click on a bid sells one and on an ask buys one; the quantity control, one component for WP-1.6 too; Enter and Space; stale sides and rows; the source of the Greeks; the notes; the last trading instant; the day of the open interest and "being collected"; the dates in numbers; the snap of the divider; the margin of rows from `margin_views`; why a chain is not current; the new figures of the Status screen. The plan of the half, with its seven proposals, was decided by the owner the same day. Looked at by the session in the three engines, and by the owner on the fake broker, in Safari and with several windows: found good, two changes to the quantity control asked for and built (it stays open at zero and steps through; the empty place opens it at 0). Twelve details changed while building were decided by the owner the same day, every one as built: three at the look (the lines below the grid, the keys of the control, the two changes), nine after it (requirements, section 3, "WP-1.5, part 2, the screen half"). WB-02 and WB-04 (for the chain) are met; SUB-06 is closed for R1. **PRF-08 is measured and closed (owner, 2026-12-05) for the screen as it is used:** no late frame at 1440 by 900 in the three engines; at the requirement's 400 rows Chromium and Firefox keep it and WebKit does not, about one late frame for each update when 148 rows are drawn, which stays a point to watch (`docs/measurements.md`; headless, the machine not idle; again with WP-1.9). A stated live check of when the feed's open interest turns runs until 2026-12-08, 09:40 New York; its result is not in: the rule of the day and the addendum to note B wait for it. On the fake broker and a made-up chain, in three browsers. Not verified live or on real quotes |
 | WP-1.5R | Fixes from the review of 2026-12-05 | M | part 1 (the backend) done 2026-12-05: the rule of the evaluation (an error of one model stays on its numbers), the replica's marks, the dividends of a stock leg, the feed's fact about a consumer's own pairs (`Demand.own`) and a notice inside a send, the surface on its own pairs (a cut that comes later, a fill that other pages cannot delay, the rest of a date, a fit told to the chain, the fit by age), the open interest's unsent batch and its pause, the margin property. The plan's four decisions were taken by the owner the same day, each as proposed (requirements, section 3, "WP-1.5R, part 1"); the twelve details as built were decided by the owner the same day, every one as built, with three more: the cost of a change of a view is left until a package adds standing pairs, the sweeps of the open interest get half of the change budget at most (to build with the rule of the day), and SUB-01 and PRC-08 are reworded. Each fix from a test that failed for the reason found. The wire and the page are not changed: part 2, with the fields listed there. Carried: the latest day of the open interest per underlying, with the rule of the day, after the live check that ends 2026-12-08. On the fake broker and made-up inputs: not verified live or on real quotes. **Part 2 was cut in two at the wire (owner, 2026-12-06). The wire half is done 2026-12-06:** the plan's three decisions taken by the owner on 2026-12-05, each as proposed (the live rule of the chain and the ticket from receipt times, as the quote list's; a symbol keeps its working ticket; a state of its own for a sweep of the open interest that was never sent); one change of the wire with part 1's fields, the receipts, the bounds of a view, the source of a row's IV and the count of model failures; the rule of a `Change`, with a statement's number on every message; the chain view's waiting rows kept by key (a fault found with it); a drop of the fake stream that can be held (requirements, section 3, "WP-1.5R, part 2, the wire half"). **The page half is done 2026-12-06, and with it the package:** the five details as built of the wire half decided by the owner with its plan, each as built; a `Change` that could take the place of a snapshot found in the wire half's backend and mended on the owner's word; the base of the topic stores with the live rule and its reason; the rule of a change on the page (numbered statements, a book that takes a statement's windows when it is named, a table read again that keeps its values); the bounds from the head and a refused view that mends itself; the live state of a side, of the price in the bar and of a fit; the control that closed itself; the working ticket behind one guard and one queue, and the symbol that keeps its ticket; the made-up chain of the browser suite in a mode that sends only what changed. Each fix from a test that failed for the reason found, but decision 2, which is a new rule. Looked at by the owner on the fake broker on 2026-12-06: found good, with the stale tint of the light theme made stronger. The eleven details as built were decided by the owner the same day, every one as built (requirements, section 3, "WP-1.5R, part 2, the page half"). Carried: the latest day of the open interest per underlying with the rule of the day, after the live check that ends 2026-12-08; a fit due at the return of the stream. On the fake broker and a made-up chain: not verified live or on real quotes. Proposed as a package on 2026-12-05 (section 8, "From the review of 2026-12-05") |
 | WP-1.6 | Ticket and probability panels | M | done 2026-12-07 and closed by the owner the same day, in the frontend alone (requirements, section 3, "WP-1.6"). The plan was approved by the owner on 2026-12-06, with one question answered: three texts that the documents gave WP-1.6 to show and the backend does not make are carried to the backend session. Built: the ticket panel (rows from the record with the evaluated values, totals, every breakeven, the signed limit, the name, Load, Save, Clear, stock and held positions with their price, the switch of cost and now, event dates) and the probabilities column (one model at a time, market-implied first, POP first, each number with its marks, reason, times and notes, the levels, early assignment), drawing the store's live states and `behind`. Looked at by the session in three engines at three sizes, and by the owner twice on 2026-12-07: the feedback of the first look built and seen at the second, the second's built the same day (13 decisions). WB-05, WB-06, WB-08, WB-09 (tickets), WB-12 to WB-15 (frontend part), UI-06 and UI-07 are met. Measured: a market-implied number is not live for up to 28.7 s after a return of the stream (median 17.8 s); a fit due at the return was agreed, for the backend session. Carried: legs kept at zero and left out of the evaluation (WP-1.6Z), beta-weighted figures, and three more sessions the owner named (section 8). On the fake broker: not verified live or on real quotes |
-| WP-1.6Z | Legs at zero, and legs left out | S | not started; proposed 2026-12-07 by the owner's look of WP-1.6 |
+| WP-1.6Z | Legs at zero, and legs left out | S | built 2026-12-09 and 10, on both sides in one session; **looked at by the session in three engines at three sizes, not by the owner yet: not closed.** The plan's eight decisions were taken by the owner on 2026-12-09, two of them not as proposed (the feed is asked for such a leg as for any; a ticket in which nothing counts can be saved): requirements, section 3, "WP-1.6Z". Built: a quantity of 0 and the flag `out` in the record, the REST record and the wire (`TicketLeg.out`, one `make gen`); one place on each side where a leg counts (`Leg.counts` with `counted`, and `counts` in `lib/ticket/step.ts`); every figure made from the legs that count, the rows from every leg; the control that leaves a leg out in the quantity pop-up of the ticket and of the chain; the leg kept at zero, removed by the control and by Clear; the stand-in of WP-1.6 gone. Held by a property test of six properties and by the reference market, compared without a tolerance: a ticket with such a leg gives what the ticket without it gives. The 14 details as built were decided by the owner on 2026-12-10, every one as built but the line beneath the legs, which now says the number of legs and the legs out of view at once (built). Found and not repaired: a fault of the accessibility of a ticket with more than four legs (section 8, "From WP-1.6Z"). On the fake broker: not verified live or on real quotes |
 | WP-1.7 | Payoff panel | M | not started; WP-1.5R is done (2026-12-06) |
 | WP-1.8 | Symbols, watchlists, windows | S | not started; can start (WP-1.4D is done) |
 | WP-1.9 | R1 acceptance | M | not started |
@@ -1159,6 +1159,9 @@ only: a difference it finds is reported, not repaired in passing)
   chain's mark shows of them; whether Save keeps them.
 - *Read first:* the requirements, section 3, "WP-1.6", items 1 and 2 of the owner's decisions;
   `lib/ticket/step.ts` (`Place`), `components/ticket/TicketPanel.svelte` (`drawn`).
+- *Built 2026-12-09 and 10* (requirements, section 3, "WP-1.6Z"; section 8, "From WP-1.6Z"). The
+  three points to decide became eight in its plan, each decided by the owner on 2026-12-09; the
+  details as built were decided on 2026-12-10. Not closed: the owner's look is still to come.
 
 **WP-1.7 Payoff panel** (M)
 - *Build:* the graph with the three lines, the expected-move band, strikes and breakevens;
@@ -1228,6 +1231,25 @@ only: a difference it finds is reported, not repaired in passing)
     expiry"; how it is shown is to be thought over in a session of its own (the owner).
   - **Pop-ups:** `lib/place.ts` places one at its anchor; `lib/scrollable.ts` makes an area that
     scrolls a stop of the Tab key while it overflows.
+- *From WP-1.6Z (2026-12-10): which legs the payoff reads.*
+  - **The payoff is of the legs that count.** A ticket's record can hold a leg at zero and a leg
+    left out (`out`). Neither is in a figure: `Ticket.payoff`, the breakevens, the probabilities,
+    the grid (`POST .../grid`) and the probability below a price (`.../below`) are all of the
+    ticket without them. The backend makes them so; the panel has nothing to leave out there.
+  - **What the panel draws of the legs themselves** (strikes on the price axis, a legend of the
+    legs) it filters with `counts(leg)` of `lib/ticket/step.ts`, the one place of that rule on
+    the page. `ticket.leg` of the store has every leg of the record, with its marks.
+  - **What the store gives:** `record` with every leg and its `out`; `ticket.leg` the same legs
+    with their marks; `ticket.payoff.horizon`, the first expiration of the legs that count (read
+    this, not the earliest date among the legs); `totals.legs`, how many legs count.
+  - **`record.revision` rises with every edit,** also one that changes no leg that counts: a step
+    of a leg that is left out, or the flag of a leg at zero. A grid asked again by the revision is
+    then the same grid. The panel may ask again all the same, or compare the legs that count.
+  - **A ticket in which no leg counts** has no payoff (`payoff` unset), as an empty ticket: its
+    grid answers 503 and its `below` 422. A question below a price at an expiration that only
+    such legs are in answers 422 too.
+  - **Each edit asks the replica's simulation again,** so its P50 and CVaR say "not computed yet"
+    for a moment after a leg is switched out or in (section 8).
 
 **WP-1.8 Symbols, watchlists, windows** (S)
 - *Build:* symbol search; watchlists with the `quotes` topic; each screen in its own window
@@ -3935,6 +3957,85 @@ Found but not planned into a package yet.
     refill of 2026-12-09; no page looked at (the browser test read the head's text). The rule's
     assumptions (a holiday, a half day, the day of expiry, a stock, a thin name, a futures option,
     summer time) are assumptions. The share was seen on the fake broker's virtual clock only.
+
+- From WP-1.6Z (2026-12-09 and 10):
+  - **Decided by the owner on 2026-12-09, with the plan: eight decisions** (requirements, section
+    3, "WP-1.6Z"), two not as proposed: the feed is asked for a leg that does not count as for any
+    leg, the smile of its expiration too (the proposal was its own contract alone); a ticket in
+    which nothing counts can be saved (the proposal was to refuse it). The other six as proposed:
+    two facts and one rule, the control in the quantity pop-up, remove and Clear, the chain's
+    muted mark and a click that steps, the bound of the record, Save keeps them.
+  - **The 14 details as built were decided by the owner on 2026-12-10: every one as built, but
+    one changed** (requirements, the same block): the line beneath the legs says the number of
+    legs and the legs out of view at once, where it said the one or the other. Built the same
+    day. **Decided as built with them,** though it differs from the starting prompt: the test of
+    a state file of before keeps the rows of the two ticket tables as the service of 2026-12-09
+    stored them, not a state file, since a committed SQLite file fails the repository's guard
+    (GEN-07, `tests/test_repo.py`).
+  - **What the documents addressed to WP-1.6Z, and what became of it:**
+    - The row that lives only while its control is open (requirements, "WP-1.6", decision 1; the
+      package text): **gone.** `drawn` and `Place` are out, and nothing stands beside the new
+      state.
+    - `stopped_of` reads the expirations of every leg of the record (From the backend session,
+      first half): **mended.** It reads the legs that count, as every figure does; a property
+      holds it.
+    - A fit due at the return, the rule of the day, the texts: not this package's.
+  - **Found, and not repaired:**
+    - **The place of the legs is a fault of accessibility once it scrolls.** With more than four
+      legs the scrolling area inside the table of the legs becomes a stop of the Tab key
+      (`lib/scrollable.ts`), and axe then reports `aria-required-children` (critical) on the
+      table. Seen in Chromium on both themes when a fifth leg was put into the accessibility test
+      of the ticket. That test had four legs since WP-1.6, and "legs that do not fit" is tested
+      without axe, so it was not seen before. The markup is as WP-1.6 left it; it was not run at
+      the commit before. The test keeps four rows.
+    - **Any edit asks the replica's simulation again,** also one that changes no leg that counts
+      (a step of a left-out leg, the flag of a leg at zero): P50 and CVaR say "not computed yet"
+      until the run. A rename did that before; switching a leg out and in does it more often. The
+      run is keyed by the revision (`s3t.analysis.tickets`, `_simulate`).
+    - **`save` pairs the ticket's body with the snapshot of the last evaluation.** After an edit
+      whose evaluation failed, the snapshot's legs are of the revision before. Read in the code,
+      not seen.
+    - **Out of date:** the header of `s3t/analysis/tickets.py` and item 5 of "The ticket package"
+      still say that a shown ticket holds "one window of one strike per option leg" (since
+      WP-1.4D it asks its own contracts); the header of `TicketPanel.svelte` says five rows where
+      there are four.
+    - **A ticket in which no leg counts says "the ticket has no payoff yet"** on its numbers, as
+      an empty ticket does. "Yet" reads oddly there.
+    - **The dashed edge of a held quantity in the chain** stands about 1.4:1 from the panel
+      (computed from the colours, not measured in a browser): weak as the only sign of a held leg.
+    - **The quantity control still covers part of the neighbouring row** (carried from WP-1.5,
+      part 2); with one button more it is a little wider.
+    - **The plan's reason for proposal c was wrong:** the cr and db of a leg's row are muted text,
+      not a tinted mark. The proposal was built for another reason (detail 1).
+    - **A strike of zero is asked of a smile.** Seen once, as three warnings of numpy in the first
+      run of `make properties` at the close: `Slice` took the logarithm of a strike of 0
+      (`s3t/pricing/surface.py`, line 219), and the SVI formula then gave values that are no
+      numbers (`svi.py`, line 67), in a market-implied number of a drawn ticket. The property
+      held: the ticket with the legs that do not count and the one without gave the same. The
+      drawn input was not kept. A level at a price of zero is the likely cause (a breakeven at 0
+      of a ticket with shares); what the number then says was not looked at.
+  - **For the owner's look:** the icon of the control (a circle with a stroke); "0 legs, 3 not
+    counted" where nothing counts; a buy and a sell in the chain leave a "0" that is removed by
+    the control; "+ Stock" on shares that are left out.
+  - **The split point** (after the backend and the wire, 2026-12-09): `make check` passed (2,209
+    backend tests, 2,154 before; 380 of the app; load average 2.3 at its start), after a first run
+    that stopped at two type errors in the new tests. The session went on with the page on its own
+    guess of the context, 35 to 40 %; the owner was not asked to stop.
+  - **The runs of the close (2026-12-10, the machine not idle):** `make check` passed twice (2,209
+    backend tests in 362 and 354 s, 391 of the app, 379 before; load average 2.1 and 1.8 at their
+    starts), `make properties` passed twice (40 tests, 34 before, in 24 and 25 s; 2.3 and 2.3),
+    `make e2e` passed in full (279 of 279 in the three engines, 273 before, 8.5 minutes; 2.3 at
+    its start, 2.9 at its end). No measurement was taken: `docs/measurements.md` is not changed.
+    **After the owner's change of the line beneath the legs (2026-12-10):** the page's type check,
+    its 391 unit tests and the formatting passed, and the five browser tests that read that line
+    or the rows passed in the three engines (18 of 18; load average 1.9 to 2.8). `make check`,
+    `make properties` and the rest of `make e2e` were not run again: nothing of the backend and
+    no other test changed.
+  - **Not verified:** nothing live, no real quotes, no touch. Safari itself was not tried. The
+    equality under a subscription budget that cuts is not shown, and does not hold for the chain's
+    note of cut quotes (requirements, "What follows"). A build before this package was not run on
+    a body with such a leg. The colours of the grey rows are held by the accessibility tests in
+    headless engines, not judged by eye beyond the session's screenshots.
 
 ## 9. Starting a package in a fresh session
 

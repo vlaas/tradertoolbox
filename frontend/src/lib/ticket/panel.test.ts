@@ -18,11 +18,14 @@ import {
   breakevensOf,
   dollars,
   eventsOf,
+  firstExpiration,
   greeksOf,
   heldLeg,
+  legsText,
   legWords,
   limitStep,
   priceOf,
+  quantityWords,
   rowsOf,
   stepSide,
   totalsOf,
@@ -33,9 +36,23 @@ import { keyOf } from './step'
 import type { Held } from './working'
 
 const DEC = 'SPXW:2026-12-31'
-const CALL: TicketLeg = { quantity: -1, held: false, expiration: DEC, strike: 6100, right: 'call' }
-const PUT: TicketLeg = { quantity: 1, held: false, expiration: DEC, strike: 5900, right: 'put' }
-const STOCK: TicketLeg = { quantity: 100, held: true, cost: 590 }
+const CALL: TicketLeg = {
+  quantity: -1,
+  held: false,
+  out: false,
+  expiration: DEC,
+  strike: 6100,
+  right: 'call',
+}
+const PUT: TicketLeg = {
+  quantity: 1,
+  held: false,
+  out: false,
+  expiration: DEC,
+  strike: 5900,
+  right: 'put',
+}
+const STOCK: TicketLeg = { quantity: 100, held: true, cost: 590, out: false }
 
 const held = (legs: TicketLeg[], revision = 2, id = 'a'): Held => ({
   id,
@@ -88,7 +105,7 @@ describe('the rows', () => {
   })
 
   it('tell a held and a new leg of one contract apart', () => {
-    const heldCall = { ...CALL, quantity: 2, held: true, cost: 10 }
+    const heldCall = { ...CALL, quantity: 2, held: true, cost: 10, out: false }
     const ticket = create(TicketSchema, {
       id: 'a',
       leg: [wireLeg(heldCall, 11), wireLeg(CALL, 12)],
@@ -261,6 +278,21 @@ describe('the events of the expirations (WB-08)', () => {
     })
   })
 
+  it('are those of the legs that count', () => {
+    // WP-1.6Z: a leg at zero or left out is in no figure of the ticket, and brings no event.
+    expect(
+      eventsOf(
+        [
+          { ...CALL, quantity: 0 },
+          { ...PUT, out: true },
+        ],
+        list,
+        head,
+      ).size,
+    ).toBe(0)
+    expect([...eventsOf([{ ...CALL, quantity: 0 }, PUT], list, head).keys()]).toEqual([DEC])
+  })
+
   it('are none for an expiration without them, or one that the chain does not list', () => {
     const near = { ...CALL, expiration: 'SPXW:2026-12-04' }
     const gone = { ...CALL, expiration: 'SPXW:2026-11-27' }
@@ -271,6 +303,34 @@ describe('the events of the expirations (WB-08)', () => {
       exDividend: [],
     })
     expect(events.has('SPXW:2026-11-27')).toBe(false)
+  })
+})
+
+describe('the legs in words (WP-1.6Z)', () => {
+  it('counts the legs that count, and says how many do not', () => {
+    expect(legsText([])).toBe('')
+    expect(legsText([CALL])).toBe('1 leg')
+    expect(legsText([CALL, PUT, STOCK])).toBe('3 legs')
+    expect(legsText([CALL, { ...PUT, quantity: 0 }, { ...STOCK, out: true }])).toBe(
+      '1 leg, 2 not counted',
+    )
+    expect(legsText([{ ...CALL, quantity: 0 }])).toBe('0 legs, 1 not counted')
+  })
+
+  it('names a quantity with why it does not count', () => {
+    expect(quantityWords(CALL)).toBe('−1')
+    expect(quantityWords({ ...CALL, quantity: 0 })).toBe('0, not counted')
+    expect(quantityWords({ ...PUT, out: true })).toBe('+1, left out')
+    expect(quantityWords({ ...PUT, quantity: 0, out: true })).toBe('0, left out')
+  })
+
+  it('finds the first expiration of the legs that count', () => {
+    const later = { ...CALL, expiration: 'SPX:2027-01-15' }
+    expect(firstExpiration([later, CALL])).toBe(DEC)
+    expect(firstExpiration([later, { ...CALL, quantity: 0 }, { ...PUT, out: true }])).toBe(
+      'SPX:2027-01-15',
+    )
+    expect(firstExpiration([STOCK, { ...CALL, quantity: 0 }])).toBeNull()
   })
 })
 
@@ -286,10 +346,18 @@ describe('a held position (WB-14)', () => {
 
   it('is a held leg with its purchase price', () => {
     expect(heldLeg(draft)).toEqual({
-      leg: { quantity: 2, held: true, cost: 12.4, expiration: DEC, strike: 6100, right: 'call' },
+      leg: {
+        quantity: 2,
+        held: true,
+        cost: 12.4,
+        out: false,
+        expiration: DEC,
+        strike: 6100,
+        right: 'call',
+      },
     })
     expect(heldLeg({ ...draft, kind: 'stock', quantity: '−150' })).toEqual({
-      leg: { quantity: -150, held: true, cost: 12.4 },
+      leg: { quantity: -150, held: true, cost: 12.4, out: false },
     })
   })
 
@@ -298,7 +366,8 @@ describe('a held position (WB-14)', () => {
     expect(heldLeg({ ...draft, cost: 'x' })).toHaveProperty('error')
     expect(heldLeg({ ...draft, strike: '' })).toHaveProperty('error')
     expect(heldLeg({ ...draft, expiration: '' })).toHaveProperty('error')
-    // A quantity of zero is a number: the backend refuses it (422), not the page.
+    // A quantity of zero is a number: a held leg at zero, which the backend takes since
+    // WP-1.6Z (until then it answered 422).
     expect(heldLeg({ ...draft, quantity: '0' })).toEqual({
       leg: expect.objectContaining({ quantity: 0 }),
     })

@@ -5,6 +5,12 @@
 //
 // A subscription names the id of a working ticket. Every message is the whole ticket: its record,
 // the marks of its legs, its totals, its payoff at the first expiry and the buying-power estimate.
+//
+// A leg counts for the figures of its ticket when its quantity is not 0 and it is not left out
+// (`TicketLeg.out`; WP-1.6Z, decided 2026-12-09). A leg that does not count stays a leg of the
+// record: it is in the list of legs at its place, with its marks as any leg, and it is in no
+// figure: not in the name, the units, the totals, the payoff, the margin, a probability, an
+// assignment flag or a note. The ticket is that of the legs that count.
 // It comes when something of it changed: a quote of a leg, the price of the underlying, or the
 // record itself, which is edited over REST. The P/L grid over price and date is a REST answer.
 //
@@ -52,7 +58,8 @@ enum IvSource {
 }
 
 message TicketLeg {
-  // The record: contracts of an option or shares of stock, positive bought.
+  // The record: contracts of an option or shares of stock, positive bought. At 0 the leg has no
+  // side and does not count.
   sint32 quantity = 1;
   bool stock = 2;
   // The key of the expiration, `SPXW:2026-12-18`; empty for stock.
@@ -96,6 +103,9 @@ message TicketLeg {
   // the quote of an option, the price of the underlying for stock, and for an estimated leg
   // the time of the fit that its smile is of. Unset where the leg shows nothing.
   optional double received_us = 27;
+  // Of the record: the leg is left out of the evaluation for a while, with its quantity and its
+  // side. It does not count.
+  bool out = 28;
 }
 
 message TicketTotals {
@@ -291,7 +301,7 @@ message Ticket {
   optional double spot = 12;
   // quote, trade or none, as in the chain.
   string spot_source = 13;
-  // In the order of the record.
+  // Every leg of the record, in its order, also one that does not count.
   repeated TicketLeg leg = 14;
   TicketTotals totals = 15;
   // Unset when it cannot be computed; a note says why.

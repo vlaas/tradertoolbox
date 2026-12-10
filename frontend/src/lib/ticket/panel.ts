@@ -30,7 +30,7 @@ import type { TicketBody, TicketLeg } from '../api'
 import { fixed } from '../chain/figures'
 import { decimal, MISSING } from '../format'
 import type { LegLive } from './live'
-import { keyOf, type LegKey, legId, signed } from './step'
+import { counts, keyOf, type LegKey, legId, signed } from './step'
 import type { Edit, Held } from './working'
 
 /** A leading hyphen as a minus sign. */
@@ -137,9 +137,37 @@ export function legDetails(leg: WireLeg): string {
   return parts.join('; ')
 }
 
-/** The quantity as the row's button writes it. */
+/** The quantity as the row's button writes it: `+1`, `−2`, `0`. */
 export function quantityText(quantity: number): string {
-  return quantity === 0 ? '0' : signed(quantity)
+  return signed(quantity)
+}
+
+/** The quantity of a leg for the name of its button, with why it does not count where it does
+ * not: grey and italics say nothing to a screen reader (WP-1.6Z). */
+export function quantityWords(leg: TicketLeg): string {
+  const text = signed(leg.quantity)
+  if (counts(leg)) return text
+  return `${text}, ${leg.out ? 'left out' : 'not counted'}`
+}
+
+/** How many legs a ticket has, for the line beneath them and for a saved ticket: the legs that
+ * count, and how many do not (a leg at zero, a leg left out). Empty without a leg. */
+export function legsText(legs: readonly TicketLeg[]): string {
+  if (legs.length === 0) return ''
+  const counted = legs.filter(counts).length
+  const rest = legs.length - counted
+  const text = `${counted} ${counted === 1 ? 'leg' : 'legs'}`
+  return rest === 0 ? text : `${text}, ${rest} not counted`
+}
+
+/** The key of the first expiration of the legs that count; null without an option among them. */
+export function firstExpiration(legs: readonly TicketLeg[]): string | null {
+  const keys = legs
+    .filter(counts)
+    .map((leg) => leg.expiration)
+    .filter((key): key is string => typeof key === 'string' && key !== '')
+  if (keys.length === 0) return null
+  return keys.reduce((first, key) => (dateOfKey(key) < dateOfKey(first) ? key : first))
 }
 
 // ------------------------------------------------------------------ prices and figures
@@ -371,8 +399,9 @@ const EARNINGS_TIME: Record<string, string> = {
   after_close: 'after the close',
 }
 
-/** The events of each expiration of the ticket's legs, from the chain: the earnings report and
- * the ex-dividend dates that fall before it. An expiration that the chain does not list has none. */
+/** The events of each expiration of the ticket's legs that count, from the chain: the earnings
+ * report and the ex-dividend dates that fall before it. An expiration that the chain does not
+ * list has none. */
 export function eventsOf(
   legs: readonly TicketLeg[],
   expirations: readonly ChainExpiration[],
@@ -382,7 +411,7 @@ export function eventsOf(
   const events = new Map<string, Events>()
   for (const leg of legs) {
     const key = leg.expiration
-    if (!key || events.has(key)) continue
+    if (!key || events.has(key) || !counts(leg)) continue
     const expiration = byKey.get(key)
     if (expiration === undefined) continue
     let earnings: string | null = null
@@ -431,12 +460,20 @@ export function heldLeg(draft: HeldDraft): { leg: TicketLeg } | { error: string 
   if (quantity === null) return { error: 'Type the quantity: bought above zero, sold below' }
   const cost = number(draft.cost)
   if (cost === null) return { error: 'Type the purchase price a share' }
-  if (draft.kind === 'stock') return { leg: { quantity, held: true, cost } }
+  if (draft.kind === 'stock') return { leg: { quantity, held: true, cost, out: false } }
   const strike = number(draft.strike)
   if (draft.expiration === '') return { error: 'Choose the expiration' }
   if (strike === null) return { error: 'Type the strike' }
   return {
-    leg: { quantity, held: true, cost, expiration: draft.expiration, strike, right: draft.right },
+    leg: {
+      quantity,
+      held: true,
+      cost,
+      out: false,
+      expiration: draft.expiration,
+      strike,
+      right: draft.right,
+    },
   }
 }
 

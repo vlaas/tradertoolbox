@@ -288,7 +288,7 @@ LEGS = (
         entry=4.2, extrinsic=4.15, note="the broker's Greeks",
     ),
     mark(
-        Leg(3, "SPY:2026-12-18", 560.0, "put", held=True, cost=0.9),
+        Leg(3, "SPY:2026-12-18", 560.0, "put", held=True, cost=0.9, out=True),
         symbol="SPY 261218P560", multiplier=100.0, expiration_date=date(2026, 12, 18),
         settles_at=AT + timedelta(days=28), bid=0.0, ask=0.35, mid=0.21, iv=0.212,
         iv_source="surface_loose", delta=-0.04, gamma=0.002, theta=-0.03, vega=0.12,
@@ -312,7 +312,8 @@ EVALUATION = Evaluation(
     at=AT,
     spot=600.25,
     spot_source="quote",
-    legs=LEGS,
+    legs=LEGS[:2],  # the third is left out: the message has the rows, every leg of the record
+    rows=LEGS,
     totals=Totals(
         units=2,
         per=200.0,
@@ -469,7 +470,8 @@ def test_what_a_ticket_does_not_have_is_unset_and_a_flag_says_unlimited() -> Non
     nothing = Totals(1, 100.0, nan, nan, nan, False, nan, nan, nan, nan, nan, nan)
     figures = PayoffFigures("SPY:2026-12-18", None, False, math.inf, -math.inf, True, True, (), 0.0)
     found = Evaluation(
-        ticket, "Long call", "Long call SPY 18 Dec", AT, nan, "none", (bare,), nothing, figures,
+        ticket, "Long call", "Long call SPY 18 Dec", AT, nan, "none", (bare,), (bare,), nothing,
+        figures,
         Margin(nan, nan, "Reg-T estimate", None), False, (),
     )  # fmt: skip
     message = ticket_message(found)
@@ -498,6 +500,7 @@ def test_what_a_ticket_does_not_have_is_unset_and_a_flag_says_unlimited() -> Non
             AT,
             nan,
             "none",
+            (bare,),
             (bare,),
             nothing,
             None,

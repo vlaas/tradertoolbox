@@ -100,20 +100,27 @@ test('a click on a bid sells one contract and a click on an ask buys one', async
   expect(legs(await api.working())).toEqual([`-1 ${low} call`, `2 ${high} put`])
   expect((await api.working()).id).toBe(made.id)
 
-  // A leg that reaches zero is removed.
+  // A leg that reaches zero stays in the ticket (WP-1.6Z; until then it was removed): its mark
+  // is grey and in italics, its bid is not tinted, and it says that it does not count.
   await cell(page, low, 'call.ask').click()
-  await expect(cell(page, low, 'call.quantity')).toHaveText('')
+  await expect(cell(page, low, 'call.quantity')).toHaveText('0')
+  await expect(cell(page, low, 'call.quantity').getByTestId('quantity')).toHaveClass(/idle/)
   await expect(cell(page, low, 'call.bid')).not.toHaveClass(/sold/)
-  expect(legs(await api.working())).toEqual([`2 ${high} put`])
+  await expect(cell(page, low, 'call.ask')).not.toHaveClass(/bought/)
+  await expect(cell(page, low, 'call.quantity')).toHaveAccessibleName(
+    `Quantity of the ${low} call: 0, not counted; Enter changes it`,
+  )
+  await expect(cell(page, low, 'call.quantity')).toHaveAttribute('title', /new leg at zero/)
+  expect(legs(await api.working())).toEqual([`0 ${low} call`, `2 ${high} put`])
 
   // The strike, the IV and a Greek do nothing.
   await cell(page, low, 'strike').click()
   await cell(page, low, 'call.delta').click()
   await cell(page, low, 'iv').click()
-  await expect(grid(page).getByTestId('quantity')).toHaveCount(1)
+  await expect(grid(page).getByTestId('quantity')).toHaveCount(2)
   expect((await api.working()).revision).toBe(4)
 
-  // A closed expiration says how many legs it has.
+  // A closed expiration says how many legs that count it has: the one at zero is not one.
   await page.getByTestId(`head-${FIRST}`).getByRole('row').first().click()
   await expect(page.getByTestId(`expiration-${FIRST}`).getByTestId('legs')).toHaveText('1 leg')
   expect(errors).toEqual([])
@@ -138,6 +145,8 @@ test('the mark of a quantity opens its control: less, more and remove', async ({
   await expect(control(page)).toBeInViewport({ ratio: 1 })
   await expect(shown).toHaveText('0')
   await expect(control(page)).toHaveAccessibleName(`Quantity of ${what}`)
+  // Nor is there a leg to leave out.
+  await expect(control(page).getByRole('button', { name: `Leave ${what} out` })).toBeDisabled()
   await control(page)
     .getByRole('button', { name: `Remove ${what}` })
     .click()
@@ -170,14 +179,15 @@ test('the mark of a quantity opens its control: less, more and remove', async ({
   await mark.click()
   await expect(control(page)).toBeHidden()
 
-  // A leg that reaches zero is removed, and its control stays: one step more is the other side
-  // (the owner, 2026-12-05).
+  // A leg that reaches zero stays, and so does its control: one step more is the other side
+  // (the owner, 2026-12-05; the leg is in the record at zero since WP-1.6Z).
   await mark.click()
   await less.click()
   await expect(shown).toHaveText('0')
-  await expect(mark).toHaveText('')
+  await expect(mark).toHaveText('0')
+  await expect(mark.getByTestId('quantity')).toHaveClass(/idle/)
   await expect(control(page)).toBeVisible()
-  expect(legs(await api.working())).toEqual([])
+  expect(legs(await api.working())).toEqual([`0 ${high} put`])
   await less.click()
   await expect(shown).toHaveText('−1')
   await expect(mark).toHaveText('−1')
@@ -191,6 +201,43 @@ test('the mark of a quantity opens its control: less, more and remove', async ({
   await expect(shown).toHaveText('0')
   await page.keyboard.press('Escape')
   await expect(control(page)).toBeHidden()
+  expect(legs(await api.working())).toEqual([`0 ${high} put`])
+
+  // The control leaves a leg out of the calculation and takes it back in, in the chain as in the
+  // ticket: the mark is muted, with its quantity, and the ask is not tinted. A click on the ask
+  // steps it and leaves it out (decided 2026-12-09).
+  const out = control(page).getByRole('button', { name: `Leave ${what} out` })
+  await cell(page, high, 'put.ask').click()
+  await expect(mark).toHaveText('+1')
+  await mark.click()
+  await expect(out).toHaveAttribute('aria-pressed', 'false')
+  await out.click()
+  await expect(out).toHaveAttribute('aria-pressed', 'true')
+  await expect(mark.getByTestId('quantity')).toHaveClass(/idle/)
+  await expect(mark).toHaveText('+1')
+  await expect(cell(page, high, 'put.ask')).not.toHaveClass(/bought/)
+  await expect(mark).toHaveAccessibleName(
+    `Quantity of the ${high} put: +1, left out; Enter changes it`,
+  )
+  await page.keyboard.press('Escape')
+  await cell(page, high, 'put.ask').click()
+  await expect(mark).toHaveText('+2')
+  await expect(mark.getByTestId('quantity')).toHaveClass(/idle/)
+  expect((await api.working()).body.legs.map((leg) => [leg.quantity, leg.out])).toEqual([[2, true]])
+  await mark.click()
+  await expect(out).toHaveAttribute('aria-pressed', 'true')
+  await out.click()
+  await expect(mark.getByTestId('quantity')).not.toHaveClass(/idle/)
+  await expect(cell(page, high, 'put.ask')).toHaveClass(/bought/)
+  // Remove at any quantity takes the leg away for good.
+  await less.click()
+  await less.click()
+  await expect(shown).toHaveText('0')
+  await control(page)
+    .getByRole('button', { name: `Remove ${what}` })
+    .click()
+  await expect(control(page)).toBeHidden()
+  await expect(mark).toHaveText('')
   expect(legs(await api.working())).toEqual([])
 
   // Remove takes the leg whatever its quantity, and closes the control.
@@ -274,7 +321,7 @@ test('Enter and Space do what a click does', async ({ page, baseURL, errors }) =
   await expect(cell(page, low, 'put.quantity')).toHaveText('−1')
   await page.keyboard.press('ArrowRight')
   await page.keyboard.press(' ')
-  await expect(cell(page, low, 'put.quantity')).toHaveText('', { timeout: 10_000 })
+  await expect(cell(page, low, 'put.quantity')).toHaveText('0', { timeout: 10_000 })
   await page.keyboard.press('Enter')
   await expect(cell(page, low, 'put.quantity')).toHaveText('+1')
 

@@ -6,6 +6,8 @@
   import { type SavedRecord } from '../../lib/api'
   import { dateTime, micros } from '../../lib/format'
   import { placeAt } from '../../lib/place'
+  import { legsText } from '../../lib/ticket/panel'
+  import { counts } from '../../lib/ticket/step'
   import type { SavedAnswer } from '../../lib/ticket/working'
   import { shownZone } from '../../stores/settings.svelte'
   import type { TicketStore } from '../../stores/ticket.svelte'
@@ -45,9 +47,11 @@
   /** What a saved ticket holds, and when it was saved. */
   function summary(saved: SavedRecord): string {
     const legs = saved.body.legs ?? []
-    const stock = legs.some((leg) => !leg.expiration)
-    const held = legs.filter((leg) => leg.held).length
-    const parts = [`${legs.length} ${legs.length === 1 ? 'leg' : 'legs'}`]
+    // Of the legs that count; how many do not is said with their number (WP-1.6Z).
+    const counted = legs.filter(counts)
+    const stock = counted.some((leg) => !leg.expiration)
+    const held = counted.filter((leg) => leg.held).length
+    const parts = [legsText(legs)]
     if (stock) parts.push('with stock')
     if (held > 0) parts.push(`${held} held`)
     return `${parts.join(', ')} · saved ${dateTime(micros(saved.saved_at), shownZone())}`

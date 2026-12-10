@@ -128,6 +128,8 @@ export interface Leg {
   right?: 'call' | 'put'
   held: boolean
   cost?: number | null
+  /** Left out of the evaluation (WP-1.6Z); a request may leave it away. */
+  out?: boolean
 }
 
 export interface Ticket {

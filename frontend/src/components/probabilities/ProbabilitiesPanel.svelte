@@ -99,7 +99,7 @@
         ? `Its fit took ${p.notLive} quotes that the stream has not confirmed since it came back at ${since}`
         : `Its smile was fitted before the stream came back at ${since}`
     }
-    return totalsLine(ticket.totals, evaluated?.leg.length ?? 0, since) ?? unconfirmedWords(since)
+    return totalsLine(ticket.totals, since) ?? unconfirmedWords(since)
   }
 
   function title(p: Probability): string {

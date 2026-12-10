@@ -167,16 +167,23 @@
   /** The mark whose control was open when the pointer went down: that click closes the control
    * (a click outside a pop-up does), and does not open it again. */
   let pressed: string | null = null
-  const controlledQuantity = $derived(
+  /** What the ticket holds of the contract of the open control. */
+  const controlledMark = $derived(
     controlled === null
-      ? 0
-      : (ticket.marks.get(
+      ? undefined
+      : ticket.marks.get(
           contractId(
             controlled.contract.expiration,
             controlled.contract.strike,
             controlled.contract.right,
           ),
-        )?.fresh ?? 0),
+        ),
+  )
+  /** The quantity of its new leg; 0 also where there is none. */
+  const controlledQuantity = $derived(controlledMark?.fresh ?? 0)
+  /** Whether its new leg is left out; null where there is none to leave out. */
+  const controlledOut = $derived(
+    controlledMark === undefined || controlledMark.fresh === null ? null : controlledMark.freshOut,
   )
   const controlledWhat = $derived(
     controlled === null
@@ -229,10 +236,11 @@
     }
   }
 
-  /** Remove the leg of the open control, where it has one, and close the control. */
+  /** Remove the leg of the open control, where it has one, and close the control. A leg at zero
+   * is a leg: this is what takes it away for good (WP-1.6Z). */
   function removed(): void {
     if (controlled === null) return
-    if (controlledQuantity !== 0) ticket.remove(controlled.contract)
+    if (controlledOut !== null) ticket.remove(controlled.contract)
     control?.close()
   }
 
@@ -503,6 +511,9 @@
   what={controlledWhat}
   onless={() => controlled && ticket.step(controlled.contract, -1)}
   onmore={() => controlled && ticket.step(controlled.contract, 1)}
+  out={controlledOut}
+  onout={(out) =>
+    controlled && ticket.leaveOut({ held: false, contract: controlled.contract }, out)}
   onremove={removed}
   onclose={controlClosed}
 />

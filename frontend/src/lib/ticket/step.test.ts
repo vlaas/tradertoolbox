@@ -1,16 +1,19 @@
-// What a click does to the legs of a ticket (WB-04; decided 2026-12-04, item 18).
+// What a click does to the legs of a ticket (WB-04; decided 2026-12-04, item 18), and which legs
+// count (WP-1.6Z; decided 2026-12-09): a leg at zero stays in the record, a leg can be left out.
 import { describe, expect, it } from 'vitest'
 import type { TicketLeg } from '../api'
 import {
   addLeg,
   type Contract,
   contractId,
+  counts,
   keyOf,
   legCounts,
   legId,
   marksOf,
   removeLeg,
   setCost,
+  setOut,
   setQuantity,
   signed,
   step,
@@ -23,11 +26,27 @@ const CALL: Contract = { expiration: 'SPXW:2026-12-18', strike: 6000, right: 'ca
 const PUT: Contract = { expiration: 'SPXW:2026-12-18', strike: 6000, right: 'put' }
 const LATER: Contract = { expiration: 'SPX:2027-01-15', strike: 6000, right: 'call' }
 
-const leg = (contract: Contract, quantity: number, held = false): TicketLeg => ({
+const leg = (contract: Contract, quantity: number, held = false, out = false): TicketLeg => ({
   ...contract,
   quantity,
   held,
+  out,
   ...(held ? { cost: 12.5 } : {}),
+})
+
+describe('whether a leg counts', () => {
+  it('is that it has a quantity and is not left out', () => {
+    // The one place of the rule on the page; the backend has the same in `Leg.counts`.
+    expect(counts(leg(CALL, 1))).toBe(true)
+    expect(counts(leg(CALL, -3, true))).toBe(true)
+    expect(counts(leg(CALL, 0))).toBe(false)
+    expect(counts(leg(CALL, 2, false, true))).toBe(false)
+    expect(counts(leg(CALL, 0, true, true))).toBe(false)
+    const stock: TicketLeg = { quantity: -100, held: false, out: false }
+    expect(counts(stock)).toBe(true)
+    // A leg of the wire has the same two fields; one that states no flag is not left out.
+    expect(counts({ quantity: 1 })).toBe(true)
+  })
 })
 
 describe('a step', () => {
@@ -43,15 +62,28 @@ describe('a step', () => {
     expect(legs).toEqual([leg(CALL, 1), leg(PUT, -2)])
   })
 
-  it('removes a leg that reaches zero', () => {
-    expect(step([leg(CALL, 1), leg(PUT, -2)], CALL, -1)).toEqual([leg(PUT, -2)])
-    expect(step([leg(CALL, -1)], CALL, 1)).toEqual([])
+  it('keeps a leg that reaches zero, in its place', () => {
+    // Until WP-1.6Z a leg at zero was removed: the record held none (422).
+    expect(step([leg(CALL, 1), leg(PUT, -2)], CALL, -1)).toEqual([leg(CALL, 0), leg(PUT, -2)])
+    expect(step([leg(CALL, -1)], CALL, 1)).toEqual([leg(CALL, 0)])
   })
 
-  it('goes through zero only by its removal: a bought leg that is sold twice is gone, then sold', () => {
-    const once = step([leg(CALL, 1)], CALL, -1)
-    expect(once).toEqual([])
-    expect(step(once, CALL, -1)).toEqual([leg(CALL, -1)])
+  it('goes through zero where it stands: a bought leg that is sold twice is at zero, then sold', () => {
+    const once = step([leg(CALL, 1), leg(PUT, 2)], CALL, -1)
+    expect(once).toEqual([leg(CALL, 0), leg(PUT, 2)])
+    expect(step(once, CALL, -1)).toEqual([leg(CALL, -1), leg(PUT, 2)])
+  })
+
+  it('changes the quantity of a leg that is left out, and leaves it out', () => {
+    // The flag is changed by its control alone: a click in the chain steps, as on any leg.
+    const out = leg(CALL, 2, false, true)
+    expect(step([out], CALL, 1)).toEqual([leg(CALL, 3, false, true)])
+    expect(step([out], CALL, -2)).toEqual([leg(CALL, 0, false, true)])
+    expect(step([leg(CALL, 0, false, true)], CALL, -1)).toEqual([leg(CALL, -1, false, true)])
+  })
+
+  it('makes no leg of nothing', () => {
+    expect(step([], CALL, 0)).toEqual([])
   })
 
   it('tells contracts apart by expiration, strike and right', () => {
@@ -64,11 +96,11 @@ describe('a step', () => {
   it('leaves a held leg alone and makes the new leg beside it', () => {
     const held = leg(CALL, 3, true)
     expect(step([held], CALL, -1)).toEqual([held, leg(CALL, -1)])
-    expect(step([held, leg(CALL, -1)], CALL, 1)).toEqual([held])
+    expect(step([held, leg(CALL, -1)], CALL, 1)).toEqual([held, leg(CALL, 0)])
   })
 
   it('leaves stock alone', () => {
-    const stock: TicketLeg = { quantity: 100, held: false }
+    const stock: TicketLeg = { quantity: 100, held: false, out: false }
     expect(step([stock], CALL, 1)).toEqual([stock, leg(CALL, 1)])
   })
 })
@@ -79,12 +111,17 @@ describe('a removal', () => {
     expect(without([held, leg(CALL, -2), leg(PUT, 1)], CALL)).toEqual([held, leg(PUT, 1)])
     expect(without([leg(PUT, 1)], CALL)).toEqual([leg(PUT, 1)])
   })
+
+  it('is what takes a leg at zero or a leg left out away for good', () => {
+    expect(without([leg(CALL, 0), leg(PUT, 1)], CALL)).toEqual([leg(PUT, 1)])
+    expect(without([leg(CALL, 2, false, true)], CALL)).toEqual([])
+  })
 })
 
 // The ticket panel's steps (WP-1.6): a leg by its key, stock and held legs too.
 describe('a step of one leg', () => {
-  const STOCK: TicketLeg = { quantity: 100, held: false }
-  const HELD_STOCK: TicketLeg = { quantity: 150, held: true, cost: 190 }
+  const STOCK: TicketLeg = { quantity: 100, held: false, out: false }
+  const HELD_STOCK: TicketLeg = { quantity: 150, held: true, cost: 190, out: false }
 
   it('keys a leg by held or new, and by its contract or stock', () => {
     expect(legId(keyOf(leg(CALL, -1)))).toBe('new|SPXW:2026-12-18|6000|call')
@@ -97,17 +134,23 @@ describe('a step of one leg', () => {
 
   it('of a new option is the step of a click', () => {
     const legs = [leg(CALL, 3, true), leg(CALL, -1)]
-    expect(stepLeg(legs, keyOf(leg(CALL, -1)), 1)).toEqual([leg(CALL, 3, true)])
+    expect(stepLeg(legs, keyOf(leg(CALL, -1)), 1)).toEqual([leg(CALL, 3, true), leg(CALL, 0)])
     expect(stepLeg([], keyOf(leg(PUT, 1)), -1)).toEqual([leg(PUT, -1)])
   })
 
-  it('of new stock goes by shares, is removed at zero, and is made where there is none', () => {
+  it('of new stock goes by shares, stays at zero, and is made where there is none', () => {
     const key = keyOf(STOCK)
-    expect(stepLeg([STOCK], key, 100)).toEqual([{ quantity: 200, held: false }])
-    expect(stepLeg([STOCK], key, -100)).toEqual([])
+    expect(stepLeg([STOCK], key, 100)).toEqual([{ quantity: 200, held: false, out: false }])
+    expect(stepLeg([STOCK, leg(PUT, 1)], key, -100)).toEqual([
+      { quantity: 0, held: false, out: false },
+      leg(PUT, 1),
+    ])
     expect(stepLeg([leg(CALL, -1)], key, 100)).toEqual([leg(CALL, -1), STOCK])
     // Held stock beside it is another leg.
-    expect(stepLeg([HELD_STOCK], key, -100)).toEqual([HELD_STOCK, { quantity: -100, held: false }])
+    expect(stepLeg([HELD_STOCK], key, -100)).toEqual([
+      HELD_STOCK,
+      { quantity: -100, held: false, out: false },
+    ])
   })
 
   it('of a held leg changes its quantity and keeps its purchase price', () => {
@@ -116,41 +159,45 @@ describe('a step of one leg', () => {
     expect(stepLeg([HELD_STOCK], key, -100)).toEqual([{ ...HELD_STOCK, quantity: 50 }])
   })
 
-  it('of a held leg removes it at zero, turns its side past zero, and makes none by itself', () => {
-    // The owner, 2026-12-07: a position can turn short; at zero the record holds no leg.
+  it('of a held leg keeps it at zero with its purchase price, turns its side, and makes none', () => {
+    // The owner, 2026-12-07: a position can turn short. At zero the leg stays where it stands
+    // (WP-1.6Z): until then the page kept its place and its price while its control was open.
     const key = keyOf(HELD_STOCK)
     expect(stepLeg([{ ...HELD_STOCK, quantity: 50 }], key, -100)).toEqual([
       { ...HELD_STOCK, quantity: -50 },
     ])
-    expect(stepLeg([leg(CALL, 1, true)], keyOf(leg(CALL, 1, true)), -1)).toEqual([])
+    const held = leg(CALL, 1, true)
+    const at_zero = stepLeg([leg(PUT, 2), held, STOCK], keyOf(held), -1)
+    expect(at_zero).toEqual([leg(PUT, 2), leg(CALL, 0, true), STOCK])
+    expect(stepLeg(at_zero, keyOf(held), -1)).toEqual([leg(PUT, 2), leg(CALL, -1, true), STOCK])
+    // A held leg is not made without its purchase price.
     expect(stepLeg([leg(PUT, 2)], key, 100)).toEqual([leg(PUT, 2)])
   })
 
-  it('makes a leg that went to zero again in its place, with its purchase price', () => {
-    const place = { index: 0, leg: HELD_STOCK }
-    expect(stepLeg([leg(PUT, 2)], keyOf(HELD_STOCK), -1, place)).toEqual([
-      { ...HELD_STOCK, quantity: -1 },
-      leg(PUT, 2),
-    ])
-    const sold = leg(CALL, -1)
-    expect(stepLeg([leg(PUT, 2), STOCK], keyOf(sold), 1, { index: 1, leg: sold })).toEqual([
-      leg(PUT, 2),
-      leg(CALL, 1),
-      STOCK,
-    ])
+  it('makes no leg at zero of nothing', () => {
+    expect(stepLeg([leg(PUT, 2)], keyOf(STOCK), 0)).toEqual([leg(PUT, 2)])
+    expect(setQuantity([leg(PUT, 2)], keyOf(STOCK), 0)).toEqual([leg(PUT, 2)])
   })
 
-  it('sets a typed quantity, removes the leg at zero, and changes a purchase price', () => {
+  it('sets a typed quantity, keeps the leg at zero, and changes a purchase price', () => {
     const key = keyOf(STOCK)
-    expect(setQuantity([STOCK], key, -150)).toEqual([{ quantity: -150, held: false }])
-    expect(setQuantity([STOCK], key, 0)).toEqual([])
-    expect(setQuantity([], key, 30, { index: 0, leg: STOCK })).toEqual([
-      { quantity: 30, held: false },
-    ])
+    expect(setQuantity([STOCK], key, -150)).toEqual([{ quantity: -150, held: false, out: false }])
+    expect(setQuantity([STOCK], key, 0)).toEqual([{ quantity: 0, held: false, out: false }])
+    expect(setQuantity([], key, 30)).toEqual([{ quantity: 30, held: false, out: false }])
     expect(setCost([HELD_STOCK, STOCK], keyOf(HELD_STOCK), 575.5)).toEqual([
       { ...HELD_STOCK, cost: 575.5 },
       STOCK,
     ])
+  })
+
+  it('leaves one leg out and takes it back in, and changes nothing else of it', () => {
+    const legs = [leg(CALL, 3, true), leg(CALL, -1), STOCK]
+    const out = setOut(legs, keyOf(leg(CALL, -1)), true)
+    expect(out).toEqual([leg(CALL, 3, true), leg(CALL, -1, false, true), STOCK])
+    expect(setOut(out, keyOf(leg(CALL, -1)), false)).toEqual(legs)
+    expect(setOut(legs, keyOf(HELD_STOCK), true)).toEqual(legs) // no such leg: nothing
+    expect(setOut(legs, keyOf(STOCK), true)[2]).toEqual({ ...STOCK, out: true })
+    expect(setOut(legs, keyOf(leg(CALL, 3, true)), true)[0]).toEqual(leg(CALL, 3, true, true))
   })
 
   it('removes one leg and no other, and adds one last', () => {
@@ -167,28 +214,70 @@ describe('the marks', () => {
       leg(CALL, 3, true),
       leg(CALL, -1),
       leg(PUT, 2),
-      { quantity: 100, held: false },
+      { quantity: 100, held: false, out: false },
     ])
-    expect(marks.get(contractId(CALL.expiration, 6000, 'call'))).toEqual({ fresh: -1, held: 3 })
-    expect(marks.get(contractId(PUT.expiration, 6000, 'put'))).toEqual({ fresh: 2, held: 0 })
+    expect(marks.get(contractId(CALL.expiration, 6000, 'call'))).toEqual({
+      fresh: -1,
+      held: 3,
+      freshCounts: true,
+      heldCounts: true,
+      freshOut: false,
+    })
+    expect(marks.get(contractId(PUT.expiration, 6000, 'put'))).toEqual({
+      fresh: 2,
+      held: null,
+      freshCounts: true,
+      heldCounts: false,
+      freshOut: false,
+    })
     expect(marks.size).toBe(2)
   })
 
-  it('count the option legs of each expiration', () => {
-    const counts = legCounts([
+  it('tell a leg at zero from no leg, and say whether a leg counts', () => {
+    const marks = marksOf([leg(CALL, 0), leg(PUT, 2, false, true), leg(LATER, 0, true, true)])
+    expect(marks.get(contractId(CALL.expiration, 6000, 'call'))).toEqual({
+      fresh: 0,
+      held: null,
+      freshCounts: false,
+      heldCounts: false,
+      freshOut: false,
+    })
+    expect(marks.get(contractId(PUT.expiration, 6000, 'put'))).toEqual({
+      fresh: 2,
+      held: null,
+      freshCounts: false,
+      heldCounts: false,
+      freshOut: true,
+    })
+    expect(marks.get(contractId(LATER.expiration, 6000, 'call'))).toEqual({
+      fresh: null,
+      held: 0,
+      freshCounts: false,
+      heldCounts: false,
+      freshOut: false,
+    })
+  })
+
+  it('count the option legs of each expiration that count', () => {
+    const found = legCounts([
       leg(CALL, 3, true),
       leg(CALL, -1),
+      leg(PUT, 0),
+      leg(PUT, 2, true, true),
       leg(LATER, 1),
-      { quantity: 100, held: false },
+      { quantity: 100, held: false, out: false },
     ])
-    expect([...counts]).toEqual([
+    expect([...found]).toEqual([
       ['SPXW:2026-12-18', 2],
       ['SPX:2027-01-15', 1],
     ])
+    // An expiration that only such legs are in has no count.
+    expect(legCounts([leg(LATER, 0), leg(CALL, 1)]).has(LATER.expiration)).toBe(false)
   })
 
-  it('are written with their sign', () => {
+  it('are written with their sign, and zero without one', () => {
     expect(signed(1)).toBe('+1')
     expect(signed(-2)).toBe('−2')
+    expect(signed(0)).toBe('0')
   })
 })
