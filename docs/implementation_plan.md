@@ -4068,8 +4068,11 @@ Found but not planned into a package yet.
     `@example`; a test holds that the mean of the worst outcomes is not above their level.
     Proposed with it, since WP-1.7 shows both: the strike of zero that is asked of a smile (From
     WP-1.6Z). `Smile._k` takes the logarithm of the strike over the forward without a guard, and
-    the routes of the grid and of `below` take the lowest price as the page gives it (read in the
-    code; what a number then says was not computed).
+    `_at_levels` of `s3t.analysis.implied` asks the smile for `below` and for the IV of the touch
+    at every breakeven as it comes, also one at a price of 0 (read in the code; what a number
+    then says was not computed). **Corrected the same day:** this block first said that the
+    route of `below` takes a lowest price of 0. It does not: `check_below` refuses a range that
+    does not rise from above zero. The way to a strike of 0 is a level, not the route.
 
 ## 9. Starting a package in a fresh session
 
