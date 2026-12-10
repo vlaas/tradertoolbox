@@ -7,6 +7,7 @@ ticket: which figures are read, what is marked, what is not shown, and the assig
 import ast
 import json
 import math
+import warnings
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
@@ -30,7 +31,7 @@ from analysis.test_replica import (
 from analysis.test_replica import expiry as bare_expiry
 from s3t.analysis import implied, replica
 from s3t.analysis.chain import DateFacts
-from s3t.analysis.probability import Kind, Probability
+from s3t.analysis.probability import FAILED, Kind, Probability
 from s3t.analysis.replica import Outcome, with_simulation
 from s3t.analysis.replica_task import Inputs, Simulated, simulate
 from s3t.analysis.ticket import (
@@ -337,6 +338,68 @@ def test_a_level_beyond_the_fitted_strikes_is_marked_and_says_how_much_lies_ther
     assert found[0].estimated and any("below the fitted strikes" in n for n in found[0].notes)
     near = numbers(own())
     assert not any(p.estimated for p in near if p.kind in ("pop", "below", "touch"))
+
+
+BUY_WRITE_FOR_NOTHING = ticket(Leg(100), opt(-1, 510.0, "call"), limit=0.0)
+"""100 shares and a short call, typed at a net price of 0: the P/L at a price of zero is exactly
+0 and rises from there, so the breakeven is 0. Every ticket of bought shares and calls at a
+typed net price of 0 has it. WP-1.6Z saw the warnings of such a ticket and did not keep it."""
+SHARE = Quote("SPY", 1.0, 499.99, 500.01, math.nan, "none", 1.0, 0.0, 0.0, 0.0, "own", False)
+SMILES = {
+    "flat": lambda: smile(),
+    "falling": lambda: smile(x=(0.02, 0.2, -0.6, 0.0, 0.1)),
+    "rising": lambda: smile(x=(0.02, 0.2, 0.6, 0.0, 0.1)),
+    "the surface's shape": lambda: smile(
+        model=SSVI, x=None, theta=SIGMA**2 * smile().tau, shape=(-0.6, 1.2, 0.35)
+    ),
+}
+
+
+@pytest.mark.parametrize("name", SMILES)
+def test_a_breakeven_at_a_price_of_zero_is_not_asked_of_the_smile(name: str) -> None:
+    """Decided 2026-12-10 (the backend fix session). Until then the smile was asked for the
+    probability below a strike of 0 and for its IV there: it took the logarithm of 0, and the
+    total variance came out infinite or no number (five or six warnings of numpy an evaluation
+    on a skewed and on an SSVI smile). ``below`` and ``touch`` at 0 then said "the model gives no
+    number here", and POP was marked ``estimated`` for a level beyond the fitted strikes, though
+    nothing of it rests there. With numpy's warnings as errors, as here, the evaluation's guard
+    caught the error and every market-implied number of the ticket was lost, the short strike's
+    too.
+
+    A breakeven at 0 stays a level. ``below`` there is a value, 0 %: no price lies below zero
+    under any smile, so it has no mark of the smile. ``touch`` there is a reason and no value:
+    the model's own answer is 0 %, which is its blind spot (no jump, no default) and nothing
+    else."""
+    where = market(
+        SHARE, quote(2.9, 3.1), expiries={KEY: expiry(smile=SMILES[name]()), LATER: expiry(LATER)}
+    )
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")  # a warning of numpy is an error here
+        found = own(BUY_WRITE_FOR_NOTHING, where)
+    assert found.payoff is not None and found.payoff.breakevens == (0.0,)
+    assert found.payoff.at_zero == 0.0
+    mine = numbers(found)
+    said = [(p.kind, p.level, p.value, p.reason) for p in mine]
+    assert not any(p.reason is not None and FAILED in p.reason for p in mine), said
+    pop = mine[0]
+    assert pop.kind == "pop" and value(pop) == pytest.approx(100.0, abs=1e-9)
+    assert not pop.estimated and not any("fitted strikes" in n for n in pop.notes)
+    levels = {(p.kind, p.level): p for p in mine if p.level is not None}
+    assert set(levels) == {("below", 0.0), ("touch", 0.0), ("below", 510.0), ("touch", 510.0)}
+    below, touch = levels["below", 0.0], levels["touch", 0.0]
+    assert below.level_of == touch.level_of == "breakeven"
+    assert below.value == 0.0 and below.reason is None
+    assert not below.estimated and not below.unreliable  # also on a weak smile: none is read
+    assert below.notes[0] == implied.BELOW_ZERO and "nothing of the smile" in below.notes[0]
+    assert "above this price: the rest of 100 %" in below.notes and below.assumptions
+    assert touch.value is None and touch.reason == implied.NEVER_AT_ZERO
+    assert "no jump and no default" in implied.NEVER_AT_ZERO
+    # The short strike beside it is asked of the smile as before, and marked as before.
+    strike, reached = levels["below", 510.0], levels["touch", 510.0]
+    assert strike.level_of == reached.level_of == "strike"
+    assert 50.0 < value(strike) < 80.0 and 50.0 < value(reached) < 80.0
+    weak = name == "the surface's shape"
+    assert strike.unreliable == reached.unreliable == pop.unreliable == weak
 
 
 def test_cvar_says_how_much_of_its_tail_rests_on_the_extrapolated_smile() -> None:

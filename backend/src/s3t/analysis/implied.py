@@ -26,6 +26,14 @@ different IVs at one strike. "Beyond the fitted strikes" is said of the same pri
 - per short strike and per breakeven, ``below`` (percent; above is the rest) at the settlement
   of its expiration, and ``touch`` (percent) up to it.
 
+**A breakeven at a price of zero is a level, and the smile is not asked for it** (decided
+2026-12-10, the backend fix session). Bought shares and calls at a typed net price of nothing
+have one. ``below`` there is a value, 0 %: no price lies below zero under any smile, so the
+number carries no mark of the smile. ``touch`` there is a reason and no value: the model's own
+answer is 0 %, which is its blind spot (no jump, no default) and nothing else. POP is not
+marked for it as for a level beyond the fitted strikes. Until then the smile took the logarithm
+of 0, and both numbers said that the model gives none.
+
 **What is marked and what is not shown** (PRB-13; decided 2026-12-01 from the study of the fit
 on real quotes, requirements, section 3, "WP-1.4, part 2", item 5):
 
@@ -78,6 +86,7 @@ CROSSING = 1e-3
 """A later smile may lie this share below the earlier one before the two are said to cross, at
 the least: ``_crossing`` allows what the two fits' own noise explains."""
 
+ABOVE = "above this price: the rest of 100 %"
 NO_EDGE = (
     "not an edge: under this distribution a ticket entered at the smile's own value has an "
     "expected P/L of about zero; the number is the entry price against the smile's value of "
@@ -126,6 +135,11 @@ def _weak(smile: Slice) -> list[str]:
         )
     return weak
 
+
+BELOW_ZERO = "no price lies below zero: this number reads nothing of the smile"
+NEVER_AT_ZERO = "a price of zero is not reached in this model: it has no jump and no default"
+"""What ``below`` and ``touch`` say at a level of zero: the one a note of its value, the other
+the reason that it has none (decided 2026-12-10)."""
 
 RISK_NEUTRAL = (
     "no risk premium: not a real-world probability. For index puts the risk-neutral chance of "
@@ -478,7 +492,8 @@ def _levels(
     marks: Sequence["LegMark"], figures: "PayoffFigures"
 ) -> list[tuple[str, float, LevelOf]]:
     """The prices that get a ``below`` and a ``touch``: each short strike at its own
-    expiration, each breakeven at the first one. A price is named once per expiration."""
+    expiration, each breakeven at the first one, also one at a price of zero. A price is named
+    once per expiration."""
     found: dict[tuple[str, float], LevelOf] = {}
     for m in marks:
         leg = m.leg
@@ -548,7 +563,12 @@ def probabilities(
         )
     horizon = first.settles_at
 
-    far = [said for price in figures.breakevens if (said := first.beyond(price)) is not None]
+    # A breakeven at a price of zero is beyond no fit: nothing of POP rests on the smile there.
+    far = [
+        said
+        for price in figures.breakevens
+        if price > 0 and (said := first.beyond(price)) is not None
+    ]
     pop = _number(
         "pop",
         at,
@@ -621,9 +641,32 @@ def _at_levels(
             for kind in ("below", "touch"):
                 out.append(_number(kind, at, reason=reason, level=price, level_of=what))
             continue
+        horizon = smile.settles_at
+        if not price > 0:
+            # A level at a price of zero: the smile is not asked (its moneyness is a logarithm).
+            # The fit's time stays on the value, so that the page judges the row as the others.
+            out.append(
+                _number(
+                    "below",
+                    at,
+                    value=0.0,
+                    estimated=common,
+                    notes=(BELOW_ZERO, ABOVE),
+                    assumptions=("the price of the underlying is never below zero",),
+                    level=price,
+                    level_of=what,
+                    horizon=horizon,
+                    of=smile,
+                )
+            )
+            out.append(
+                _number(
+                    "touch", at, reason=NEVER_AT_ZERO, level=price, level_of=what, horizon=horizon
+                )
+            )
+            continue
         far = smile.beyond(price)
         estimated = (*common, *([far] if far else []))
-        horizon = smile.settles_at
         below = float(smile.marginal.prob_below(price))
         out.append(
             _number(
@@ -632,7 +675,7 @@ def _at_levels(
                 value=100 * below,
                 estimated=estimated,
                 unreliable=smile.weak,
-                notes=("above this price: the rest of 100 %",),
+                notes=(ABOVE,),
                 assumptions=smile.assumptions,
                 level=price,
                 level_of=what,
@@ -671,7 +714,9 @@ def _at_levels(
 
 
 __all__ = (
+    "BELOW_ZERO",
     "MODEL",
+    "NEVER_AT_ZERO",
     "NO_EDGE",
     "VERSION",
     "Column",

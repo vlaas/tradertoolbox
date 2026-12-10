@@ -16,7 +16,7 @@ import math
 
 import numpy as np
 import pytest
-from hypothesis import given
+from hypothesis import example, given, settings
 from hypothesis import strategies as st
 from scipy.special import ndtr, ndtri
 
@@ -526,6 +526,14 @@ LEG = st.tuples(
 CASE = st.sampled_from(sorted(CASES))
 
 
+FLAT_BETWEEN = [(1, "C", 412.0), (1, "P", 464.0), (1, "C", 309.0)]
+"""Found by ``make properties`` on 2026-12-10, with the entry below: the line is flat from 309 to
+412, and the P/L at the two ends differs by one float (15499.033519158378 and
+15499.03351915838). At a tail of 40 % the level falls between the two."""
+FLAT_ENTRY = 0.9664808416212433
+
+
+@example("between", FLAT_BETWEEN, FLAT_ENTRY, 0)
 @given(CASE, st.lists(LEG, min_size=1, max_size=4), st.floats(-5000, 5000), st.integers(-200, 200))
 def test_the_numbers_keep_their_order(case, legs, entry, shares) -> None:
     marginal, _ = CASES[case]
@@ -547,6 +555,170 @@ def test_the_numbers_keep_their_order(case, legs, entry, shares) -> None:
     assert implied.cvar(marginal, twice, 0.05).value == pytest.approx(2 * tight.value, abs=eps)
     assert implied.prob_profit(marginal, twice) == pytest.approx(
         implied.prob_profit(marginal, line), abs=1e-9
+    )
+
+
+def moved(line: Line, floats) -> Line:
+    """The line with each value moved by a few floats, up or down: what a computed P/L does to
+    the two ends of a flat piece."""
+    ys = np.array(line.ys, dtype=np.float64)
+    for i, n in enumerate(floats[: ys.size]):
+        for _ in range(abs(n)):
+            ys[i] = np.nextafter(ys[i], math.copysign(math.inf, n))
+    return line._replace(ys=ys)
+
+
+def aimed(marginal: Marginal, line: Line, piece: int, share: float) -> float:
+    """A tail that ends inside the probability of one piece of the line: that of the outcomes at
+    or below the higher of the piece's two ends, less a share of the piece's own. A piece whose
+    two ends lie within a rounding is taken where the line has one."""
+    flat = np.flatnonzero(np.abs(np.diff(line.ys)) < 1e-9)
+    i = int(flat[piece % flat.size]) if flat.size else piece % line.xs.size
+    q, _, _, _ = marginal.masses(np.append(line.xs, np.inf))
+    top = float(np.max(line.ys[i : i + 2]))
+    tail = implied.part(marginal, line, top).prob - share * float(q[i + 1] - q[i])
+    return min(max(tail, 0.01), 0.95)
+
+
+def tolerance(line: Line) -> float:
+    return 1e-7 * max(1.0, float(np.max(np.abs(line.ys))), abs(line.up) * F0)
+
+
+def within_its_bounds(marginal: Marginal, line: Line, tail: float) -> implied.Tail:
+    """The mean of the worst outcomes is not above their level, and not below the least value
+    of a line that is bounded below."""
+    eps = tolerance(line)
+    least = -math.inf if line.up < 0 else float(np.min(line.ys))
+    found = implied.cvar(marginal, line, tail)
+    assert least - eps <= found.value <= found.threshold + eps, (tail, found, least)
+    return found
+
+
+WRONG_AT_THE_TAIL = [(2, "P", 368.0), (2, "C", 458.0), (-2, "P", 535.0)]
+"""A ticket whose market-implied CVaR at the application's own tail of 5 % was wrong: -57,636.64
+on a line whose least value is -35,114.24 (found 2026-12-10 by a seeded draw of 6,000 tickets,
+with the entry below; the flat piece from zero to 368 has two ends a float apart)."""
+WRONG_ENTRY = 1714.2387908559567
+NO_MOVE = [0, 0, 0, 0, 0]
+FLOATS = st.sampled_from([-3, -2, -1, 1, 2, 3])
+"""By how many floats a value of the line is moved: never by none, so that the two ends of a
+flat piece mostly differ."""
+
+
+@settings(max_examples=600)
+@example("between", FLAT_BETWEEN, FLAT_ENTRY, 0, NO_MOVE, 0, 0.16, 0.9)  # a tail of 40 %
+@example("between", WRONG_AT_THE_TAIL, WRONG_ENTRY, 0, NO_MOVE, 0, 0.25, 0.75)
+@given(
+    CASE,
+    st.lists(LEG, min_size=1, max_size=4),
+    st.floats(-5000, 5000),
+    st.sampled_from([0, 0, 0, 100, -100, 37]),  # mostly no shares: with them nothing is flat
+    st.lists(FLOATS, min_size=5, max_size=5),
+    st.integers(0, 4),
+    st.floats(0.0, 1.0),
+    st.floats(0.0, 1.0),
+)
+def test_the_mean_of_the_worst_outcomes_is_not_above_their_level(
+    case, legs, entry, shares, floats, piece, share, other
+) -> None:
+    """For every tail, the application's own of 5 % among them (the backend fix session,
+    2026-12-10). The values of a flat piece are computed and lie a float or a few apart; the
+    two drawn tails end inside the probability of one piece, where a level between two such
+    values is asked for. Until the fix the outcomes below the found level could hold more than
+    the tail, and the excess was cut off instead of counted out: a mean of 18,496.32 above a
+    level of 15,499.03, and one of -57,636.64 below a maximum loss of -35,114.24.
+
+    The bound of the level cannot see a wrong mean at a level inside the line that is a loss:
+    it lies below its level, and above the least value. The second property can: the outcomes
+    between two tails have a mean between the two levels (the tail times its mean is the
+    integral of the levels up to it)."""
+    marginal, _ = CASES[case]
+    assert marginal is not None
+    line = moved(line_of([*legs, (shares, "S", 0.0)] if shares else legs, entry=entry), floats)
+    eps = tolerance(line)
+    tails = sorted(
+        {implied.TAIL, aimed(marginal, line, piece, share), aimed(marginal, line, piece, other)}
+    )
+    found = [within_its_bounds(marginal, line, tail) for tail in tails]
+    for i in range(len(tails) - 1):
+        width = tails[i + 1] - tails[i]
+        between = tails[i + 1] * found[i + 1].value - tails[i] * found[i].value
+        levels = (found[i].threshold * width - eps, found[i + 1].threshold * width + eps)
+        assert levels[0] <= between <= levels[1], (tails[i], found[i], tails[i + 1], found[i + 1])
+
+
+@pytest.mark.parametrize("apart", [2e-6, 1e-5, 1e-4, 1e-3])
+@pytest.mark.parametrize("end", [0, 1])
+def test_a_nearly_flat_piece_gives_a_mean_between_its_two_ends(apart: float, end: int) -> None:
+    """A piece whose two ends lie apart by more than a rounding and less than a cent: no ticket
+    of one expiration has one, the curve of later legs has many (far from the strikes it comes
+    to a constant). Such a piece is not flat by the rule of one level, and the search for the
+    level stops a rounding beside it, on either side. The mean must not hang on the side: while
+    the tail lies inside the piece's probability, it lies between the piece's two ends. Until
+    2026-12-10 it lay below both for about every second tail, by the maximum loss times the
+    excess over the tail (the backend fix session)."""
+    marginal = flat(0.24, 30 / 365, 250.0)
+    spread = line_of([(-1, "P", 245.0), (1, "P", 240.0)], entry=-180.0)
+    assert spread.ys[0] == spread.ys[1] == -320.0  # flat at the maximum loss up to 240
+    ys = np.array(spread.ys, dtype=np.float64)
+    ys[end] -= apart  # the piece from zero to 240 rises or falls by that much
+    line = spread._replace(ys=ys)
+    atom = implied.part(marginal, spread, -320.0).prob
+    assert 0.25 < atom < 0.35
+    for tail in np.linspace(0.004, 0.98, 60) * atom:
+        value = implied.cvar(marginal, line, float(tail)).value
+        assert -320.0 - apart - 1e-9 <= value <= -320.0 + 1e-9, (float(tail), value)
+
+
+def test_a_flat_piece_whose_two_ends_lie_a_float_apart_is_one_level() -> None:
+    """The rule of one level (decided 2026-12-10, the backend fix session): the two ends of a
+    piece that lie less than ``implied.LEVEL`` apart are one level, and the piece is flat. Until
+    then such a piece was no atom of the P/L: the tail said an atom of zero where 47.7 % of the
+    probability has one result, and its share outside the fitted strikes was counted without the
+    atom's part."""
+    marginal, _ = CASES["between"]
+    assert marginal is not None
+    line = line_of(FLAT_BETWEEN, entry=FLAT_ENTRY)
+    lower, upper = sorted((float(line.ys[1]), float(line.ys[2])))
+    assert upper == np.nextafter(lower, math.inf) and lower == float(np.min(line.ys))
+    q, _, _, _ = marginal.masses(np.array([309.0, 350.0, 412.0]))
+    piece = float(q[2] - q[0])
+    assert piece == pytest.approx(0.4773542590186907, abs=1e-12)
+    for tail in (0.05, 0.2, 0.4):  # every one lies inside the piece's probability
+        found = implied.cvar(marginal, line, tail, low=350.0, high=480.0)
+        assert found.atom == pytest.approx(piece, abs=1e-12)
+        assert found.value == pytest.approx(lower, abs=1e-9)
+        assert found.threshold == pytest.approx(lower, abs=1e-9)
+        # The tail is a part of the atom: outside the fitted strikes lies the atom's share.
+        assert found.outside == pytest.approx(float(q[1] - q[0]) / piece, abs=1e-9)
+        assert not found.sloped
+    # At or below the level lies the whole piece, below it nothing, at either of the two values.
+    for level in (lower, upper):
+        assert implied.part(marginal, line, level).prob == pytest.approx(piece, abs=1e-9)
+    assert implied.part(marginal, line, lower, strict=True).prob == pytest.approx(0.0, abs=1e-9)
+    # A tail above the piece's probability takes all of it and goes on up the slopes.
+    wide = implied.cvar(marginal, line, 0.6)
+    assert wide.atom == 0.0 and lower < wide.value < wide.threshold
+
+
+def test_two_flat_pieces_a_float_apart_are_two_atoms_and_the_value_is_right() -> None:
+    """The wings of an iron condor at a maximum loss that differs by a float between them: two
+    pieces, not the two ends of one. The rule of one level is not asked: each wing is an atom
+    of its own, the level is looked for among the values, and the mean is the maximum loss. The
+    atom that the tail names is that of one wing (found 2026-12-10, not changed)."""
+    marginal, _ = CASES["svi"]
+    assert marginal is not None
+    condor = TICKETS["iron condor"]
+    ys = np.array(condor.ys, dtype=np.float64)
+    ys[0] = ys[1] = np.nextafter(ys[0], -math.inf)  # the lower wing, a float below the upper
+    apart = condor._replace(ys=ys)
+    both = implied.cvar(marginal, condor, 0.05).atom
+    for tail in (0.02, 0.05, 0.1):
+        found = implied.cvar(marginal, apart, tail)
+        assert found.value == pytest.approx(-940.0, abs=1e-9)
+        assert 0.0 < found.atom < both
+    assert implied.cvar(marginal, apart, 0.2).value == pytest.approx(
+        implied.cvar(marginal, condor, 0.2).value, abs=1e-9
     )
 
 

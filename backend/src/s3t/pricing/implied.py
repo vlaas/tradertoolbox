@@ -32,6 +32,22 @@ expirations) is taken as the line through its points.
   more than the tail's probability has that loss as its CVaR. The threshold is looked for among
   the values at the points first, where the probability jumps, and by a root search only
   between two of them, where it does not.
+
+  **The level that the search finds is a rounding off, and the value does not hang on it**
+  (2026-12-10, the backend fix session). The formula is ``q - E[(q - P/L)+] / tail``, which is
+  largest at the true level: at a level a little beside it the value is lower by no more than
+  that distance times the excess over the tail. So the outcomes below the found level may hold
+  more than the tail, and what they hold too much is counted out at the level. Until that day
+  it was cut off at zero: on a piece whose two ends lay a float apart the search could not
+  come nearer than the whole piece, and the mean of the worst outcomes came out above their
+  level, or below the least value of the line.
+
+  **The two ends of a piece that lie less than** ``LEVEL`` **apart are one level,** and the
+  piece is flat (decided the same day): the P/L of a flat piece is computed and its two ends
+  differ by a float or a few. Without the rule such a piece is no atom, the tail says an atom
+  of zero, and its share outside the fitted strikes is counted without the atom's part. Two
+  flat pieces a float apart (the wings of an iron condor) are two atoms: the value is right,
+  and the atom that the tail names is that of one of them.
 - **Touch** (PRB-05): the probability that the price reaches a level before the date, in closed
   form for a constant volatility (the level's own IV on the smile) and the drift of the
   forward. It is the reflection principle of a Brownian motion with drift; it knows no smile
@@ -58,6 +74,13 @@ TAIL = 0.05
 CENT = 0.01
 """Dollars. A piece of the line counts as sloped when its slope moves the P/L by more than this
 over the width of the fitted range (decided 2026-12-08, the backend session)."""
+LEVEL = 1e-6
+"""Dollars. The two ends of a piece of the line that lie less than this apart are one level, and
+the piece is flat (decided 2026-12-10, the backend fix session). The P/L at the two ends of a
+flat piece is computed, and differs by a float or a few (1.8e-12 at 15,000 dollars); two real
+levels of one expiration differ by whole shares times a distance of strikes, a cent at the
+least. A cent itself is not the measure: on the curve of later legs it would make steps of
+real, different values."""
 
 
 class Part(NamedTuple):
@@ -83,7 +106,9 @@ class Tail(NamedTuple):
     threshold: float
     """Dollars: the worst outcomes are those with a P/L at or below it."""
     atom: float
-    """The probability of a P/L of exactly the threshold: above zero on a flat piece."""
+    """The probability of a P/L of exactly the threshold: above zero on a flat piece, which is a
+    piece whose two ends are one level (``LEVEL``). Of two flat pieces whose values differ by a
+    rounding it is that of the one at the threshold."""
     outside: float
     """The share of the tail's probability at prices outside the given ones."""
     sloped: bool
@@ -94,11 +119,14 @@ class Tail(NamedTuple):
 
 def _pieces(line: Line, level: float, strict: bool):
     """Per piece of the line, the part of it where the P/L is at or below ``level`` (below it
-    when ``strict``): its two ends, equal where there is none."""
+    when ``strict``): its two ends, equal where there is none. The one place that says which
+    piece is flat: every sum of this module comes through here."""
     x, y = np.asarray(line.xs, dtype=np.float64), np.asarray(line.ys, dtype=np.float64)
     end = np.append(x[1:], np.inf)
+    rise = np.diff(y)
     with np.errstate(divide="ignore", invalid="ignore"):
-        slope = np.append(np.diff(y) / np.diff(x), line.up)
+        # A piece whose two ends are one level is flat, at the value of its lower price.
+        slope = np.append(np.where(np.abs(rise) < LEVEL, 0.0, rise / np.diff(x)), line.up)
         cross = x + (level - y) / slope
     lo = np.where(slope < 0, np.maximum(x, cross), x)
     hi = np.where(slope > 0, np.minimum(end, cross), end)
@@ -213,13 +241,16 @@ def cvar(
     under = part(marginal, line, threshold, strict=True, low=low, high=high)
     whole = part(marginal, line, threshold, low=low, high=high)
     atom = max(whole.prob - under.prob, 0.0)
-    rest = max(tail - under.prob, 0.0)  # what the tail takes of the outcomes at the threshold
+    # What the tail takes of the outcomes at the threshold. Below zero where the search stopped
+    # a rounding above the level and the outcomes below it hold more than the tail: the excess
+    # is counted out at the threshold, and not cut off (the module's header).
+    rest = tail - under.prob
     value = (under.mean + threshold * rest) / tail
     # Of the tail's probability, what lies outside the given prices: all of the outcomes below
     # the threshold that do, and of those at it the same share as of the whole atom.
     beyond = under.outside
     if atom > 0:
-        beyond += rest * max(whole.outside - under.outside, 0.0) / atom
+        beyond += max(rest, 0.0) * max(whole.outside - under.outside, 0.0) / atom
     return Tail(
         float(value), threshold, atom, float(np.clip(beyond / tail, 0.0, 1.0)), under.sloped
     )

@@ -1251,6 +1251,24 @@ only: a difference it finds is reported, not repaired in passing)
     such legs are in answers 422 too.
   - **Each edit asks the replica's simulation again,** so its P50 and CVaR say "not computed yet"
     for a moment after a leg is switched out or in (section 8).
+- *From the backend fix session (2026-12-10): the CVaR, and a level at a price of zero.*
+  - **A breakeven can be 0.** Bought shares and calls at a typed net price of 0:
+    `payoff.breakevens` holds 0 and `payoff.at_zero` is 0. A mark of it lies on the left edge
+    of the price axis, or outside a range that does not start at zero.
+  - **Its row of the probabilities comes as any other:** `below` with the value 0 (so "above"
+    is 100), and `touch` without a value and with the reason "a price of zero is not reached in
+    this model: it has no jump and no default". `levelCell` writes a dash for it. Show a number
+    with a reason as it comes; do not leave the row out.
+  - **The pointer line cannot ask at 0:** the route of `below` refuses a range that does not
+    rise from above zero (422). A range control that reaches zero asks from a price above it.
+  - **The CVaR needs nothing of the panel.** It is the mean of the worst outcomes, never above
+    their level and never below the maximum loss of a defined-risk ticket; until this session
+    it could be either, about once in 600 to 2,000 made-up tickets at 5 %. The note "the worst
+    outcomes are all the same result: a flat part of the payoff" now also comes where the two
+    ends of the flat part differ by a rounding.
+  - **Not mended, and seen in the figures the panel shows:** in a very large ticket (a thousand
+    index spreads typed at a net price of 0) a flat part at a P/L of zero can read as a profit:
+    a breakeven and POP then differ by the flat part (section 8).
 
 **WP-1.8 Symbols, watchlists, windows** (S)
 - *Build:* symbol search; watchlists with the `quotes` topic; each screen in its own window
@@ -4073,6 +4091,97 @@ Found but not planned into a package yet.
     then says was not computed). **Corrected the same day:** this block first said that the
     route of `below` takes a lowest price of 0. It does not: `check_below` refuses a range that
     does not rise from above zero. The way to a strike of 0 is a level, not the route.
+- From the backend fix session (2026-12-10): the CVaR of a line with a flat piece, and a level
+  at a price of zero. It belongs to no package and changed the backend alone. The six decisions
+  are in the requirements, section 3, "The backend fix session"; the owner approved the plan
+  with every proposal as proposed.
+  - **`make properties` failed first, as the block above says** (1 failed, 39 passed, 22.6 s,
+    load average 1.4): the same test, the same input.
+  - **The fault was one line of `cvar`, and the proposed rule would not have mended it.** The
+    found level can lie a rounding above the true one; the outcomes below it then hold more than
+    the tail, and the excess was cut off at zero instead of counted out. With the cut gone the
+    value is right for every line. The rule that the block above proposed (values a rounding
+    apart become one level) was built too, at a millionth of a dollar and for the two ends of
+    one piece: it gives the atom, not the value. With the rule alone and the cut kept, 6 of the
+    8 cases of the nearly flat piece still failed (seen).
+  - **How often it was wrong** (computed by one-off scripts, not kept; the machine not idle,
+    load average 1.4 to 1.6). Of 6,000 made-up tickets of two to four legs without shares, on
+    the test's three marginals: 10 wrong at 5 %, 38 at a drawn tail; the coordinating session
+    counted 3 of 6,000 at 5 % on its own draw. Some lie below the least value of the line: a
+    CVaR of -57,636.64 on a maximum loss of -35,114.24, and -1,214.29 on a put spread whose
+    maximum loss is 850. After the fix: 0 and 0 on the same draws.
+  - **The new property finds it on the code as it was** (counted by running the test's own body
+    without the pinned inputs): 44 of 600 tickets in the examples that `make check` draws, 3 of
+    them by the bound at 5 %; 37 of 600 and 2 in one draw of new examples. It took three tries
+    to get there. Drawn as the old test draws, the tickets mostly had shares, and with shares
+    nothing is flat (19 of 300 lines had a flat piece); a rounding drawn as a number from -3 to
+    3 was mostly 0; and the bound of the plan (not above the level, not below the least value)
+    cannot see a wrong mean at a level inside the line that is a loss. So: mostly no shares, a
+    rounding that is never none, and a second property in the same test (the outcomes between
+    two tails have a mean between the two levels).
+  - **The places beside it, each looked at:**
+    - `part` with a level: right. `part` with `strict`: it read a slope of exactly 0, so the
+      probability strictly below the upper of two values a float apart held the whole piece
+      (0.477 on the input). Mended by the rule of one level; a test holds it.
+    - The atom of the tail: 0 on the input at every tail, also where the value was right; so
+      the note "the worst outcomes are all the same result" was not said. Mended by the rule.
+    - `beyond`, the tail's share outside the fitted strikes: counted without the atom's part.
+      Mended by the rule; the same test.
+    - `prob_profit`: **not mended.** It counts a P/L at or below `PROFIT_TOL`, 1e-9 dollars, and
+      the payoff's breakevens use the same constant. A call spread typed at a net price of 0 is
+      flat at a P/L of zero below its lower strike. On the application's own payoff line that
+      flat part was off zero by at most 5.8e-11 dollars for 100 spreads at 400, 9.3e-10 for 100
+      at 6,000, and 7.5e-9 for 1,000 at 6,000, where it read as a profit in 316 of 2,000 made-up
+      entries (computed). POP then gains the flat part, and a breakeven moves. The rule of one
+      level does not help: it makes the piece flat at a value that is still above the
+      threshold. **Proposed:** a threshold of a profit that grows with the size of the ticket,
+      decided with the payoff's rule, since the page and the comparison with OptionStrat read
+      the same breakevens.
+    - The values of the line taken as distinct (`np.unique` in `cvar`): two flat pieces a float
+      apart, as the wings of an iron condor, are two atoms. The value is right (a test holds
+      it); the atom that the tail names is that of one wing (0.082 against 0.161 on the test's
+      condor). **Not mended:** the atom is read by the note alone.
+    - The note of the same result (`s3t.analysis.implied`): it reads a difference of value and
+      level below 1e-9 dollars. On one flat piece the difference is 0 at every size tried. On
+      two wings a float apart it was 1.1e-13 for a loss of 940 dollars and 1.9e-9 for one of 9.4
+      million: the note is lost there (computed). **Not mended.**
+    - The rule's own limit: with the input's line times ten million (a P/L of 1.5e11 dollars)
+      the two ends of the flat piece lie more than a millionth apart and the atom is 0 again;
+      the value stays right (computed).
+  - **A level at a price of zero:** the input is a buy-write typed at a net price of 0. What it
+    said before, and what it says now, is in the requirements. The fix is where the smile is
+    asked (`_at_levels`) and where POP is marked. **`Marginal` is not changed:** its
+    `prob_below`, `iv` and `density` take the logarithm of what they are given. No caller gives
+    them 0 now (read): the column of the probability below a price comes after `check_below`,
+    which refuses a range that does not rise from above zero; the IV of a leg's strike comes
+    after `check`, which refuses a strike that is not positive; `density` and `prob_above` have
+    no caller.
+  - **The suite does not make numpy's warnings errors,** and the evaluation's guard would hide
+    such an error as "the model failed here" on three numbers. That is how WP-1.6Z saw warnings
+    and no failure. One test does it now, for one ticket. **Proposed for the review:** whether
+    the backend's tests should run with numpy's warnings as errors throughout; not tried, and
+    it may find more.
+  - **The row of a breakeven at 0 on the page was not looked at.** Read in `numbersOf` and
+    `levelCell`: the level and the value travel as 0 (both fields are optional on the wire), the
+    row says 0.0 below, 100.0 above and a dash for the touch.
+  - **For WP-1.7:** in its package text, "From the backend fix session".
+  - **The runs of the close (2026-12-10, the machine not idle):** `make check` passed three
+    times (2,224 backend tests, 2,209 before, in 372, 370 and 370 s; 391 of the app; load
+    average 1.5, 1.7 and 1.5 at their starts). A text of a test changed during the first, so the
+    two that count are the second and the third. `make properties` passed five times (41 tests,
+    40 before, in 29 to 30 s each; 22.6 s before, the new property draws 600 examples; load
+    average 1.6, 1.6, 1.9, 1.9 and 2.0 at their starts). `make e2e` passed in full (279 of 279
+    in the three engines, 8.5 minutes; 1.9 at its start, 2.1 at its end). No failure named
+    `too_slow`. No measurement was taken: `docs/measurements.md` is not changed.
+  - **The reference market:** its tests passed after each of the two fixes and in every run of
+    `make check`, with their tolerances as they were. No reference value moved; the tool is
+    not changed. `s3t.pricing.tastytrade_replica` is not touched.
+  - **Not verified:** nothing live, no real quotes. The page was not looked at, in no engine:
+    it is not changed, and the browser suite has no ticket with a breakeven at 0. The counts of
+    wrong tickets are of made-up tickets on three made-up smiles, not of real chains. A curve
+    of later legs was not tried with the CVaR: the nearly flat piece of the test is made by
+    hand on a put spread. The rule of one level was not tried on the application's own payoff
+    line beyond what the existing tests of the slope hold.
 
 ## 9. Starting a package in a fresh session
 
@@ -4152,5 +4261,7 @@ session; it describes how the work was run until then, and the owner can change 
   2026-12-10); WP-1.7; WP-1.8; the review; WP-1.9. WP-1.4F beside any of them.
 - **Found on 2026-12-10, and proposed before WP-1.7:** a small backend session for the CVaR of
   a line with a flat piece, which makes `make properties` fail (section 8, "From the
-  coordinating session's check after WP-1.6Z"). Not decided by the owner.
+  coordinating session's check after WP-1.6Z"). **Done 2026-12-10, the backend fix session**
+  (section 8, "From the backend fix session"; requirements, section 3): `make properties`
+  passes again. What it leaves for WP-1.7 is in that package's text.
 

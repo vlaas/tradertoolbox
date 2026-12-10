@@ -4572,6 +4572,112 @@ control on a leg at zero; a ticket in which nothing counts. The three engines ag
 of detail 4 was tested in the three engines and not looked at by the session. **The owner closed
 the look, and with it the package, on 2026-12-10.**
 
+**The backend fix session (2026-12-10): the CVaR of a line with a flat piece, and a level at a
+price of zero.** It belongs to no package and changes the backend alone (plan, section 10): no
+change of the wire, the page, the replica or the reference tool. It was proposed by the
+coordinating session, because `make properties` failed in every session (plan, section 8, "From
+the coordinating session's check after WP-1.6Z"). **The plan was approved by the owner on
+2026-12-10, with every proposal in it as proposed:**
+
+1. **The value of the CVaR does not hang on the level that the search finds**
+   (`s3t.pricing.implied`, `cvar`). The formula is `q - E[(q - P/L)+] / tail`, which is largest
+   at the true level. So the outcomes below the found level may hold more than the tail, and
+   what they hold too much is counted out at the level. Until then it was cut off at zero
+   (`max(tail - under.prob, 0)`). No rule of levels is needed for the value, and none would
+   mend it: with flat pieces made one level and the cut kept, a piece whose ends lie 2e-6 to
+   1e-3 dollars apart still gave a wrong mean (6 of 8 cases of the kept test).
+2. **The two ends of a piece that lie less than a millionth of a dollar apart are one level, and
+   the piece is flat** (`LEVEL = 1e-6`, in `_pieces`, the one place that `part`, `prob_profit`
+   and `cvar` go through). It is for the atom and what reads it: the note that the worst
+   outcomes are all the same result, and the tail's share outside the fitted strikes.
+   - **The slope's measure does not serve** (item 1 of "The backend session, first half"). A
+     cent over the width of the fitted range needs the fitted range: a value would hang on
+     where the fit saw quotes, and `cvar` without a range has no width. The flag keeps its
+     rule; a piece that is flat by this rule has a slope of exactly 0 for it.
+   - **A cent between two values is not the measure either.** On one expiration it would merge
+     nothing that a listed chain has: two values of the line differ by whole shares times a
+     distance of strikes, a cent at the least in theory, 50 cents in practice. On the curve of
+     later legs it would merge real, different values: the refined scan steps about 0.03
+     points near a turning point (estimated from `SCAN`, `FINE` and `REACH`), and every piece
+     flatter than a third of a dollar a point would become a step.
+   - **1e-6** lies four orders below the least real distance and six above the rounding seen
+     (1.8e-12 at 15,000 dollars, measured on the failing input). A value moves by less than
+     that. Its limit: where the P/L is near a hundred billion dollars the rounding passes it
+     (seen at 1.5e11); the value stays right by item 1, and the atom is not seen.
+3. **`below` at a level of 0 is a value, 0 %** (`s3t.analysis.implied`, `_at_levels`). No price
+   lies below zero under any smile. The number reads nothing of the smile and carries no mark of
+   it: not `unreliable` on a weak smile, no "beyond the fitted strikes". It says "no price lies
+   below zero: this number reads nothing of the smile". It keeps the time of the fit, so that
+   the page judges the row as the others.
+4. **`touch` at a level of 0 is a reason and no value:** "a price of zero is not reached in this
+   model: it has no jump and no default". The model's own answer is 0 %, and that is its blind
+   spot and nothing else.
+5. **A breakeven at 0 stays a level.** The payoff's rule is not touched (it is `tt`'s rule and
+   the comparison with OptionStrat). The page makes a row from the numbers that come: a level
+   that is left out gives no row and cannot say why; a number can. Weighed and not taken: leave
+   it out where the levels are chosen (`_levels`).
+6. **POP is not marked for a breakeven at 0.** The note of a level beyond the fitted strikes is
+   said of a breakeven above zero only.
+
+**What was wrong, A** (seen in the failing tests unless said otherwise). The input of the plan:
+the case `between`, a bought call at 412, a bought put at 464, a bought call at 309, the entry
+0.9664808416212433. Its line is flat from 309 to 412, and the P/L at the two ends is two
+neighbouring floats. Such a piece was no atom (`strict` read a slope of exactly 0), so the level
+was searched between the two floats, and the search returns the end that lies nearer to the
+tail. At the upper end the outcomes below the level held 47.7 % against a tail of 40 %: a mean
+of 18,496.32 above a level of 15,499.03. A second input, at the application's own tail of 5 %:
+two bought puts at 368, two bought calls at 458, two sold puts at 535, the entry
+1714.2387908559567: -57,636.64 on a line whose least value is -35,114.24. The fault is of the
+module's first version (`8ccfa09`, 2026-12-01, WP-1.4, part 2). The atom of the first input was 0 at every tail, also where the
+value was right.
+
+**What was wrong, B.** The input, which WP-1.6Z saw and did not keep: 100 bought shares and a
+sold call at 510, typed at a net price of 0. The P/L at a price of zero is exactly 0 and rises
+from there, so the breakeven is 0; every ticket of bought shares and calls at a typed net price
+of 0 has one. The smile was asked for the probability below 0 and for its IV there, and took the
+logarithm of 0 (five or six warnings of numpy an evaluation on a skewed and on an SSVI smile;
+computed). `below`
+and `touch` at 0 had no value and said "the model gives no number here"; POP was 100 % and
+marked `estimated` for a level beyond the fitted strikes (computed). With numpy's warnings as
+errors the evaluation's guard caught the error, and every market-implied number of the ticket
+said "the model failed here" (seen in the test, on four smiles).
+
+**The tests** (`tests/pricing/test_implied.py`, `tests/analysis/test_implied.py`):
+
+- The plan's input is pinned with `@example` on `test_the_numbers_keep_their_order`; no
+  tolerance of it changed.
+- A new property, 600 examples: for the tail of 5 % and two drawn tails, the mean of the worst
+  outcomes is not above their level and not below the least value of a line that is bounded
+  below. Both inputs above are pinned on it. The values of the drawn line are each moved by one
+  to three floats, and the drawn tails end inside the probability of a flat piece.
+- A second property in the same test, because the bound cannot see a wrong mean at a level
+  inside the line that is a loss (it lies below its level and above the least value): the
+  outcomes between two tails have a mean between the two levels.
+- **What the property found on the code as it was** (counted by a script that ran the test's
+  own body without the pinned inputs; the script is not kept): 44 of 600 tickets in the
+  examples that `make check` draws, 3 of them by the bound at 5 %; 37 of 600 and 2 in one draw
+  of new examples.
+- A nearly flat piece (ends 2e-6 to 1e-3 apart, either end, 60 tails each): the mean lies
+  between the two ends. A flat piece whose ends are a float apart: the atom, the share outside
+  and the strict part. Two flat pieces a float apart: the value.
+- The buy-write for nothing on a flat, a falling, a rising and an SSVI smile, with numpy's
+  warnings as errors.
+
+**Found beside it, and not mended** (plan, section 8, "From the backend fix session"): a flat
+piece at a P/L of zero in a very large ticket can read as a profit (`PROFIT_TOL` is 1e-9 dollars,
+in the payoff and in POP); the note of the same result reads a difference below 1e-9 dollars and
+is lost on two flat pieces a float apart in a ticket of millions; the atom of two such pieces is
+that of one; `Marginal.prob_below`, `iv` and `density` still take the logarithm of what they are
+given, and no caller gives them 0 now.
+
+**The reference market did not move:** its tests passed after each of the two fixes, with their
+tolerances as they were. The reference tool is not changed.
+
+**The runs of the close (2026-12-10):** `make check` twice on the final code (2,224 backend
+tests, 2,209 before; 391 of the app), `make properties` five times (41 tests, 40 before), `make
+e2e` in full (279 of 279 in three engines). All passed; the load averages are in the plan,
+section 8. **Not verified:** nothing live, no real quotes; the page was not looked at.
+
 ## 4. Requirements
 
 ### 4.1 General
