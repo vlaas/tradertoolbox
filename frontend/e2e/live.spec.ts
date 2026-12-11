@@ -5,6 +5,14 @@ import { expect, fixedQuote, hide, logIn, quoteRow, test } from './app.ts'
 // the broker's stream (BRK-06). The control of this engine's backend changes the quote, restarts
 // the backend and drops the stream (backend/tools/e2e_backend.py).
 
+// A quote that a test fixes stays fixed in this engine's backend until a restart or a release, and
+// the specs after this one share the backend: SPY at 333.33 moved the next spec's chain away from
+// its strikes (found 2026-12-11, WP-1.7S S3). Every test leaves the market's quote of SPY behind,
+// also one that fails. The backend may be away still after a test of a restart: nothing to do then.
+test.afterEach(async ({ control }) => {
+  await control.release('SPY').catch(() => {})
+})
+
 test('a quote set in the fake broker appears in the browser, and moves again when released', async ({
   page,
   control,

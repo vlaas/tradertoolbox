@@ -4574,6 +4574,11 @@ Found but not planned into a package yet.
     of the backend after them leaves SPY there, and "a held position is entered…" of `ticket.spec`
     then fails in every engine: its strike 610 is not drawn in the chain. In `make e2e` a later
     spec restarts the backend first. Proposed: `control.release('SPY')` at the end of the two.
+    **Repaired 2026-12-12 on the owner's word:** three tests left SPY fixed, not two ("the loss of
+    the connection…" sets 222.22 after its restart); `live.spec` releases SPY after every test
+    now (`test.afterEach`, also after one that fails). `live.spec` then `ticket.spec` in three
+    engines: 75 of 75 (load 1.87 at the start, 3.47 at the end); before, the held test failed in
+    each.
   - **Seen once and not explained:** "a market-implied number whose fit took a quote…" failed once
     in WebKit (load about 3.9): 30 s after the stream came back the ticket's state still said "The
     price of the underlying is not confirmed since the stream came back"; the top line's Last said
