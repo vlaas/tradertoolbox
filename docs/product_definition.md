@@ -359,7 +359,8 @@ Workbench:
     - Each number of a model in the ticket's compact row carries a small lowered tag of its model:
       POP₍MI₎, CVaR₍MI₎ and E[P/L]₍MI₎ under the market-implied model, POP₍PR₎, CVaR₍PR₎ and
       P50₍PR₎ under the replica. Its title and its name for a screen reader give the model's whole
-      name.
+      name. Changed at the owner's look of 2026-12-12: the tag stands on the label's line in a
+      smaller type ("POP MI"), not lowered: lowered, it did not fit its box.
     - The compact row is two lines where the ticket is narrower than 720 px (the model's numbers,
       then the Greeks), one line where it is wider. The width decides, never the figures, so its
       height stays and nothing is cut. At 1024 its text needs 544 px of about 440 (measured).

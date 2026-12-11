@@ -869,7 +869,8 @@ test('a ticket whose evaluation is behind its record says so', async ({
   await panel(page).getByTestId('ticket-name').fill('Held back')
   await panel(page).getByTestId('ticket-name').press('Enter')
   await expect(state(page)).toHaveText('updating')
-  await expect(numbers(page).getByTestId('model-caption')).toContainText('updating')
+  // After the time of the smile, or alone and with a capital where there is none yet.
+  await expect(numbers(page).getByTestId('model-caption')).toContainText(/updating/i)
   await expect(panel(page).getByTestId('ticket-totals')).toHaveClass(/old/)
   await expect(number(page, 'market_implied', 'POP')).toHaveClass(/old/)
 

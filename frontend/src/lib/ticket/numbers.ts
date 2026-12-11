@@ -65,7 +65,7 @@ export function shortName(kind: ProbabilityKind): string {
 }
 
 /** The mark of a number's model in the compact row (decided by the owner 2026-12-11, with the
- * plan of WP-1.7S S3): a small lowered tag after each name, MI or PR. Each number names its model
+ * plan of WP-1.7S S3): a small tag after each name, MI or PR. Each number names its model
  * (GEN-06); its title and its name for a screen reader say the model's whole name. */
 export function modelTag(model: string): string {
   return model === MARKET_IMPLIED ? 'MI' : model === REPLICA ? 'PR' : model

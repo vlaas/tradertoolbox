@@ -134,7 +134,7 @@
             title={numberTitle(p, whyOld(p), zone)}
           >
             <dt>
-              {shortName(p.kind)}<sub class="tag">{modelTag(p.model)}</sub
+              {shortName(p.kind)}<span class="tag">{modelTag(p.model)}</span
               >{#if p.estimated || p.unreliable}<sup
                   >{#if p.estimated}<abbr title="An input is an estimate">e</abbr
                     >{/if}{#if p.unreliable}<abbr title="The model is weak here: see its notes"
@@ -163,7 +163,7 @@
             data-state="none"
             title={missingWords(slot.kind)}
           >
-            <dt>{shortName(slot.kind)}<sub class="tag">{modelTag(model)}</sub></dt>
+            <dt>{shortName(slot.kind)}<span class="tag">{modelTag(model)}</span></dt>
             <dd aria-label={missingWords(slot.kind)}><span class="value mono none">—</span></dd>
           </div>
         {/if}
@@ -298,16 +298,16 @@
     color: var(--muted);
     font-weight: 400;
   }
-  /* The model's tag: small and lowered, apart from the raised marks of an estimate and a weak
-     model. */
+  /* The model's tag: a smaller type on the label's line (the owner, 2026-12-12: lowered, it did
+     not fit the box), apart from the raised marks of an estimate and a weak model. */
   .tag {
     margin-left: 1px;
     font-size: 8px;
-    line-height: 0;
+    /* Its own small line: with the label's, the line was a pixel higher than its row. */
+    line-height: 1;
     letter-spacing: 0.02em;
   }
   sup {
-    margin-left: 1px;
     line-height: 0;
   }
   abbr {

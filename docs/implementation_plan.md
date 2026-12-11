@@ -4538,7 +4538,8 @@ Found but not planned into a package yet.
   a session of its own; no backend, wire or `.proto` change.
   - **Decided by the owner on 2026-12-11, with the plan** (product definition 6.3, "Decided by the
     owner on 2026-12-11, with the plan of S3"), each as proposed: a small lowered tag of its model
-    on each number of the compact row (MI, PR); the compact row two lines where the ticket is
+    on each number of the compact row (MI, PR; on the label's line in a smaller type since the
+    owner's look of 2026-12-12); the compact row two lines where the ticket is
     narrower than 720 px, one where it is wider (at 1024 its text needs 544 px of about 440,
     measured); the form of "+H" for options only on an index, by the rule of "+S".
   - **Read in the code for "+S"** (not guessed): the chain's head says `kind` `index` for SPX
@@ -4626,8 +4627,37 @@ Found but not planned into a package yet.
     end). On the final tree: `make e2e` in full 339 of 339 in 11.7 minutes (load 2.97 at the start,
     3.06 at the end), then `make check` twice (2,224 backend tests, 493 of the app; load 3.06 to
     1.77, 1.77 to 2.92). `make properties` was not run: nothing of the backend changed.
-  - **Not verified:** nothing live, no real quotes, no touch; the change after the look not yet
-    seen by the owner.
+  - **Committed** on the owner's word (3ee1990, 2026-12-12).
+  - **The owner's second look (2026-12-12):** "On bottom metrics row subscripts (PR, etc) does not
+    fit. Maybe it makes sense to have them just with smaller font." Built the same day: the tag is
+    a `span` on the label's line, 8 px against the label's 10, with a line height of its own (with
+    the label's it made the line a pixel higher than its 11 px row); a pixel less before the tag and
+    before the raised "e" or "!", so that "E[P/L] MI e" fits its box at 1024 wide. Measured in the
+    three engines at 1440 and 1024, with the condor, the replica and the ticket of 300 condors: no
+    label wider or higher than its row in Chromium and WebKit; Firefox counts every label, the
+    Greeks' too, a pixel higher than its row, and its screenshot shows nothing cut.
+  - **Found, and not repaired (the backend's; for the owner):** a request of WebKit is lost when it
+    goes out on a connection the backend closes as idle. The backend runs uvicorn with its default
+    `timeout_keep_alive` of 5 s (`s3t/api/server.py`, uvicorn 0.54.0). In the first full run after
+    the second look, "the workbench: a made-up chain of real size…" of `a11y.spec` (light theme)
+    sent the edit that leaves a leg out 5.0 s after the edit before it (22:52:58.761 and
+    22:53:03.764 UTC); WebKit gave it no answer (status −1 after 6 ms), and the chain's mark stayed
+    as it was. The trace is kept in the session's scratch directory. The same kind as the WebKit
+    error "Failed to load resource: The network connection was lost" of the payoff's calendar test
+    in this stage's first full run, and likely the WebKit error that S1 and S2 saw once and could
+    not read. Proposed, not done (it is a change of the backend): a keep-alive longer than the
+    browsers keep an idle connection, or a retry of a lost request in the page.
+  - **The runs after the second look (2026-12-12, the machine not idle):** `ticket.spec` and
+    `a11y.spec` in three engines, 102 of 102 (load 1.67 at the start, 2.80 at the end). `make e2e`
+    in full: 337 of 339 in 11.5 minutes (load 2.80 to 2.76), both failures WebKit's: the lost
+    request above, and "a ticket whose evaluation is behind its record…" of `ticket.spec`, whose
+    new check looked for "updating" in the probabilities' caption where it stood alone and with a
+    capital, "Updating" (no time of a smile yet): the check takes either case now. `make check`
+    twice (2,224 backend tests, 493 of the app; load 2.76 to 2.12, 2.12 to 3.70). After the
+    mend of the check: `make e2e` in full 339 of 339 in 11.7 minutes (load 2.38 at the start,
+    2.46 at the end). `make properties` was not run: nothing of the backend changed.
+  - **Not verified:** nothing live, no real quotes, no touch; the change of the second look not
+    yet seen by the owner.
 
 ## 9. Starting a package in a fresh session
 
