@@ -1,6 +1,16 @@
 // The words of the payoff panel (WP-1.7; decisions D2, D4, D5, D10).
 import { describe, expect, it } from 'vitest'
-import { dateLabel, dateLineName, expiryName, readoutLines, shiftLabel, stateWords } from './words'
+import {
+  dateLabel,
+  dateLineName,
+  expiryName,
+  fittingIn,
+  levelsCandidates,
+  levelsTitle,
+  readoutLines,
+  shiftLabel,
+  stateWords,
+} from './words'
 
 const ZONE = 'America/New_York'
 const us = (iso: string) => Date.parse(iso) * 1000
@@ -123,6 +133,59 @@ describe('the readout', () => {
   })
 
   it('asks to be pointed at while there is no pointer', () => {
-    expect(readoutLines({ ...facts, readout: null })[0]).toMatch(/^Point at the graph/)
+    // The hint on pointing is behind the icon (WP-1.7S, S2).
+    expect(readoutLines({ ...facts, readout: null })).toEqual(['', ''])
+  })
+})
+
+describe('the levels of the second row (WP-1.7S, S2)', () => {
+  it('say every breakeven and the expected move, then shrink the type', () => {
+    expect(levelsCandidates([5870, 6130], 226.817)).toEqual([
+      { text: 'BE 5,870.00 / 6,130.00 · EM ±226.82', size: 12 },
+      { text: 'BE 5,870.00 / 6,130.00 · EM ±226.82', size: 11 },
+      { text: 'BE 5,870.00 / 6,130.00 · EM ±226.82', size: 10 },
+      { text: 'BE 5,870.00 +1 · EM ±226.82', size: 10 },
+    ])
+  })
+
+  it('count what does not fit, down to one breakeven', () => {
+    const texts = levelsCandidates([5700, 5850, 6150, 6300], null).map((c) => c.text)
+    expect(texts.slice(2)).toEqual([
+      'BE 5,700.00 / 5,850.00 / 6,150.00 / 6,300.00',
+      'BE 5,700.00 / 5,850.00 / 6,150.00 +1',
+      'BE 5,700.00 / 5,850.00 +2',
+      'BE 5,700.00 +3',
+    ])
+  })
+
+  it('say a dash without a breakeven, and nothing of a move without a band', () => {
+    expect(levelsCandidates([], 12.5).map((c) => c.text)).toEqual([
+      'BE — · EM ±12.50',
+      'BE — · EM ±12.50',
+      'BE — · EM ±12.50',
+    ])
+    expect(levelsCandidates([100], null)[0].text).toBe('BE 100.00')
+  })
+
+  it('keep the whole list and the method of the move in the title', () => {
+    expect(levelsTitle([5870, 6130], { move: 226.817, method: 'straddle blend' })).toBe(
+      'Breakevens at the first expiry: 5,870.00 / 6,130.00\n' +
+        'Expected move of the first expiry, about its money: ±226.82 (straddle blend)',
+    )
+    expect(levelsTitle([], null)).toBe('No breakeven at the first expiry')
+  })
+})
+
+describe('the text that fits', () => {
+  // A made-up measure: 6 px a character at 12 px, in proportion to the size.
+  const widthOf = (text: string, size: number) => (text.length * 6 * size) / 12
+
+  it('is the first that fits, else the last', () => {
+    const candidates = levelsCandidates([5870, 6130], 226.817)
+    expect(fittingIn(candidates, 400, widthOf)).toEqual(candidates[0])
+    expect(fittingIn(candidates, 200, widthOf)).toEqual(candidates[1])
+    expect(fittingIn(candidates, 160, widthOf)?.text).toBe('BE 5,870.00 +1 · EM ±226.82')
+    expect(fittingIn(candidates, 10, widthOf)).toEqual(candidates[3])
+    expect(fittingIn([], 400, widthOf)).toBeNull()
   })
 })

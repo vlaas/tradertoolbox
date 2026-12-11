@@ -12,6 +12,10 @@
   //   away. A screen reader hears the readout as the slider's value. The canvas says nothing to
   //   it; the graph has a summary in words, and the Table view stands for the whole graph.
   // - **What is drawn of the legs is of the legs that count** (the store's `strikes`).
+  // - **The panel's state stands in a badge at the plot's top left corner** (WP-1.7S, S2; decided
+  //   2026-12-11): beside the plot, not inside it, since the slider's children are not its own
+  //   controls. The pointer passes through it, except at its close.
+  import type { Snippet } from 'svelte'
   import { decimal } from '../../lib/format'
   import { type Colours, coloursAt, draw, type Picture } from '../../lib/payoff/draw'
   import { rowIndex } from '../../lib/payoff/interpolate'
@@ -27,6 +31,7 @@
     summary,
     valuetext,
     focused = $bindable(false),
+    badge,
   }: {
     store: PayoffStore
     /** The price under the pointer; null for none. */
@@ -38,6 +43,8 @@
     /** The readout, as the value of the slider. */
     valuetext: string
     focused?: boolean
+    /** What the panel says of its state, over the plot's top left corner; none for nothing. */
+    badge?: Snippet
   } = $props()
 
   const id = $props.id()
@@ -303,6 +310,7 @@
       {/if}
     </div>
   </div>
+  {#if badge}<div class="badge">{@render badge()}</div>{/if}
   <div class="xlabels" aria-hidden="true">
     {#each xTicks as p (p)}
       <span style:left="{xOf(p, low, high, width)}px">{strikeText(p)}</span>
@@ -350,6 +358,23 @@
     position: absolute;
     inset: 0;
     display: block;
+  }
+  /* Over the plot's top left corner, in the plot's cell of the grid: the pointer passes through
+     it to the plot, except at a control in it. */
+  .badge {
+    z-index: 2;
+    display: flex;
+    grid-column: 2;
+    grid-row: 1;
+    align-self: start;
+    justify-self: start;
+    max-width: calc(100% - 2 * var(--space-2));
+    min-width: 0;
+    margin: var(--space-2);
+    pointer-events: none;
+  }
+  .badge :global(button) {
+    pointer-events: auto;
   }
   .marks {
     position: absolute;

@@ -1,8 +1,12 @@
 <script lang="ts">
-  // The option chain of the workbench (WB-01 to WB-03): its header with the one information icon
-  // (the instructions and the legend share it and take no room of the chain, WB-03), what the
-  // topic says of the underlying, and the grid. The area is no `Panel`: the grid scrolls by its
-  // own rules.
+  // The option chain of the workbench (WB-01 to WB-03): the one information icon (the instructions
+  // and the legend share it and take no room of the chain, WB-03), what the topic says of the
+  // underlying, and the grid. The area is no `Panel`: the grid scrolls by its own rules.
+  //
+  // - **No header** (WP-1.7S, S1; decided 2026-12-11): the title stays for a screen reader. The
+  //   icon stands over the first column of the titles row, which is empty, and outside the grid,
+  //   before it: the grid keeps its keys and its one stop of the Tab key. The chain's state is
+  //   said in the top line (`screens/Workbench.svelte`).
   //
   // - **Values that are not current say why** (UI-05; decided 2026-12-04, item 17): the
   //   connection is lost, the subscription has ended, the page was hidden and its subscription
@@ -21,20 +25,17 @@
   import { byExpiration, linesOf, shownLines } from '../../lib/chain/notes'
   import type { ChainStore } from '../../stores/chain.svelte'
   import type { TicketStore } from '../../stores/ticket.svelte'
-  import PanelHeader from '../PanelHeader.svelte'
+  import InfoButton from '../InfoButton.svelte'
   import ChainGrid from './ChainGrid.svelte'
 
   let { store, ticket, extras }: { store: ChainStore; ticket: TicketStore; extras: number } =
     $props()
   const id = $props.id()
 
-  /** Nothing of the chain is live (UI-05): its values are shown, muted, and the header says
-   * why, in the words of the live rule (`lib/live.ts`, `reasonOf`): the connection is lost, the
-   * subscription has ended, it is paused for a hidden page or waits, or the backend has no
-   * session of the stream. The store says it, as every topic store does. */
-  const why = $derived(store.started ? store.reason : null)
-  const old = $derived(why !== null)
-  const chip = $derived(why ?? '')
+  /** Nothing of the chain is live (UI-05): its values are shown, muted, and the top line says
+   * why, in the words of the live rule (`lib/live.ts`, `reasonOf`). The store says it, as every
+   * topic store does. */
+  const old = $derived(store.started && store.reason !== null)
   /** What the subscription does not get and why, and what the expirations say of themselves. */
   const lines = $derived(linesOf(store.notes, store.expirations))
   const marked = $derived(byExpiration(lines))
@@ -47,8 +48,9 @@
 </script>
 
 <section class="chain" aria-labelledby="chain-{id}" data-old={old || undefined}>
-  <PanelHeader id="chain-{id}" title="Option chain" {chip}>
-    {#snippet info()}
+  <h2 id="chain-{id}" class="sr-only">Option chain</h2>
+  {#snippet info()}
+    <InfoButton label="About Option chain">
       <p>
         Every listed strike of each open expiration. Click the row of an expiration to open or close
         it. Only the rows in view are quoted: a row that scrolls into view has its values after
@@ -107,8 +109,8 @@
           {/each}
         </ul>
       {/if}
-    {/snippet}
-  </PanelHeader>
+    </InfoButton>
+  {/snippet}
   {#snippet ended(below: boolean)}
     {#if store.state === 'refused' && store.refused}
       <p class="say error" class:below role="status">
@@ -127,7 +129,11 @@
           : 'Reading the chain…'}
     </p>
   {/if}
-  <ChainGrid {store} {ticket} {extras} notes={marked} />
+  <div class="area">
+    <!-- Before the grid: the grid's one stop of the Tab key stays next to the divider. -->
+    <span class="icon">{@render info()}</span>
+    <ChainGrid {store} {ticket} {extras} notes={marked} />
+  </div>
   <!-- What comes and goes while the chain is in use stands below the grid: a line above it
        would move every row by its height, under the pointer of a person who is about to click a
        bid. -->
@@ -160,6 +166,25 @@
   }
   .chain[data-old] :global(.scroller) {
     color: var(--muted);
+  }
+  /* The grid and its icon: the icon over the first column of the titles row (20 px, the
+     open mark's column of the list, after the row's padding), above the sticky titles (theirs
+     is 3). */
+  .area {
+    position: relative;
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .icon {
+    position: absolute;
+    top: 3px;
+    left: var(--space-3);
+    z-index: 4;
+    display: flex;
+    justify-content: center;
+    width: 20px;
   }
   .say {
     flex: none;

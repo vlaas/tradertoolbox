@@ -271,7 +271,18 @@ test('the control of a row that is partly out of view opens, and stays open', as
   // makes itself. The browser tells of it after the control has opened, and every scroll closed
   // the control: it closed at once.
   await open(page, baseURL)
-  await grid(page).evaluate((element) => void (element.scrollTop += 13))
+  // The lower edge of the grid in the middle of a row, whatever the grid's height (it changed
+  // with the top line, WP-1.7S S1; a fixed scroll of 13 px left the edge between two rows).
+  await grid(page).evaluate((element, key) => {
+    const bottom = element.getBoundingClientRect().bottom
+    for (const row of Array.from(element.querySelectorAll(`[data-expiration="${key}"]`))) {
+      const box = row.getBoundingClientRect()
+      if (box.top <= bottom && box.bottom > bottom) {
+        element.scrollTop += box.top + box.height / 2 - bottom
+        return
+      }
+    }
+  }, FIRST)
   // The row that the lower edge of the grid cuts, and a point of its put's quantity in view.
   const cut = await page.evaluate((key) => {
     const view = document.querySelector('[data-testid="chain-grid"]')?.getBoundingClientRect()

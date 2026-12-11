@@ -283,17 +283,32 @@ Workbench:
   - Seen at the first look (the owner, 2026-12-10): vertical space is the main challenge of the
     screen, likely a change of every screen; a session of its own, a brainstorm first.
 - Decided 2026-12-11 (owner, the session on vertical space; implementation plan, section 8,
-  "From the session on vertical space"), **not built yet**: the stages of that block build it,
-  before part B of WP-1.7. At 1440 by 900 the plot was 204 px high (measured); with all of it
-  about 430 (estimated).
-  - **The top line.** The screens are in a menu that names the current one ("☰ Workbench"); each
-    screen opens there or in a new window. A screen's own controls stand in the top line: on the
-    workbench the symbol box, the last price with its source and the kind (later the IV rank),
-    then the chain's state when it is not live. The time choice is "ET ▾"; the account's name and
-    Log out are one menu. The loss of the connection keeps a place of its own; the mark of GEN-11
-    stays. The workbench's symbol bar goes. A watchlist opened from the symbol box is WP-1.8's.
-  - **The workbench's panels have no title:** the chain, the ticket, the probabilities and the
-    payoff say by their content what they are. The titles stay for a screen reader. The Status
+  "From the session on vertical space"). The stages of WP-1.7S build it, before part B of
+  WP-1.7. **Built 2026-12-11 (S1 and S2):** the top line, the chain and the payoff without their
+  headers, the payoff's rows. **Not built yet:** the ticket's rows and figures, the probabilities
+  panel, the pointer window, the tabs (S3 to S5). At 1440 by 900 the plot was 204 px high
+  (measured), 268 after S1 and S2 (measured), about 430 with all of it (estimated).
+  - **The top line** (built, S1). The screens are in a menu that names the current one
+    ("☰ Workbench"); each screen opens there or in a new window. A screen's own controls stand in
+    the top line: on the workbench the symbol box, the last price with its source and the kind
+    (later the IV rank), then the chain's state when it is not live. The time choice is "ET ▾";
+    the account's name and Log out are one menu. The loss of the connection keeps a place of its
+    own; the mark of GEN-11 stays. The workbench's symbol bar goes. A watchlist opened from the
+    symbol box is WP-1.8's.
+  - **Decided by the owner on 2026-12-11, with the plan of S1 and S2** (the line measured at 1024
+    wide: with every piece, 56 px were left for the states):
+    - The application's name heads the menu of the screens and the window's title, not the line.
+      The word "Symbol" is the box's placeholder and its name for a screen reader. At 1024 with
+      the mark of GEN-11 that leaves about 200 px for the chain's state and the loss of the
+      connection.
+    - "In a new window" is a window of its own at the size of the one it comes from, not a tab.
+    - While the connection is lost, the top line's own mark says so, and the chain's state does
+      not say it again.
+    - The details of part A of WP-1.7 that were built and not decided stay as built: the method
+      of the expected move in its title, legs on one strike sharing one mark, 45 s for the first
+      values of a date in the browser tests.
+  - **The workbench's panels have no title** (built for the chain and the payoff, S1 and S2): the
+    chain, the ticket, the probabilities and the payoff say by their content what they are. The titles stay for a screen reader. The Status
     screen keeps its titles: its panels look alike. The information icon stands in a panel's
     first row: the chain's over the first column of its titles row, the ticket's after Clear,
     the probabilities' beside the switch of the models, the payoff's at the right of the date's
@@ -315,13 +330,16 @@ Workbench:
     box is kept for the beta-weighted figures (wished 2026-12-07). The breakevens leave the ticket.
   - **The probabilities panel** keeps the switch of the models, the caption, the levels and early
     assignment, at the ticket's height.
-  - **The payoff's rows.** The first: the date, as wide as there is room, its value of a fixed
-    width; Reset and the icon (and part B's Graph | Table and maximise). The second: the range on
-    the left; the breakevens and the expected move in the middle ("BE 5,870 / 6,130 · EM
+  - **The payoff's rows** (built, S2). The first: the date, as wide as there is room, its value of
+    a fixed width; Reset and the icon (and part B's Graph | Table and maximise). The second: the
+    range on the left; the breakevens and the expected move in the middle ("BE 5,870 / 6,130 · EM
     ±226.82"; the type shrinks, and beyond what fits "+2" with the whole list in its title); the
     IV shift on the right, with a small button for the shift per expiration. The range and the
     shift go back to their default on a double click and on Delete. The hint on pointing goes
-    behind the icon.
+    behind the icon. As built: the breakevens are written with two decimals, as on the graph; a
+    narrow panel puts them in a row of their own under the controls, which wrap whole (at 1024 by
+    600 the range, the shift and the breakevens take a row each). Until S3 the breakevens stand in
+    the ticket too, and until S4 the legend line and the readout stay.
   - **The pointer window** takes the place of the legend line and the strip of two lines: a small
     window beside the graph (left of it over the chain's edge; above it where the areas stack;
     inside the plot, away from the pointer, when the panel is maximised). It shows the price and

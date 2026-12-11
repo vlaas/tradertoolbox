@@ -3,10 +3,16 @@
   // local time, UTC, or a zone by its name. Every time on a screen says its zone. A name of the
   // browser's list of zones applies as soon as it is typed or picked; any other name on Enter or
   // when the field is left. (WebKit gives Enter to the open list of suggestions.)
+  //
+  // In the top line it is "ET ▾" (WP-1.7S, S1): the short name of the zone shown, and a pop-up
+  // with the choices as radios, which the arrow keys move between in every engine, and the field
+  // of a zone's name.
   import { untrack } from 'svelte'
   import { isZone, localZone, MARKET_ZONE, zoneName } from '../lib/zones'
   import { setTimes, settings } from '../stores/settings.svelte'
+  import PopupButton from './PopupButton.svelte'
 
+  const id = $props.id()
   const FIXED = ['exchange', 'local', 'UTC']
   let mode = $state(FIXED.includes(settings.times) ? settings.times : 'zone')
   let typed = $state(FIXED.includes(settings.times) ? '' : settings.times)
@@ -28,6 +34,28 @@
   const today = new Date()
   const zones = Intl.supportedValuesOf('timeZone')
   const known = new Set(zones)
+  const choices = [
+    { value: 'exchange', words: `Exchange (${zoneName(MARKET_ZONE, today)})` },
+    { value: 'local', words: `Local (${zoneName(localZone(), today)})` },
+    { value: 'UTC', words: 'UTC' },
+    { value: 'zone', words: 'A zone…' },
+  ]
+
+  /** The zone of the choice that applies, by its short name: what the button says. */
+  const short = $derived(
+    settings.times === 'exchange'
+      ? zoneName(MARKET_ZONE, today)
+      : settings.times === 'local'
+        ? zoneName(localZone(), today)
+        : zoneName(settings.times, today),
+  )
+  const words = $derived(
+    settings.times === 'exchange'
+      ? `exchange time (${short})`
+      : settings.times === 'local'
+        ? `local time (${short})`
+        : `${settings.times} (${short})`,
+  )
 
   function pick(value: string): void {
     mode = value
@@ -52,59 +80,91 @@
   }
 </script>
 
-<div class="times">
-  <label>
-    Times
-    <select value={mode} onchange={(e) => pick(e.currentTarget.value)} data-testid="times">
-      <option value="exchange">Exchange ({zoneName(MARKET_ZONE, today)})</option>
-      <option value="local">Local ({zoneName(localZone(), today)})</option>
-      <option value="UTC">UTC</option>
-      <option value="zone">A zone…</option>
-    </select>
-  </label>
-  {#if mode === 'zone'}
-    <form onsubmit={enter}>
-      <input
-        bind:value={typed}
-        list="time-zones"
-        oninput={typing}
-        onchange={apply}
-        placeholder="Europe/Tallinn"
-        aria-label="Time zone by its name"
-        aria-invalid={bad}
-        spellcheck="false"
-        autocomplete="off"
-        data-testid="time-zone"
-      />
-      <datalist id="time-zones">
-        {#each zones as zone (zone)}<option value={zone}></option>{/each}
-      </datalist>
-    </form>
-  {/if}
-</div>
+<PopupButton
+  haspopup="dialog"
+  boxRole="dialog"
+  boxLabel="Times"
+  testid="times"
+  label="Times: {words}"
+  title="Times: {words}"
+>
+  {#snippet trigger()}{short}<span aria-hidden="true" class="caret">▾</span>{/snippet}
+  {#snippet children()}
+    <fieldset>
+      <legend>Times</legend>
+      {#each choices as choice (choice.value)}
+        <label>
+          <input
+            type="radio"
+            name="times-{id}"
+            value={choice.value}
+            checked={mode === choice.value}
+            onchange={() => pick(choice.value)}
+          />
+          {choice.words}
+        </label>
+      {/each}
+    </fieldset>
+    {#if mode === 'zone'}
+      <form onsubmit={enter}>
+        <input
+          bind:value={typed}
+          list="time-zones"
+          oninput={typing}
+          onchange={apply}
+          placeholder="Europe/Tallinn"
+          aria-label="Time zone by its name"
+          aria-invalid={bad}
+          spellcheck="false"
+          autocomplete="off"
+          data-testid="time-zone"
+        />
+        <datalist id="time-zones">
+          {#each zones as zone (zone)}<option value={zone}></option>{/each}
+        </datalist>
+      </form>
+    {/if}
+  {/snippet}
+</PopupButton>
 
 <style>
-  .times {
-    display: flex;
-    align-items: center;
-    gap: var(--space-3);
-    font-size: 12px;
+  .caret {
     color: var(--muted);
+    font-size: 10px;
+  }
+  fieldset {
+    display: grid;
+    gap: var(--space-2);
+    margin: 0;
+    padding: 0;
+    border: none;
+  }
+  legend {
+    margin-bottom: var(--space-3);
+    padding: 0;
+    font-weight: 600;
   }
   label {
     display: flex;
     align-items: center;
     gap: var(--space-3);
+    white-space: nowrap;
   }
-  select,
-  input {
+  input[type='radio'] {
+    height: auto;
+    margin: 0;
+    padding: 0;
+    accent-color: var(--accent);
+  }
+  form {
+    margin-top: var(--space-3);
+  }
+  form input {
+    width: 180px;
     height: 24px;
     font-size: 12px;
   }
-  input {
-    width: 150px;
-  }
-  input[aria-invalid='true'] {
+  form input[aria-invalid='true'] {
     border-color: var(--error);
   }
 </style>

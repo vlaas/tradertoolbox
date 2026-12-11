@@ -88,7 +88,8 @@ export interface ReadoutFacts {
 /** The two lines of the readout: the price with the P/L of the lines, and the probabilities. */
 export function readoutLines(f: ReadoutFacts): [string, string] {
   const r = f.readout
-  if (r === null) return ['Point at the graph, or focus it and use the arrow keys.', '']
+  // The hint on pointing is behind the panel's icon (WP-1.7S, S2).
+  if (r === null) return ['', '']
   const move =
     r.move === null ? '' : ` (${r.move >= 0 ? '+' : '−'}${decimal(Math.abs(r.move), 1)} %)`
   const parts = [`${f.underlying} ${decimal(r.price, 2)}${move}`, `at expiry ${dollars(r.expiry)}`]
@@ -141,4 +142,66 @@ export function stateWords(facts: StateFacts): string {
   if (!facts.drawn) return 'asking…'
   if (facts.updating) return 'updating'
   return ''
+}
+
+/** A text to try in a place of a fixed width, at a size of type in px. */
+export interface Fitting {
+  text: string
+  size: number
+}
+
+/** The sizes of type the levels may take, the largest first. */
+export const LEVEL_SIZES: readonly number[] = [12, 11, 10]
+
+/** The breakevens and the expected move in the payoff's second row (WP-1.7S, S2; WB-05 amended
+ * 2026-12-11): "BE 5,870.00 / 6,130.00 · EM ±226.82", "BE —" without a breakeven, no EM without a
+ * band. What to try, in order, until one fits: every breakeven at each size, then fewer at the
+ * smallest, the others counted ("+2"); the whole list is the title's (`levelsTitle`). */
+export function levelsCandidates(breakevens: readonly number[], move: number | null): Fitting[] {
+  const em = move === null ? '' : ` · EM ±${decimal(move, 2)}`
+  const values = breakevens.map((b) => decimal(b, 2))
+  const text = (shown: number) => {
+    if (values.length === 0) return `BE ${MISSING}${em}`
+    const more = values.length - shown
+    return `BE ${values.slice(0, shown).join(' / ')}${more > 0 ? ` +${more}` : ''}${em}`
+  }
+  const candidates = LEVEL_SIZES.map((size) => ({ text: text(values.length), size }))
+  const smallest = LEVEL_SIZES[LEVEL_SIZES.length - 1]
+  for (let shown = values.length - 1; shown >= 1; shown--) {
+    candidates.push({ text: text(shown), size: smallest })
+  }
+  return candidates
+}
+
+/** The whole of the levels, for their title: every breakeven, and the expected move with its
+ * method (kept as built, the owner 2026-12-11). */
+export function levelsTitle(
+  breakevens: readonly number[],
+  band: { move: number; method: string } | null,
+): string {
+  const lines = [
+    breakevens.length === 0
+      ? 'No breakeven at the first expiry'
+      : `Breakevens at the first expiry: ${breakevens.map((b) => decimal(b, 2)).join(' / ')}`,
+  ]
+  if (band !== null) {
+    const method = band.method ? ` (${band.method})` : ''
+    lines.push(
+      `Expected move of the first expiry, about its money: ±${decimal(band.move, 2)}${method}`,
+    )
+  }
+  return lines.join('\n')
+}
+
+/** The first text that fits a room of `room` px, by `widthOf` (a measure of the text at a size);
+ * the last when none does (it is cut then). Null for nothing to say. */
+export function fittingIn(
+  candidates: readonly Fitting[],
+  room: number,
+  widthOf: (text: string, size: number) => number,
+): Fitting | null {
+  if (candidates.length === 0) return null
+  return (
+    candidates.find((c) => widthOf(c.text, c.size) <= room) ?? candidates[candidates.length - 1]
+  )
 }

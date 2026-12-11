@@ -100,6 +100,25 @@ function pageScrolls(page: Page): Promise<boolean[]> {
   })
 }
 
+/** The top line (WP-1.7S, S1): its height, and what of it stands outside it. */
+function topLine(page: Page): Promise<{ height: number; outside: string[] }> {
+  return page.evaluate(() => {
+    const bar = document.querySelector('header.topbar')
+    if (!bar) return { height: 0, outside: ['no top line'] }
+    const box = bar.getBoundingClientRect()
+    const outside: string[] = []
+    for (const element of Array.from(bar.querySelectorAll('*'))) {
+      const at = element.getBoundingClientRect()
+      if (at.width === 0 || at.height === 0) continue
+      if (at.left < box.left - 0.5 || at.right > box.right + 0.5 || at.bottom > box.bottom + 0.5) {
+        outside.push(element.textContent?.trim() || element.tagName)
+      }
+    }
+    if (bar.scrollWidth > bar.clientWidth) outside.push('the line scrolls')
+    return { height: box.height, outside }
+  })
+}
+
 /** The messages of the connection in its JSON form, as the page sent and got them. */
 function frames(page: Page): { sent: string[]; got: string[] } {
   const seen = { sent: [] as string[], got: [] as string[] }
@@ -131,6 +150,12 @@ test('the chain opens at the expiration nearest 45 days, with the money in view'
   // The address says what the window shows (UI-01), and the window does not scroll (UI-08).
   await expect(page).toHaveURL(/symbol=SPX&open=SPXW%3A2026-12-31$/)
   expect(await pageScrolls(page)).toEqual([false, false])
+  // The symbol box, the last price and the kind stand in the top line (WP-1.7S, S1).
+  const banner = page.getByRole('banner')
+  await expect(banner.getByLabel('Symbol')).toHaveValue('SPX')
+  await expect(banner.getByTestId('last')).toContainText(/^Last [\d,]+\.\d\d/)
+  await expect(banner).toContainText('index')
+  expect(await topLine(page)).toEqual({ height: 38, outside: [] })
   // Every item of the list is counted, though few are in the page: 43 rows, 337 strikes, titles.
   await expect(grid(page)).toHaveAttribute(
     'aria-rowcount',
@@ -143,6 +168,10 @@ test('the chain opens at the expiration nearest 45 days, with the money in view'
 test('the titles and the head of the open expiration stay while its strikes scroll', async ({
   page,
 }) => {
+  // The head leaves with the last strike only where the rest of the list is longer than the
+  // view: the 26 expirations after the first open one take 780 px, and since the top line took
+  // the symbol bar and the chain's header (WP-1.7S, S1) the view is 797 px at 1440 by 900.
+  await page.setViewportSize({ width: 1440, height: 800 })
   await openSpx(page)
   const titles = grid(page).getByRole('columnheader', { name: 'Expiration' })
   const before = await head(page, FIRST).boundingBox()
@@ -364,7 +393,21 @@ test('the workbench builds its own screen and no other', async ({ page }) => {
 
 test('the explanation of the chain opens inside the window', async ({ page }) => {
   await openSpx(page)
-  await page.getByRole('button', { name: 'About Option chain' }).click()
+  // The chain has no header (WP-1.7S, S1): its icon stands over the first column of the titles
+  // row, outside the grid, so that the grid's keys stay its own.
+  const icon = page.getByRole('button', { name: 'About Option chain' })
+  await expect(grid(page).getByRole('button', { name: 'About Option chain' })).toHaveCount(0)
+  const [mark, column, row] = await Promise.all([
+    icon.boundingBox(),
+    grid(page).getByRole('columnheader').first().boundingBox(),
+    grid(page).getByRole('row').first().boundingBox(),
+  ])
+  if (!mark || !column || !row) throw new Error('not laid out')
+  expect(mark.x).toBeGreaterThanOrEqual(column.x - 0.5)
+  expect(mark.x + mark.width).toBeLessThanOrEqual(column.x + column.width + 0.5)
+  expect(mark.y).toBeGreaterThanOrEqual(row.y - 0.5)
+  expect(mark.y + mark.height).toBeLessThanOrEqual(row.y + row.height + 0.5)
+  await icon.click()
   const box = page.getByText('At the money: the forward of the expiration')
   await expect(box).toBeVisible()
   const at = await page.locator('.info-box:popover-open').boundingBox()
@@ -538,6 +581,9 @@ test.describe('at the smallest window that does not scroll', () => {
   test('the chain scrolls inside its area', async ({ page }) => {
     await openSpx(page)
     expect(await pageScrolls(page)).toEqual([false, false])
+    // The top line holds one row with the mark of the fake broker (WP-1.7S, S1).
+    await expect(page.getByTestId('source-mark-top')).toBeVisible()
+    expect(await topLine(page)).toEqual({ height: 38, outside: [] })
     expect(await clipped(page)).toEqual([])
     await expect(money(page, FIRST)).toBeInViewport()
     await expect(page.getByRole('separator')).toBeVisible()
@@ -554,6 +600,8 @@ test.describe('below that size', () => {
   test('the areas stack and the page scrolls as a whole', async ({ page }) => {
     await openSpx(page)
     expect((await pageScrolls(page))[0]).toBe(true)
+    // The top line wraps: the workbench's controls take a row of their own.
+    expect((await topLine(page)).outside).toEqual([])
     const chain = await grid(page).boundingBox()
     const right = await page
       .getByRole('region', { name: 'Ticket, probabilities and payoff' })
@@ -587,6 +635,8 @@ for (const [width, height] of [
         String(EXPIRATIONS.length + STRIKES.length + 1),
       )
       expect(await pageScrolls(page)).toEqual([false, false])
+      // The widest last price in the top line, with the mark of the fake broker.
+      expect(await topLine(page)).toEqual({ height: 38, outside: [] })
       const divider = page.getByRole('separator')
       const widest = Number(await divider.getAttribute('aria-valuemax'))
 

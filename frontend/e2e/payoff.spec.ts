@@ -34,7 +34,9 @@ const DATED_MS = 45_000
 const payoff = (page: Page): Locator => page.getByTestId('payoff')
 const graph = (page: Page): Locator => page.getByTestId('payoff-graph')
 const plot = (page: Page): Locator => page.getByTestId('payoff-plot')
-const chip = (page: Page): Locator => payoff(page).locator('header .chip')
+/** The panel's state, in a badge over the plot's corner since WP-1.7S, S2. */
+const chip = (page: Page): Locator => page.getByTestId('payoff-state')
+const levels = (page: Page): Locator => page.getByTestId('payoff-levels')
 const readout = (page: Page): Locator => page.getByTestId('payoff-readout')
 
 interface Asked {
@@ -129,6 +131,25 @@ test('an iron condor is drawn with the strikes and breakevens of its legs and it
   await expect(page.getByTestId('payoff-legend')).toContainText('At expiry')
   await expect(page.getByTestId('payoff-legend')).toContainText('Now')
   await expect(chip(page)).toHaveCount(0)
+  // The breakevens and the expected move in the second row, between the range and the shift
+  // (WP-1.7S, S2), the whole list and the method in its title.
+  await expect(levels(page)).toHaveText(/^BE 5,870\.00 \/ 6,130\.00 · EM ±[\d,]+\.\d\d$/)
+  await expect(levels(page)).toHaveAttribute(
+    'title',
+    /^Breakevens at the first expiry: 5,870\.00 \/ 6,130\.00\nExpected move of the first expiry/,
+  )
+  const [atLevels, atRange, atShift] = await Promise.all(
+    [levels(page), page.getByTestId('payoff-range'), page.getByTestId('payoff-shift')].map(
+      async (one) => (await one.boundingBox())!,
+    ),
+  )
+  for (const control of [atRange, atShift]) {
+    expect(
+      Math.abs(control.y + control.height / 2 - (atLevels.y + atLevels.height / 2)),
+    ).toBeLessThan(4)
+  }
+  expect(atRange.x + atRange.width).toBeLessThan(atLevels.x)
+  expect(atLevels.x + atLevels.width).toBeLessThan(atShift.x)
   // The line at expiry between the short strikes is the credit, and beyond the wings the loss.
   await plot(page).focus()
   await page.keyboard.press('Home')
@@ -184,7 +205,8 @@ test('the pointer reads the lines and the probabilities, by the mouse and by the
   errors,
 }) => {
   await open(page, baseURL, CONDOR, 30)
-  await expect(readout(page)).toContainText('Point at the graph')
+  // The hint on pointing is behind the icon (WP-1.7S, S2): the readout is empty until then.
+  await expect(readout(page)).toHaveText('')
   await pointAt(page, 0.5)
   await expect(readout(page)).toContainText(/^SPX [\d,]+\.\d\d/)
   await expect(readout(page)).toContainText('at expiry 2026-12-31: below')
@@ -256,6 +278,40 @@ test('a shift asks a grid with it; the model of the switch asks below of its own
   expect(errors).toEqual([])
 })
 
+test('a double click or Delete takes the range and the shift back to their default', async ({
+  page,
+  baseURL,
+  errors,
+}) => {
+  // WP-1.7S, S2: the range to auto and the shift to none; Reset stays for all three.
+  await open(page, baseURL, CONDOR, 30)
+  const range = page.getByTestId('payoff-range')
+  const shift = page.getByTestId('payoff-shift')
+  await expect(range).toHaveAttribute('title', /A double click or Delete: auto$/)
+  await expect(shift).toHaveAttribute('title', /A double click or Delete: none$/)
+  await range.focus()
+  await page.keyboard.press('ArrowLeft')
+  await expect(range).not.toHaveAttribute('aria-valuetext', /^auto/)
+  await page.keyboard.press('Delete')
+  await expect(range).toHaveAttribute('aria-valuetext', /^auto/)
+  await page.keyboard.press('ArrowRight')
+  await expect(range).not.toHaveAttribute('aria-valuetext', /^auto/)
+  await range.dblclick()
+  await expect(range).toHaveAttribute('aria-valuetext', /^auto/)
+
+  await shift.focus()
+  await page.keyboard.press('ArrowRight')
+  await page.keyboard.press('ArrowRight')
+  await expect(shift).toHaveAttribute('aria-valuetext', '+2 pts')
+  await page.keyboard.press('Delete')
+  await expect(shift).toHaveAttribute('aria-valuetext', 'unchanged')
+  await page.keyboard.press('ArrowLeft')
+  await expect(shift).toHaveAttribute('aria-valuetext', '−1 pts')
+  await shift.dblclick()
+  await expect(shift).toHaveAttribute('aria-valuetext', 'unchanged')
+  expect(errors).toEqual([])
+})
+
 test('a hidden page asks nothing, and asks again once shown', async ({ page, baseURL, errors }) => {
   test.setTimeout(60_000)
   const asked = watch(page)
@@ -281,6 +337,14 @@ test('a drop of the stream mutes the panel and says why', async ({
   await control.dropStream(2)
   await expect(chip(page)).toHaveText('Not live: no stream')
   await expect(plot(page)).toHaveClass(/old/)
+  // The badge stands over the plot's top left corner, and the pointer passes through it.
+  const [badge, area] = [(await chip(page).boundingBox())!, (await plot(page).boundingBox())!]
+  expect(badge.x).toBeGreaterThanOrEqual(area.x)
+  expect(badge.y).toBeGreaterThanOrEqual(area.y)
+  expect(badge.y + badge.height).toBeLessThan(area.y + area.height / 4)
+  await page.mouse.move(badge.x + badge.width / 2, badge.y + badge.height / 2)
+  await expect(page.getByTestId('payoff-pointer')).toBeVisible()
+  await expect(readout(page)).toContainText(/^SPX /)
   await expect(chip(page)).toHaveCount(0, { timeout: 30_000 })
   await expect(plot(page)).not.toHaveClass(/old/)
   expect(errors).toEqual([])
@@ -400,5 +464,42 @@ for (const [name, legs, limit] of [
       expect(Math.abs(shown.belowDate! - columns[20].values![0])).toBeLessThanOrEqual(0.2)
     }
     expect(errors).toEqual([])
+  })
+}
+
+// The two rows of controls on a narrow panel (WP-1.7S, S2): the controls wrap whole, and the
+// breakevens and the expected move take a row of their own under them.
+for (const [width, height] of [
+  [1024, 600],
+  [800, 560],
+]) {
+  test.describe(`at ${width} by ${height}`, () => {
+    test.use({ viewport: { width, height } })
+
+    test('the controls wrap whole, and the levels fit their row', async ({
+      page,
+      baseURL,
+      errors,
+    }) => {
+      await open(page, baseURL, CONDOR, 30)
+      await expect(levels(page)).toHaveText(/^BE 5,870\.00 \/ 6,130\.00 · EM ±/)
+      expect(await levels(page).evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true)
+      const panel = (await payoff(page).boundingBox())!
+      const boxes = await Promise.all(
+        ['payoff-date', 'payoff-range', 'payoff-shift', 'payoff-shifts'].map(
+          async (id) => (await page.getByTestId(id).boundingBox())!,
+        ),
+      )
+      for (const box of boxes) {
+        expect(box.x).toBeGreaterThanOrEqual(panel.x)
+        expect(box.x + box.width).toBeLessThanOrEqual(panel.x + panel.width)
+      }
+      const [, range, shift] = boxes
+      const below = (await levels(page).boundingBox())!
+      expect(below.y).toBeGreaterThanOrEqual(
+        Math.max(range.y + range.height, shift.y + shift.height),
+      )
+      expect(errors).toEqual([])
+    })
   })
 }

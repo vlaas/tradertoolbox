@@ -45,6 +45,21 @@ for (const colorScheme of ['dark', 'light'] as const) {
       await page.getByRole('button', { name: 'What the status bar says' }).click()
       await expect(page.getByText('Point at a part of the bar')).toBeVisible()
       expect(await violations(page)).toEqual([])
+      await page.keyboard.press('Escape')
+      // The menus of the top line (WP-1.7S, S1), and the field of a zone's name.
+      await page.getByTestId('screens').click()
+      await expect(page.getByTestId('screens-popup')).toBeVisible()
+      expect(await violations(page)).toEqual([])
+      await page.keyboard.press('Escape')
+      await page.getByTestId('times').click()
+      await page.getByRole('radio', { name: 'A zone…' }).check()
+      await expect(page.getByTestId('time-zone')).toBeVisible()
+      expect(await violations(page)).toEqual([])
+      await page.keyboard.press('Escape')
+      await page.getByTestId('account-menu').click()
+      await expect(page.getByRole('menuitem', { name: 'Log out' })).toBeVisible()
+      expect(await violations(page)).toEqual([])
+      await page.keyboard.press('Escape')
     })
 
     test('the workbench: a chain, its explanation, its revealed columns', async ({ page }) => {
@@ -241,9 +256,11 @@ for (const colorScheme of ['dark', 'light'] as const) {
         await expect(ticket.locator('.field.entered')).toHaveCount(1)
         expect(await violations(page)).toEqual([])
 
-        // Not live: the whole ticket muted, the probabilities too.
+        // Not live: the whole ticket muted, the probabilities too, and the chain's state in the
+        // top line.
         await control.dropStream(2)
         await expect(ticket.locator('header .chip')).toHaveText('Not live: no stream')
+        await expect(page.getByTestId('chain-state')).toHaveText('no stream')
         expect(await violations(page)).toEqual([])
         await expect(ticket.locator('header .chip')).toHaveCount(0, { timeout: 30_000 })
 
@@ -265,6 +282,10 @@ for (const colorScheme of ['dark', 'light'] as const) {
       await logIn(page)
       const api = new Api(page, baseURL ?? '')
       await api.clear()
+      // Without a ticket: the panel's state in its badge over the plot (WP-1.7S, S2).
+      await page.goto('/#/workbench?symbol=SPY')
+      await expect(page.getByTestId('payoff-state')).toHaveText(/^No ticket/)
+      expect(await violations(page)).toEqual([])
       const calendar = await api.create(
         'SPX',
         [

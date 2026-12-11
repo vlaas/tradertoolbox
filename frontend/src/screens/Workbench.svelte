@@ -18,9 +18,15 @@
   //   first click. The symbol itself does not follow the selection yet (WP-1.8).
   // - At laptop size the window does not scroll and the chain scrolls inside its area; below
   //   1024 by 600 the areas stack and the page scrolls (UI-08).
+  // - **Its controls stand in the top line** (WP-1.7S, S1; decided 2026-12-11): the symbol box,
+  //   the last price with its source, the kind, a place kept for the IV rank, then the chain's
+  //   state when it is not live. The chain's state is not repeated while the top line says that
+  //   the connection is lost (the owner, 2026-12-11). The word "Symbol" is the box's placeholder
+  //   and its name (the owner, 2026-12-11: its room went to the line's states).
   import { untrack } from 'svelte'
   import Chain from '../components/chain/Chain.svelte'
   import Divider from '../components/Divider.svelte'
+  import LendTopLine from '../components/LendTopLine.svelte'
   import PayoffPanel from '../components/payoff/PayoffPanel.svelte'
   import ProbabilitiesPanel from '../components/probabilities/ProbabilitiesPanel.svelte'
   import TicketPanel from '../components/ticket/TicketPanel.svelte'
@@ -33,7 +39,9 @@
     unconfirmedWords,
   } from '../lib/chain/cells'
   import { decimal, timeZoned } from '../lib/format'
+  import { connectionLost } from '../lib/statusline'
   import { ChainStore } from '../stores/chain.svelte'
+  import { connection } from '../stores/connection.svelte'
   import { route, setParams } from '../stores/route.svelte'
   import { shownZone } from '../stores/settings.svelte'
   import { TicketStore } from '../stores/ticket.svelte'
@@ -97,6 +105,13 @@
       : store.reason !== null
         ? `Not live: ${store.reason}`
         : unconfirmedWords(timeZoned(store.liveSinceUs, shownZone())),
+  )
+  /** The chain's state in the top line: why its values are not live (UI-05), but not the loss of
+   * the connection, which the top line says itself. */
+  const chainWords = $derived(
+    store?.started && store.reason !== null && !connectionLost(connection.state)
+      ? store.reason
+      : '',
   )
   $effect(() => {
     const opened = untrack(() => (route.params.open ?? '').split(',').filter((key) => key !== ''))
@@ -176,36 +191,46 @@
   }
 </script>
 
-<div class="workbench">
+<LendTopLine>
   <form class="bar" onsubmit={submit} aria-label="Underlying">
-    <label>
-      <span class="muted">Symbol</span>
-      <input
-        class="symbol"
-        bind:value={typed}
-        autocomplete="off"
-        autocapitalize="characters"
-        spellcheck="false"
-        maxlength="32"
-      />
-    </label>
-    {#if store?.head}
-      <!-- Muted with the chain, and by its own receipt (UI-05; WP-1.5R). -->
-      <span
-        class="last"
-        data-testid="last"
-        data-old={store.spotLive ? undefined : true}
-        title={store.spotLive ? undefined : lastWords}
-      >
-        <span class="muted">Last</span>
-        <span class="mono">{decimal(store.head.spot)}</span>
-        {#if store.head.spotSource && store.head.spotSource !== 'none'}
-          <span class="muted">({store.head.spotSource})</span>
-        {/if}
-      </span>
-      {#if store.head.kind}<span class="muted">{store.head.kind}</span>{/if}
-    {/if}
+    <input
+      class="symbol"
+      bind:value={typed}
+      aria-label="Symbol"
+      placeholder="Symbol"
+      autocomplete="off"
+      autocapitalize="characters"
+      spellcheck="false"
+      maxlength="32"
+    />
   </form>
+  {#if store?.head}
+    <!-- Muted with the chain, and by its own receipt (UI-05; WP-1.5R). -->
+    <span
+      class="last"
+      data-testid="last"
+      data-old={store.spotLive ? undefined : true}
+      title={store.spotLive ? undefined : lastWords}
+    >
+      <span class="muted">Last</span>
+      <span class="mono">{decimal(store.head.spot)}</span>
+      {#if store.head.spotSource && store.head.spotSource !== 'none'}
+        <span class="muted">({store.head.spotSource})</span>
+      {/if}
+    </span>
+    {#if store.head.kind}<span class="muted kind">{store.head.kind}</span>{/if}
+  {/if}
+  <!-- The place of the IV rank, near the last price (the owner, 2026-12-04): kept, so that it
+       moves nothing when it comes. -->
+  <span class="rank" aria-hidden="true"></span>
+  {#if chainWords}
+    <span class="chip state" title="The chain is not live: {chainWords}" data-testid="chain-state"
+      >{chainWords}</span
+    >
+  {/if}
+</LendTopLine>
+
+<div class="workbench">
   <div class="areas" bind:this={areas}>
     <div class="left" style:flex-basis="{width}px">
       {#if store && ticket && ticket.underlying === store.underlying}
@@ -246,26 +271,27 @@
 <style>
   .workbench {
     display: grid;
-    grid-template-rows: auto minmax(0, 1fr);
-    gap: var(--gap);
+    grid-template-rows: minmax(0, 1fr);
     height: 100%;
   }
+  /* The controls in the top line (WP-1.7S, S1): drawn there, styled here. */
   .bar {
     display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-2) var(--space-5);
-    padding: 0 var(--space-2);
+    flex: none;
   }
-  label,
   .last {
     display: inline-flex;
+    flex: none;
     align-items: baseline;
     gap: var(--space-3);
+    white-space: nowrap;
+  }
+  .kind {
+    flex: none;
   }
   .symbol {
     width: 168px;
-    height: 28px;
+    height: 26px;
     font-size: 15px;
     font-weight: 600;
   }
@@ -274,6 +300,20 @@
   }
   .last[data-old] .mono {
     color: var(--muted);
+  }
+  /* The width of "IVR 100" at the size of the line (measured 2026-12-11). */
+  .rank {
+    flex: none;
+    width: 44px;
+  }
+  /* It comes and goes: it gives way first, cut to its room, its whole text in its title. */
+  .state {
+    display: block;
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    line-height: 20px;
   }
   .areas {
     display: flex;

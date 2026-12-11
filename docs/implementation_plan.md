@@ -74,7 +74,7 @@ names its split point.
 | WP-1.6 | Ticket and probability panels | M | done 2026-12-07 and closed by the owner the same day, in the frontend alone (requirements, section 3, "WP-1.6"). The plan was approved by the owner on 2026-12-06, with one question answered: three texts that the documents gave WP-1.6 to show and the backend does not make are carried to the backend session. Built: the ticket panel (rows from the record with the evaluated values, totals, every breakeven, the signed limit, the name, Load, Save, Clear, stock and held positions with their price, the switch of cost and now, event dates) and the probabilities column (one model at a time, market-implied first, POP first, each number with its marks, reason, times and notes, the levels, early assignment), drawing the store's live states and `behind`. Looked at by the session in three engines at three sizes, and by the owner twice on 2026-12-07: the feedback of the first look built and seen at the second, the second's built the same day (13 decisions). WB-05, WB-06, WB-08, WB-09 (tickets), WB-12 to WB-15 (frontend part), UI-06 and UI-07 are met. Measured: a market-implied number is not live for up to 28.7 s after a return of the stream (median 17.8 s); a fit due at the return was agreed, for the backend session. Carried: legs kept at zero and left out of the evaluation (WP-1.6Z), beta-weighted figures, and three more sessions the owner named (section 8). On the fake broker: not verified live or on real quotes |
 | WP-1.6Z | Legs at zero, and legs left out | S | done 2026-12-10 and closed by the owner the same day, after the owner's look; built 2026-12-09 and 10, on both sides in one session, and looked at by the session in three engines at three sizes. The plan's eight decisions were taken by the owner on 2026-12-09, two of them not as proposed (the feed is asked for such a leg as for any; a ticket in which nothing counts can be saved): requirements, section 3, "WP-1.6Z". Built: a quantity of 0 and the flag `out` in the record, the REST record and the wire (`TicketLeg.out`, one `make gen`); one place on each side where a leg counts (`Leg.counts` with `counted`, and `counts` in `lib/ticket/step.ts`); every figure made from the legs that count, the rows from every leg; the control that leaves a leg out in the quantity pop-up of the ticket and of the chain; the leg kept at zero, removed by the control and by Clear; the stand-in of WP-1.6 gone. Held by a property test of six properties and by the reference market, compared without a tolerance: a ticket with such a leg gives what the ticket without it gives. The 14 details as built were decided by the owner on 2026-12-10, every one as built but the line beneath the legs, which now says the number of legs and the legs out of view at once (built). Found and not repaired: a fault of the accessibility of a ticket with more than four legs (section 8, "From WP-1.6Z"). On the fake broker: not verified live or on real quotes |
 | WP-1.7 | Payoff panel | L | part A (the graph with its lines, band, marks, pointer line and controls) built 2026-12-10, in the frontend alone; the plan approved by the owner the same day with every proposal as proposed, and D1 decided after a trial: an own canvas, not ECharts (requirements, section 3, "WP-1.7, part A"). `make check` passed; the payoff's browser tests 36 of 36 in three engines; looked at by the session in three engines at three sizes. At the split the owner found vertical space the main challenge, likely of every screen: a session of its own comes first, a brainstorm, then the changes (section 10). That session was held on 2026-12-11: decisions and a staged plan of five stages before part B (section 8, "From the session on vertical space"), nothing built. Part B (the table, the maximised panel, PRF-02, the close) not started. Sized M in the plan; it takes two sessions. Part A was committed on the owner's word before the owner's own look of it. Part B comes after WP-1.7S (decided 2026-12-11, owner). On the fake broker: not verified live or on real quotes |
-| WP-1.7S | The workbench's vertical space | L | not started. Decided as a package on 2026-12-11 (owner): the five stages of the session on vertical space, between the two parts of WP-1.7, in the frontend alone. What is built is decided (product definition 6.3, "Decided 2026-12-11"); the stages are in section 4 and their briefs in section 8, "From the session on vertical space". S1 (the top line and the chain) not started; S2 (the payoff's rows) not started; S3 (the ticket and the probabilities) not started; S4 (the pointer window) not started; S5 (tabs on a narrow right side) not started. Proposed, not decided: three sessions (S1 and S2; S3; S4 and S5) |
+| WP-1.7S | The workbench's vertical space | L | S1 and S2 built 2026-12-11; S3 to S5 not started. Decided as a package on 2026-12-11 (owner): the five stages of the session on vertical space, between the two parts of WP-1.7, in the frontend alone. What is built is decided (product definition 6.3, "Decided 2026-12-11"); the stages are in section 4 and their briefs in section 8, "From the session on vertical space". **S1 (the top line and the chain) and S2 (the payoff's rows) built 2026-12-11** in one session, in the frontend alone, with four decisions of the owner on its plan (product definition 6.3); at 1440 by 900 the plot is 268 px high (204 before; measured); `make check` twice and `make e2e` in full (336 of 336) on the final tree, looked at by the session in three engines at three sizes; the owner's look pending; not committed (section 8, "From WP-1.7S, S1 and S2"); S3 (the ticket and the probabilities) not started; S4 (the pointer window) not started; S5 (tabs on a narrow right side) not started. Proposed, not decided: three sessions (S1 and S2; S3; S4 and S5) |
 | WP-1.8 | Symbols, watchlists, windows | S | not started; WP-1.4D is done. Proposed 2026-12-11: after stage S1 of WP-1.7S, which changes the same top line, and not beside a stage |
 | WP-1.9 | R1 acceptance | M | not started |
 
@@ -1326,8 +1326,8 @@ on 2026-12-11, owner. Frontend only)
 
   | Stage | Builds | Size | Needs | Session | Status |
   |---|---|---|---|---|---|
-  | S1 | The top line with the menu of the screens and the workbench's controls; the symbol bar gone; the chain without its header | S | nothing | first | not started |
-  | S2 | The payoff's two rows of controls, the breakevens and the expected move in the second, the state as a badge in the plot; no header | S | nothing | first | not started |
+  | S1 | The top line with the menu of the screens and the workbench's controls; the symbol bar gone; the chain without its header | S | nothing | first | built 2026-12-11 (section 8, "From WP-1.7S, S1 and S2") |
+  | S2 | The payoff's two rows of controls, the breakevens and the expected move in the second, the state as a badge in the plot; no header | S | nothing | first | built 2026-12-11 (the same block) |
   | S3 | The ticket's two rows of controls and two rows of figures, the legs' rows of 24 px, the line under the legs; the probabilities panel; no headers | M | S2 (the breakevens leave the ticket for the payoff's row) | second | not started |
   | S4 | The pointer window in place of the legend line and the readout | S to M | S2 (the legend line and the readout stay until here) | third | not started |
   | S5 | Tabs "Ticket · Payoff" on a narrow right side | S | S1, S2 and S3 (their heights decide when the side is too short) | third | not started |
@@ -4432,6 +4432,66 @@ Found but not planned into a package yet.
     measured parts. The fit of the top line at 1024 (about 40 px to spare on the fake broker, read
     from a screenshot) and of the ticket's line under the legs are estimates. Only Chromium was
     looked at, in the light theme.
+- From WP-1.7S, S1 and S2 (2026-12-11): the top line and the chain, then the payoff's rows. Built
+  in the frontend alone, in one session; no backend, wire or `.proto` change.
+  - **Decided by the owner on 2026-12-11, with the plan** (product definition 6.3, "Decided
+    2026-12-11"): the application's name heads the menu of the screens, and "Symbol" is the box's
+    placeholder (with every piece the line left 56 px at 1024 for the states; now 198, measured);
+    a screen opens in a window of its own, not a tab; the chain's state is not repeated while the
+    top line says that the connection is lost; part A's three open details stay as built
+    (requirements, section 3, "WP-1.7, part A").
+  - **What is built:** `components/TopBar.svelte` (the line), `PopupButton.svelte` (a button and
+    its native pop-up, placed by `placeAt`; the button has `tabindex="0"`, which WebKit's Tab
+    reaches where it passes over a plain button: seen in the three engines), `LendTopLine.svelte`
+    and `stores/topline.svelte.ts` (a screen lends the line its controls as a snippet; the bar
+    imports no store of a screen), `TimePicker.svelte` as "ET ▾" with radios, `ConnectionMark`
+    short ("Backend lost · retry 4 s", the sentence in its title, cut to its place);
+    `Workbench.svelte` lends the symbol box, Last, the kind, an empty place of 44 px for the IV
+    rank and the chain's state (`chain-state`); `Chain.svelte` without its header, the icon over
+    the first column of the titles row and before the grid; `PayoffPanel.svelte` without its
+    header, two rows, the levels (`payoff-levels`: `levelsCandidates`, `levelsTitle`, `fittingIn`
+    in `lib/payoff/words.ts`, measured on a canvas), a double click and Delete on the range and
+    the shift; the state in a badge (`payoff-state`) beside the plot in `PayoffGraph.svelte`, which
+    the pointer passes through. `PanelHeader` stays for the ticket, the probabilities and Status.
+  - **Found and mended while building:** the payoff's title for a screen reader made the page
+    scroll at 1024 by 600, placed against the page as the graph's summary was in part A: the
+    panel is positioned now. The chain's test of a head that leaves with its last strike needs a
+    view shorter than the rest of the list (780 px after the first open expiration of SPX; the
+    view is 797 px at 1440 by 900 now): it runs at 1440 by 800. The first full `make e2e` found
+    two more: the test of a row cut by the grid's lower edge (`clicks.spec`, three engines)
+    scrolled by a fixed 13 px, which left the edge between two rows in the taller chain, and now
+    puts the edge in the middle of a row; and a race of the pop-ups (Chromium, at a load of about
+    3): the focus went back to the button when the toggle event came, after a Tab pressed behind
+    Esc had moved it on. It goes back now only from inside the pop-up; the test passed 18 of 18
+    times in a row after it.
+  - **As built, not decided:** a double click or Delete on the shift takes the shift for all to
+    none and keeps the shifts per expiration ("All the same" is theirs); the breakevens with two
+    decimals, as on the graph; at 1024 by 600 the range, the shift (on the right) and the
+    breakevens take a row each; a failed logout is said in the account's menu, which stays open,
+    and the name gets a wavy underline; the current screen's item and its new window keep its
+    address's parameters; Tab closes a menu and gives the focus to its button; the place of the IV
+    rank is empty.
+  - **For the next stages:** S3 takes the breakevens out of the ticket (they stand in both places
+    now) and can use `PopupButton` for "+H"; its panels' titles for a screen reader need a
+    positioned panel. S4 replaces the legend line and the readout, whose empty state is blank now
+    (the hint is behind the icon). WP-1.8 finds the symbol box in the top line, lent by the
+    workbench (`LendTopLine`), and the menu of the screens with "in a new window".
+  - **Heights** (`docs/measurements.md`, 2026-12-11): at 1440 by 900 the plot 268 by 802 (204
+    before); at 1024 by 600 the payoff from y 773 (808), its plot 142 by 386; at 800 by 560 the
+    page 1,335 px (1,343). The same in the three engines and both themes.
+  - **The runs (2026-12-11, the machine not idle):** the S1 and S2 specs in three engines while
+    building (144, 135 and 93 passed after their fixes). Then `make check` twice (2,224 backend
+    tests, 489 of the app, 484 before; load 2.22 to 1.56, 1.44 to 1.56) and `make e2e` in full:
+    332 of 336, the four failures above. After their fixes, on the final tree: `make e2e` in full
+    336 of 336 in 11.3 minutes (load 3.93 at the start, 3.02 at the end), then `make check` twice
+    (load 3.02 to 1.24, 1.24 to 1.31). `make properties` was not run: nothing of the backend
+    changed.
+  - **Looked at by the session** in Chromium, Firefox and WebKit at 1440 by 900, 1024 by 600 and
+    800 by 560, light and dark, with an SPX iron condor and without a ticket, and the three
+    pop-ups of the line: nothing cut, the line one row at 1024 and two at 800.
+  - **Not verified:** the owner's look; nothing live, no real quotes, no touch, Safari itself; a
+    window opened by "in a new window" was seen by the tests only (headless); a ticket with more
+    than two breakevens on the page (the "+n" is held by unit tests).
 
 ## 9. Starting a package in a fresh session
 

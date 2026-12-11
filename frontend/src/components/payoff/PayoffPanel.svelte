@@ -10,15 +10,24 @@
   //   fixed height under the legend, not a box beside the pointer; the controls stand in a row of
   //   their own, each with a label of a fixed width; the chip of the header is cut to one line.
   // - **The probabilities are of the model of the switch** (`model`, the workbench's).
+  // - **No header** (WP-1.7S, S2; decided 2026-12-11): the title stays for a screen reader. Two
+  //   rows of controls: the date as wide as there is room, Reset and the icon; then the range,
+  //   the breakevens and the expected move, the IV shift with the button of its shifts per
+  //   expiration. Narrow, the breakevens take a row of their own and the controls wrap whole.
+  //   The panel's state is a badge over the plot's top left corner (`PayoffGraph`). The legend
+  //   line and the readout stay until the pointer window (S4).
   import { onDestroy } from 'svelte'
   import { dayOf, decimal, hmZoned, micros, timeZoned } from '../../lib/format'
   import { readoutAt } from '../../lib/payoff/interpolate'
   import { STROKES } from '../../lib/payoff/draw'
-  import { LADDER, ladderIndex, rangeLabel } from '../../lib/payoff/range'
+  import { AUTO, LADDER, ladderIndex, rangeLabel } from '../../lib/payoff/range'
   import {
     dateLabel,
     dateLineName,
     expiryName,
+    fittingIn,
+    levelsCandidates,
+    levelsTitle,
     readoutLines,
     shiftLabel,
     stateWords,
@@ -31,7 +40,7 @@
   import { PayoffStore } from '../../stores/payoff.svelte'
   import { shownZone } from '../../stores/settings.svelte'
   import type { TicketStore } from '../../stores/ticket.svelte'
-  import PanelHeader from '../PanelHeader.svelte'
+  import InfoButton from '../InfoButton.svelte'
   import PayoffGraph from './PayoffGraph.svelte'
 
   let { ticket, chain, model }: { ticket: TicketStore; chain: ChainStore; model: Model } = $props()
@@ -203,57 +212,53 @@
       ? undefined
       : `The expected move of the first expiry, about its money${store.band.method ? ` (${store.band.method})` : ''}`,
   )
+
+  /** A double click or Delete takes a control to its default (WP-1.7S, S2). */
+  function deleted(event: KeyboardEvent, back: () => void): void {
+    if (event.key !== 'Delete') return
+    event.preventDefault()
+    back()
+  }
+
+  // ------------------------------------------------------------------ the levels of row 2
+  /** The breakevens and the expected move: the first text that fits its place (WB-05 amended
+   * 2026-12-11). Its place has the width of the row, not of the text, so it is measured once per
+   * width; the text by the font of the place. */
+  let levelsBox = $state<HTMLSpanElement>()
+  let levelsRoom = $state(0)
+  let levelsFont = 'system-ui'
+  $effect(() => {
+    const element = levelsBox
+    if (!element) return
+    const sizes = new ResizeObserver(() => {
+      levelsFont = getComputedStyle(element).fontFamily
+      levelsRoom = element.clientWidth
+    })
+    sizes.observe(element)
+    return () => sizes.disconnect()
+  })
+  const measure = document.createElement('canvas').getContext('2d')
+  function widthOf(text: string, size: number): number {
+    if (measure === null) return 0
+    measure.font = `${size}px ${levelsFont}`
+    // A little more than the canvas says: the page's figures are tabular.
+    return measure.measureText(text).width + 2
+  }
+  const breakevens = $derived(payoff?.breakeven ?? [])
+  const levels = $derived(
+    payoff === undefined
+      ? null
+      : fittingIn(levelsCandidates(breakevens, store.band?.move ?? null), levelsRoom, widthOf),
+  )
+  const levelsWords = $derived(
+    payoff === undefined ? undefined : levelsTitle(breakevens, store.band),
+  )
 </script>
 
 <section class="payoff" aria-labelledby="payoff-{id}" data-testid="payoff">
-  <PanelHeader id="payoff-{id}" title="Payoff" {chip}>
-    {#snippet marks()}
-      {#if store.refused !== null}
-        <button
-          type="button"
-          class="hush"
-          aria-label="Close the message"
-          title="Close the message"
-          onclick={() => store.hush()}>×</button
-        >
-      {/if}
-    {/snippet}
-    {#snippet tools()}
-      <button
-        type="button"
-        class="reset"
-        onclick={() => store.reset()}
-        title="The date at now, no shift, the range auto">Reset</button
-      >
-    {/snippet}
-    {#snippet info()}
-      <p>
-        The profit or loss of the whole ticket, in dollars, by the price of {ticket.underlying}.
-        Three lines: at expiry (at the first expiry when the legs differ; thin and solid), on the
-        selected date with the IV shift (thick), and now (dashed). The tint under the line at expiry
-        is profit or loss there.
-      </p>
-      <p>
-        Point at the graph, or focus it and use the arrow keys, for the price, the probability that
-        the underlying ends below or above it at expiry and on the selected date, and the P/L of
-        each line there. PageUp and PageDown move ten steps, Esc takes the pointer away.
-      </p>
-      <p>
-        Date steps from now to the first expiry. IV shift adds volatility points to every contract's
-        IV, or by expiration; the line at expiry and the line of now are without it. Range sets how
-        far the price axis reaches; a mark at an edge says where the line at expiry goes on. Reset
-        takes all three back.
-      </p>
-      <p>
-        Dashed verticals are strikes, dotted ones breakevens, the solid one the price now; the band
-        is the expected move of the first expiry. The probabilities are of the model chosen in the
-        probabilities panel. Between two prices of an answer the values are read straight across.
-      </p>
-    {/snippet}
-  </PanelHeader>
-
-  <div class="controls">
-    <label class="control">
+  <h2 id="payoff-{id}" class="sr-only">Payoff</h2>
+  <div class="row first">
+    <label class="control date">
       <span class="muted">Date</span>
       <input
         type="range"
@@ -268,32 +273,43 @@
       />
       <span class="value date" title={dateText}>{dateText}</span>
     </label>
-    <span class="control">
-      <label class="control">
-        <span class="muted">IV shift</span>
-        <input
-          type="range"
-          min="-30"
-          max="30"
-          step="1"
-          value={store.shift}
-          oninput={(e) => store.setShift(Number(e.currentTarget.value))}
-          aria-valuetext={shiftLabel(store.shift)}
-          data-testid="payoff-shift"
-        />
-        <span class="value shift">{shiftLabel(store.shift)}</span>
-      </label>
-      <button
-        bind:this={shiftsButton}
-        type="button"
-        class="small"
-        popovertarget="shifts-{id}"
-        disabled={!several}
-        title={several ? 'A shift for each expiration' : 'The legs that count have one expiration'}
-        data-testid="payoff-shifts">Per expiration</button
-      >
-    </span>
-    <label class="control">
+    <button
+      type="button"
+      class="small"
+      onclick={() => store.reset()}
+      title="The date at now, no shift, the range auto">Reset</button
+    >
+    <InfoButton label="About Payoff">
+      <p>
+        The profit or loss of the whole ticket, in dollars, by the price of {ticket.underlying}.
+        Three lines: at expiry (at the first expiry when the legs differ; thin and solid), on the
+        selected date with the IV shift (thick), and now (dashed). The tint under the line at expiry
+        is profit or loss there.
+      </p>
+      <p>
+        Point at the graph, or focus it and use the arrow keys, for the price, the probability that
+        the underlying ends below or above it at expiry and on the selected date, and the P/L of
+        each line there. PageUp and PageDown move ten steps, Esc takes the pointer away.
+      </p>
+      <p>
+        Date steps from now to the first expiry. IV shift adds volatility points to every contract's
+        IV, or by expiration (⋯); the line at expiry and the line of now are without it. Range sets
+        how far the price axis reaches; a mark at an edge says where the line at expiry goes on. A
+        double click or Delete takes the range back to auto and the shift to none; Reset takes all
+        three back.
+      </p>
+      <p>
+        BE are the breakevens at the first expiry and EM its expected move about the money: point at
+        them for the whole list. Dashed verticals are strikes, dotted ones breakevens, the solid one
+        the price now; the band is the expected move. The probabilities are of the model chosen in
+        the probabilities panel. Between two prices of an answer the values are read straight
+        across.
+      </p>
+    </InfoButton>
+  </div>
+
+  <div class="row second">
+    <label class="control range">
       <span class="muted">Range</span>
       <input
         type="range"
@@ -303,11 +319,52 @@
         value={rangeIndex}
         oninput={(e) =>
           store.setRange({ kind: 'set', percent: LADDER[Number(e.currentTarget.value)] })}
+        ondblclick={() => store.setRange(AUTO)}
+        onkeydown={(e) => deleted(e, () => store.setRange(AUTO))}
+        title="How far the price axis reaches. A double click or Delete: auto"
         aria-valuetext={rangeLabel(store.choice, store.spread)}
         data-testid="payoff-range"
       />
       <span class="value range">{rangeLabel(store.choice, store.spread)}</span>
     </label>
+    <span
+      bind:this={levelsBox}
+      class="levels"
+      style:font-size={levels ? `${levels.size}px` : undefined}
+      title={levelsWords}
+      data-testid="payoff-levels">{levels?.text ?? ''}</span
+    >
+    <span class="control shift">
+      <label class="control">
+        <span class="muted">IV shift</span>
+        <input
+          type="range"
+          min="-30"
+          max="30"
+          step="1"
+          value={store.shift}
+          oninput={(e) => store.setShift(Number(e.currentTarget.value))}
+          ondblclick={() => store.setShift(0)}
+          onkeydown={(e) => deleted(e, () => store.setShift(0))}
+          title="Volatility points added to every contract's IV. A double click or Delete: none"
+          aria-valuetext={shiftLabel(store.shift)}
+          data-testid="payoff-shift"
+        />
+        <span class="value shift">{shiftLabel(store.shift)}</span>
+      </label>
+      <button
+        bind:this={shiftsButton}
+        type="button"
+        class="small more"
+        popovertarget="shifts-{id}"
+        disabled={!several}
+        aria-label="IV shift per expiration"
+        title={several
+          ? 'IV shift per expiration'
+          : 'IV shift per expiration: the legs that count have one expiration'}
+        data-testid="payoff-shifts">⋯</button
+      >
+    </span>
   </div>
 
   <div class="legend" data-testid="payoff-legend">
@@ -359,7 +416,27 @@
     >
   </div>
 
-  <PayoffGraph {store} bind:pointer bind:focused {muted} {summary} {valuetext} />
+  {#snippet badge()}
+    <span class="state" title={chip} data-testid="payoff-state">{chip}</span>
+    {#if store.refused !== null}
+      <button
+        type="button"
+        class="hush"
+        aria-label="Close the message"
+        title="Close the message"
+        onclick={() => store.hush()}>×</button
+      >
+    {/if}
+  {/snippet}
+  <PayoffGraph
+    {store}
+    bind:pointer
+    bind:focused
+    {muted}
+    {summary}
+    {valuetext}
+    badge={chip ? badge : undefined}
+  />
 </section>
 
 <!-- The shifts per expiration (PRB-12), from their button. -->
@@ -392,23 +469,73 @@
 </div>
 
 <style>
+  /* Positioned: its title for a screen reader is placed against it, inside the right side's
+     scroll area. Placed against the page it made the page scroll at 1024 by 600 (seen
+     2026-12-11, as the graph's summary did on 2026-12-10). */
   .payoff {
+    position: relative;
     display: flex;
     flex: 1 0 auto;
     flex-direction: column;
     gap: var(--space-2);
     min-width: 0;
-    padding-bottom: var(--space-3);
+    padding: var(--space-3) 0 var(--space-3);
     background: var(--panel);
     border: 1px solid var(--border);
     border-radius: 4px;
+    container-type: inline-size;
   }
-  .controls {
+  .row {
     display: flex;
-    flex-wrap: wrap;
     align-items: center;
     gap: var(--space-2) var(--space-5);
+    min-width: 0;
     padding: 0 var(--space-4);
+  }
+  /* The date as wide as there is room; its value has a width of its own, so the slider's length
+     does not change while it is dragged. */
+  .first .date {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  .first .date input {
+    flex: 1 1 auto;
+    width: auto;
+    min-width: 80px;
+  }
+  .first {
+    gap: var(--space-4);
+  }
+  /* Row 2: the range left, the levels in the middle, the shift right. The controls wrap whole. */
+  .second {
+    flex-wrap: wrap;
+  }
+  .range {
+    flex: none;
+  }
+  .levels {
+    flex: 1 1 0;
+    min-width: 0;
+    overflow: hidden;
+    font-size: 12px;
+    line-height: 22px;
+    text-align: center;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .shift {
+    flex: none;
+    gap: var(--space-2);
+    margin-left: auto;
+  }
+  /* Narrow: the levels take a row of their own, under the controls (measured: the three stand in
+     one row from about 800 px). */
+  @container (width < 800px) {
+    .levels {
+      flex: 1 1 100%;
+      order: 3;
+      text-align: left;
+    }
   }
   .control {
     display: inline-flex;
@@ -441,19 +568,39 @@
     width: 120px;
   }
   .small {
+    flex: none;
     height: 22px;
     padding: 0 6px;
     font-size: 12px;
   }
-  .reset {
+  .more {
+    width: 22px;
+    padding: 0;
+  }
+  /* The state over the plot's corner: one line, cut, its whole text in its title. */
+  .state {
+    display: block;
+    min-width: 0;
     height: 22px;
+    padding: 0 8px;
+    overflow: hidden;
     font-size: 12px;
+    line-height: 20px;
+    color: var(--muted);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 999px;
   }
   .hush {
-    width: 20px;
-    height: 20px;
+    flex: none;
+    width: 22px;
+    height: 22px;
+    margin-left: var(--space-2);
     padding: 0;
     line-height: 1;
+    background: var(--panel);
   }
   /* The legend wraps by whole items, by the width alone: the item of the date has the width of
      its longest words, so a change of the shift moves nothing. */

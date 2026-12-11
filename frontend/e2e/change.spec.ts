@@ -131,14 +131,14 @@ test('a view that is refused is stated again, once', async ({ page }) => {
     .poll(() => made.topics.slice(stated + 1).some((topic) => (topic.window ?? []).length === 0))
     .toBe(true)
   await filled(page, key)
-  await expect(chain(page).locator('.chip')).toHaveCount(0)
+  await expect(page.getByTestId('chain-state')).toHaveCount(0)
   await expect(chain(page)).not.toHaveAttribute('data-old')
 
   // A view that is refused again after that is not asked a third time: the chain says so.
   await rested(page, made)
   made.refuse(2)
   await scrollBy(page, 12)
-  await expect(chain(page).locator('.chip')).toHaveText('ended')
+  await expect(page.getByTestId('chain-state')).toHaveText('ended')
   await expect(chain(page)).toHaveAttribute('data-old', 'true')
 })
 
@@ -154,7 +154,7 @@ test('the page states its view within the bounds that the head states', async ({
   await scrollBy(page, 40)
   await rested(page, made)
   await filled(page, key)
-  await expect(chain(page).locator('.chip')).toHaveCount(0)
+  await expect(page.getByTestId('chain-state')).toHaveCount(0)
   const most = Math.max(...made.topics.flatMap(strikesOf))
   expect(most).toBeGreaterThan(40)
   expect(most).toBeLessThanOrEqual(60)
@@ -205,11 +205,11 @@ test('a side that the new session of the stream has not confirmed says so', asyn
   made.hold(key, held, 'call')
   await control.dropStream(3)
   // No session of the stream: nothing of the chain is live, and it says why.
-  await expect(chain(page).locator('.chip')).toHaveText('no stream')
+  await expect(page.getByTestId('chain-state')).toHaveText('no stream')
   await expect(chain(page)).toHaveAttribute('data-old', 'true')
   await expect(page.getByTestId('last')).toHaveAttribute('data-old', 'true')
   // The stream is back, and the feed confirms every quote but the one that is held back.
-  await expect(chain(page).locator('.chip')).toHaveCount(0, { timeout: 30_000 })
+  await expect(page.getByTestId('chain-state')).toHaveCount(0, { timeout: 30_000 })
   await expect(chain(page)).not.toHaveAttribute('data-old')
   await expect(page.getByTestId('last')).not.toHaveAttribute('data-old')
   await expect(strikeRow(page, key, held)).toHaveAttribute('data-unconfirmed', 'call')

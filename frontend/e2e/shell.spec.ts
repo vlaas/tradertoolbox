@@ -1,7 +1,25 @@
+import type { Page } from '@playwright/test'
 import { expect, logIn, PASSWORD, quoteRow, test } from './app.ts'
 
 // The shell in each engine (UI-01, UI-05, UI-08 base, GEN-03, GEN-11, SEC-01): the login screen,
 // the screen of the address, the marks, the status bar, the logout. Against this engine's backend.
+// The top line since WP-1.7S, S1: the screens, the times and the account are menus there.
+
+/** Log out through the account's menu in the top line. */
+async function logOutByMenu(page: Page): Promise<void> {
+  if (!(await page.getByTestId('account-menu-popup').isVisible())) {
+    await page.getByTestId('account-menu').click()
+  }
+  await page.getByRole('menuitem', { name: 'Log out' }).click()
+}
+
+/** Choose which time the screens show, through "ET ▾" in the top line. */
+async function chooseTimes(page: Page, name: string | RegExp): Promise<void> {
+  if (!(await page.getByRole('dialog', { name: 'Times' }).isVisible())) {
+    await page.getByTestId('times').click()
+  }
+  await page.getByRole('radio', { name, exact: typeof name === 'string' }).check()
+}
 
 test('the login screen, then the status screen with its marks, and no page scroll', async ({
   page,
@@ -22,6 +40,8 @@ test('the login screen, then the status screen with its marks, and no page scrol
   await expect(page.getByTestId('source-mark-top')).toHaveText('SYNTHETIC DATA')
   await expect(page.getByTestId('source-mark-status')).toHaveText('SYNTHETIC DATA')
   await expect(page.getByTestId('account')).toHaveText('main')
+  await expect(page.getByTestId('screens')).toHaveText(/Status$/)
+  await expect(page.getByTestId('times')).toHaveText(/^ET/)
   // The status bar is compact; each part has its whole sentence as its title.
   await expect(page.getByTestId('status-connection')).toHaveText('Backend ok')
   // A gap of an earlier test of this engine's backend may be in the bar for ten minutes.
@@ -81,7 +101,7 @@ test('a logout ends the session here and in the other page of the browser', asyn
   await expect(other.getByRole('main', { name: 'Status' })).toBeVisible() // the same session
   await expect(other.getByTestId('status-connection')).toHaveText('Backend ok')
 
-  await other.getByRole('button', { name: 'Log out' }).click()
+  await logOutByMenu(other)
   await expect(other.getByTestId('login-reason')).toHaveText('You have logged out.')
   // The first page is told by its connection, and says why.
   await expect(page.getByTestId('login-reason')).toHaveText(
@@ -101,13 +121,14 @@ test('the times follow the chosen zone, and the choice is kept in the browser', 
   await expect(time).toHaveText(/^10:\d\d ET$/)
   await expect(page.getByRole('columnheader', { name: 'Quote at (ET)' })).toBeVisible()
 
-  await page.getByTestId('times').selectOption('UTC')
+  await chooseTimes(page, 'UTC')
   await expect(time).toHaveText(/^15:\d\d UTC$/)
+  await expect(page.getByTestId('times')).toHaveText(/^UTC/)
   await expect(page.getByRole('columnheader', { name: 'Quote at (UTC)' })).toBeVisible()
   await page.reload()
   await expect(time).toHaveText(/^15:\d\d UTC$/)
 
-  await page.getByTestId('times').selectOption('zone')
+  await chooseTimes(page, 'A zone…')
   const zone = page.getByTestId('time-zone')
   await zone.fill('Mars/Base')
   await zone.press('Enter')
@@ -116,8 +137,9 @@ test('the times follow the chosen zone, and the choice is kept in the browser', 
   await zone.fill('America/Chicago')
   await zone.press('Enter')
   await expect(time).toHaveText(/^09:\d\d CT$/)
+  await expect(page.getByTestId('times')).toHaveText(/^CT/)
 
-  await page.getByTestId('times').selectOption('exchange')
+  await chooseTimes(page, /^Exchange/)
   await expect(time).toHaveText(/^10:\d\d ET$/)
 })
 
@@ -126,7 +148,8 @@ test('a logout that failed says so, and the page stays as it is', async ({ page 
   // session and its cookie were still there.
   await logIn(page)
   await page.route('**/api/logout', (route) => route.abort())
-  await page.getByRole('button', { name: 'Log out' }).click()
+  await logOutByMenu(page)
+  // In the account's menu, which stays open.
   await expect(page.getByTestId('logout-error')).toHaveText(
     'The logout failed: the backend does not answer. The session is still open.',
   )
@@ -135,7 +158,7 @@ test('a logout that failed says so, and the page stays as it is', async ({ page 
   await expect(page.getByLabel('Password')).toHaveCount(0)
 
   await page.unroute('**/api/logout')
-  await page.getByRole('button', { name: 'Log out' }).click()
+  await logOutByMenu(page)
   await expect(page.getByTestId('login-reason')).toHaveText('You have logged out.')
 })
 
@@ -203,9 +226,122 @@ test('a time zone chosen in one window shows in the other, without a reload', as
   const other = await page.context().newPage()
   await other.goto('/')
   await expect(other.getByTestId('data-time')).toHaveText(/^10:\d\d ET$/)
-  await page.getByTestId('times').selectOption('UTC')
+  await chooseTimes(page, 'UTC')
   await expect(page.getByTestId('data-time')).toHaveText(/^15:\d\d UTC$/)
   await expect(other.getByTestId('data-time')).toHaveText(/^15:\d\d UTC$/)
-  await expect(other.getByTestId('times')).toHaveValue('UTC')
+  await expect(other.getByTestId('times')).toHaveText(/^UTC/)
   await expect(other.getByRole('columnheader', { name: 'Quote at (UTC)' })).toBeVisible()
+})
+
+test('the menu of the screens, by the mouse and by the keys in every engine', async ({
+  page,
+  errors,
+}) => {
+  // WP-1.7S, S1: "☰ Status" names the screen shown, and the name of the application heads its
+  // pop-up (the owner, 2026-12-11).
+  await logIn(page)
+  const menu = page.getByTestId('screens')
+  const popup = page.getByTestId('screens-popup')
+  const item = (name: string) => popup.getByRole('menuitem', { name, exact: true })
+  await expect(menu).toHaveText(/Status$/)
+  await menu.click()
+  await expect(popup.getByText('Self-3-Trader', { exact: true })).toBeVisible()
+  await expect(item('Status')).toHaveAttribute('aria-current', 'page')
+  await item('Workbench').click()
+  await expect(page.getByRole('main', { name: 'Workbench' })).toBeVisible()
+  await expect(popup).toBeHidden()
+  await expect(menu).toHaveText(/Workbench$/)
+
+  // The keys. WebKit's Tab passes over a button that has no tabindex, but not over this one; the
+  // symbol box stands right after it.
+  await page.getByLabel('Symbol').focus()
+  await page.keyboard.press('Shift+Tab')
+  await expect(menu).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(item('Workbench')).toBeFocused()
+  await page.keyboard.press('ArrowDown')
+  await expect(item('Open Workbench in a new window')).toBeFocused()
+  await page.keyboard.press('ArrowDown')
+  await expect(item('Status')).toBeFocused()
+  await page.keyboard.press('End')
+  await expect(item('Open Status in a new window')).toBeFocused()
+  await page.keyboard.press('ArrowDown')
+  await expect(item('Workbench')).toBeFocused()
+  await page.keyboard.press('ArrowUp')
+  await page.keyboard.press('ArrowUp')
+  await expect(item('Status')).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('main', { name: 'Status' })).toBeVisible()
+  await expect(popup).toBeHidden()
+  await expect(menu).toBeFocused()
+  // Esc closes it and gives the focus back.
+  await page.keyboard.press('Enter')
+  await expect(popup).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(popup).toBeHidden()
+  await expect(menu).toBeFocused()
+
+  // The other two menus of the line take the keys too: the times by their radios.
+  await page.keyboard.press('Tab')
+  await expect(page.getByTestId('times')).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('radio', { name: /^Exchange/ })).toBeFocused()
+  await page.keyboard.press('ArrowDown')
+  await expect(page.getByRole('radio', { name: /^Local/ })).toBeChecked()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog', { name: 'Times' })).toBeHidden()
+  await expect(page.getByTestId('times')).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(page.getByTestId('account-menu')).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('menuitem', { name: 'Log out' })).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(page.getByTestId('account-menu')).toBeFocused()
+  expect(errors).toEqual([])
+})
+
+test('a screen opens in a window of its own, which builds that screen and no other', async ({
+  page,
+}) => {
+  // UI-01 and WP-1.3R part 3: a window reads its address before it builds anything. A window,
+  // not a tab (the owner, 2026-12-11). What each new page asks and subscribes is watched from its
+  // start.
+  const context = page.context()
+  const seen = new Map<Page, { asked: string[]; sent: string[] }>()
+  context.on('page', (other) => {
+    const own = { asked: [] as string[], sent: [] as string[] }
+    other.on('request', (request) => own.asked.push(new URL(request.url()).pathname))
+    other.on('websocket', (ws) => ws.on('framesent', (f) => own.sent.push(String(f.payload))))
+    seen.set(other, own)
+  })
+  await logIn(page, '/?wire=json#/workbench?symbol=SPX', 'Workbench')
+  await expect(page.getByTestId('money')).toBeVisible()
+
+  await page.getByTestId('screens').click()
+  let opening = context.waitForEvent('page')
+  await page.getByRole('menuitem', { name: 'Open Status in a new window' }).click()
+  const status = await opening
+  await expect(status.getByRole('main', { name: 'Status' })).toBeVisible()
+  await expect(status).toHaveURL(/\?wire=json#\/status$/)
+  await expect(status).toHaveTitle('Status · Self-3-Trader')
+  await expect(quoteRow(status, 'SPY')).toHaveAttribute('data-state', 'live')
+  const ofStatus = seen.get(status)
+  expect(ofStatus?.asked.filter((path) => path.startsWith('/api/chain/'))).toEqual([])
+  expect(ofStatus?.sent.filter((text) => text.includes('"chain"'))).toEqual([])
+  // The first window is as it was.
+  await expect(page.getByRole('main', { name: 'Workbench' })).toBeVisible()
+
+  await status.getByTestId('screens').click()
+  opening = context.waitForEvent('page')
+  await status.getByRole('menuitem', { name: 'Open Workbench in a new window' }).click()
+  const bench = await opening
+  await expect(bench.getByRole('main', { name: 'Workbench' })).toBeVisible()
+  await expect(bench.getByTestId('money')).toBeVisible()
+  await expect(bench).toHaveURL(/symbol=SPX/)
+  const ofBench = seen.get(bench)
+  // The Status screen asks the health and the features and subscribes its quote list.
+  expect(ofBench?.asked.filter((path) => /\/api\/(health|features)/.test(path))).toEqual([])
+  expect(ofBench?.sent.filter((text) => text.includes('"quotes"'))).toEqual([])
+  await bench.close()
+  await status.close()
 })

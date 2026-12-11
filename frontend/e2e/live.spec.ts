@@ -34,7 +34,10 @@ test('the loss of the connection is shown on the screen, and the app recovers', 
   await control.restart(3)
   // UI-05: the loss on the screen, and the values marked stale until the connection returns.
   await expect(page.getByTestId('connection-lost')).toBeVisible()
-  await expect(page.getByTestId('connection-lost')).toContainText('Connection lost')
+  // In the top line, short and cut to its room; the whole sentence is its title (WP-1.7S, S1).
+  await expect(page.getByTestId('connection-lost')).toContainText('Backend lost')
+  await expect(page.getByTestId('connection-lost')).toHaveAttribute('title', /^Connection lost/)
+  await expect(page.getByRole('banner').getByTestId('connection-lost')).toBeVisible()
   await expect(page.getByTestId('status-connection')).toContainText('Backend lost')
   await expect(spy).toHaveAttribute('data-state', 'stale')
   await expect(spy.locator('[data-col=state]')).toHaveText('stale')

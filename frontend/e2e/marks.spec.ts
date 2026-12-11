@@ -228,7 +228,9 @@ test('an expiration says its date in numbers, until when it trades, and the day 
   )
   await expect(listRow(page, EXPIRATIONS[12].key)).not.toHaveAttribute('title', /trades until/)
   // Another zone: the row follows it (UI-12).
-  await page.getByTestId('times').selectOption('UTC')
+  await page.getByTestId('times').click()
+  await page.getByRole('radio', { name: 'UTC', exact: true }).check()
+  await page.keyboard.press('Escape')
   await expect(listRow(page, EXPIRATIONS[2].key).getByTestId('trading')).toHaveText(
     'until 21:00 UTC',
   )
@@ -432,15 +434,20 @@ test('a chain whose connection is lost says so, and is current again when it is 
     .locator('[data-col="call.bid"]')
     .filter({ hasText: /^\d+\.\d\d$/ })
   await expect(priced.first()).toBeVisible()
-  await expect(chain.locator('.chip')).toHaveCount(0)
+  await expect(page.getByTestId('chain-state')).toHaveCount(0)
 
   await control.restart(3)
-  await expect(chain.locator('.chip')).toHaveText('connection lost')
+  // The top line says that the connection is lost, and the chain's state does not say it again
+  // (the owner, 2026-12-11); the chain is muted, and the last price says why in its title.
+  await expect(page.getByTestId('connection-lost')).toBeVisible()
   await expect(chain).toHaveAttribute('data-old', 'true')
+  await expect(page.getByTestId('chain-state')).toHaveCount(0)
+  await expect(page.getByTestId('last')).toHaveAttribute('title', 'Not live: connection lost')
   // The values stay on the screen.
   await expect(priced.first()).toBeVisible()
-  await expect(chain.locator('.chip')).toHaveCount(0, { timeout: 30_000 })
-  await expect(chain).not.toHaveAttribute('data-old')
+  await expect(page.getByTestId('connection-lost')).toHaveCount(0, { timeout: 30_000 })
+  await expect(chain).not.toHaveAttribute('data-old', { timeout: 30_000 })
+  await expect(page.getByTestId('chain-state')).toHaveCount(0)
   await expect(priced.first()).toBeVisible()
 })
 
@@ -457,13 +464,13 @@ test('a chain whose page was hidden says so until it has its values again', asyn
   // No engine here can hide its page: the page is made to say so (`app.ts`, `hide`). The backend
   // of the suite ends what a hidden page shows after 2 s. Until then the chain is current.
   await hide(page, true)
-  await expect(chain.locator('.chip')).toHaveCount(0)
-  await expect(chain.locator('.chip')).toHaveText('paused while hidden')
+  await expect(page.getByTestId('chain-state')).toHaveCount(0)
+  await expect(page.getByTestId('chain-state')).toHaveText('paused while hidden')
   await expect(chain).toHaveAttribute('data-old', 'true')
   await expect(page.getByTestId('last')).toHaveAttribute('data-old', 'true')
   await expect(page.getByTestId('status-connection')).toHaveText('Backend ok')
   await hide(page, false)
-  await expect(chain.locator('.chip')).toHaveCount(0)
+  await expect(page.getByTestId('chain-state')).toHaveCount(0)
   await expect(chain).not.toHaveAttribute('data-old')
   await expect(page.getByTestId('last')).not.toHaveAttribute('data-old')
   // A page that was hidden for a moment only gives nothing up, and says nothing of it later:
@@ -471,7 +478,7 @@ test('a chain whose page was hidden says so until it has its values again', asyn
   await hide(page, true)
   await hide(page, false)
   await page.waitForTimeout(3000)
-  await expect(chain.locator('.chip')).toHaveCount(0)
+  await expect(page.getByTestId('chain-state')).toHaveCount(0)
 })
 
 // The live rule of the chain (UI-05; decided 2026-12-05, WP-1.5R): on the suite's real backend,
@@ -501,15 +508,15 @@ test('a chain whose stream is away says so, and then the side that no quote has 
   await control.noQuote(symbol)
   try {
     await control.dropStream(4)
-    // No session of the stream: the values stay, muted, and the header says why.
-    await expect(chain.locator('.chip')).toHaveText('no stream')
+    // No session of the stream: the values stay, muted, and the top line says why.
+    await expect(page.getByRole('banner').getByTestId('chain-state')).toHaveText('no stream')
     await expect(chain).toHaveAttribute('data-old', 'true')
     await expect(page.getByTestId('last')).toHaveAttribute('data-old', 'true')
     await expect(page.getByTestId('last')).toHaveAttribute('title', 'Not live: no stream')
     // While nothing is live no side is marked by itself.
     await expect(grid(page).locator('[data-unconfirmed]')).toHaveCount(0)
     // The stream is back: the chain is live again, and every side with its next quote.
-    await expect(chain.locator('.chip')).toHaveCount(0, { timeout: 30_000 })
+    await expect(page.getByTestId('chain-state')).toHaveCount(0, { timeout: 30_000 })
     await expect(chain).not.toHaveAttribute('data-old')
     const row = strikeRow(page, key, silent)
     await expect(row).toHaveAttribute('data-unconfirmed', 'call', { timeout: 30_000 })

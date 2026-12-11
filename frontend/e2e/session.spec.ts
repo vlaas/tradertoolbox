@@ -51,7 +51,7 @@ test('a page that the person touches stays logged in, and reports it once a minu
   await page.keyboard.press('Shift') // a touch that does nothing else
   expect((await reported).status()).toBe(200)
   await page.keyboard.press('Shift')
-  await page.getByText('Self-3-Trader', { exact: true }).click()
+  await page.getByTestId('data-time').click()
 
   await control.age(2) // 49 hours after the login, 2 after the touch
   await control.restart(0)
