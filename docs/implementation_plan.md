@@ -74,7 +74,7 @@ names its split point.
 | WP-1.6 | Ticket and probability panels | M | done 2026-12-07 and closed by the owner the same day, in the frontend alone (requirements, section 3, "WP-1.6"). The plan was approved by the owner on 2026-12-06, with one question answered: three texts that the documents gave WP-1.6 to show and the backend does not make are carried to the backend session. Built: the ticket panel (rows from the record with the evaluated values, totals, every breakeven, the signed limit, the name, Load, Save, Clear, stock and held positions with their price, the switch of cost and now, event dates) and the probabilities column (one model at a time, market-implied first, POP first, each number with its marks, reason, times and notes, the levels, early assignment), drawing the store's live states and `behind`. Looked at by the session in three engines at three sizes, and by the owner twice on 2026-12-07: the feedback of the first look built and seen at the second, the second's built the same day (13 decisions). WB-05, WB-06, WB-08, WB-09 (tickets), WB-12 to WB-15 (frontend part), UI-06 and UI-07 are met. Measured: a market-implied number is not live for up to 28.7 s after a return of the stream (median 17.8 s); a fit due at the return was agreed, for the backend session. Carried: legs kept at zero and left out of the evaluation (WP-1.6Z), beta-weighted figures, and three more sessions the owner named (section 8). On the fake broker: not verified live or on real quotes |
 | WP-1.6Z | Legs at zero, and legs left out | S | done 2026-12-10 and closed by the owner the same day, after the owner's look; built 2026-12-09 and 10, on both sides in one session, and looked at by the session in three engines at three sizes. The plan's eight decisions were taken by the owner on 2026-12-09, two of them not as proposed (the feed is asked for such a leg as for any; a ticket in which nothing counts can be saved): requirements, section 3, "WP-1.6Z". Built: a quantity of 0 and the flag `out` in the record, the REST record and the wire (`TicketLeg.out`, one `make gen`); one place on each side where a leg counts (`Leg.counts` with `counted`, and `counts` in `lib/ticket/step.ts`); every figure made from the legs that count, the rows from every leg; the control that leaves a leg out in the quantity pop-up of the ticket and of the chain; the leg kept at zero, removed by the control and by Clear; the stand-in of WP-1.6 gone. Held by a property test of six properties and by the reference market, compared without a tolerance: a ticket with such a leg gives what the ticket without it gives. The 14 details as built were decided by the owner on 2026-12-10, every one as built but the line beneath the legs, which now says the number of legs and the legs out of view at once (built). Found and not repaired: a fault of the accessibility of a ticket with more than four legs (section 8, "From WP-1.6Z"). On the fake broker: not verified live or on real quotes |
 | WP-1.7 | Payoff panel | L | part A (the graph with its lines, band, marks, pointer line and controls) built 2026-12-10, in the frontend alone; the plan approved by the owner the same day with every proposal as proposed, and D1 decided after a trial: an own canvas, not ECharts (requirements, section 3, "WP-1.7, part A"). `make check` passed; the payoff's browser tests 36 of 36 in three engines; looked at by the session in three engines at three sizes. At the split the owner found vertical space the main challenge, likely of every screen: a session of its own comes first, a brainstorm, then the changes (section 10). That session was held on 2026-12-11: decisions and a staged plan of five stages before part B (section 8, "From the session on vertical space"), nothing built. Part B (the table, the maximised panel, PRF-02, the close) not started. Sized M in the plan; it takes two sessions. Part A was committed on the owner's word before the owner's own look of it. Part B comes after WP-1.7S (decided 2026-12-11, owner). On the fake broker: not verified live or on real quotes |
-| WP-1.7S | The workbench's vertical space | L | S1 and S2 built 2026-12-11; S3 to S5 not started. Decided as a package on 2026-12-11 (owner): the five stages of the session on vertical space, between the two parts of WP-1.7, in the frontend alone. What is built is decided (product definition 6.3, "Decided 2026-12-11"); the stages are in section 4 and their briefs in section 8, "From the session on vertical space". **S1 (the top line and the chain) and S2 (the payoff's rows) built 2026-12-11** in one session, in the frontend alone, with four decisions of the owner on its plan (product definition 6.3); at 1440 by 900 the plot is 268 px high (204 before; measured); `make check` twice and `make e2e` in full (336 of 336) on the final tree, looked at by the session in three engines at three sizes; committed (706cddf). The owner looked the same day (Safari too): ten points, then one more at a second look, built after it in the same session and committed (section 8, "From WP-1.7S, S1 and S2"); S3 (the ticket and the probabilities) not started; S4 (the pointer window) not started; S5 (tabs on a narrow right side) not started. Proposed, not decided: three sessions (S1 and S2; S3; S4 and S5) |
+| WP-1.7S | The workbench's vertical space | L | S1, S2 and S3 built 2026-12-11; S4 and S5 not started. Decided as a package on 2026-12-11 (owner): the five stages of the session on vertical space, between the two parts of WP-1.7, in the frontend alone. What is built is decided (product definition 6.3, "Decided 2026-12-11"); the stages are in section 4 and their briefs in section 8, "From the session on vertical space". **S1 (the top line and the chain) and S2 (the payoff's rows) built 2026-12-11** in one session, in the frontend alone, with four decisions of the owner on its plan (product definition 6.3); at 1440 by 900 the plot is 268 px high (204 before; measured); `make check` twice and `make e2e` in full (336 of 336) on the final tree, looked at by the session in three engines at three sizes; committed (706cddf). The owner looked the same day (Safari too): ten points, then one more at a second look, built after it in the same session and committed (section 8, "From WP-1.7S, S1 and S2"); **S3 (the ticket and the probabilities) built 2026-12-11** in a session of its own, in the frontend alone, with three decisions of the owner on its plan (product definition 6.3); at 1440 by 900 the ticket is 293 px high (399 before) and the plot 374 px (268; measured); looked at by the session in three engines at three sizes, then by the owner the same day: the compact row became boxes, built the same day ("otherwise the decisions made are good"); not committed (section 8, "From WP-1.7S, S3"); S4 (the pointer window) not started; S5 (tabs on a narrow right side) not started. Proposed, not decided: three sessions (S1 and S2; S3; S4 and S5) |
 | WP-1.8 | Symbols, watchlists, windows | S | not started; WP-1.4D is done. Proposed 2026-12-11: after stage S1 of WP-1.7S, which changes the same top line, and not beside a stage |
 | WP-1.9 | R1 acceptance | M | not started |
 
@@ -1328,7 +1328,7 @@ on 2026-12-11, owner. Frontend only)
   |---|---|---|---|---|---|
   | S1 | The top line with the menu of the screens and the workbench's controls; the symbol bar gone; the chain without its header | S | nothing | first | built 2026-12-11 (section 8, "From WP-1.7S, S1 and S2") |
   | S2 | The payoff's two rows of controls, the breakevens and the expected move in the second, the state as a badge in the plot; no header | S | nothing | first | built 2026-12-11 (the same block) |
-  | S3 | The ticket's two rows of controls and two rows of figures, the legs' rows of 24 px, the line under the legs; the probabilities panel; no headers | M | S2 (the breakevens leave the ticket for the payoff's row) | second | not started |
+  | S3 | The ticket's two rows of controls and two rows of figures, the legs' rows of 24 px, the line under the legs; the probabilities panel; no headers | M | S2 (the breakevens leave the ticket for the payoff's row) | second | built 2026-12-11 (section 8, "From WP-1.7S, S3") |
   | S4 | The pointer window in place of the legend line and the readout | S to M | S2 (the legend line and the readout stay until here) | third | not started |
   | S5 | Tabs "Ticket · Payoff" on a narrow right side | S | S1, S2 and S3 (their heights decide when the side is too short) | third | not started |
 
@@ -1351,7 +1351,9 @@ on 2026-12-11, owner. Frontend only)
     same). S1 and S2 change no file in common. Opus 5.5.
   - **The fault of accessibility of a ticket with more than four legs** (section 8, "From
     WP-1.6Z": `aria-required-children` once the legs scroll) is mended in S3, which changes the
-    height of those rows and the tests that scroll them. It was left for the review.
+    height of those rows and the tests that scroll them. It was left for the review. **Mended in
+    S3** (2026-12-11, with its plan): the area that scrolls holds the whole table; the
+    accessibility test has a fifth leg.
   - **The details of part A of WP-1.7 that are built and not decided** (requirements, section 3,
     "WP-1.7, part A"): three are overtaken by the decisions of 2026-12-11 (the name of the date's
     line in the legend, the wrap of the controls, the least heights of the payoff's area). The
@@ -4532,6 +4534,100 @@ Found but not planned into a package yet.
     was seen by the tests only (headless); a ticket with more than two breakevens on the page
     (the "+n" is held by unit tests). The changes after the owner's look were looked at by the
     session in Chromium and WebKit only, not yet by the owner.
+- From WP-1.7S, S3 (2026-12-11): the ticket and the probabilities. Built in the frontend alone, in
+  a session of its own; no backend, wire or `.proto` change.
+  - **Decided by the owner on 2026-12-11, with the plan** (product definition 6.3, "Decided by the
+    owner on 2026-12-11, with the plan of S3"), each as proposed: a small lowered tag of its model
+    on each number of the compact row (MI, PR); the compact row two lines where the ticket is
+    narrower than 720 px, one where it is wider (at 1024 its text needs 544 px of about 440,
+    measured); the form of "+H" for options only on an index, by the rule of "+S".
+  - **Read in the code for "+S"** (not guessed): the chain's head says `kind` `index` for SPX
+    (`ChainHead.kind`: stock, etf or index, empty until the broker is asked), and the backend
+    refuses a stock leg on an index with 422, "an index has no shares" (`s3t/analysis/tickets.py`,
+    `_checked`). "+S" is shown where the kind is `stock` or `etf` (`hasShares`), so it comes with the
+    chain's head, left of what does not move.
+  - **What is built:** `TicketFigures.svelte` (the two rows of figures, one component: the money
+    boxes and the compact row, each number of the model with its own `numberState`, a dash with
+    its reason, POP first and in bold, then CVaR and the model's third, then the Greeks), which
+    part B's maximised strip is to reuse with `ModelSwitch.svelte` (the switch, out of the
+    probabilities panel); `Icon.svelte` (Load an open folder, Save a floppy disk, Clear an eraser:
+    paths drawn here, `currentColor`, no package; the buttons keep their words as names);
+    `TicketPanel.svelte` without its header (two rows of controls, rows of 24 px with a head of 20,
+    `ROW` 24, the line under the legs with the word to the user or the state on the left and the
+    units, the count and the legs out of view on the right, the breakevens gone);
+    `HeldForm.svelte` on `PopupButton` (dialog "Held positions", the switch of cost and now under
+    the form; `PopupButton` has an `onopen` now); `ProbabilitiesPanel.svelte` without its header
+    and its main numbers (the switch and the icon in its first row, the state in its caption, the
+    numbers' notes still in its information box); in `lib/ticket/panel.ts` `unitsTitle`,
+    `moreText`, `hasShares`, the money row with "∞" and P/L now, `breakevensOf` gone; in
+    `lib/ticket/numbers.ts` `shortName`, `modelTag`, `compactOf`, `numberTitle`. Stacked, the
+    probabilities are 200 px high (320).
+  - **Mended:** the fault of accessibility of a ticket with more than four legs (section 8, "From
+    WP-1.6Z"): the area that scrolls holds the whole table, its head sticky, and the accessibility
+    test has a fifth leg. **Found and mended while building:** the information box's rule for its
+    headings (`.head`, a top margin of 10 px) also took the legs' head row, which stood 10 px low
+    since WP-1.6 (the gap above "Qty"); inside the new area it cut the fourth row. The rule is
+    `p.head` now.
+  - **Found and not repaired** (tests only): two tests of `live.spec` fix SPY's quote at 333.33
+    and never release it ("the JSON form…", "a hidden page…"). A run of a few specs with no restart
+    of the backend after them leaves SPY there, and "a held position is entered…" of `ticket.spec`
+    then fails in every engine: its strike 610 is not drawn in the chain. In `make e2e` a later
+    spec restarts the backend first. Proposed: `control.release('SPY')` at the end of the two.
+  - **Seen once and not explained:** "a market-implied number whose fit took a quote…" failed once
+    in WebKit (load about 3.9): 30 s after the stream came back the ticket's state still said "The
+    price of the underlying is not confirmed since the stream came back"; the top line's Last said
+    the same, so the price of SPX was not confirmed again in that time. The rule and the text are
+    the header chip's of before; the trace is kept in the session's scratch directory. The test
+    passed in the three engines in the next run.
+  - **As built, not decided:** in product definition 6.3, "As built with S3, not decided".
+  - **For the next stages:** S4 replaces the legend line and the readout; nothing of S3 stands in
+    its way. S5 can count on a ticket of 308 px and, stacked, probabilities of 200. Part B shows
+    `TicketFigures` with `ModelSwitch` as the maximised panel's strip; they read the ticket store
+    and the model only. (S5: 293 px since the owner's look.)
+  - **Heights** (`docs/measurements.md`, 2026-12-11, S3): at 1440 by 900 the ticket 308 px (399),
+    the plot 359 by 802 (268); at 1024 by 600 the payoff from y 564 (773), its plot 142 by 386; at
+    800 by 560 the page 1,219 px (1,308). The same in the three engines and both themes.
+  - **The runs (2026-12-11, the machine not idle):** the unit tests of the ticket while building
+    (493 of the app, 489 before). The changed specs in Chromium (4 of 43 failed on old
+    expectations of the tests, mended), then six specs in three engines: 236 of 240, the four
+    above (`live.spec`'s fixed quote, three engines; the WebKit return of the stream); `ticket.spec`
+    alone then 54 of 54. `make check` (2,224 backend tests, 493 of the app; load 2.07 to 2.51).
+    `make e2e` in full: 337 of 339 in 11.5 minutes (load 2.39 at the start, 2.16 at the end); the
+    two failures were WebKit's, in `payoff.spec`, which S3 does not change, each an error of the
+    browser's console from the payoff's own `grid` request: a 503 in "a leg left out takes its
+    strike away…" (the race of part A of section 8, "From WP-1.7S, S1 and S2", with a 503 in place
+    of the 422: the grid of a ticket in which nothing counts), and "Failed to load resource: The
+    network connection was lost" in "between two prices…: a calendar" (the kind S1 and S2 saw once
+    and could not read; its trace is kept in the session's scratch directory this time). Both
+    passed 4 of 4 times alone in WebKit. On the same tree: `make e2e` in full 339 of 339 in 11.6
+    minutes (load 2.10 at the start, 2.38 at the end), then `make check` (load 2.38 to 1.59).
+    `make properties` was not run: nothing of the backend changed.
+  - **Looked at by the session** in Chromium, Firefox and WebKit at 1440 by 900, 1024 by 600 and
+    800 by 560, light and dark, with an SPX iron condor, six legs scrolled with a word to the user,
+    both models, SPY with held stock and "+S", the two forms of "+H", the information box, a drop
+    of the stream, and no ticket: nothing cut, the line under the legs one row at the three sizes.
+  - **The owner's look (2026-12-11):** "Bottom row of the ticket does not have the boxes like top
+    row does. The idea is to fit the bottom row metrics into the boxes like the top row but consume
+    less vertical space for them. Otherwise the decisions made are good." Built the same day
+    (product definition 6.3, "Decided by the owner at the look of S3"): the compact row is seven
+    boxes in one row at every width, a label over its value, 29 px high (the money boxes 38); the
+    rule of two lines below 720 px went with it. A value too long for its box takes a smaller type,
+    down to 8 px, by its count of characters against the box's width (a container query unit; the
+    figures' font has one width), and the boxes' widths follow the lengths their figures reach;
+    the money row is fitted the same way, where a value of seven figures was cut at 1024 before.
+    `numberTitle` gives the value after the name now. A test holds it: five and seven boxes, each
+    row one line, the compact boxes lower, nothing cut, at the three sizes. Heights after it
+    (`docs/measurements.md`): at 1440 by 900 the ticket 293 px, the plot 374 by 802; at 1024 by 600
+    the payoff from y 549; at 800 by 560 the page 1,204 px. Looked at by the session in Chromium,
+    Firefox and WebKit, with a ticket of 300 SPX condors too (nothing cut, the smallest type
+    8.7 px at 1024).
+  - **The runs after the look (2026-12-11 and 12, the machine not idle):** `ticket.spec`,
+    `a11y.spec` and `clicks.spec` in three engines, 129 of 129 (load 2.13 at the start, 3.14 at the
+    end). On the final tree: `make e2e` in full 339 of 339 in 11.7 minutes (load 2.97 at the start,
+    3.06 at the end), then `make check` twice (2,224 backend tests, 493 of the app; load 3.06 to
+    1.77, 1.77 to 2.92). `make properties` was not run: nothing of the backend changed.
+  - **Not verified:** nothing live, no real quotes, no touch; the change after the look not yet
+    seen by the owner.
 
 ## 9. Starting a package in a fresh session
 

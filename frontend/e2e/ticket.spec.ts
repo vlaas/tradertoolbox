@@ -28,9 +28,14 @@ const panel = (page: Page): Locator => page.getByTestId('ticket')
 const rows = (page: Page): Locator => panel(page).getByTestId('ticket-leg')
 const leg = (page: Page, id: string): Locator => panel(page).locator(`[data-leg="${id}"]`)
 const said = (page: Page): Locator => panel(page).getByTestId('ticket-said')
+/** The ticket's state, in the line under the legs (WP-1.7S, S3: the header's chip until then). */
+const state = (page: Page): Locator => panel(page).getByTestId('ticket-state')
 const numbers = (page: Page): Locator => page.getByTestId('probabilities')
+/** A number of a model: in the ticket's compact row since WP-1.7S, S3. */
 const number = (page: Page, model: string, kind: string): Locator =>
-  numbers(page).getByTestId(`number-${model}-${kind}`)
+  panel(page).getByTestId(`number-${model}-${kind}`)
+/** The breakevens: in the payoff's second row since WP-1.7S, S2, and there alone since S3. */
+const breakevens = (page: Page): Locator => page.getByTestId('payoff-levels')
 const limit = (page: Page): Locator => panel(page).getByTestId('limit')
 const chainCell = (page: Page, strike: number, column: string): Locator =>
   page
@@ -110,8 +115,13 @@ test('an iron condor shows its legs, its totals, its breakevens, its name and bo
   await expect(short.getByTestId('ticket-quantity')).toHaveText('−1')
   await expect(short).toContainText('2026-12-31')
   await expect(short).toContainText('Put')
-  // A credit of one unit, per share.
-  await expect(panel(page).getByTestId('ticket-units')).toHaveText('1 unit · $100 a point')
+  // A credit of one unit, per share; the units short in the line under the legs, in words in its
+  // title (WP-1.7S, S3).
+  await expect(panel(page).getByTestId('ticket-units')).toHaveText('1 unit · ×100')
+  await expect(panel(page).getByTestId('ticket-units')).toHaveAttribute(
+    'title',
+    '1 unit of the new legs · $100 a point of their prices',
+  )
   await expect(panel(page).getByTestId('ticket-natural')).toHaveText(PRICE)
   await expect(panel(page).getByTestId('ticket-natural')).toHaveAttribute('data-side', 'credit')
   await expect(limit(page)).toHaveValue(PRICE)
@@ -120,23 +130,76 @@ test('an iron condor shows its legs, its totals, its breakevens, its name and bo
     'aria-pressed',
     'true',
   )
-  // Every breakeven, two to a row.
-  await expect(panel(page).getByTestId('ticket-breakevens')).toHaveText(/^\d+\.\d\d \/ \d+\.\d\d$/)
+  // The breakevens are in the payoff's second row, and not in the ticket (WB-05, amended
+  // 2026-12-11).
+  await expect(breakevens(page)).toHaveText(/^BE [\d,]+\.\d\d \/ [\d,]+\.\d\d · EM/)
+  await expect(panel(page)).not.toContainText('Breakevens')
+  // The money row: short labels, their sentences in their titles, the signs kept.
   const totals = panel(page).getByTestId('ticket-totals')
   await expect(totals).toContainText('Max profit')
   await expect(totals).toContainText(/Max loss\s*−\$[\d,]+/)
-  await expect(totals).toContainText(/Buying power\s*\$[\d,]+/)
+  await expect(totals).toContainText(/BPR\s*\$[\d,]+/)
+  await expect(totals).toContainText(/Ext\s*\$[\d,]+/)
+  await expect(totals).toContainText(/P\/L now\s*−?\$[\d,]+/)
+  await expect(totals.getByTitle(/^Buying power reduction/)).toHaveCount(1)
   // The generated name until one is typed.
   await expect(panel(page).getByTestId('ticket-name')).toHaveValue('Iron condor SPX 31 Dec')
   await expect(panel(page).getByTestId('ticket-name')).toHaveClass(/auto/)
 
-  // The market-implied model: POP leads, the expected P/L, the CVaR, and the levels.
-  await expect(number(page, 'market_implied', 'POP')).toContainText(/POP!?\s*\d+\.\d %/)
+  // The market-implied model in the ticket's compact row: POP leads, in bold (PRB-01), then the
+  // CVaR and the expected P/L, each tagged with its model; the levels stay in the probabilities.
+  await expect(number(page, 'market_implied', 'POP')).toContainText(/POP\s*MI[e!]*\s*\d+\.\d %/)
+  await expect(number(page, 'market_implied', 'POP')).toHaveClass(/lead/)
+  await expect(number(page, 'market_implied', 'EXPECTED_PL')).toContainText(/E\[P\/L\]\s*MI/)
   await expect(number(page, 'market_implied', 'EXPECTED_PL')).toContainText('$')
+  expect(
+    await panel(page)
+      .locator('[data-testid^="number-"]')
+      .evaluateAll((all) => all.map((one) => one.getAttribute('data-testid'))),
+  ).toEqual([
+    'number-market_implied-POP',
+    'number-market_implied-CVAR',
+    'number-market_implied-EXPECTED_PL',
+  ])
   await expect(number(page, 'market_implied', 'POP')).toHaveAttribute(
     'title',
     /^POP, market-implied/,
   )
+  await expect(numbers(page).locator('[data-testid^="number-"]')).toHaveCount(0)
+  // The compact row is boxes as the money row's, lower: seven in one row, at every width, and no
+  // value cut (the owner at the look of S3, 2026-12-11).
+  const rowsOfFigures = () =>
+    totals.evaluate((figures) => {
+      const boxes = (selector: string) =>
+        Array.from(figures.querySelectorAll<HTMLElement>(selector)).map((box) => ({
+          top: Math.round(box.getBoundingClientRect().top),
+          height: box.getBoundingClientRect().height,
+          cut: Array.from(box.children).some((part) => part.scrollWidth > part.clientWidth + 1),
+        }))
+      return { money: boxes('.money > .box'), compact: boxes('.compact .number') }
+    })
+  for (const size of [
+    { width: 1440, height: 900 },
+    { width: 1024, height: 600 },
+    { width: 800, height: 560 },
+  ]) {
+    await page.setViewportSize(size)
+    await expect
+      .poll(async () => {
+        const { money, compact } = await rowsOfFigures()
+        return {
+          boxes: [money.length, compact.length],
+          rows: [
+            new Set(money.map((one) => one.top)).size,
+            new Set(compact.map((one) => one.top)).size,
+          ],
+          lower: compact.every((one) => one.height < money[0].height),
+          cut: [...money, ...compact].some((one) => one.cut),
+        }
+      })
+      .toEqual({ boxes: [5, 7], rows: [1, 1], lower: true, cut: false })
+  }
+  await page.setViewportSize({ width: 1440, height: 900 })
   await expect(numbers(page).locator('.levels tbody tr')).toHaveCount(4)
   // The switch names the model; the caption says the time of its smile (the owner, 2026-12-07).
   await expect(numbers(page).getByTestId('model-caption')).toContainText('Smile @ ')
@@ -148,7 +211,9 @@ test('an iron condor shows its legs, its totals, its breakevens, its name and bo
   await expect(number(page, 'tastytrade_replica', 'POP')).toHaveCount(0)
   // The replica: its own three numbers, and none of the other model.
   await page.getByTestId('model-tastytrade_replica').click()
-  await expect(number(page, 'tastytrade_replica', 'POP')).toContainText(/POP!?\s*(\d+ %|> 99\.5 %)/)
+  await expect(number(page, 'tastytrade_replica', 'POP')).toContainText(
+    /POP\s*PR[e!]*\s*(\d+ %|> 99\.5 %)/,
+  )
   await expect(number(page, 'tastytrade_replica', 'P50')).toBeVisible()
   await expect(number(page, 'tastytrade_replica', 'CVAR')).toBeVisible()
   await expect(number(page, 'market_implied', 'POP')).toHaveCount(0)
@@ -204,7 +269,7 @@ test("a click in the chain makes a row, and the row's control steps it through z
   expect((await api.working()).body.legs.map((one) => one.quantity)).toEqual([0, 1])
   // It counts for nothing: the ticket is the put bought alone, and the line beneath says so.
   await expect(panel(page).getByTestId('ticket-name')).toHaveValue(/^Long put SPX /)
-  await expect(panel(page).getByTestId('ticket-more')).toHaveText('1 leg, 1 not counted')
+  await expect(panel(page).getByTestId('ticket-legs-count')).toHaveText('1 leg, 1 not counted')
   // One step more gives it a side again, bought, where it stands: first.
   await more.click()
   await expect(row.getByTestId('ticket-quantity')).toHaveText('+1')
@@ -254,9 +319,9 @@ test('a leg is left out by its quantity control and taken back in: its row stays
   ])
   const name = panel(page).getByTestId('ticket-name')
   await expect(name).toHaveValue(/^Short straddle SPX /)
-  const breakevens = panel(page).getByTestId('ticket-breakevens')
-  await expect(breakevens).toHaveText(/\d+\.\d\d\s*\/?\s*[\d,.]+/)
-  const two = (await breakevens.innerText()).trim()
+  const levels = breakevens(page)
+  await expect(levels).toHaveText(/^BE [\d,]+\.\d\d \/ [\d,]+\.\d\d/)
+  const two = (await levels.innerText()).trim()
   const put = leg(page, 'new|SPXW:2026-12-31|6050|put')
   await put.getByTestId('ticket-quantity').click()
   const control = page.getByTestId('ticket-quantity-control')
@@ -286,8 +351,8 @@ test('a leg is left out by its quantity control and taken back in: its row stays
   ])
   // The ticket is the call sold alone: its name, one breakeven, the line beneath the legs.
   await expect(name).toHaveValue(/^Short call SPX /)
-  await expect(panel(page).getByTestId('ticket-more')).toHaveText('1 leg, 1 not counted')
-  await expect(breakevens).not.toHaveText(two)
+  await expect(panel(page).getByTestId('ticket-legs-count')).toHaveText('1 leg, 1 not counted')
+  await expect(levels).not.toHaveText(two)
   // The chain: the mark muted with its quantity, the bid not tinted; the other leg as it was.
   const mark = chainCell(page, 6050, 'put.quantity').getByTestId('quantity')
   await expect(mark).toHaveText('−1')
@@ -308,7 +373,7 @@ test('a leg is left out by its quantity control and taken back in: its row stays
   await expect(out).toHaveAttribute('aria-pressed', 'false')
   await expect(put).not.toHaveClass(/idle/)
   await expect(name).toHaveValue(/^Short straddle SPX /)
-  await expect(panel(page).getByTestId('ticket-more')).toHaveText('2 legs')
+  await expect(panel(page).getByTestId('ticket-legs-count')).toHaveText('2 legs')
   await expect(chainCell(page, 6050, 'put.bid')).toHaveClass(/sold/)
   expect((await api.working()).body.legs.every((one) => one.out === false)).toBe(true)
   await page.keyboard.press('Escape')
@@ -331,7 +396,7 @@ test('a ticket whose legs all do not count is an empty ticket with its rows, and
   await expect(panel(page).getByTestId('ticket-name')).toHaveValue('New ticket')
   await expect(panel(page).getByTestId('ticket-mid')).toHaveText('—')
   await expect(panel(page).getByTestId('ticket-dte')).toHaveText('')
-  await expect(panel(page).getByTestId('ticket-more')).toHaveText('0 legs, 2 not counted')
+  await expect(panel(page).getByTestId('ticket-legs-count')).toHaveText('0 legs, 2 not counted')
   // The rows have their quotes all the same.
   await expect(rows(page).nth(1).locator('[role="cell"]').nth(7)).toHaveText(/^\d+\.\d\d/)
   // No number has a value: there is nothing to count, and the number says why, as an empty
@@ -460,7 +525,9 @@ test('save keeps the ticket, load puts it back, and a saved ticket can be delete
   const save = panel(page).getByRole('button', { name: 'Save', exact: true })
   await save.click()
   await expect(save).toHaveClass(/saved/)
-  await expect(save).toHaveText('Save')
+  // An icon since WP-1.7S, S3: its word is its name.
+  await expect(save).toHaveAccessibleName('Save')
+  await expect(save).toHaveAttribute('title', 'Saved; unchanged since')
   expect((await api.saved('SPX')).map((one) => one.name)).toEqual(['Iron condor SPX 31 Dec'])
 
   // The working ticket changes: the button can save again.
@@ -484,17 +551,13 @@ test('save keeps the ticket, load puts it back, and a saved ticket can be delete
   expect(errors).toEqual([])
 })
 
-test("stock is added on SPY, and refused on SPX with the backend's word in the ticket's line", async ({
-  page,
-  baseURL,
-  errors,
-}) => {
+test('stock is added on SPY, and not offered on an index', async ({ page, baseURL, errors }) => {
   const { api } = await open(page, baseURL, 'SPY')
-  await panel(page).getByRole('button', { name: '+ Stock' }).click()
+  await panel(page).getByRole('button', { name: '+S: add 100 shares' }).click()
   const stock = leg(page, 'new|stock')
   await expect(stock.getByTestId('ticket-quantity')).toHaveText('+100')
   await expect(stock).toContainText('Stock')
-  await expect(panel(page).getByTestId('ticket-units')).toHaveText('1 unit · $100 a point')
+  await expect(panel(page).getByTestId('ticket-units')).toHaveText('1 unit · ×100')
   // The control of stock goes by 100 shares.
   await stock.getByTestId('ticket-quantity').click()
   await page
@@ -516,22 +579,22 @@ test("stock is added on SPY, and refused on SPX with the backend's word in the t
   expect(short[0]).toMatchObject({ quantity: -150, held: false })
   await page.keyboard.press('Escape')
 
-  // An index has no shares: the backend refuses, and says so in the ticket's line.
+  // An index has no shares, and the backend refuses a stock leg on one (422): neither "+S" nor
+  // the held form offers stock there (decided 2026-12-11). The chain's head says the kind.
   await page.goto('/#/workbench?symbol=SPX')
   await expect(panel(page)).toContainText('No legs yet')
-  await panel(page).getByRole('button', { name: '+ Stock' }).click()
-  await expect(said(page)).toContainText('an index has no shares')
-  await expect(page.getByTestId('ticket-said')).toHaveCount(1)
-  // The word stands in the header; the whole of it opens from there.
-  await said(page).getByRole('button').click()
-  await expect(page.getByRole('dialog', { name: 'Message of the ticket' })).toContainText(
-    'an index has no shares',
-  )
+  await expect(page.getByRole('banner')).toContainText('index')
+  await expect(panel(page).getByRole('button', { name: /^\+H/ })).toBeVisible()
+  await expect(panel(page).getByRole('button', { name: /^\+S/ })).toHaveCount(0)
+  await panel(page).getByRole('button', { name: /^\+H/ }).click()
+  const form = page.getByRole('dialog', { name: 'Held positions' })
+  await expect(form).toBeVisible()
+  await expect(form.getByLabel('Contracts')).toBeVisible()
+  await expect(form.getByLabel('Stock')).toHaveCount(0)
+  await expect(form).toContainText('options only')
   await page.keyboard.press('Escape')
-  await panel(page).getByRole('button', { name: 'Close', exact: true }).click()
-  await expect(said(page)).toHaveCount(0)
-  // The browser reports the refusal itself (422), which is the answer this test asks for.
-  expect(errors.filter((text) => !/422/.test(text))).toEqual([])
+  await expect(form).toBeHidden()
+  expect(errors).toEqual([])
 })
 
 test('a held position is entered with its purchase price, and the switch shows cost or now', async ({
@@ -541,9 +604,10 @@ test('a held position is entered with its purchase price, and the switch shows c
 }) => {
   // A covered call with the stock held: the owner's case of WB-14 and WB-15.
   const { api } = await open(page, baseURL, 'SPY')
+  const held = () => page.getByRole('dialog', { name: 'Held positions' })
   const add = async (fields: (form: Locator) => Promise<void>) => {
-    await panel(page).getByRole('button', { name: '+ Held' }).click()
-    const form = page.getByRole('dialog', { name: 'A held position' })
+    await panel(page).getByRole('button', { name: '+H: held positions' }).click()
+    const form = held()
     await expect(form).toBeVisible()
     await fields(form)
     await form.getByRole('button', { name: 'Add' }).click()
@@ -585,14 +649,19 @@ test('a held position is entered with its purchase price, and the switch shows c
       .locator(`[data-expiration="${expiration}"][data-strike="610"] [data-col="call.quantity"]`),
   ).toContainText('−1')
 
-  // The switch: the held legs at their price now, and back.
-  const now = panel(page).getByRole('button', { name: 'now', exact: true })
+  // The switch, in the pop-up of "+H" (decided 2026-12-11): the held legs at their price now, and
+  // back. It stays open while the switch is used.
+  await panel(page).getByRole('button', { name: '+H: held positions' }).click()
+  const now = held().getByRole('button', { name: 'now', exact: true })
   await expect(now).toBeEnabled()
   await now.click()
   await expect.poll(async () => (await api.working()).body.basis).toBe('now')
   await expect(stock).not.toContainText('cost')
-  await panel(page).getByRole('button', { name: 'cost', exact: true }).click()
+  await expect(now).toHaveAttribute('aria-pressed', 'true')
+  await held().getByRole('button', { name: 'cost', exact: true }).click()
   await expect.poll(async () => (await api.working()).body.basis).toBe('cost')
+  await page.keyboard.press('Escape')
+  await expect(held()).toBeHidden()
 
   // Its purchase price is changed from its row.
   await stock.getByTestId('ticket-cost').click()
@@ -605,18 +674,18 @@ test('a held position is entered with its purchase price, and the switch shows c
   // A held leg goes through zero in its place, and on to short, with its purchase price. At
   // zero it is a leg of the record, with its dashed line and its price (WP-1.6Z).
   await stock.getByTestId('ticket-quantity').click()
-  const held = page.getByTestId('ticket-quantity-control')
-  const fewer = held.getByRole('button', { name: '100 fewer of the held shares' })
+  const control = page.getByTestId('ticket-quantity-control')
+  const fewer = control.getByRole('button', { name: '100 fewer of the held shares' })
   await fewer.click()
   await expect(stock).toHaveClass(/idle/)
   await expect(stock.getByTestId('ticket-quantity')).toHaveClass(/held/)
   await expect(stock.getByTestId('ticket-cost')).toHaveText('575.50')
   expect((await api.working()).body.legs[0]).toMatchObject({ quantity: 0, held: true, cost: 575.5 })
   // Typed back and left out: stock and held legs have the same control.
-  await held.getByLabel('Quantity').fill('100')
-  await held.getByLabel('Quantity').press('Enter')
+  await control.getByLabel('Quantity').fill('100')
+  await control.getByLabel('Quantity').press('Enter')
   await expect(stock).not.toHaveClass(/idle/)
-  const out = held.getByRole('button', { name: 'Leave the held shares out' })
+  const out = control.getByRole('button', { name: 'Leave the held shares out' })
   await out.click()
   await expect(stock).toHaveClass(/idle/)
   await expect(stock.getByTestId('ticket-quantity')).toHaveText('+100')
@@ -673,11 +742,11 @@ test('the events before an expiration are marked on its legs (WB-08)', async ({
 async function dropAndReturn(page: Page, control: Control): Promise<void> {
   // The fake accepts no session for 2 s: the backend's next attempt comes about 15 s later.
   await control.dropStream(2)
-  await expect(panel(page).locator('header .chip')).toHaveText('Not live: no stream')
+  await expect(state(page)).toHaveText('Not live: no stream')
   await expect(panel(page).getByTestId('ticket-totals')).toHaveClass(/old/)
   await expect(rows(page).first()).toHaveClass(/old/)
-  await expect(numbers(page).locator('header .chip')).toHaveText('Not live: no stream')
-  await expect(panel(page).locator('header .chip')).toHaveCount(0, { timeout: 30_000 })
+  await expect(numbers(page).getByTestId('model-caption')).toContainText('Not live: no stream')
+  await expect(state(page)).toHaveCount(0, { timeout: 30_000 })
 }
 
 test('a drop of the stream mutes the ticket until its legs are quoted again', async ({
@@ -794,18 +863,19 @@ test('a ticket whose evaluation is behind its record says so', async ({
     })
   })
   await open(page, baseURL, 'SPX', CONDOR, '/?wire=json')
-  await expect(panel(page).locator('header .chip')).toHaveCount(0)
+  await expect(state(page)).toHaveCount(0)
 
   holding = true
   await panel(page).getByTestId('ticket-name').fill('Held back')
   await panel(page).getByTestId('ticket-name').press('Enter')
-  await expect(panel(page).locator('header .chip')).toHaveText('updating')
+  await expect(state(page)).toHaveText('updating')
+  await expect(numbers(page).getByTestId('model-caption')).toContainText('updating')
   await expect(panel(page).getByTestId('ticket-totals')).toHaveClass(/old/)
   await expect(number(page, 'market_implied', 'POP')).toHaveClass(/old/)
 
   holding = false
   for (const data of held.splice(0)) deliver(data)
-  await expect(panel(page).locator('header .chip')).toHaveCount(0)
+  await expect(state(page)).toHaveCount(0)
   await expect(panel(page).getByTestId('ticket-totals')).not.toHaveClass(/old/)
   expect(errors).toEqual([])
 })
@@ -847,7 +917,7 @@ test('legs that do not fit are said beneath them, with how many legs there are',
 }) => {
   // Four rows are in view; the others are counted below or above (the owner, 2026-12-07). The
   // number of legs, and of those that do not count, stays beside them (the owner, 2026-12-10:
-  // until then the line said the one or the other).
+  // until then the line said the one or the other). Rows of 24 px since WP-1.7S, S3.
   await open(page, baseURL, 'SPX', [
     ...CONDOR,
     option(0, 5700, 'put'),
@@ -855,23 +925,74 @@ test('legs that do not fit are said beneath them, with how many legs there are',
   ])
   const more = panel(page).getByTestId('ticket-more')
   const count = more.getByTestId('ticket-legs-count')
+  const away = more.getByTestId('ticket-out-of-view')
   const body = panel(page).locator('.legs .body')
   await expect(count).toHaveText('4 legs, 2 not counted')
-  await expect(more).toContainText('▼ 2 more below')
-  await expect(more).not.toContainText('above')
+  await expect(away).toHaveText('▼ 2 more')
+  await expect(away).toHaveAttribute('title', '2 more legs below: scroll the legs')
   await body.evaluate((element) => (element.scrollTop = element.scrollHeight))
-  await expect(more).toContainText('▲ 2 more above')
-  await expect(more).not.toContainText('below')
+  await expect(away).toHaveText('▲ 2 more')
   await expect(count).toHaveText('4 legs, 2 not counted')
-  // Both ways at once, the longest the line gets: it fits its place, also in a narrow window.
-  await body.evaluate((element) => (element.scrollTop = 28))
-  await expect(more).toContainText('▲ 1 more above')
-  await expect(more).toContainText('▼ 1 more below')
+  // Both ways at once, the longest the line gets.
+  await body.evaluate((element) => (element.scrollTop = 24))
+  await expect(away).toHaveText('▲ 1 / ▼ 1 more')
   await expect(count).toHaveText('4 legs, 2 not counted')
-  const fits = () => more.evaluate((line) => line.scrollWidth <= line.clientWidth)
+  const ticketHeight = async () => (await panel(page).boundingBox())!.height
+  const unitsAt = async () => (await panel(page).getByTestId('ticket-units').boundingBox())!.x
+  const height = await ticketHeight()
+  const units = await unitsAt()
+
+  // A word to the user comes in the same line, left of what stands there, cut to one line: the
+  // ticket keeps its height and nothing right of the word moves (WP-1.7S, S3).
+  await limit(page).fill('abc')
+  await limit(page).press('Enter')
+  await expect(said(page)).toContainText('is not a price')
+  await expect(more.getByTestId('ticket-said')).toHaveRole('alert')
+  expect(await ticketHeight()).toBe(height)
+  expect(await unitsAt()).toBe(units)
+  /** The line fits its place, and every piece right of the word is whole and inside it. */
+  const fits = () =>
+    more.evaluate((line) => {
+      const edge = line.getBoundingClientRect()
+      const pieces = Array.from(line.querySelectorAll('.right > *'))
+      return (
+        line.scrollWidth <= line.clientWidth &&
+        pieces.length === 3 &&
+        pieces.every((piece) => {
+          const at = piece.getBoundingClientRect()
+          return (
+            piece.scrollWidth <= piece.clientWidth + 1 &&
+            at.left >= edge.left &&
+            at.right <= edge.right + 0.5
+          )
+        })
+      )
+    })
   expect(await fits()).toBe(true)
-  await page.setViewportSize({ width: 800, height: 560 })
-  await expect(count).toBeVisible()
-  expect(await fits()).toBe(true)
+  // Also in a narrow window: the right side of 1024 by 600, and the stacked areas of 800 by 560.
+  for (const size of [
+    { width: 1024, height: 600 },
+    { width: 800, height: 560 },
+  ]) {
+    await page.setViewportSize(size)
+    await expect(count).toBeVisible()
+    await expect(said(page)).toBeVisible()
+    await expect.poll(fits).toBe(true)
+  }
+  // The whole word opens from the line, and its close takes it away.
+  await said(page).getByRole('button').click()
+  await expect(page.getByRole('dialog', { name: 'Message of the ticket' })).toContainText(
+    'is not a price',
+  )
+  await page.keyboard.press('Escape')
+  await more.getByRole('button', { name: 'Close', exact: true }).click()
+  await expect(said(page)).toHaveCount(0)
+  await page.setViewportSize({ width: 1440, height: 900 })
+  expect(await ticketHeight()).toBe(height)
+
+  // An empty ticket has the same height (the rule of WP-1.5: nothing below the ticket moves).
+  await panel(page).getByRole('button', { name: 'Clear' }).click()
+  await expect(panel(page)).toContainText('No legs yet')
+  expect(await ticketHeight()).toBe(height)
   expect(errors).toEqual([])
 })

@@ -287,9 +287,10 @@ Workbench:
 - Decided 2026-12-11 (owner, the session on vertical space; implementation plan, section 8,
   "From the session on vertical space"). The stages of WP-1.7S build it, before part B of
   WP-1.7. **Built 2026-12-11 (S1 and S2):** the top line, the chain and the payoff without their
-  headers, the payoff's rows. **Not built yet:** the ticket's rows and figures, the probabilities
-  panel, the pointer window, the tabs (S3 to S5). At 1440 by 900 the plot was 204 px high
-  (measured), 268 after S1 and S2 (measured), about 430 with all of it (estimated).
+  headers, the payoff's rows. **Built 2026-12-11 (S3):** the ticket's rows and figures, the
+  probabilities panel. **Not built yet:** the pointer window, the tabs (S4 and S5). At 1440 by 900
+  the plot was 204 px high (measured), 268 after S1 and S2 (measured), 374 after S3 (measured),
+  about 430 with all of it (estimated).
   - **The top line** (built, S1). The screens are in a menu that names the current one
     ("☰ Workbench"); each screen opens there or in a new window. A screen's own controls stand in
     the top line: on the workbench the symbol box, the last price with its source and the kind
@@ -339,21 +340,48 @@ Workbench:
     row. What a header said moves too: the chain's state to the top line, the probabilities' to
     their caption, the payoff's to a badge in the plot's top left corner, the ticket's to the line
     under its legs.
-  - **The ticket's rows.** The first: the name, "+H" (a held position), "+S" (100 shares; none for
-    an index), the days to expiry, Load, Save and Clear as small outline icons, the mark of notes
-    and the icon. The second: natural, mid and the limit, as before. The switch of cost and now is
+  - **The ticket's rows** (built, S3). The first: the name, "+H" (a held position), "+S" (100
+    shares; none for an index), the days to expiry, Load, Save and Clear as small outline icons,
+    the mark of notes and the icon. The second: natural, mid and the limit, as before. The switch of cost and now is
     in the pop-up of "+H". The legs' rows are 24 px high, four in view. The line under the legs
     holds, on the left, the word to the user with its close and the ticket's state, and on the
     right the units ("1 unit · ×100"), the count of the legs and those out of view. "+H" may
     change: held positions get a session of their own.
-  - **The ticket's figures, two rows.** Money, as boxes: maximum profit, maximum loss, buying power
+  - **The ticket's figures, two rows** (built, S3). Money, as boxes: maximum profit, maximum loss, buying power
     (BPR), extrinsic value (Ext), P/L now; "∞" for unlimited; the signs kept. A compact row, a
     label and its value on one line: POP, CVaR and the model's third number (the expected P/L,
     "E[P/L]", under the market-implied model; P50 under the replica), each marked with its model
     and with its own state of being live; then Δ, Γ, Θ and Vega. POP leads, in bold. A click on a
     box is kept for the beta-weighted figures (wished 2026-12-07). The breakevens leave the ticket.
-  - **The probabilities panel** keeps the switch of the models, the caption, the levels and early
-    assignment, at the ticket's height.
+  - **The probabilities panel** (built, S3) keeps the switch of the models, the caption, the levels
+    and early assignment, at the ticket's height.
+  - **Decided by the owner on 2026-12-11, with the plan of S3** (each as proposed):
+    - Each number of a model in the ticket's compact row carries a small lowered tag of its model:
+      POP₍MI₎, CVaR₍MI₎ and E[P/L]₍MI₎ under the market-implied model, POP₍PR₎, CVaR₍PR₎ and
+      P50₍PR₎ under the replica. Its title and its name for a screen reader give the model's whole
+      name.
+    - The compact row is two lines where the ticket is narrower than 720 px (the model's numbers,
+      then the Greeks), one line where it is wider. The width decides, never the figures, so its
+      height stays and nothing is cut. At 1024 its text needs 544 px of about 440 (measured).
+      Replaced at the look the same day (below).
+    - On an index the form of "+H" offers options only, by the rule of "+S": the chain's head says
+      the kind, and the backend refuses a stock leg on an index.
+  - **Decided by the owner at the look of S3 (2026-12-11), and built:** the compact row is boxes
+    as the money row's, lower: a small label over its value, one row of seven at every width (in
+    place of a line of labels and values in two lines below 720 px). "Otherwise the decisions made
+    are good." As built with it: the boxes' widths follow the lengths their figures reach (CVaR
+    and Vega widest, Γ narrowest); a value longer than its box holds takes a smaller type, down to
+    8 px, and is never cut at the three sizes (a ticket of 300 SPX condors at 1024 wide comes to
+    8.7 px, measured); the money row's values are fitted the same way, where they were cut before;
+    each box's title has its value. The money boxes are 38 px high, the compact ones 29.
+  - **As built with S3, not decided:** POP and CVaR stand in the same places under both models,
+    so that a switch of the model changes only the third number; the expected P/L keeps its own
+    accent (decided 2026-12-01); the switch of cost and now stands under the form of "+H", below a
+    rule; "+S" waits for the chain's head, so it comes a moment after the page; the units read
+    "1 unit · ×100", the legs out of view "▲ 1 / ▼ 2 more", each with its sentence in its title;
+    the word to the user takes the place of the ticket's state while it stands; under the
+    replica, which has no levels, the probabilities panel holds the switch and the caption alone;
+    stacked (below 720 px of the right side) the probabilities are 200 px high (320 before).
   - **The payoff's rows** (built, S2). The first: the date, as wide as there is room, its value of
     a fixed width; Reset and the icon (and part B's Graph | Table and maximise). The second: the
     range on the left; the breakevens and the expected move in the middle ("BE 5,870 / 6,130 · EM
@@ -362,8 +390,8 @@ Workbench:
     shift go back to their default on a double click and on Delete. The hint on pointing goes
     behind the icon. As built: the breakevens are written with two decimals, as on the graph; a
     narrow panel puts them in a row of their own under the controls, which wrap whole (at 1024 by
-    600 the range, the shift and the breakevens take a row each). Until S3 the breakevens stand in
-    the ticket too, and until S4 the legend line and the readout stay.
+    600 the range, the shift and the breakevens take a row each). The breakevens stood in the
+    ticket too until S3; until S4 the legend line and the readout stay.
   - **The pointer window** takes the place of the legend line and the strip of two lines: a small
     window beside the graph (left of it over the chain's edge; above it where the areas stack;
     inside the plot, away from the pointer, when the panel is maximised). It shows the price and

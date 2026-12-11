@@ -15,15 +15,16 @@ import {
 import type { TicketBody, TicketLeg } from '../api'
 import {
   assignmentOf,
-  breakevensOf,
   dollars,
   eventsOf,
   firstExpiration,
   greeksOf,
+  hasShares,
   heldLeg,
   legsText,
   legWords,
   limitStep,
+  moreText,
   priceOf,
   quantityWords,
   rowsOf,
@@ -31,6 +32,7 @@ import {
   totalsOf,
   typedLimit,
   unitsText,
+  unitsTitle,
 } from './panel'
 import { keyOf } from './step'
 import type { Held } from './working'
@@ -135,17 +137,18 @@ describe('prices and figures', () => {
     expect(dollars(undefined)).toBe('—')
   })
 
-  it('the units and the dollars of a point are said', () => {
-    expect(unitsText(create(TicketTotalsSchema, { units: 2, per: 200 }))).toBe(
-      '2 units · $200 a point',
-    )
-    expect(unitsText(create(TicketTotalsSchema, { units: 1, per: 100 }))).toBe(
-      '1 unit · $100 a point',
+  it('the units and the dollars of a point are said short, and in words in the title', () => {
+    expect(unitsText(create(TicketTotalsSchema, { units: 2, per: 200 }))).toBe('2 units · ×200')
+    expect(unitsText(create(TicketTotalsSchema, { units: 1, per: 100 }))).toBe('1 unit · ×100')
+    expect(unitsText(create(TicketTotalsSchema, { units: 1, per: 1500 }))).toBe('1 unit · ×1,500')
+    expect(unitsTitle(create(TicketTotalsSchema, { units: 1, per: 100 }))).toBe(
+      '1 unit of the new legs · $100 a point of their prices',
     )
     expect(unitsText(undefined)).toBe('')
+    expect(unitsTitle(undefined)).toBe('')
   })
 
-  it('the totals say unlimited, model values and an estimate where the ticket does', () => {
+  it('the money row says unlimited by ∞ with its sign, model values and an estimate', () => {
     const ticket = create(TicketSchema, {
       payoff: create(TicketPayoffSchema, { maxLoss: -380, profitUnlimited: true, exact: false }),
       margin: create(TicketMarginSchema, {
@@ -153,15 +156,22 @@ describe('prices and figures', () => {
         effect: 620,
         method: 'Reg-T estimate, tastytrade rules',
       }),
-      totals: create(TicketTotalsSchema, { extrinsic: 45.2 }),
+      totals: create(TicketTotalsSchema, { extrinsic: 45.2, pnl: -12.4 }),
     })
     const boxes = totalsOf(ticket)
-    expect(boxes.profit.text).toBe('Unlimited')
-    expect(boxes.loss.text).toBe('−$380')
+    expect(boxes.profit).toMatchObject({ label: 'Max profit', text: '∞' })
+    expect(boxes.profit.title).toContain('Maximum profit at the first expiry: unlimited')
+    expect(boxes.loss).toMatchObject({ label: 'Max loss', text: '−$380' })
     expect(boxes.loss.title).toContain('values of the pricing model')
-    expect(boxes.power.text).toBe('$620')
-    expect(boxes.power.title).toContain('Reg-T estimate, tastytrade rules')
-    expect(boxes.extrinsic.text).toBe('$45')
+    expect(boxes.power).toMatchObject({ label: 'BPR', text: '$620' })
+    expect(boxes.power.title).toContain('Buying power reduction. Reg-T estimate, tastytrade rules')
+    expect(boxes.extrinsic).toMatchObject({ label: 'Ext', text: '$45' })
+    expect(boxes.extrinsic.title).toMatch(/^Extrinsic value/)
+    expect(boxes.pnl).toMatchObject({ label: 'P/L now', text: '−$12', tone: 'loss' })
+    const loss = totalsOf(
+      create(TicketSchema, { payoff: create(TicketPayoffSchema, { lossUnlimited: true }) }),
+    )
+    expect(loss.loss.text).toBe('−∞')
   })
 
   it('a ticket without a payoff or an estimate says so', () => {
@@ -170,31 +180,42 @@ describe('prices and figures', () => {
     })
     const boxes = totalsOf(ticket)
     expect(boxes.profit.text).toBe('—')
-    expect(boxes.power).toMatchObject({ text: '—', title: 'no price of the underlying' })
+    expect(boxes.power).toMatchObject({
+      text: '—',
+      title: 'Buying power reduction: no price of the underlying',
+    })
+    expect(boxes.pnl).toMatchObject({ text: '—', tone: null })
   })
 
-  it('the Greeks of the position have fixed decimals, and the P/L its tone', () => {
+  it('the Greeks of the position have their signs, fixed decimals and their units in the title', () => {
     const boxes = greeksOf(
-      create(TicketTotalsSchema, { pnl: -12.4, delta: -3.456, gamma: 0.1, theta: 4, vega: -2 }),
+      create(TicketTotalsSchema, { delta: -3.456, gamma: 0.1, theta: 4, vega: -2 }),
     )
-    expect(boxes.map((box) => box.text)).toEqual(['−$12', '−3.5', '0.10', '4.00', '−2.00'])
-    expect(boxes[0].tone).toBe('loss')
+    expect(boxes.map((box) => box.label)).toEqual(['Δ', 'Γ', 'Θ', 'Vega'])
+    expect(boxes.map((box) => box.text)).toEqual(['−3.5', '0.10', '4.00', '−2.00'])
+    expect(boxes[2].title).toContain('dollars a calendar day')
   })
 })
 
-describe('the breakevens (WB-05)', () => {
-  it('are all shown, two to a row, the type smaller as they grow', () => {
-    expect(breakevensOf([5880.5])).toEqual({ rows: ['5880.50'], size: 13, wide: false })
-    expect(breakevensOf([5880.5, 6119.5])).toEqual({
-      rows: ['5880.50 / 6119.50'],
-      size: 12,
-      wide: true,
+describe('the line under the legs (WP-1.7S, S3)', () => {
+  it('says the legs out of view, short, and in words in its title', () => {
+    expect(moreText(0, 0)).toEqual({ text: '', title: '' })
+    expect(moreText(0, 2)).toEqual({
+      text: '▼ 2 more',
+      title: '2 more legs below: scroll the legs',
     })
-    const four = breakevensOf([1, 2, 3, 4])
-    expect(four.rows).toEqual(['1.00 / 2.00', '3.00 / 4.00'])
-    expect(four.size).toBe(12)
-    expect(breakevensOf([1, 2, 3, 4, 5]).size).toBe(11)
-    expect(breakevensOf([]).rows).toEqual(['—'])
+    expect(moreText(1, 0)).toEqual({ text: '▲ 1 more', title: '1 more leg above: scroll the legs' })
+    expect(moreText(1, 3).text).toBe('▲ 1 / ▼ 3 more')
+    expect(moreText(1, 3).title).toBe('1 more leg above and 3 more legs below: scroll the legs')
+  })
+
+  it('stock is offered where the underlying has shares, and not on an index', () => {
+    expect(hasShares('stock')).toBe(true)
+    expect(hasShares('etf')).toBe(true)
+    expect(hasShares('index')).toBe(false)
+    // Not told yet: not offered until the chain's head says.
+    expect(hasShares('')).toBe(false)
+    expect(hasShares(undefined)).toBe(false)
   })
 })
 

@@ -10,14 +10,18 @@ import {
 } from '../../gen/s3t/wire/v1/ticket_pb'
 import {
   assumptionsOf,
+  compactOf,
   fullName,
   levelCell,
   MARKET_IMPLIED,
   MODELS,
   modelName,
+  modelTag,
   numbersOf,
   numberText,
+  numberTitle,
   REPLICA,
+  shortName,
   timesOf,
 } from './numbers'
 
@@ -137,5 +141,31 @@ describe('the details of a number', () => {
     const a = number({ assumption: ['one', 'two'] })
     const b = number({ assumption: ['two', 'three'] })
     expect(assumptionsOf([a, b])).toEqual(['one', 'two', 'three'])
+  })
+})
+
+describe('the compact row of the ticket (WP-1.7S, S3)', () => {
+  it('names each number short, with the tag of its model', () => {
+    expect([POP, CVAR, EXPECTED_PL, P50].map(shortName)).toEqual(['POP', 'CVaR', 'E[P/L]', 'P50'])
+    expect(modelTag(MARKET_IMPLIED)).toBe('MI')
+    expect(modelTag(REPLICA)).toBe('PR')
+  })
+
+  it('puts POP first and CVaR second under both models, so a switch changes the third alone', () => {
+    const order = (model: string) =>
+      compactOf(numbersOf(LIST, model).main).map((p) => shortName(p.kind))
+    expect(order(MARKET_IMPLIED)).toEqual(['POP', 'CVaR', 'E[P/L]'])
+    expect(order(REPLICA)).toEqual(['POP', 'CVaR', 'P50'])
+  })
+
+  it('gives each number a title with its whole name, why it has no value and why it is not live', () => {
+    const p50 = number({ model: REPLICA, kind: P50, reason: 'not computed yet', note: ['a note'] })
+    expect(numberTitle(p50, undefined, 'UTC')).toBe(
+      'P50, platform replica. no value: not computed yet. a note',
+    )
+    const pop = number({ kind: POP, value: 62.43, estimated: true })
+    expect(numberTitle(pop, 'Not live: no stream', 'UTC')).toBe(
+      'POP, market-implied: 62.4 %. Not live: no stream. an input is an estimate',
+    )
   })
 })

@@ -1,8 +1,9 @@
 <script lang="ts">
   // The header of a panel: its title, marks beside it, a chip for its state, its tools, and the
-  // one information icon (UI-11 base). `Panel` has it, and so has an area that is no `Panel`
-  // because it scrolls by its own rules (the option chain, WP-1.5; the ticket and the
-  // probabilities, WP-1.6).
+  // one information icon (UI-11 base). `Panel` has it: the panels of the Status screen, which keep
+  // their titles. The workbench's panels have none since WP-1.7S (decided 2026-12-11): the chain
+  // and the payoff since S1 and S2, the ticket and the probabilities since S3; their icon stands
+  // in their first row.
   //
   // The chip comes and goes with the state, so it stands left of the spacer and is cut to one
   // line with its whole text in a title: what stands right of it is not moved (WP-1.6: nothing

@@ -566,8 +566,11 @@ test('an answer that the page cannot mend is said, and the ticket stays as it wa
   )
   await expect(said).toHaveRole('alert')
   await expect(cell(page, low, 'call.quantity')).toHaveText('+1')
-  // The word stands in the ticket panel's line since WP-1.6, its Close beside it.
-  await page.getByTestId('ticket').getByRole('button', { name: 'Close' }).click()
+  // The word stands in the ticket panel since WP-1.6, in the line under the legs since WP-1.7S
+  // S3, its Close beside it.
+  const line = page.getByTestId('ticket-more')
+  await expect(line.getByTestId('ticket-said')).toBeVisible()
+  await line.getByRole('button', { name: 'Close' }).click()
   await expect(said).toHaveCount(0)
 
   // 503: the broker's data is not there.

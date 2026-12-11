@@ -252,7 +252,7 @@
       <div class="top">
         {#if store && ticket && ticket.underlying === store.underlying}
           {#key ticket}
-            <TicketPanel {ticket} chain={store} />
+            <TicketPanel {ticket} chain={store} {model} />
             <ProbabilitiesPanel {ticket} {model} onmodel={chooseModel} />
           {/key}
         {/if}
@@ -359,9 +359,11 @@
     .top > :global(.ticket) {
       flex: none;
     }
+    /* Stacked, the probabilities hold the switch, the caption and a condor's four levels without
+       a scroll (WP-1.7S, S3: their main numbers are in the ticket now; 320 px before). */
     .top > :global(.probabilities) {
       flex: none;
-      height: 320px;
+      height: 200px;
       contain: none;
     }
   }

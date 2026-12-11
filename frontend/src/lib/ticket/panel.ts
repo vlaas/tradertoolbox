@@ -204,11 +204,43 @@ export function figure(x: number | null | undefined, decimals: number): string {
   return minus(decimal(x, decimals))
 }
 
-/** The units of the new legs and the dollars of one point of their prices (WB-15). */
+/** The units of the new legs and the dollars of one point of their prices (WB-15), short for the
+ * line under the legs: `1 unit · ×100` (WP-1.7S, S3). The sentence is `unitsTitle`. */
 export function unitsText(totals: TicketTotals | undefined): string {
   if (totals === undefined || totals.units === 0) return ''
   const units = `${totals.units} ${totals.units === 1 ? 'unit' : 'units'}`
-  return `${units} · $${decimal(totals.per, 0)} a point`
+  return `${units} · ×${decimal(totals.per, 0)}`
+}
+
+/** The same in words, for its title: `1 unit · $100 a point`. */
+export function unitsTitle(totals: TicketTotals | undefined): string {
+  if (totals === undefined || totals.units === 0) return ''
+  const units = `${totals.units} ${totals.units === 1 ? 'unit' : 'units'}`
+  return `${units} of the new legs · $${decimal(totals.per, 0)} a point of their prices`
+}
+
+/** The legs scrolled out of view, for the line under the legs: `▲ 2 more`, `▼ 2 more`, `▲ 1 / ▼ 1
+ * more`; empty when all are in view. `title` says it in words. */
+export function moreText(above: number, below: number): { text: string; title: string } {
+  if (above <= 0 && below <= 0) return { text: '', title: '' }
+  const legs = (n: number) => `${n} more ${n === 1 ? 'leg' : 'legs'}`
+  const words = [above > 0 ? `${legs(above)} above` : '', below > 0 ? `${legs(below)} below` : '']
+    .filter((part) => part !== '')
+    .join(' and ')
+  const text =
+    above > 0 && below > 0
+      ? `▲ ${above} / ▼ ${below} more`
+      : above > 0
+        ? `▲ ${above} more`
+        : `▼ ${below} more`
+  return { text, title: `${words}: scroll the legs` }
+}
+
+/** Whether the underlying has shares, so that stock can be a leg (WP-1.7S, S3): a stock or an
+ * ETF. An index has none, and the backend refuses a stock leg on one (422); a kind that the
+ * broker has not told yet is not offered either. */
+export function hasShares(kind: string | undefined): boolean {
+  return kind === 'stock' || kind === 'etf'
 }
 
 export interface Box {
@@ -225,67 +257,75 @@ const MODEL_FIGURES =
 
 function payoffBox(
   label: string,
+  name: string,
   payoff: TicketPayoff | undefined,
   value: number | undefined,
   unlimited: boolean,
   tone: 'profit' | 'loss',
 ): Box {
-  if (payoff === undefined) return { label, text: MISSING, tone: null, title: `${label}: none` }
-  const text = unlimited ? 'Unlimited' : dollars(value)
+  if (payoff === undefined) return { label, text: MISSING, tone: null, title: `${name}: none` }
+  // Unlimited is "∞", with the sign of its side kept (decided 2026-12-11).
+  const text = unlimited ? (tone === 'loss' ? '−∞' : '∞') : dollars(value)
+  const words = unlimited ? 'unlimited' : text
   const model = payoff.exact ? '' : `; ${MODEL_FIGURES}`
-  return { label, text, tone, title: `${label} at the first expiry: ${text}${model}` }
+  return { label, text, tone, title: `${name} at the first expiry: ${words}${model}` }
 }
 
-/** The first row of the totals: maximum profit and loss, buying power and extrinsic value. The
- * breakevens are a box of their own (`breakevensOf`). */
-export function totalsOf(ticket: Ticket): { profit: Box; loss: Box; power: Box; extrinsic: Box } {
+/** The money row of the ticket's figures (WP-1.7S, S3; decided 2026-12-11): maximum profit and
+ * loss, buying power, extrinsic value and the P/L now, as boxes. The labels are short; their
+ * titles say the whole. */
+export function totalsOf(ticket: Ticket): {
+  profit: Box
+  loss: Box
+  power: Box
+  extrinsic: Box
+  pnl: Box
+} {
   const { payoff, margin, totals } = ticket
-  const power =
+  const power: Box =
     margin?.effect !== undefined
       ? {
-          label: 'Buying power',
+          label: 'BPR',
           text: dollars(margin.effect),
           tone: null,
           title:
-            `${margin.method || 'An estimate'}: the buying power that the new legs take, ` +
-            `${dollars(margin.effect)}; the requirement of all legs ${dollars(margin.requirement)}`,
+            `Buying power reduction. ${margin.method || 'An estimate'}: the buying power that the ` +
+            `new legs take, ${dollars(margin.effect)}; the requirement of all legs ` +
+            dollars(margin.requirement),
         }
       : {
-          label: 'Buying power',
+          label: 'BPR',
           text: MISSING,
           tone: null,
-          title: margin?.note || 'no estimate',
+          title: `Buying power reduction: ${margin?.note || 'no estimate'}`,
         }
+  const pnl = totals?.pnl
   return {
     profit: payoffBox(
       'Max profit',
+      'Maximum profit',
       payoff,
       payoff?.maxProfit,
       payoff?.profitUnlimited ?? false,
       'profit',
     ),
-    loss: payoffBox('Max loss', payoff, payoff?.maxLoss, payoff?.lossUnlimited ?? false, 'loss'),
+    loss: payoffBox(
+      'Max loss',
+      'Maximum loss',
+      payoff,
+      payoff?.maxLoss,
+      payoff?.lossUnlimited ?? false,
+      'loss',
+    ),
     power,
     extrinsic: {
-      label: 'Extrinsic',
+      label: 'Ext',
       text: dollars(totals?.extrinsic),
       tone: null,
-      title: 'The time value of the legs in dollars; positive when sold on balance',
+      title:
+        'Extrinsic value: the time value of the legs in dollars; positive when sold on balance',
     },
-  }
-}
-
-/** The second row: the P/L now against the entries, and the position's Greeks. */
-export function greeksOf(totals: TicketTotals | undefined): Box[] {
-  const box = (label: string, text: string, title: string): Box => ({
-    label,
-    text,
-    tone: null,
-    title,
-  })
-  const pnl = totals?.pnl
-  return [
-    {
+    pnl: {
       label: 'P/L now',
       text: dollars(pnl),
       tone: pnl === undefined || Math.round(pnl) === 0 ? null : pnl > 0 ? 'profit' : 'loss',
@@ -295,30 +335,24 @@ export function greeksOf(totals: TicketTotals | undefined): Box[] {
         'limit, or against the mid while the limit follows it. So with held legs it is how they ' +
         'stand; with new legs alone it is what an entered limit gains or gives up against the mid.',
     },
-    box('Delta', figure(totals?.delta, 1), 'Of the position, in shares'),
-    box('Gamma', figure(totals?.gamma, 2), 'Of the position, in dollars'),
-    box('Theta / day', figure(totals?.theta, 2), 'Of the position, dollars a calendar day'),
-    box('Vega', figure(totals?.vega, 2), 'Of the position, dollars a volatility point'),
+  }
+}
+
+/** The position's Greeks, for the compact row: Δ, Γ, Θ and Vega ("Vega", not 𝒱: the font of
+ * figures has no such glyph; decided 2026-12-11). */
+export function greeksOf(totals: TicketTotals | undefined): Box[] {
+  const box = (label: string, text: string, title: string): Box => ({
+    label,
+    text,
+    tone: null,
+    title,
+  })
+  return [
+    box('Δ', figure(totals?.delta, 1), 'Delta of the position, in shares'),
+    box('Γ', figure(totals?.gamma, 2), 'Gamma of the position, in dollars'),
+    box('Θ', figure(totals?.theta, 2), 'Theta of the position, dollars a calendar day'),
+    box('Vega', figure(totals?.vega, 2), 'Vega of the position, dollars a volatility point'),
   ]
-}
-
-export interface Breakevens {
-  /** Two to a row, never broken across lines (WB-05). */
-  rows: string[]
-  /** The type size in px: smaller as rows and their length grow. */
-  size: 13 | 12 | 11
-  /** More than one: the box takes width from the boxes beside it. */
-  wide: boolean
-}
-
-/** The breakevens, all of them (WB-05). */
-export function breakevensOf(values: readonly number[]): Breakevens {
-  const texts = values.map((value) => fixed(value, 2))
-  const rows: string[] = []
-  for (let i = 0; i < texts.length; i += 2) rows.push(texts.slice(i, i + 2).join(' / '))
-  const longest = Math.max(0, ...rows.map((row) => row.length))
-  const size = rows.length <= 1 && longest <= 9 ? 13 : rows.length <= 2 && longest <= 19 ? 12 : 11
-  return { rows: rows.length === 0 ? [MISSING] : rows, size, wide: values.length > 1 }
 }
 
 // ------------------------------------------------------------------ the limit

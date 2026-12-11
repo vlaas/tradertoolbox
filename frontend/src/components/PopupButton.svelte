@@ -24,6 +24,7 @@
     boxRole,
     boxLabel,
     testid,
+    onopen,
   }: {
     /** What the button shows. */
     trigger: Snippet
@@ -38,6 +39,8 @@
     boxRole?: string
     boxLabel?: string
     testid?: string
+    /** Called as the pop-up opens, before the focus goes into it: a form can start afresh. */
+    onopen?: () => void
   } = $props()
 
   const id = $props.id()
@@ -50,7 +53,9 @@
   const ITEMS = '[role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"]'
 
   function placed(event: ToggleEvent): void {
-    if (event.newState === 'open' && box && button) placeAt(box, button.getBoundingClientRect())
+    if (event.newState !== 'open') return
+    if (box && button) placeAt(box, button.getBoundingClientRect())
+    onopen?.()
   }
 
   function toggled(event: ToggleEvent): void {

@@ -181,9 +181,7 @@ for (const colorScheme of ['dark', 'light'] as const) {
           { quantity: -1, expiration: 'SPXW:2026-12-31', strike: 5900, right: 'put', held: false },
           { quantity: -1, expiration: 'SPXW:2026-12-31', strike: 6100, right: 'call', held: false },
           // A held leg at zero (WP-1.6Z) where the condor had its wing: its row grey and in
-          // italics, its dashed line kept. Four rows, as before: a fifth makes the place of the
-          // legs scroll, and a scrolling place inside the table is a fault of its own (plan,
-          // section 8, "From WP-1.6Z").
+          // italics, its dashed line kept.
           {
             quantity: 0,
             expiration: 'SPXW:2026-12-31',
@@ -192,13 +190,22 @@ for (const colorScheme of ['dark', 'light'] as const) {
             held: true,
             cost: 12,
           },
+          // A fifth leg: the legs scroll. The area that scrolls holds the whole table since
+          // WP-1.7S, S3; inside the table it was a fault of its own (`aria-required-children`;
+          // plan, section 8, "From WP-1.6Z").
+          { quantity: 1, expiration: 'SPXW:2026-12-31', strike: 6300, right: 'call', held: false },
         ])
         await api.select(condor.id)
         await page.goto('/#/workbench?symbol=SPX')
         const ticket = page.getByTestId('ticket')
         const numbers = page.getByTestId('probabilities')
         await expect(ticket.getByTestId('ticket-mid')).toHaveText(/^\d+\.\d\d$/)
-        await expect(numbers.getByTestId('number-market_implied-POP')).toContainText('%')
+        await expect(ticket.getByTestId('number-market_implied-POP')).toContainText('%')
+        await expect(ticket.getByTestId('ticket-out-of-view')).toHaveText('▼ 1 more')
+        await expect(ticket.getByRole('region', { name: 'Legs of the ticket' })).toHaveAttribute(
+          'tabindex',
+          '0',
+        )
         await expect(page.getByTestId('money')).toBeVisible()
         expect(await violations(page)).toEqual([])
 
@@ -212,7 +219,7 @@ for (const colorScheme of ['dark', 'light'] as const) {
         await page.keyboard.press('Escape')
 
         await page.getByTestId('model-tastytrade_replica').click()
-        await expect(numbers.getByTestId('number-tastytrade_replica-POP')).toBeVisible()
+        await expect(ticket.getByTestId('number-tastytrade_replica-POP')).toBeVisible()
         expect(await violations(page)).toEqual([])
         await page.getByTestId('model-market_implied').click()
 
@@ -220,12 +227,12 @@ for (const colorScheme of ['dark', 'light'] as const) {
         await expect(ticket.getByRole('button', { name: 'Save', exact: true })).toHaveClass(/saved/)
         await ticket.getByRole('button', { name: 'Load' }).click()
         await expect(page.getByRole('dialog', { name: 'Saved tickets of SPX' })).toContainText(
-          '3 legs, 1 not counted',
+          '4 legs, 1 not counted',
         )
         expect(await violations(page)).toEqual([])
         await page.keyboard.press('Escape')
-        await ticket.getByRole('button', { name: '+ Held' }).click()
-        await expect(page.getByRole('dialog', { name: 'A held position' })).toBeVisible()
+        await ticket.getByRole('button', { name: '+H: held positions' }).click()
+        await expect(page.getByRole('dialog', { name: 'Held positions' })).toBeVisible()
         expect(await violations(page)).toEqual([])
         await page.keyboard.press('Escape')
         await ticket.getByTestId('ticket-quantity').first().click()
@@ -259,10 +266,10 @@ for (const colorScheme of ['dark', 'light'] as const) {
         // Not live: the whole ticket muted, the probabilities too, and the chain's state in the
         // top line.
         await control.dropStream(2)
-        await expect(ticket.locator('header .chip')).toHaveText('Not live: no stream')
+        await expect(ticket.getByTestId('ticket-state')).toHaveText('Not live: no stream')
         await expect(page.getByTestId('chain-state')).toHaveText('no stream')
         expect(await violations(page)).toEqual([])
-        await expect(ticket.locator('header .chip')).toHaveCount(0, { timeout: 30_000 })
+        await expect(ticket.getByTestId('ticket-state')).toHaveCount(0, { timeout: 30_000 })
 
         await ticket.getByRole('button', { name: 'Clear' }).click()
         await expect(ticket).toContainText('No legs yet')

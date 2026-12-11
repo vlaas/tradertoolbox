@@ -6,8 +6,15 @@
   //
   // - **One height, whatever it holds** (rule of WP-1.5: nothing that comes and goes may stand
   //   above something that is clicked): the controls stand above the legs, the legs have a place
-  //   five rows high that scrolls past five, the word to the user has two lines that are always
-  //   there, and the breakevens shrink their type. So nothing below the panel moves either.
+  //   four rows high that scrolls past four, and the word to the user comes and goes in the line
+  //   under the legs, left of a spacer and cut to one line, so nothing right of it moves either
+  //   (WP-1.7S, S3). So nothing below the panel moves.
+  // - **No header** (WP-1.7S, S3; decided 2026-12-11): the first row holds the name, "+H", "+S",
+  //   the days to expiry, Load, Save and Clear as icons, the mark of notes and the information icon;
+  //   the second the natural, the mid and the limit. The title stays for a screen reader. The
+  //   ticket's state stands in the line under the legs, where the word to the user stands.
+  // - **The figures are `TicketFigures`**, two rows of them, which part B of WP-1.7 shows in the
+  //   maximised payoff too. The breakevens are in the payoff's second row (S2), not here.
   // - **The rows are the record's legs** with the values of the evaluated legs
   //   (`lib/ticket/panel.ts`, `rowsOf`): they follow the chain's marks and the quantity control.
   // - **A leg that does not count has its row** (WP-1.6Z; decided 2026-12-09): one stepped to
@@ -18,34 +25,37 @@
   //   Until WP-1.6Z a row at zero was drawn by the panel alone, while its control was open.
   // - **Every change goes through the store's one queue**: the quantity control of a row, stock,
   //   a held position, the basis, the limit, the name, save, load and delete.
-  // - **The word to the user** (`said`) stands in the ticket's line, for every edit, from the
-  //   chain or from here (decided with the panel; until WP-1.6 it was a line below the chain).
-  import { create } from '@bufbuild/protobuf'
+  // - **The word to the user** (`said`) stands in the line under the legs, for every edit that is
+  //   refused, from the chain or from here (decided 2026-12-11; until WP-1.7S S3 it stood in the
+  //   header, and until WP-1.6 in a line below the chain). The held form keeps its own errors.
+  // - **The legs scroll around their table** (WP-1.7S, S3): the area that scrolls holds the whole
+  //   table, its head sticky, so that the table's rows are its own children (the fault of WP-1.6Z,
+  //   `aria-required-children`, once a fifth leg made the place inside the table scroll).
   import { GreeksSource } from '../../gen/s3t/wire/v1/chain_pb'
-  import { TicketSchema } from '../../gen/s3t/wire/v1/ticket_pb'
   import { fixed, daysBetween } from '../../lib/chain/figures'
   import { staleWords, unconfirmedWords } from '../../lib/chain/cells'
   import { MISSING, timeZoned } from '../../lib/format'
   import { totalsLine } from '../../lib/ticket/live'
+  import type { Model } from '../../lib/ticket/numbers'
   import {
-    breakevensOf,
     dateOfKey,
     dividendWords,
     eventsOf,
     figure,
     firstExpiration,
-    greeksOf,
+    hasShares,
     legDetails,
     legsText,
     legWords,
+    moreText,
     priceOf,
     quantityText,
     quantityWords,
     type Row,
     rowsOf,
     SIDE_MARK,
-    totalsOf,
     unitsText,
+    unitsTitle,
   } from '../../lib/ticket/panel'
   import { placeAt } from '../../lib/place'
   import { scrollable } from '../../lib/scrollable'
@@ -53,17 +63,18 @@
   import type { ChainStore } from '../../stores/chain.svelte'
   import { shownZone } from '../../stores/settings.svelte'
   import type { TicketStore } from '../../stores/ticket.svelte'
-  import PanelHeader from '../PanelHeader.svelte'
+  import InfoButton from '../InfoButton.svelte'
   import QuantityControl from '../QuantityControl.svelte'
   import HeldForm from './HeldForm.svelte'
+  import Icon from './Icon.svelte'
   import LimitControl from './LimitControl.svelte'
   import LoadMenu from './LoadMenu.svelte'
+  import TicketFigures from './TicketFigures.svelte'
 
-  let { ticket, chain }: { ticket: TicketStore; chain: ChainStore } = $props()
+  let { ticket, chain, model }: { ticket: TicketStore; chain: ChainStore; model: Model } = $props()
   const id = $props.id()
-  const NOTHING = create(TicketSchema, {})
-  /** px: the height of a leg's row. */
-  const ROW = 28
+  /** px: the height of a leg's row (decided 2026-12-11: 24, four in view). */
+  const ROW = 24
 
   /** The evaluated ticket, when it is of the record's ticket. */
   const evaluated = $derived(
@@ -75,7 +86,8 @@
   const rows = $derived(rowsOf(ticket.record, ticket.ticket, ticket.legs))
   const totals = $derived(evaluated?.totals)
   const basis = $derived(ticket.record?.body.basis ?? 'cost')
-  const anyHeld = $derived(rows.some((row) => row.key.held))
+  /** Stock is offered where the underlying has shares: not on an index (decided 2026-12-11). */
+  const shares = $derived(hasShares(chain.head?.kind))
   const events = $derived(eventsOf(ticket.record?.body.legs ?? [], chain.expirations, chain.head))
   const byKey = $derived(new Map(chain.expirations.map((e) => [e.key, e])))
 
@@ -90,23 +102,18 @@
   const totalsWords = $derived(
     evaluated === null || ticket.reason !== null ? null : totalsLine(ticket.totals, since),
   )
-  /** The header's place for a state; a word to the user takes it while it stands. */
-  const chip = $derived(
+  /** The ticket's state, in the line under the legs; a word to the user takes its place while it
+   * stands. */
+  const stateWords = $derived(
     ticket.said !== null ? '' : (reasonWords ?? totalsWords ?? (ticket.behind ? 'updating' : '')),
   )
   const totalsOld = $derived(
     ticket.reason !== null || ticket.totals.state === 'stale' || ticket.behind,
   )
 
-  const boxes = $derived(totalsOf(evaluated ?? NOTHING))
-  const greeks = $derived(greeksOf(totals))
-  const breakevens = $derived(breakevensOf(evaluated?.payoff?.breakeven ?? []))
   const natural = $derived(priceOf(totals?.natural))
   const mid = $derived(priceOf(totals?.mid))
   const notes = $derived(evaluated?.note ?? [])
-  /** With a later expiration the figures at the first expiry are values of the pricing model
-   * (`TicketPayoff.exact` false), and say so. */
-  const model = $derived(evaluated?.payoff !== undefined && !evaluated.payoff.exact)
 
   /** Days to the first expiration of the legs that count. */
   const days = $derived.by(() => {
@@ -274,6 +281,7 @@
   let legsBody = $state<HTMLDivElement>()
   let above = $state(0)
   let below = $state(0)
+  const more = $derived(moreText(above, below))
 
   function measured(): void {
     const body = legsBody
@@ -334,55 +342,94 @@
   data-testid="ticket"
   onpointerdowncapture={() => (pressed = controlled?.id ?? null)}
 >
-  <PanelHeader id="ticket-{id}" title="Ticket" {chip}>
-    {#snippet marks()}
-      {#if notes.length > 0}
-        <abbr
-          class="noted"
-          title="{notes.length} {notes.length === 1 ? 'note' : 'notes'}: in the information box"
-          data-testid="ticket-noted">!</abbr
-        >
-      {/if}
-      <!-- The word to the user stands in the header (the owner, 2026-12-07): one line, the
-           whole of it in a pop-up when clicked, read out at once as an alert. -->
-      {#if ticket.said !== null}
-        <span class="said" role="alert" data-testid="ticket-said">
-          <button
-            type="button"
-            id="said-text-{id}"
-            class="said-text"
-            popovertarget="said-{id}"
-            title={ticket.said}>{ticket.said}</button
-          >
-        </span>
-        <button
-          type="button"
-          class="hush"
-          aria-label="Close"
-          title="Close the message"
-          onclick={() => ticket.hush()}>×</button
-        >
-      {/if}
-    {/snippet}
-    {#snippet info()}
+  <!-- No header (decided 2026-12-11): the title for a screen reader; the panel is positioned, so
+       the title is placed in it and not against the page (WP-1.7S, S2). -->
+  <h2 id="ticket-{id}" class="sr-only">Ticket</h2>
+
+  <div class="line name-line">
+    <input
+      class="name"
+      class:named={name !== ''}
+      class:auto={name === ''}
+      aria-label="Name of the ticket"
+      data-testid="ticket-name"
+      placeholder="New ticket"
+      maxlength="120"
+      autocomplete="off"
+      disabled={ticket.record === null}
+      value={nameDraft ?? nameShown}
+      onfocus={nameFocused}
+      oninput={(event) => (nameDraft = event.currentTarget.value)}
+      onblur={nameSent}
+      onkeydown={nameKey}
+    />
+    <HeldForm {ticket} {chain} />
+    <!-- 100 shares; not on an index, which has none (decided 2026-12-11). It stands left of what
+         does not move when it comes with the chain's head. -->
+    {#if shares}
+      <button
+        type="button"
+        class="add"
+        aria-label="+S: add 100 shares"
+        title="Add 100 shares"
+        onclick={() => ticket.stepLeg({ held: false, contract: null }, 100)}>+S</button
+      >
+    {/if}
+    <!-- No Auto button (the owner, 2026-12-07): an empty name, or the generated one typed back,
+         is the generated name. Its place says the days to the first expiration. -->
+    <span class="muted days" title="Days to the first expiration" data-testid="ticket-dte"
+      >{days === '' ? '' : `DTE: ${days}`}</span
+    >
+    <LoadMenu {ticket} />
+    <button
+      type="button"
+      class="icon"
+      class:saved={isSaved}
+      aria-label="Save"
+      disabled={ticket.record === null || rows.length === 0}
+      title={isSaved ? 'Saved; unchanged since' : 'Save the ticket under its name'}
+      onclick={save}><Icon name="save" /></button
+    >
+    <button
+      type="button"
+      class="icon"
+      aria-label="Clear"
+      title="Empty the working ticket"
+      disabled={ticket.record === null || rows.length === 0}
+      onclick={() => ticket.clear()}><Icon name="clear" /></button
+    >
+    {#if notes.length > 0}
+      <abbr
+        class="noted"
+        title="{notes.length} {notes.length === 1 ? 'note' : 'notes'}: in the information box"
+        data-testid="ticket-noted">!</abbr
+      >
+    {/if}
+    <InfoButton label="About Ticket">
       <p>
         The working ticket of {ticket.underlying}. Click a bid in the chain to sell one contract and
-        an ask to buy one. The quantity button of a row raises, lowers or removes its leg; + Stock
-        adds 100 shares, and + Held enters a position you own with its purchase price.
+        an ask to buy one. The quantity button of a row raises, lowers or removes its leg. +S adds
+        100 shares where the underlying has them (an index has none). +H enters a position you own
+        with its purchase price, and holds the switch of cost and now.
+      </p>
+      <p>
+        The icons: Load a saved ticket, Save this one under its name (a green edge while it is
+        unchanged since), Clear the working ticket. The bin of a quantity control removes one leg.
       </p>
       <p>
         <strong>Prices.</strong> A leg's bid, mid and ask are per share of its contract, as the chain
         has them, and never below zero; the sign of the quantity gives the side: a sold leg (−) brings
         a credit (cr), a bought one (+) costs a debit (db). The ticket's natural, mid and limit are per
         share of one unit of the new legs, a credit above zero: 1.25 cr is 125 dollars received for a
-        unit of 100. Brokers write these differently; this is the application's way.
+        unit of 100. Brokers write these differently; this is the application's way. Under the legs, "1
+        unit · ×100" says the units of the new legs and the dollars of one point of their prices.
       </p>
       <p>
         The limit follows the mid until a price is typed or stepped; it is then the entry price,
         outlined, and keeps its side. MKT makes it follow the mid again. A held leg shows its
-        purchase price, which a click on it changes, or the price now: the switch also sets what its
-        P/L counts from. The quantity control of stock steps by 1 and by 100, and takes a typed
-        number.
+        purchase price, which a click on it changes, or the price now: the switch in +H also sets
+        what its P/L counts from. The quantity control of stock steps by 1 and by 100, and takes a
+        typed number.
       </p>
       <p>
         <strong>Legs that do not count.</strong> A leg stepped to zero stays in its place, grey and in
@@ -392,12 +439,19 @@
         of the other legs. The bin of the control takes a leg away for good.
       </p>
       <p>
+        <strong>The figures.</strong> Money first: maximum profit and loss at the first expiry (∞ where
+        unlimited), the buying power reduction (BPR), the extrinsic value (Ext) and the P/L now. Then
+        the numbers of the model chosen in the probabilities: POP, CVaR and the expected P/L (E[P/L])
+        of the market-implied model (MI), or POP, CVaR and P50 of the platform replica (PR), each tagged
+        with its model; then the position's Greeks. The breakevens are in the payoff's second row.
+      </p>
+      <p>
         Save keeps the ticket under its name; a saved ticket of the same name is replaced. Load puts
         a saved ticket in place of this one. Clear empties the working ticket.
       </p>
       <dl class="legend">
         <dt><span class="swatch stale"></span></dt>
-        <dd>Not live: why is said when pointed at, and in the header.</dd>
+        <dd>Not live: why is said when pointed at, and in the line under the legs.</dd>
         <dt>e</dt>
         <dd>An estimate: a leg has no usable mid and is valued by the model at the smile's IV.</dd>
         <dt>!</dt>
@@ -409,6 +463,8 @@
           Values of the pricing model: with a later expiration, the figures at the first expiry are
           the model's, not bounds.
         </dd>
+        <dt>MI, PR</dt>
+        <dd>The model of a number: market-implied, or the platform replica.</dd>
         <dt>E, D</dt>
         <dd>An earnings report, an ex-dividend date before the expiration.</dd>
         <dt>AM</dt>
@@ -472,72 +528,7 @@
           )}.
         </p>
       {/if}
-    {/snippet}
-  </PanelHeader>
-
-  <div class="line name-line">
-    <input
-      class="name"
-      class:named={name !== ''}
-      class:auto={name === ''}
-      aria-label="Name of the ticket"
-      data-testid="ticket-name"
-      placeholder="New ticket"
-      maxlength="120"
-      autocomplete="off"
-      disabled={ticket.record === null}
-      value={nameDraft ?? nameShown}
-      onfocus={nameFocused}
-      oninput={(event) => (nameDraft = event.currentTarget.value)}
-      onblur={nameSent}
-      onkeydown={nameKey}
-    />
-    <!-- No Auto button (the owner, 2026-12-07): an empty name, or the generated one typed back,
-         is the generated name. Its place says the days to the first expiration. -->
-    <span class="muted days" title="Days to the first expiration" data-testid="ticket-dte"
-      >{days === '' ? '' : `DTE: ${days}`}</span
-    >
-    <LoadMenu {ticket} />
-    <button
-      type="button"
-      class:saved={isSaved}
-      disabled={ticket.record === null || rows.length === 0}
-      title={isSaved ? 'Saved; unchanged since' : undefined}
-      onclick={save}>Save</button
-    >
-    <button
-      type="button"
-      title="Empty the working ticket"
-      disabled={ticket.record === null || rows.length === 0}
-      onclick={() => ticket.clear()}>Clear</button
-    >
-  </div>
-
-  <div class="line">
-    <button
-      type="button"
-      title="Add 100 shares"
-      onclick={() => ticket.stepLeg({ held: false, contract: null }, 100)}>+ Stock</button
-    >
-    <HeldForm {ticket} {chain} />
-    <span class="basis" role="group" aria-label="Held legs at">
-      <span class="muted">Held at</span>
-      <button
-        type="button"
-        aria-pressed={basis === 'cost'}
-        disabled={!anyHeld}
-        title="Held legs at their purchase price, and their P/L from it"
-        onclick={() => ticket.basis('cost')}>cost</button
-      ><button
-        type="button"
-        aria-pressed={basis === 'now'}
-        disabled={!anyHeld}
-        title="Held legs at their price now, and their P/L from now"
-        onclick={() => ticket.basis('now')}>now</button
-      >
-    </span>
-    <span class="spacer"></span>
-    <span class="muted units" data-testid="ticket-units">{unitsText(totals)}</span>
+    </InfoButton>
   </div>
 
   <div class="line" class:old={totalsOld}>
@@ -565,201 +556,201 @@
     <LimitControl {ticket} {totals} />
   </div>
 
-  <div class="legs" role="table" aria-label="Legs of the ticket">
-    <div class="row head" role="row">
-      <span role="columnheader">Qty</span>
-      <span role="columnheader">Expiration</span>
-      <span role="columnheader" class="num">Strike</span>
-      <span role="columnheader">Type</span>
-      <span role="columnheader" class="num">Δ</span>
-      <span role="columnheader" class="num">Θ / day</span>
-      <span role="columnheader" class="num">Bid</span>
-      <span role="columnheader" class="num">Mid</span>
-      <span role="columnheader" class="num">Ask</span>
-    </div>
-    <!-- Four rows high; a stop of the Tab key while it scrolls (plan, 3.5). -->
-    <div class="body" bind:this={legsBody} onscroll={measured} {@attach scrollable}>
-      <div role="rowgroup">
-        {#if rows.length === 0}
-          <div role="row" class="empty">
-            <span role="cell" class="muted">
-              No legs yet: click a bid or an ask in the chain, or add stock or a held position.
-            </span>
-          </div>
-        {/if}
-        {#each rows as row (row.id)}
-          {@const values = row.values}
-          {@const idle = !counts(row.leg)}
-          {@const expiration = row.key.contract
-            ? byKey.get(row.key.contract.expiration)
-            : undefined}
-          {@const mark =
-            row.key.contract && !idle ? events.get(row.key.contract.expiration) : undefined}
-          {@const atCost = row.key.held && basis === 'cost'}
-          <div
-            class="row"
-            class:old={rowOld(row)}
-            class:idle
-            role="row"
-            title={rowTitle(row)}
-            data-testid="ticket-leg"
-            data-leg={row.id}
-            data-state={row.live?.state ?? 'none'}
-            data-counts={!idle}
-          >
-            <span role="cell">
-              <button
-                type="button"
-                class="qty"
-                class:plus={row.leg.quantity > 0}
-                class:held={row.key.held}
-                aria-label="Quantity of {legWords(row.key)}: {quantityWords(row.leg)}"
-                data-testid="ticket-quantity"
-                onclick={(event) => openControl(row, event)}
-                >{quantityText(row.leg.quantity)}</button
-              >
-            </span>
-            <span
-              role="cell"
-              class="expiration"
-              title={row.key.contract
-                ? `${row.key.contract.expiration}${expiration && chain.today !== '' ? `, ${daysBetween(chain.today, expiration.date)} days` : ''}`
-                : undefined}
+  <div class="legs">
+    <!-- Four rows in view; past four the area scrolls, and it is a stop of the Tab key then (plan,
+         3.5). It holds the whole table, so that the table's rows are its own (WP-1.7S, S3). -->
+    <div
+      class="body"
+      role="region"
+      aria-label="Legs of the ticket"
+      bind:this={legsBody}
+      onscroll={measured}
+      {@attach scrollable}
+    >
+      <div role="table" aria-label="Legs">
+        <div class="row head" role="row">
+          <span role="columnheader">Qty</span>
+          <span role="columnheader">Expiration</span>
+          <span role="columnheader" class="num">Strike</span>
+          <span role="columnheader">Type</span>
+          <span role="columnheader" class="num">Δ</span>
+          <span role="columnheader" class="num">Θ / day</span>
+          <span role="columnheader" class="num">Bid</span>
+          <span role="columnheader" class="num">Mid</span>
+          <span role="columnheader" class="num">Ask</span>
+        </div>
+        <div role="rowgroup">
+          {#if rows.length === 0}
+            <div role="row" class="empty">
+              <span role="cell" class="muted">
+                No legs yet: click a bid or an ask in the chain, or add stock or a held position.
+              </span>
+            </div>
+          {/if}
+          {#each rows as row (row.id)}
+            {@const values = row.values}
+            {@const idle = !counts(row.leg)}
+            {@const expiration = row.key.contract
+              ? byKey.get(row.key.contract.expiration)
+              : undefined}
+            {@const mark =
+              row.key.contract && !idle ? events.get(row.key.contract.expiration) : undefined}
+            {@const atCost = row.key.held && basis === 'cost'}
+            <div
+              class="row"
+              class:old={rowOld(row)}
+              class:idle
+              role="row"
+              title={rowTitle(row)}
+              data-testid="ticket-leg"
+              data-leg={row.id}
+              data-state={row.live?.state ?? 'none'}
+              data-counts={!idle}
             >
-              {#if row.key.contract}
-                <span class="mono">{dateOfKey(row.key.contract.expiration)}</span>
-                {#if expiration?.settlement === 'am'}<abbr title="AM-settled">AM</abbr>{/if}
-                {#if mark?.earnings}<abbr title="Earnings {mark.earnings}, before this expiration"
-                    >E</abbr
-                  >{/if}
-                {#if mark && mark.exDividend.length > 0}
-                  <abbr title="Ex-dividend {mark.exDividend.join('; ')}, before this expiration"
-                    >D</abbr
-                  >
-                {/if}
-              {:else}
-                <span class="word">Shares</span>
-                {#if !idle && (evaluated?.dividend.length ?? 0) > 0}
-                  <abbr
-                    title="The stock is paid {evaluated?.dividend.map(dividendWords).join('; ')}"
-                    >D</abbr
-                  >
-                {/if}
-              {/if}
-            </span>
-            <span role="cell" class="num strike"
-              >{row.key.contract ? row.key.contract.strike : ''}</span
-            >
-            <span role="cell" class={row.key.contract?.right ?? 'stock'}>
-              {row.key.contract ? (row.key.contract.right === 'call' ? 'Call' : 'Put') : 'Stock'}
-            </span>
-            <span role="cell" class="num mono">
-              {values
-                ? figure(values.delta, 2)
-                : MISSING}{#if values?.greeksSource === GreeksSource.BROKER}<abbr
-                  title="the broker's Greeks">b</abbr
-                >{/if}
-            </span>
-            <span role="cell" class="num mono">{values ? figure(values.theta, 2) : MISSING}</span>
-            {#if atCost}
-              <span role="cell" class="num muted">cost</span>
-              <span role="cell" class="num">
+              <span role="cell">
                 <button
                   type="button"
-                  class="cost mono"
-                  title="The purchase price a share: click to change it"
-                  aria-label="Purchase price of {legWords(row.key)}: {fixed(
-                    row.leg.cost,
-                    2,
-                  )}; change it"
-                  data-testid="ticket-cost"
-                  onclick={(event) => editCost(row, event)}>{fixed(row.leg.cost, 2)}</button
-                ><span class="leg-side" aria-hidden="true">{legSide(row)}</span>
-              </span>
-              <span role="cell" class="num"></span>
-            {:else}
-              <span role="cell" class="num mono muted"
-                >{values ? fixed(values.bid, 2) : MISSING}</span
-              >
-              <span role="cell" class="num mono">
-                {values ? fixed(values.mid, 2) : MISSING}{#if values?.estimated}<abbr
-                    title={values.note || 'an estimate'}>e</abbr
-                  >{:else if values?.note}<abbr title={values.note}>!</abbr>{/if}<span
-                  class="leg-side"
-                  title={legSide(row) === 'cr'
-                    ? 'Sold: a credit'
-                    : legSide(row) === 'db'
-                      ? 'Bought: a debit'
-                      : undefined}>{legSide(row)}</span
+                  class="qty"
+                  class:plus={row.leg.quantity > 0}
+                  class:held={row.key.held}
+                  aria-label="Quantity of {legWords(row.key)}: {quantityWords(row.leg)}"
+                  data-testid="ticket-quantity"
+                  onclick={(event) => openControl(row, event)}
+                  >{quantityText(row.leg.quantity)}</button
                 >
               </span>
-              <span role="cell" class="num mono muted"
-                >{values ? fixed(values.ask, 2) : MISSING}</span
+              <span
+                role="cell"
+                class="expiration"
+                title={row.key.contract
+                  ? `${row.key.contract.expiration}${expiration && chain.today !== '' ? `, ${daysBetween(chain.today, expiration.date)} days` : ''}`
+                  : undefined}
               >
-            {/if}
-          </div>
-        {/each}
+                {#if row.key.contract}
+                  <span class="mono">{dateOfKey(row.key.contract.expiration)}</span>
+                  {#if expiration?.settlement === 'am'}<abbr title="AM-settled">AM</abbr>{/if}
+                  {#if mark?.earnings}<abbr title="Earnings {mark.earnings}, before this expiration"
+                      >E</abbr
+                    >{/if}
+                  {#if mark && mark.exDividend.length > 0}
+                    <abbr title="Ex-dividend {mark.exDividend.join('; ')}, before this expiration"
+                      >D</abbr
+                    >
+                  {/if}
+                {:else}
+                  <span class="word">Shares</span>
+                  {#if !idle && (evaluated?.dividend.length ?? 0) > 0}
+                    <abbr
+                      title="The stock is paid {evaluated?.dividend.map(dividendWords).join('; ')}"
+                      >D</abbr
+                    >
+                  {/if}
+                {/if}
+              </span>
+              <span role="cell" class="num strike"
+                >{row.key.contract ? row.key.contract.strike : ''}</span
+              >
+              <span role="cell" class={row.key.contract?.right ?? 'stock'}>
+                {row.key.contract ? (row.key.contract.right === 'call' ? 'Call' : 'Put') : 'Stock'}
+              </span>
+              <span role="cell" class="num mono">
+                {values
+                  ? figure(values.delta, 2)
+                  : MISSING}{#if values?.greeksSource === GreeksSource.BROKER}<abbr
+                    title="the broker's Greeks">b</abbr
+                  >{/if}
+              </span>
+              <span role="cell" class="num mono">{values ? figure(values.theta, 2) : MISSING}</span>
+              {#if atCost}
+                <span role="cell" class="num muted">cost</span>
+                <span role="cell" class="num">
+                  <button
+                    type="button"
+                    class="cost mono"
+                    title="The purchase price a share: click to change it"
+                    aria-label="Purchase price of {legWords(row.key)}: {fixed(
+                      row.leg.cost,
+                      2,
+                    )}; change it"
+                    data-testid="ticket-cost"
+                    onclick={(event) => editCost(row, event)}>{fixed(row.leg.cost, 2)}</button
+                  ><span class="leg-side" aria-hidden="true">{legSide(row)}</span>
+                </span>
+                <span role="cell" class="num"></span>
+              {:else}
+                <span role="cell" class="num mono muted"
+                  >{values ? fixed(values.bid, 2) : MISSING}</span
+                >
+                <span role="cell" class="num mono">
+                  {values ? fixed(values.mid, 2) : MISSING}{#if values?.estimated}<abbr
+                      title={values.note || 'an estimate'}>e</abbr
+                    >{:else if values?.note}<abbr title={values.note}>!</abbr>{/if}<span
+                    class="leg-side"
+                    title={legSide(row) === 'cr'
+                      ? 'Sold: a credit'
+                      : legSide(row) === 'db'
+                        ? 'Bought: a debit'
+                        : undefined}>{legSide(row)}</span
+                  >
+                </span>
+                <span role="cell" class="num mono muted"
+                  >{values ? fixed(values.ask, 2) : MISSING}</span
+                >
+              {/if}
+            </div>
+          {/each}
+        </div>
       </div>
     </div>
-    <!-- How many legs there are, and how many of them do not count; and the legs out of view,
-         said beneath the place of the legs, never left to be overlooked. Both at once (the owner,
-         2026-12-10): the number of legs stays while some are out of view. -->
+    <!-- The line under the legs (decided 2026-12-11). Left of the spacer, what comes and goes: the
+         word to the user with its close (read out at once as an alert; the whole of it in a pop-up
+         when clicked), else the ticket's state; cut to one line, so that nothing right of it
+         moves. Right, the units, the number of legs and the legs out of view (the owner,
+         2026-12-10: both at once). -->
     <div class="more" data-testid="ticket-more">
-      {#if legsWords !== ''}
-        <span class="muted" data-testid="ticket-legs-count">{legsWords}</span>
-      {/if}
-      {#if above > 0}<span>▲ {above} more above</span>{/if}
-      {#if below > 0}<span>▼ {below} more below</span>{/if}
+      <span class="left">
+        {#if ticket.said !== null}
+          <span class="said" role="alert" data-testid="ticket-said">
+            <button
+              type="button"
+              id="said-text-{id}"
+              class="said-text"
+              popovertarget="said-{id}"
+              title={ticket.said}>{ticket.said}</button
+            >
+          </span>
+          <button
+            type="button"
+            class="hush"
+            aria-label="Close"
+            title="Close the message"
+            onclick={() => ticket.hush()}>×</button
+          >
+        {:else if stateWords !== ''}
+          <span class="state" title={stateWords} data-testid="ticket-state">{stateWords}</span>
+        {/if}
+      </span>
+      <span class="spacer"></span>
+      <span class="right">
+        {#if totals !== undefined && totals.units > 0}
+          <span class="muted" title={unitsTitle(totals)} data-testid="ticket-units"
+            >{unitsText(totals)}</span
+          >
+        {/if}
+        {#if legsWords !== ''}
+          <span class="muted" data-testid="ticket-legs-count">{legsWords}</span>
+        {/if}
+        {#if more.text !== ''}
+          <span class="out-of-view" title={more.title} data-testid="ticket-out-of-view"
+            >{more.text}</span
+          >
+        {/if}
+      </span>
     </div>
   </div>
 
-  <div
-    class="totals"
-    class:old={totalsOld}
-    title={totalsWords ??
-      reasonWords ??
-      (ticket.behind ? 'The figures are of the ticket before the last edit' : undefined)}
-    data-testid="ticket-totals"
-  >
-    <div class="boxes" class:wide={breakevens.wide}>
-      {#each [boxes.profit, boxes.loss] as box (box.label)}
-        <div class="box {box.tone ?? ''}" title={box.title}>
-          <span class="label"
-            >{box.label}{#if model}<abbr title="Values of the pricing model">m</abbr>{/if}</span
-          >
-          <span class="value mono">{box.text}</span>
-        </div>
-      {/each}
-      <div
-        class="box breakevens"
-        title="Breakevens at the first expiry: {breakevens.rows.join(' / ')}"
-      >
-        <span class="label"
-          >Breakevens{#if model}<abbr title="Values of the pricing model">m</abbr>{/if}</span
-        >
-        <span
-          class="value mono rows"
-          style:font-size="{breakevens.size}px"
-          data-testid="ticket-breakevens"
-        >
-          {#each breakevens.rows as line, i (i)}<span>{line}</span>{/each}
-        </span>
-      </div>
-      {#each [boxes.power, boxes.extrinsic] as box (box.label)}
-        <div class="box" title={box.title}>
-          <span class="label">{box.label}</span>
-          <span class="value mono">{box.text}</span>
-        </div>
-      {/each}
-    </div>
-    <div class="boxes greeks">
-      {#each greeks as box (box.label)}
-        <div class="box {box.tone ?? ''}" title={box.title}>
-          <span class="label">{box.label}</span>
-          <span class="value mono">{box.text}</span>
-        </div>
-      {/each}
-    </div>
+  <div class="figures">
+    <TicketFigures {ticket} {model} />
   </div>
 </section>
 
@@ -779,7 +770,7 @@
   onclose={controlClosed}
 />
 
-<!-- The whole word to the user, from its line in the header. -->
+<!-- The whole word to the user, from its place in the line under the legs. -->
 <div
   bind:this={saidBox}
   id="said-{id}"
@@ -822,12 +813,13 @@
 
 <style>
   .ticket {
+    position: relative;
     display: flex;
     flex-direction: column;
     gap: var(--space-3);
     min-width: 0;
     container: ticket / inline-size;
-    padding-bottom: var(--space-3);
+    padding: var(--space-3) 0;
     background: var(--panel);
     border: 1px solid var(--border);
     border-radius: 4px;
@@ -854,36 +846,26 @@
   }
   .days {
     min-width: 4ch;
+    white-space: nowrap;
   }
+  /* "+S", and "+H" beside it (HeldForm): short words of their own. */
+  .add {
+    padding: 0 var(--space-3);
+    white-space: nowrap;
+  }
+  /* Load, Save and Clear: outline icons, their words their names (decided 2026-12-11). */
+  .icon {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    padding: 0;
+  }
+  /* Saved and unchanged since: a green edge (the owner, 2026-12-07). */
   button.saved {
     border-color: var(--profit);
     box-shadow: inset 0 0 0 1px var(--profit);
-  }
-  .basis {
-    display: inline-flex;
-    align-items: center;
-  }
-  .basis .muted {
-    margin-right: var(--space-3);
-  }
-  .basis button {
-    height: 22px;
-    border-radius: 0;
-  }
-  .basis button:first-of-type {
-    border-radius: 3px 0 0 3px;
-  }
-  .basis button:last-of-type {
-    border-left: none;
-    border-radius: 0 3px 3px 0;
-  }
-  .basis button[aria-pressed='true'] {
-    color: var(--on-accent);
-    background: var(--accent);
-    border-color: var(--accent);
-  }
-  .units {
-    font-size: 12px;
   }
   .price {
     display: inline-flex;
@@ -917,7 +899,7 @@
   .line.old .mono {
     color: var(--muted);
   }
-  /* The word to the user, in the header: one line, cut, in the colour of an error. */
+  /* The word to the user, in the line under the legs: one line, cut, in the colour of an error. */
   .said {
     flex: 0 1 auto;
     min-width: 0;
@@ -926,10 +908,11 @@
   .said-text {
     display: block;
     max-width: 100%;
-    height: auto;
+    height: 20px;
     padding: 0;
     overflow: hidden;
-    font-size: 12px;
+    font-size: 11px;
+    line-height: 20px;
     color: var(--error);
     text-align: left;
     text-overflow: ellipsis;
@@ -939,8 +922,10 @@
   }
   .hush {
     flex: none;
-    height: 20px;
+    height: 16px;
     padding: 0 var(--space-2);
+    font-size: 11px;
+    line-height: 14px;
   }
   .menu {
     position: fixed;
@@ -977,8 +962,12 @@
   .name.auto {
     color: var(--muted);
   }
+  .figures {
+    margin: 0 var(--space-4);
+  }
   .legs {
     --cols: 52px minmax(0, 1.6fr) 52px 40px repeat(5, minmax(0, 1fr));
+    flex: none;
     margin: 0 var(--space-4);
     border: 1px solid var(--grid);
     border-radius: 3px;
@@ -988,33 +977,65 @@
     grid-template-columns: var(--cols);
     align-items: center;
     gap: 0 var(--space-2);
-    height: 28px;
+    height: 24px;
     padding: 0 var(--space-3);
     border-bottom: 1px solid var(--grid);
     white-space: nowrap;
   }
+  /* The head stays in view while the legs scroll under it. */
   .row.head {
-    height: 22px;
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    height: 20px;
     font-size: 11px;
     color: var(--muted);
+    background: var(--panel);
   }
-  /* Four rows, and a scroll past four (WB-05; the panel has one height); what is out of view is
-     said beneath. */
+  /* The head and four rows, and a scroll past four (WB-05; decided 2026-12-11: rows of 24 px; the
+     panel has one height); what is out of view is said beneath. */
   .body {
-    height: calc(4 * 28px);
+    height: calc(20px + 4 * 24px);
     overflow-y: auto;
   }
   .more {
     display: flex;
-    justify-content: flex-end;
+    align-items: center;
     gap: var(--space-4);
-    height: 16px;
+    height: 20px;
     padding: 0 var(--space-3);
     font-size: 11px;
-    line-height: 16px;
-    color: var(--accent);
+    line-height: 20px;
     white-space: nowrap;
     border-top: 1px solid var(--grid);
+  }
+  /* What comes and goes gives way first, cut to its room: what stands right of it keeps its
+     place. */
+  .more .left {
+    display: flex;
+    flex: 0 1 auto;
+    align-items: center;
+    gap: var(--space-1);
+    min-width: 0;
+    overflow: hidden;
+  }
+  .more .spacer {
+    min-width: 0;
+  }
+  .more .right {
+    display: flex;
+    flex: none;
+    gap: var(--space-4);
+  }
+  .state {
+    display: block;
+    min-width: 0;
+    overflow: hidden;
+    color: var(--muted);
+    text-overflow: ellipsis;
+  }
+  .out-of-view {
+    color: var(--accent);
   }
   /* A leg that does not count, at zero or left out (WP-1.6Z): grey and in italics, its quantity
      without the tint of a side. The muted colour keeps 4.5:1 on the panel and on the stale tint
@@ -1087,7 +1108,7 @@
   }
   .qty {
     min-width: 36px;
-    height: 22px;
+    height: 20px;
     padding: 0 3px;
     font-size: 12px;
     font-weight: 600;
@@ -1105,66 +1126,6 @@
     background: none;
     border-style: dashed;
   }
-  .totals {
-    display: grid;
-    gap: var(--space-2);
-    margin: 0 var(--space-4);
-  }
-  .boxes {
-    display: grid;
-    grid-template-columns: repeat(5, minmax(0, 1fr));
-    gap: var(--space-2);
-  }
-  .boxes.wide {
-    grid-template-columns: 1fr 1fr 1.5fr 1fr 1fr;
-  }
-  .box {
-    display: grid;
-    grid-template-rows: 14px minmax(0, 1fr);
-    align-content: start;
-    gap: 2px;
-    min-width: 0;
-    padding: var(--space-2) var(--space-3);
-    background: var(--bg);
-    border: 1px solid var(--grid);
-    border-radius: 4px;
-  }
-  .box .label {
-    overflow: hidden;
-    font-size: 11px;
-    color: var(--muted);
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .box .value {
-    overflow: hidden;
-    font-weight: 600;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .greeks .value {
-    font-weight: 400;
-  }
-  .breakevens .rows {
-    display: grid;
-    align-content: start;
-    line-height: 1.15;
-  }
-  /* A profit or a loss: a coloured edge of its box, the words in its label. */
-  .box.profit {
-    border-left: 3px solid var(--profit);
-  }
-  .box.loss {
-    border-left: 3px solid var(--loss);
-  }
-  .totals.old .box {
-    background: var(--stale-row);
-  }
-  .totals.old .value {
-    color: var(--muted);
-  }
-  /* A narrow ticket (the right side of a window of 1024 px, or a chain widened): the rows keep
-     every column of WB-05 in a smaller type, and the breakevens take more of the first row. */
   /* A narrow ticket: words that another place says go (the Type column says stock, the sign of
      the quantity says the side), their titles stay. */
   @container ticket (width < 600px) {
@@ -1185,18 +1146,6 @@
     .qty {
       min-width: 32px;
       font-size: 11px;
-    }
-    .boxes.wide {
-      grid-template-columns: 1fr 1fr 1.8fr 1fr 1fr;
-    }
-    .box {
-      padding: var(--space-2);
-    }
-    .box .value {
-      font-size: 12px;
-    }
-    .breakevens .rows {
-      font-size: 11px !important;
     }
   }
   .legend {
@@ -1243,7 +1192,8 @@
     background: linear-gradient(var(--stale-row), var(--stale-row)), var(--panel);
     border: 1px solid var(--border);
   }
-  .head {
+  /* A heading of the information box; not the head row of the legs. */
+  p.head {
     margin-top: var(--space-4);
     font-weight: 600;
   }

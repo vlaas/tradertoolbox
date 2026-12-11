@@ -1,9 +1,14 @@
 <script lang="ts">
   // The probabilities of the working ticket (WP-1.6; PRB-01, PRB-05, PRB-06; product definition
   // 6.3 and 6.4): one column with a switch between the two models, never both at once and never
-  // mixed (GEN-06). The market-implied model comes first and the platform's replica second, POP
-  // leads in each, and every number says whose it is: the caption of the block names the model,
-  // and each number's name and title carry it.
+  // mixed (GEN-06). The market-implied model comes first and the platform's replica second, and
+  // every number says whose it is: the caption's title names the model, and each number's title.
+  //
+  // - **No header, and no main numbers** (WP-1.7S, S3; decided 2026-12-11): the switch and the
+  //   information icon are its first row, its state is in its caption, and the model's POP, CVaR
+  //   and third number stand in the ticket's compact row (`TicketFigures`), where POP leads
+  //   (PRB-01). Their notes, times and assumptions stay in the information box here. The column
+  //   keeps the levels and early assignment.
   //
   // - **What the backend sends is shown with each number:** its value or the reason it has none;
   //   "e" for an estimated input and "!" for a model that is weak here, with their notes; the
@@ -12,11 +17,10 @@
   //   chain has them.
   // - **What is live** is the store's (`numberState`): a market-implied number by the time of its
   //   fit, a replica number with the totals. The panel draws it and has no rule of its own.
-  // - **The expected P/L is no probability and no edge** (decided 2026-12-01): its own accent, and
-  //   its note says what it is.
-  // - **Early assignment** (PRB-06) is of no model: it stands apart, below the switch's numbers.
+  // - **The expected P/L is no probability and no edge** (decided 2026-12-01): its note here says
+  //   what it is; its own accent is in the ticket's compact row.
+  // - **Early assignment** (PRB-06) is of no model: it stands apart, below the levels.
   import type { Probability } from '../../gen/s3t/wire/v1/ticket_pb'
-  import { ProbabilityKind } from '../../gen/s3t/wire/v1/ticket_pb'
   import { unconfirmedWords } from '../../lib/chain/cells'
   import { fixed } from '../../lib/chain/figures'
   import { dateTime, timeZoned } from '../../lib/format'
@@ -24,18 +28,17 @@
   import {
     assumptionsOf,
     fullName,
-    kindName,
     type Level,
     levelCell,
     levelMark,
     levelWords,
     MARKET_IMPLIED,
     type Model,
-    MODELS,
     modelName,
     notesOf,
     numbersOf,
     numberText,
+    numberTitle,
     REPLICA,
     timesOf,
   } from '../../lib/ticket/numbers'
@@ -43,7 +46,8 @@
   import { shownZone } from '../../stores/settings.svelte'
   import type { TicketStore } from '../../stores/ticket.svelte'
   import { scrollable } from '../../lib/scrollable'
-  import PanelHeader from '../PanelHeader.svelte'
+  import InfoButton from '../InfoButton.svelte'
+  import ModelSwitch from './ModelSwitch.svelte'
 
   let {
     ticket,
@@ -68,11 +72,11 @@
   const zone = $derived(shownZone())
   const since = $derived(timeZoned(ticket.liveSinceUs, zone))
   const reasonWords = $derived(ticket.reason === null ? null : `Not live: ${ticket.reason}`)
-  const chip = $derived(reasonWords ?? (ticket.behind ? 'updating' : ''))
 
   /** The caption of the block: the time of what its numbers rest on. The switch above names the
    * model (the owner, 2026-12-07: the name did not fit beside the time); the caption's title, and
-   * every number's title and accessible name, say it too. */
+   * every number's title and accessible name, say it too. Its state follows it (WP-1.7S, S3: the
+   * header's chip until then). */
   const caption = $derived.by(() => {
     const lead = shown.main[0]
     if (lead === undefined) return ''
@@ -84,6 +88,20 @@
     }
     return ''
   })
+  /** The state after the caption: why the model's numbers are not live. */
+  const state = $derived.by(() => {
+    if (reasonWords !== null) return reasonWords
+    if (ticket.behind) return 'updating'
+    const lead = shown.main[0]
+    return lead !== undefined && old(lead) ? 'not live' : ''
+  })
+  const captionText = $derived(
+    caption === ''
+      ? state.charAt(0).toUpperCase() + state.slice(1)
+      : state === ''
+        ? caption
+        : `${caption} · ${state}`,
+  )
 
   function old(p: Probability): boolean {
     return ticket.behind || ticket.numberState(p) === 'stale'
@@ -103,15 +121,7 @@
   }
 
   function title(p: Probability): string {
-    const parts = [fullName(p)]
-    if (numberText(p) === '' && p.reason !== '') parts.push(`no value: ${p.reason}`)
-    if (p.horizonUs !== undefined) parts.push(`at ${dateTime(p.horizonUs, zone)}, the first expiry`)
-    const why = whyOld(p)
-    if (why) parts.push(why)
-    if (p.estimated) parts.push('an input is an estimate')
-    if (p.unreliable) parts.push('the model is weak here')
-    for (const note of p.note) parts.push(note)
-    return parts.join('. ')
+    return numberTitle(p, whyOld(p), zone)
   }
 
   function levelOld(level: Level): boolean {
@@ -120,8 +130,10 @@
 </script>
 
 <section class="probabilities" aria-labelledby="probabilities-{id}" data-testid="probabilities">
-  <PanelHeader id="probabilities-{id}" title="Probabilities" {chip}>
-    {#snippet info()}
+  <h2 id="probabilities-{id}" class="sr-only">Probabilities</h2>
+  <div class="first">
+    <ModelSwitch {model} {onmodel} />
+    <InfoButton label="About Probabilities">
       <p>
         Two models, one at a time. <strong>Market-implied</strong>: the risk-neutral distribution of
         the expiration's fitted smile, summed exactly, with no simulation.
@@ -177,18 +189,7 @@
           {/each}
         </ul>
       {/if}
-    {/snippet}
-  </PanelHeader>
-
-  <div class="switch" role="group" aria-label="Model">
-    {#each MODELS as one (one)}
-      <button
-        type="button"
-        aria-pressed={model === one}
-        data-testid="model-{one}"
-        onclick={() => onmodel(one)}>{modelName(one)}</button
-      >
-    {/each}
+    </InfoButton>
   </div>
 
   <div class="body" data-model={model} {@attach scrollable}>
@@ -206,43 +207,8 @@
           ? `: ${whyOld(shown.main[0])}`
           : ''}"
       >
-        {caption}{#if shown.main[0] && old(shown.main[0])}{caption === ''
-            ? 'Not live'
-            : ' · not live'}{/if}
+        {captionText}
       </p>
-      <dl class="numbers">
-        {#each shown.main as p (p.kind)}
-          <div
-            class="number"
-            class:lead={p.kind === ProbabilityKind.POP}
-            class:old={old(p)}
-            data-testid="number-{p.model}-{ProbabilityKind[p.kind]}"
-            data-state={ticket.numberState(p)}
-            title={title(p)}
-          >
-            <!-- A weak model is marked at the name, raised: after the value it looked like a
-                 number that did not fit (the owner, 2026-12-07). -->
-            <dt>
-              {kindName(p.kind)}{#if p.estimated || p.unreliable}<sup
-                  >{#if p.estimated}<abbr title="An input is an estimate">e</abbr
-                    >{/if}{#if p.unreliable}<abbr title="The model is weak here: see its notes"
-                      >!</abbr
-                    >{/if}</sup
-                >{/if}
-            </dt>
-            <dd aria-label="{fullName(p)}: {numberText(p) || p.reason}">
-              {#if numberText(p) !== ''}
-                <span class="value mono" class:accent={p.kind === ProbabilityKind.EXPECTED_PL}
-                  >{numberText(p)}</span
-                >
-              {:else}
-                <!-- No value: a dash, and why in the title and the information box. -->
-                <span class="value mono none" title={p.reason} data-testid="reason">—</span>
-              {/if}
-            </dd>
-          </div>
-        {/each}
-      </dl>
       {#if shown.levels.length > 0}
         <p class="caption muted">
           Percent, at {shown.horizonUs === undefined
@@ -305,42 +271,23 @@
 
 <style>
   .probabilities {
+    position: relative;
     display: flex;
     flex-direction: column;
-    container: probabilities / inline-size;
     min-width: 0;
     min-height: 0;
     background: var(--panel);
     border: 1px solid var(--border);
     border-radius: 4px;
   }
-  .switch {
+  /* The first row: the switch of the models and the information icon (decided 2026-12-11). */
+  .first {
     display: flex;
     flex: none;
+    align-items: center;
+    gap: var(--space-3);
     margin: var(--space-3) var(--space-4) 0;
   }
-  .switch button {
-    flex: 1 1 0;
-    min-width: 0;
-    height: 26px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    border-radius: 0;
-  }
-  .switch button:first-child {
-    border-radius: 3px 0 0 3px;
-  }
-  .switch button:last-child {
-    border-left: none;
-    border-radius: 0 3px 3px 0;
-  }
-  .switch button[aria-pressed='true'] {
-    color: var(--on-accent);
-    background: var(--accent);
-    border-color: var(--accent);
-  }
-  /* The numbers keep a margin from the edge on the right, where their units stand. */
   .body {
     flex: 1 1 auto;
     min-height: 0;
@@ -356,66 +303,6 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-  }
-  .numbers {
-    margin: 0 0 var(--space-3);
-  }
-  .number {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: var(--space-3);
-    padding: var(--space-2) 0;
-    border-bottom: 1px solid var(--grid);
-  }
-  .number dt {
-    flex: 0 1 auto;
-    color: var(--muted);
-  }
-  .number dd {
-    min-width: 0;
-    margin: 0;
-    text-align: right;
-    white-space: nowrap;
-  }
-  .number dt {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  /* A narrow column: the values in a smaller type, so that every unit fits. */
-  @container probabilities (width < 260px) {
-    .value {
-      font-size: 13px;
-    }
-    .lead .value {
-      font-size: 15px;
-    }
-  }
-  .value {
-    font-size: 15px;
-    font-weight: 600;
-  }
-  .lead .value {
-    font-size: 18px;
-  }
-  .value.none {
-    color: var(--muted);
-  }
-  sup {
-    margin-left: 1px;
-    line-height: 0;
-  }
-  /* The expected P/L: its own accent, apart from the probabilities (decided 2026-12-01). */
-  .accent {
-    color: var(--accent);
-  }
-  .number.old {
-    background: var(--stale-row);
-  }
-  .number.old .value {
-    color: var(--muted);
   }
   abbr {
     margin-left: 2px;

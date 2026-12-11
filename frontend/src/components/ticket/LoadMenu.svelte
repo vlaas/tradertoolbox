@@ -11,6 +11,7 @@
   import type { SavedAnswer } from '../../lib/ticket/working'
   import { shownZone } from '../../stores/settings.svelte'
   import type { TicketStore } from '../../stores/ticket.svelte'
+  import Icon from './Icon.svelte'
 
   let { ticket }: { ticket: TicketStore } = $props()
   const id = $props.id()
@@ -58,7 +59,15 @@
   }
 </script>
 
-<button bind:this={button} type="button" popovertarget="load-{id}">Load</button>
+<!-- An icon, with its word as its name (WP-1.7S, S3). -->
+<button
+  bind:this={button}
+  type="button"
+  class="icon"
+  popovertarget="load-{id}"
+  aria-label="Load"
+  title="Load a saved ticket"><Icon name="load" /></button
+>
 <div
   bind:this={box}
   id="load-{id}"
@@ -101,6 +110,15 @@
 </div>
 
 <style>
+  /* As the ticket's other icon buttons (TicketPanel). */
+  .icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 26px;
+    padding: 0;
+  }
   .menu {
     position: fixed;
     inset: auto;

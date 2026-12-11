@@ -52,6 +52,37 @@ export function kindName(kind: ProbabilityKind): string {
   return KIND_NAMES[kind]
 }
 
+const SHORT_NAMES: Record<ProbabilityKind, string> = {
+  ...KIND_NAMES,
+  [ProbabilityKind.CVAR]: 'CVaR',
+  [ProbabilityKind.EXPECTED_PL]: 'E[P/L]',
+}
+
+/** The name of a number in the ticket's compact row: POP, CVaR, E[P/L], P50 (decided
+ * 2026-12-11: "E[P/L]", not "Exp P/L"). The whole name is `fullName`, in its title. */
+export function shortName(kind: ProbabilityKind): string {
+  return SHORT_NAMES[kind]
+}
+
+/** The mark of a number's model in the compact row (decided by the owner 2026-12-11, with the
+ * plan of WP-1.7S S3): a small lowered tag after each name, MI or PR. Each number names its model
+ * (GEN-06); its title and its name for a screen reader say the model's whole name. */
+export function modelTag(model: string): string {
+  return model === MARKET_IMPLIED ? 'MI' : model === REPLICA ? 'PR' : model
+}
+
+const COMPACT_RANK: Partial<Record<ProbabilityKind, number>> = {
+  [ProbabilityKind.POP]: 0,
+  [ProbabilityKind.CVAR]: 1,
+}
+
+/** The main numbers in the order of the compact row: POP, CVaR, then the model's third (E[P/L]
+ * of the market-implied model, P50 of the replica), so that a switch of the model changes only
+ * the last place (decided 2026-12-11). */
+export function compactOf(main: readonly Probability[]): Probability[] {
+  return [...main].sort((a, b) => (COMPACT_RANK[a.kind] ?? 2) - (COMPACT_RANK[b.kind] ?? 2))
+}
+
 export interface Level {
   level: number
   of: ProbabilityLevel
@@ -171,4 +202,18 @@ export function notesOf(numbers: readonly Probability[]): string[] {
  * whose it is. */
 export function fullName(p: Probability): string {
   return `${kindName(p.kind)}, ${modelName(p.model).toLowerCase()}`
+}
+
+/** The title of a number: its whole name and its value, or why it has none, the instant it is
+ * about, why it is not live (`why`, the words of the store's state), its marks and its notes. */
+export function numberTitle(p: Probability, why: string | undefined, zone: string): string {
+  const text = numberText(p)
+  const parts = [text === '' ? fullName(p) : `${fullName(p)}: ${text}`]
+  if (text === '' && p.reason !== '') parts.push(`no value: ${p.reason}`)
+  if (p.horizonUs !== undefined) parts.push(`at ${dateTime(p.horizonUs, zone)}, the first expiry`)
+  if (why) parts.push(why)
+  if (p.estimated) parts.push('an input is an estimate')
+  if (p.unreliable) parts.push('the model is weak here')
+  for (const note of p.note) parts.push(note)
+  return parts.join('. ')
 }
