@@ -130,7 +130,9 @@ All screens:
   panel, the same way everywhere: option chain, probabilities, payoff, chart layers, range
   template. A legend that is needed to read a picture stays visible: the payoff panel keeps
   one legend line above the graph, and shows a different one in table mode (profit, loss,
-  the price nearest the current one, the IV shift).
+  the price nearest the current one, the IV shift). Changed 2026-12-11 for the workbench: the
+  icon stands in the first row of a panel without a title, and the legend of the payoff's lines
+  is in its pointer window and behind its icon (below).
 - The window itself does not scroll at laptop size. The top bars and the status bar stay in
   place, and each area that can overflow scrolls on its own. On a narrow window the areas
   stack and the page scrolls as a whole.
@@ -161,6 +163,7 @@ Workbench:
   of the open expiration and the column titles stay visible while the strikes scroll, and it
   opens with the at-the-money line in view. The right side (ticket, probabilities, payoff)
   scrolls separately when it does not fit; the payoff graph takes the height that is left.
+  Changed 2026-12-11: a narrow right side shows the ticket or the payoff by tabs (below).
 - A divider between the chain and the right side is dragged to widen the chain. The default
   columns are delta, bid and ask per side, with strike and IV in the middle. Widening reveals
   open interest, volume, theta and gamma, in that order.
@@ -170,12 +173,15 @@ Workbench:
   takes no row of its own. The expected range is a light background tint on the strike and
   IV cells only; the quantity marks stay outside it.
 - In the chain, the instructions and the legend share one information icon in the header, so
-  the chain has the full height.
-- The symbol box is wide enough for long symbols.
+  the chain has the full height. Changed 2026-12-11: the chain has no header; the icon stands
+  over the first column of its titles row (below).
+- The symbol box is wide enough for long symbols. Changed 2026-12-11: it stands in the top line
+  (below).
 - Asked by the owner on 2026-12-04, after the first look at the built chain, and not built yet
   (requirements, section 3, "WP-1.5, part 1", "The owner's look"): the dates of the expirations
   are written in numbers, `2026-12-31`; the divider snaps at the width the chain opens with; the
-  bar above the chain keeps room for the IV rank, near the last price.
+  bar above the chain keeps room for the IV rank, near the last price. Changed 2026-12-11: that
+  bar goes into the top line, and the room for the IV rank with it (below).
 - Several expirations can be open at once, and a ticket can mix expirations.
 - The quantity mark of a bought or sold contract (+1, −2) opens a small pop-up that raises
   or lowers the number of contracts, in the chain and in the ticket.
@@ -184,7 +190,8 @@ Workbench:
   shows its total extrinsic value.
 - A ticket can have more than two breakevens. The breakevens box then takes width from the
   boxes beside it, shows two values to a row without breaking a line, and may use a smaller
-  type size.
+  type size. Changed 2026-12-11: the breakevens leave the ticket for the payoff's second row
+  of controls (below).
 - The ticket has one editable name. It is filled automatically from the strategy, the symbol
   and the expiration until the user types a name; a control returns it to the automatic
   name (since 2026-12-07 that is emptying the name: see below). Save stores the ticket under
@@ -196,8 +203,11 @@ Workbench:
   ticket through a control and are marked as held. A held leg shows its purchase price by
   default, with a small switch to the current price; the switch also sets whether its profit
   and loss counts from the purchase price or from now. The ticket's net and limit prices
-  cover the new legs only.
-- Probabilities are one column with a switch between the models, not two columns.
+  cover the new legs only. Changed 2026-12-11: stock is added by "+S" in the ticket's first row,
+  and the switch of cost and now is in the pop-up of "+H" (below).
+- Probabilities are one column with a switch between the models, not two columns. Changed
+  2026-12-11: the model's main numbers stand in the ticket's second row of figures; the column
+  keeps the switch, the levels and early assignment (below).
 - The payoff panel can be maximised. It then hides the chain and carries the ticket and
   probability figures itself.
 - The line at expiry is drawn thinner than the line of the selected date.
@@ -244,6 +254,7 @@ Workbench:
   - A held leg's purchase price can be changed from its row.
   - The name starts from the generated one when typed, so that a prefix or a suffix is added.
   - Words to the user stand in the panel's header, with a close; a click shows the whole.
+    Changed 2026-12-11: in the footer line under the legs (below).
   - Legs that do not fit their place are said: how many lie above and below it.
   - A leg's mid says cr or db; the convention of prices is explained behind the information icon.
   - A weak model's mark ("!") and an estimated input's ("e") stand beside the number's name,
@@ -258,9 +269,11 @@ Workbench:
     ECharts).
   - Three lines: at expiry (thin, without the IV shift, the profit and loss tinted under it), the
     selected date with the IV shift (thick), and now (dashed, without the shift). Told apart by
-    width and dash, named in the legend line above the graph.
+    width and dash, named in the legend line above the graph. Changed 2026-12-11: named in the
+    pointer window and behind the information icon (below).
   - The pointer's values stand in a strip of two lines under the legend, not in a box beside the
-    pointer; the graph is reached by the keys as a slider.
+    pointer; the graph is reached by the keys as a slider. Changed 2026-12-11: they stand in a
+    window beside the graph (below).
   - The date steps through the grid's dates from now to the first expiry; the IV shift runs from
     −30 to +30 points, and can be set per expiration; the range is auto until moved, then ±1 to
     90 % in steps; Reset takes all three back.
@@ -269,6 +282,56 @@ Workbench:
     on" or "falls on", without a number.
   - Seen at the first look (the owner, 2026-12-10): vertical space is the main challenge of the
     screen, likely a change of every screen; a session of its own, a brainstorm first.
+- Decided 2026-12-11 (owner, the session on vertical space; implementation plan, section 8,
+  "From the session on vertical space"), **not built yet**: the stages of that block build it,
+  before part B of WP-1.7. At 1440 by 900 the plot was 204 px high (measured); with all of it
+  about 430 (estimated).
+  - **The top line.** The screens are in a menu that names the current one ("☰ Workbench"); each
+    screen opens there or in a new window. A screen's own controls stand in the top line: on the
+    workbench the symbol box, the last price with its source and the kind (later the IV rank),
+    then the chain's state when it is not live. The time choice is "ET ▾"; the account's name and
+    Log out are one menu. The loss of the connection keeps a place of its own; the mark of GEN-11
+    stays. The workbench's symbol bar goes. A watchlist opened from the symbol box is WP-1.8's.
+  - **The workbench's panels have no title:** the chain, the ticket, the probabilities and the
+    payoff say by their content what they are. The titles stay for a screen reader. The Status
+    screen keeps its titles: its panels look alike. The information icon stands in a panel's
+    first row: the chain's over the first column of its titles row, the ticket's after Clear,
+    the probabilities' beside the switch of the models, the payoff's at the right of the date's
+    row. What a header said moves too: the chain's state to the top line, the probabilities' to
+    their caption, the payoff's to a badge in the plot's top left corner, the ticket's to the line
+    under its legs.
+  - **The ticket's rows.** The first: the name, "+H" (a held position), "+S" (100 shares; none for
+    an index), the days to expiry, Load, Save and Clear as small outline icons, the mark of notes
+    and the icon. The second: natural, mid and the limit, as before. The switch of cost and now is
+    in the pop-up of "+H". The legs' rows are 24 px high, four in view. The line under the legs
+    holds, on the left, the word to the user with its close and the ticket's state, and on the
+    right the units ("1 unit · ×100"), the count of the legs and those out of view. "+H" may
+    change: held positions get a session of their own.
+  - **The ticket's figures, two rows.** Money, as boxes: maximum profit, maximum loss, buying power
+    (BPR), extrinsic value (Ext), P/L now; "∞" for unlimited; the signs kept. A compact row, a
+    label and its value on one line: POP, CVaR and the model's third number (the expected P/L,
+    "E[P/L]", under the market-implied model; P50 under the replica), each marked with its model
+    and with its own state of being live; then Δ, Γ, Θ and Vega. POP leads, in bold. A click on a
+    box is kept for the beta-weighted figures (wished 2026-12-07). The breakevens leave the ticket.
+  - **The probabilities panel** keeps the switch of the models, the caption, the levels and early
+    assignment, at the ticket's height.
+  - **The payoff's rows.** The first: the date, as wide as there is room, its value of a fixed
+    width; Reset and the icon (and part B's Graph | Table and maximise). The second: the range on
+    the left; the breakevens and the expected move in the middle ("BE 5,870 / 6,130 · EM
+    ±226.82"; the type shrinks, and beyond what fits "+2" with the whole list in its title); the
+    IV shift on the right, with a small button for the shift per expiration. The range and the
+    shift go back to their default on a double click and on Delete. The hint on pointing goes
+    behind the icon.
+  - **The pointer window** takes the place of the legend line and the strip of two lines: a small
+    window beside the graph (left of it over the chain's edge; above it where the areas stack;
+    inside the plot, away from the pointer, when the panel is maximised). It shows the price and
+    its move, each line with its stroke, its name and its P/L, the probabilities below and above
+    at expiry and on the date, and the model. A click on the graph pins it; a second click, Esc,
+    its close or a click elsewhere takes it away; the keys keep it. The legend of the lines is
+    there and behind the icon.
+  - **A narrow right side** (1024 by 600, or the chain widened) has two tabs, "Ticket" (the ticket
+    with the probabilities under it) and "Payoff" (the payoff filling the side), always there. A
+    click in the chain edits the ticket under either.
 
 Chart:
 
