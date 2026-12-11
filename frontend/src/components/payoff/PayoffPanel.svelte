@@ -20,7 +20,7 @@
   import { dayOf, decimal, hmZoned, micros, timeZoned } from '../../lib/format'
   import { readoutAt } from '../../lib/payoff/interpolate'
   import { STROKES } from '../../lib/payoff/draw'
-  import { AUTO, LADDER, ladderIndex, rangeLabel } from '../../lib/payoff/range'
+  import { AUTO, LADDER, ladderIndex, rangeLabel, rangeShort } from '../../lib/payoff/range'
   import {
     dateLabel,
     dateLineName,
@@ -30,6 +30,7 @@
     levelsTitle,
     readoutLines,
     shiftLabel,
+    shiftShort,
     stateWords,
   } from '../../lib/payoff/words'
   import { totalsLine, numberLive } from '../../lib/ticket/live'
@@ -213,6 +214,10 @@
       : `The expected move of the first expiry, about its money${store.band.method ? ` (${store.band.method})` : ''}`,
   )
 
+  /** The expirations that have a shift of their own: the shift's button says so. */
+  const ownShifts = $derived(expirations.filter((key) => store.shifts[key] !== undefined).length)
+  const rangeWords = $derived(rangeLabel(store.choice, store.spread))
+
   /** A double click or Delete takes a control to its default (WP-1.7S, S2). */
   function deleted(event: KeyboardEvent, back: () => void): void {
     if (event.key !== 'Delete') return
@@ -309,10 +314,13 @@
   </div>
 
   <div class="row second">
+    <!-- Beside a control its value alone; at its default the control and the value are muted,
+         and its words say so to a screen reader and in its title (the owner, 2026-12-11). -->
     <label class="control range">
       <span class="muted">Range</span>
       <input
         type="range"
+        class:default={store.choice.kind === 'auto'}
         min="0"
         max={LADDER.length - 1}
         step="1"
@@ -321,11 +329,13 @@
           store.setRange({ kind: 'set', percent: LADDER[Number(e.currentTarget.value)] })}
         ondblclick={() => store.setRange(AUTO)}
         onkeydown={(e) => deleted(e, () => store.setRange(AUTO))}
-        title="How far the price axis reaches. A double click or Delete: auto"
-        aria-valuetext={rangeLabel(store.choice, store.spread)}
+        title="How far the price axis reaches: {rangeWords}. A double click or Delete: auto"
+        aria-valuetext={rangeWords}
         data-testid="payoff-range"
       />
-      <span class="value range">{rangeLabel(store.choice, store.spread)}</span>
+      <span class="value range" class:default={store.choice.kind === 'auto'}
+        >{rangeShort(store.choice, store.spread)}</span
+      >
     </label>
     <span
       bind:this={levelsBox}
@@ -336,9 +346,11 @@
     >
     <span class="control shift">
       <label class="control">
-        <span class="muted">IV shift</span>
+        <!-- "IV" alone where the panel is narrow (the owner, 2026-12-11). -->
+        <span class="muted">IV<span class="long">{' shift'}</span></span>
         <input
           type="range"
+          class:default={store.shift === 0}
           min="-30"
           max="30"
           step="1"
@@ -346,22 +358,29 @@
           oninput={(e) => store.setShift(Number(e.currentTarget.value))}
           ondblclick={() => store.setShift(0)}
           onkeydown={(e) => deleted(e, () => store.setShift(0))}
-          title="Volatility points added to every contract's IV. A double click or Delete: none"
+          title="Volatility points added to every contract's IV: {shiftLabel(
+            store.shift,
+          )}. A double click or Delete: none"
+          aria-label="IV shift"
           aria-valuetext={shiftLabel(store.shift)}
           data-testid="payoff-shift"
         />
-        <span class="value shift">{shiftLabel(store.shift)}</span>
+        <span class="value shift" class:default={store.shift === 0}>{shiftShort(store.shift)}</span>
       </label>
+      <!-- Accented while an expiration has a shift of its own: there is more behind it. -->
       <button
         bind:this={shiftsButton}
         type="button"
         class="small more"
+        class:own={ownShifts > 0}
         popovertarget="shifts-{id}"
         disabled={!several}
         aria-label="IV shift per expiration"
-        title={several
-          ? 'IV shift per expiration'
-          : 'IV shift per expiration: the legs that count have one expiration'}
+        title={!several
+          ? 'IV shift per expiration: the legs that count have one expiration'
+          : ownShifts > 0
+            ? `IV shift per expiration: ${ownShifts} of ${expirations.length} have a shift of their own`
+            : 'IV shift per expiration'}
         data-testid="payoff-shifts">⋯</button
       >
     </span>
@@ -459,10 +478,17 @@
         max="30"
         step="1"
         value={own ?? store.shift}
+        class:default={own === undefined}
         oninput={(e) => store.setShiftOf(key, Number(e.currentTarget.value))}
+        ondblclick={() => store.setShiftOf(key, null)}
+        onkeydown={(e) => deleted(e, () => store.setShiftOf(key, null))}
+        title="A double click or Delete: as all"
         aria-valuetext={own === undefined ? `as all, ${shiftLabel(store.shift)}` : shiftLabel(own)}
+        data-testid="payoff-shift-{key}"
       />
-      <span class="value shift">{own === undefined ? 'as all' : shiftLabel(own)}</span>
+      <span class="value shift" class:default={own === undefined}
+        >{own === undefined ? 'as all' : shiftLabel(own)}</span
+      >
     </label>
   {/each}
   <button type="button" onclick={() => (store.shifts = {})}>All the same</button>
@@ -494,11 +520,13 @@
   }
   /* The date as wide as there is room; its value has a width of its own, so the slider's length
      does not change while it is dragged. */
-  .first .date {
+  /* The label alone grows, and in it the slider: the value beside it keeps its width (it has
+     the class `date` too, and grew with it until the owner's second look, 2026-12-11). */
+  .first > .date {
     flex: 1 1 auto;
     min-width: 0;
   }
-  .first .date input {
+  .first > .date input {
     flex: 1 1 auto;
     width: auto;
     min-width: 80px;
@@ -528,13 +556,23 @@
     gap: var(--space-2);
     margin-left: auto;
   }
-  /* Narrow: the levels take a row of their own, under the controls (measured: the three stand in
-     one row from about 800 px). */
-  @container (width < 800px) {
+  /* Narrow: the levels take a row of their own, under the controls (the three stand in one row
+     from about 720 px with two breakevens). Narrower still the sliders of the second row are
+     shorter and the shift is "IV", so that the range and the shift keep one row (at 1024 by 600
+     the panel is 462 px wide). */
+  @container (width < 720px) {
     .levels {
       flex: 1 1 100%;
       order: 3;
       text-align: left;
+    }
+  }
+  @container (width < 560px) {
+    .second input[type='range'] {
+      width: 96px;
+    }
+    .long {
+      display: none;
     }
   }
   .control {
@@ -559,13 +597,32 @@
     white-space: nowrap;
   }
   .value.date {
+    flex: none;
     width: 190px;
   }
   .value.shift {
-    width: 72px;
+    width: 50px;
+  }
+  /* A control at its default, and its value: muted. Moved, they take the accent and the weight.
+     WebKit draws its sliders without the accent colour: the value says it there. */
+  input[type='range'].default {
+    accent-color: var(--muted);
+  }
+  .value.range,
+  .value.shift {
+    font-weight: 600;
+  }
+  .value.default {
+    font-weight: normal;
+    color: var(--muted);
+  }
+  /* While an expiration has a shift of its own. */
+  .more.own {
+    background: var(--range);
+    border-color: var(--accent);
   }
   .value.range {
-    width: 120px;
+    width: 64px;
   }
   .small {
     flex: none;

@@ -154,7 +154,9 @@ All screens:
   Decided 2026-11-27 (UI-12; owner, WP-0.8 review).
 - When the backend does not run on the live broker, a permanent mark sits in the status bar
   and in the header of every screen: "SYNTHETIC DATA" on the fake broker, "REPLAY" with the
-  recording's date on the replay broker. Decided 2026-11-22 (GEN-11).
+  recording's date on the replay broker. Decided 2026-11-22 (GEN-11). Changed 2026-12-11 (owner,
+  at the look of WP-1.7S S1 and S2): in the status bar alone, which every screen window has; in
+  the top line it said the same twice.
 
 Workbench:
 
@@ -293,8 +295,8 @@ Workbench:
     the top line: on the workbench the symbol box, the last price with its source and the kind
     (later the IV rank), then the chain's state when it is not live. The time choice is "ET ▾";
     the account's name and Log out are one menu. The loss of the connection keeps a place of its
-    own; the mark of GEN-11 stays. The workbench's symbol bar goes. A watchlist opened from the
-    symbol box is WP-1.8's.
+    own; the mark of GEN-11 stays (changed at the look: in the status bar alone, below). The
+    workbench's symbol bar goes. A watchlist opened from the symbol box is WP-1.8's.
   - **Decided by the owner on 2026-12-11, with the plan of S1 and S2** (the line measured at 1024
     wide: with every piece, 56 px were left for the states):
     - The application's name heads the menu of the screens and the window's title, not the line.
@@ -307,9 +309,31 @@ Workbench:
     - The details of part A of WP-1.7 that were built and not decided stay as built: the method
       of the expected move in its title, legs on one strike sharing one mark, 45 s for the first
       values of a date in the browser tests.
+  - **Decided by the owner at the look of S1 and S2 (2026-12-11), and built:**
+    - The name stays at the top left: one button, "☰ Self-3-Trader" and the screen shown, opens
+      the menu of the screens (in place of the name at the head of the menu, decided with the
+      plan the same day). The mark of GEN-11 stands in the status bar alone (above, "All
+      screens"). With both, the line has about 230 px for the states at 1024 wide (measured).
+    - Below laptop size the line wraps only where its room ends: the time and the account first,
+      then the screen's controls. At 800 wide it is one row.
+    - The place of the IV rank shows a placeholder, "IVR —". The chain's icon has room before
+      "Expiration": the list's first column is 26 px (20 before).
+    - The payoff's second row: beside a control its value alone ("±8 %", "−6/+9 %" where auto is
+      asymmetric, "0 pts", "+2 pts"); a control at its default (the range auto, no shift) and its
+      value are muted, moved they take the accent and the weight, and the words ("auto, …",
+      "unchanged") are the control's value for a screen reader and its title. Where the panel is
+      narrow the shift is named "IV" and the sliders of the row are shorter, so that the range
+      and the shift keep one row (at 1024 by 600). The button of the shifts per expiration is
+      accented while an expiration has a shift of its own, and a double click or Delete in its
+      pop-up takes that expiration back to the shift for all.
+    - Kept as built: a double click on the shift leaves the shifts per expiration; several
+      breakevens may take a row of their own. Safari works (the owner's look).
+    - At the second look the same day: the date's slider takes all the room of its row. Wished,
+      for a session of its own: a finer step of the date than a day (now the time to the first
+      expiry over 60 steps of the grid).
   - **The workbench's panels have no title** (built for the chain and the payoff, S1 and S2): the
-    chain, the ticket, the probabilities and the payoff say by their content what they are. The titles stay for a screen reader. The Status
-    screen keeps its titles: its panels look alike. The information icon stands in a panel's
+    chain, the ticket, the probabilities and the payoff say by their content what they are. The
+    titles stay for a screen reader. The Status screen keeps its titles: its panels look alike. The information icon stands in a panel's
     first row: the chain's over the first column of its titles row, the ticket's after Clear,
     the probabilities' beside the switch of the models, the payoff's at the right of the date's
     row. What a header said moves too: the chain's state to the top line, the probabilities' to

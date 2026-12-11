@@ -9,6 +9,7 @@ import {
   levelsTitle,
   readoutLines,
   shiftLabel,
+  shiftShort,
   stateWords,
 } from './words'
 
@@ -45,6 +46,7 @@ describe('the labels of the controls', () => {
     expect(shiftLabel(0)).toBe('unchanged')
     expect(shiftLabel(3)).toBe('+3 pts')
     expect(shiftLabel(-12)).toBe('−12 pts')
+    expect([shiftShort(0), shiftShort(3), shiftShort(-12)]).toEqual(['0 pts', '+3 pts', '−12 pts'])
   })
 })
 

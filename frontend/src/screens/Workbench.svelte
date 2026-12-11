@@ -19,7 +19,7 @@
   // - At laptop size the window does not scroll and the chain scrolls inside its area; below
   //   1024 by 600 the areas stack and the page scrolls (UI-08).
   // - **Its controls stand in the top line** (WP-1.7S, S1; decided 2026-12-11): the symbol box,
-  //   the last price with its source, the kind, a place kept for the IV rank, then the chain's
+  //   the last price with its source, the kind, the place of the IV rank, then the chain's
   //   state when it is not live. The chain's state is not repeated while the top line says that
   //   the connection is lost (the owner, 2026-12-11). The word "Symbol" is the box's placeholder
   //   and its name (the owner, 2026-12-11: its room went to the line's states).
@@ -220,9 +220,9 @@
     </span>
     {#if store.head.kind}<span class="muted kind">{store.head.kind}</span>{/if}
   {/if}
-  <!-- The place of the IV rank, near the last price (the owner, 2026-12-04): kept, so that it
-       moves nothing when it comes. -->
-  <span class="rank" aria-hidden="true"></span>
+  <!-- The place of the IV rank, near the last price (the owner, 2026-12-04), with a placeholder
+       until it comes (the owner, 2026-12-11), so that it moves nothing then. -->
+  <span class="rank muted" title="IV rank: not available yet">IVR —</span>
   {#if chainWords}
     <span class="chip state" title="The chain is not live: {chainWords}" data-testid="chain-state"
       >{chainWords}</span
@@ -305,6 +305,8 @@
   .rank {
     flex: none;
     width: 44px;
+    font-size: 12px;
+    white-space: nowrap;
   }
   /* It comes and goes: it gives way first, cut to its room, its whole text in its title. */
   .state {

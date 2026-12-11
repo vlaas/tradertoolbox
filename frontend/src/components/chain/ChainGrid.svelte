@@ -520,7 +520,9 @@
 
 <style>
   .scroller {
-    --list-cols: 20px minmax(0, 1fr) 48px 48px 64px 84px;
+    /* The open mark's column takes the chain's information icon in the titles row, with room
+       before "Expiration" (the owner, 2026-12-11). */
+    --list-cols: 26px minmax(0, 1fr) 48px 48px 64px 84px;
     position: relative;
     flex: 1;
     min-height: 0;

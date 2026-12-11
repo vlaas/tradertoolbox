@@ -37,8 +37,9 @@ test('the login screen, then the status screen with its marks, and no page scrol
   await expect(page.getByRole('main', { name: 'Status' })).toBeVisible()
   await expect(page).toHaveURL(/#\/status$/)
   await expect(page).toHaveTitle('Status · Self-3-Trader')
-  await expect(page.getByTestId('source-mark-top')).toHaveText('SYNTHETIC DATA')
+  // GEN-11: the mark in the status bar, which every screen has; not twice (the owner, 2026-12-11).
   await expect(page.getByTestId('source-mark-status')).toHaveText('SYNTHETIC DATA')
+  await expect(page.getByTestId('source-mark-top')).toHaveCount(0)
   await expect(page.getByTestId('account')).toHaveText('main')
   await expect(page.getByTestId('screens')).toHaveText(/Status$/)
   await expect(page.getByTestId('times')).toHaveText(/^ET/)
@@ -237,15 +238,14 @@ test('the menu of the screens, by the mouse and by the keys in every engine', as
   page,
   errors,
 }) => {
-  // WP-1.7S, S1: "☰ Status" names the screen shown, and the name of the application heads its
-  // pop-up (the owner, 2026-12-11).
+  // WP-1.7S, S1: "☰ Self-3-Trader Status", the application's name and the screen shown (the
+  // owner, 2026-12-11).
   await logIn(page)
   const menu = page.getByTestId('screens')
   const popup = page.getByTestId('screens-popup')
   const item = (name: string) => popup.getByRole('menuitem', { name, exact: true })
-  await expect(menu).toHaveText(/Status$/)
+  await expect(menu).toHaveText(/Self-3-Trader\s*Status$/)
   await menu.click()
-  await expect(popup.getByText('Self-3-Trader', { exact: true })).toBeVisible()
   await expect(item('Status')).toHaveAttribute('aria-current', 'page')
   await item('Workbench').click()
   await expect(page.getByRole('main', { name: 'Workbench' })).toBeVisible()

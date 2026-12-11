@@ -89,3 +89,12 @@ export function rangeLabel(choice: Choice, spread: Spread): string {
   if (choice.kind === 'set') return `±${choice.percent} %`
   return `auto, −${spread.below} % / +${spread.above} %`
 }
+
+/** The control's value as it stands beside it (the owner, 2026-12-11): the percent alone, "±10 %",
+ * or "−6/+9 %" where auto is asymmetric. That the range is auto is said by the control's style and
+ * by `rangeLabel`, its words for a screen reader and its title. */
+export function rangeShort(choice: Choice, spread: Spread): string {
+  if (choice.kind === 'set') return `±${choice.percent} %`
+  if (spread.below === spread.above) return `±${spread.below} %`
+  return `−${spread.below}/+${spread.above} %`
+}

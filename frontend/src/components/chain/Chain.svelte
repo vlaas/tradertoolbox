@@ -167,9 +167,9 @@
   .chain[data-old] :global(.scroller) {
     color: var(--muted);
   }
-  /* The grid and its icon: the icon over the first column of the titles row (20 px, the
-     open mark's column of the list, after the row's padding), above the sticky titles (theirs
-     is 3). */
+  /* The grid and its icon: the icon over the first column of the titles row (26 px, the
+     open mark's column of the list, after the row's padding: 6 px are left before
+     "Expiration"), above the sticky titles (theirs is 3). */
   .area {
     position: relative;
     display: flex;

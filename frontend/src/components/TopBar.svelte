@@ -2,20 +2,22 @@
   // The top line: the header of every screen window (WP-1.7S, S1; product definition 6.3,
   // "Decided 2026-12-11"). Left to right:
   //
-  // - **"☰ Workbench"**, the menu of the screens, which names the current one. Each screen opens
-  //   here or in a window of its own (UI-01; the owner, 2026-12-11: a window, not a tab). The
-  //   name of the application stands at the head of the menu and in the window's title (the
-  //   owner, 2026-12-11: it gave its room to the line).
+  // - **"☰ Self-3-Trader Workbench"**, the menu of the screens: the application's name and the
+  //   screen shown (the owner, 2026-12-11, at the look of S1 and S2: the name stays at the top
+  //   left). Each screen opens here or in a window of its own (UI-01; the owner, 2026-12-11: a
+  //   window, not a tab).
   // - **The screen's own controls**, lent by the screen (`stores/topline.svelte.ts`): on the
-  //   workbench the symbol box, the last price, the kind and the chain's state. The bar imports
-  //   no store of a screen.
+  //   workbench the symbol box, the last price, the kind, the place of the IV rank and the chain's
+  //   state. The bar imports no store of a screen.
   // - **The loss of the connection** (UI-05), in the place that the line has left: that place is
   //   the line's spacer, so the mark moves nothing when it comes, and it is cut to its room with
   //   its whole sentence in its title.
-  // - The choice of time, "ET ▾" (UI-12); the mark of GEN-11; the account's nickname (GEN-03) as
-  //   the menu that holds Log out.
+  // - The choice of time, "ET ▾" (UI-12), and the account's nickname (GEN-03) as the menu that
+  //   holds Log out. The mark of GEN-11 stands in the status bar alone (the owner, 2026-12-11: in
+  //   the line it said the same twice).
   //
-  // Below laptop size the line wraps, and the screen's controls take a row of their own.
+  // Below laptop size the line wraps where its room ends, from its end: the time and the account
+  // go first, then the screen's controls.
   import { hashOf } from '../lib/route'
   import { SCREENS } from '../screens/registry'
   import { route } from '../stores/route.svelte'
@@ -24,7 +26,6 @@
   import { topLine } from '../stores/topline.svelte'
   import ConnectionMark from './ConnectionMark.svelte'
   import PopupButton from './PopupButton.svelte'
-  import SourceMark from './SourceMark.svelte'
   import TimePicker from './TimePicker.svelte'
 
   let { current }: { current: string } = $props()
@@ -50,10 +51,10 @@
 </script>
 
 <header class="topbar">
-  <PopupButton testid="screens" label="Screens: {title}">
-    {#snippet trigger()}<span aria-hidden="true">☰</span>{title}{/snippet}
+  <PopupButton testid="screens" title="The screens: here or in a new window">
+    {#snippet trigger()}<span aria-hidden="true">☰</span><span class="app">Self-3-Trader</span
+      ><span class="screen">{title}</span>{/snippet}
     {#snippet children(close)}
-      <p class="app">Self-3-Trader</p>
       <div role="menu" aria-label="Screens">
         {#each SCREENS as screen (screen.id)}
           <div class="pair" role="group" aria-label={screen.title}>
@@ -89,27 +90,28 @@
   </PopupButton>
   <div class="controls">{@render topLine.controls?.()}</div>
   <div class="lost"><ConnectionMark /></div>
-  <TimePicker />
-  <SourceMark where="top" />
-  <PopupButton
-    testid="account-menu"
-    label="Account {account}"
-    title={session.logoutError || undefined}
-  >
-    {#snippet trigger()}<span class:failed={session.logoutError} data-testid="account"
-        >{account || 'Account'}</span
-      ><span aria-hidden="true" class="caret">▾</span>{/snippet}
-    {#snippet children(close)}
-      <div role="menu" aria-label="Account">
-        <button type="button" role="menuitem" tabindex="-1" onclick={() => void out(close)}
-          >Log out</button
-        >
-      </div>
-      {#if session.logoutError}
-        <p class="error-text" role="alert" data-testid="logout-error">{session.logoutError}</p>
-      {/if}
-    {/snippet}
-  </PopupButton>
+  <div class="right">
+    <TimePicker />
+    <PopupButton
+      testid="account-menu"
+      label="Account {account}"
+      title={session.logoutError || undefined}
+    >
+      {#snippet trigger()}<span class:failed={session.logoutError} data-testid="account"
+          >{account || 'Account'}</span
+        ><span aria-hidden="true" class="caret">▾</span>{/snippet}
+      {#snippet children(close)}
+        <div role="menu" aria-label="Account">
+          <button type="button" role="menuitem" tabindex="-1" onclick={() => void out(close)}
+            >Log out</button
+          >
+        </div>
+        {#if session.logoutError}
+          <p class="error-text" role="alert" data-testid="logout-error">{session.logoutError}</p>
+        {/if}
+      {/snippet}
+    </PopupButton>
+  </div>
 </header>
 
 <style>
@@ -141,6 +143,13 @@
     justify-content: flex-end;
     min-width: 0;
   }
+  .right {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: var(--space-4);
+    margin-left: auto;
+  }
   .caret {
     color: var(--muted);
     font-size: 10px;
@@ -149,11 +158,14 @@
     text-decoration: underline wavy var(--error);
   }
   .app {
-    margin: 0 0 var(--space-3);
-    padding: 0 var(--space-3);
     font-size: 14px;
     font-weight: 600;
     letter-spacing: 0.02em;
+  }
+  /* The screen shown, after the name: set apart by a line. */
+  .screen {
+    padding-left: var(--space-3);
+    border-left: 1px solid var(--border);
   }
   .pair {
     display: grid;
@@ -182,7 +194,9 @@
     padding: var(--space-2) var(--space-3);
     border-left: 3px solid var(--error);
   }
-  /* Below laptop size the line wraps: the screen's controls take a row of their own. */
+  /* Below laptop size the line wraps where its room ends (the owner, 2026-12-11: not before):
+     the time and the account first, then the screen's controls, which wrap among themselves.
+     The loss of the connection takes its own width there. */
   @media not ((min-width: 1024px) and (min-height: 600px)) {
     .topbar {
       flex-wrap: wrap;
@@ -192,9 +206,10 @@
       row-gap: var(--space-2);
     }
     .controls {
-      flex: 1 1 100%;
       flex-wrap: wrap;
-      order: 1;
+    }
+    .lost {
+      flex-basis: auto;
     }
   }
 </style>

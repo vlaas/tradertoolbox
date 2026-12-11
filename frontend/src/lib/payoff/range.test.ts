@@ -8,6 +8,7 @@ import {
   ladderIndex,
   ladderUp,
   rangeLabel,
+  rangeShort,
   recentre,
   spreadOf,
 } from './range'
@@ -98,5 +99,9 @@ describe('the words of the control', () => {
   it('say auto with its two sides, or the one percent that was set', () => {
     expect(rangeLabel(AUTO, { below: 6, above: 9 })).toBe('auto, −6 % / +9 %')
     expect(rangeLabel({ kind: 'set', percent: 10 }, { below: 10, above: 10 })).toBe('±10 %')
+    // Beside the control the percent alone: auto is said by its style (the owner, 2026-12-11).
+    expect(rangeShort(AUTO, { below: 6, above: 9 })).toBe('−6/+9 %')
+    expect(rangeShort(AUTO, { below: 10, above: 10 })).toBe('±10 %')
+    expect(rangeShort({ kind: 'set', percent: 90 }, { below: 90, above: 90 })).toBe('±90 %')
   })
 })

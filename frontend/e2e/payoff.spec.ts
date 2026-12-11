@@ -150,6 +150,13 @@ test('an iron condor is drawn with the strikes and breakevens of its legs and it
   }
   expect(atRange.x + atRange.width).toBeLessThan(atLevels.x)
   expect(atLevels.x + atLevels.width).toBeLessThan(atShift.x)
+  // The date's slider takes the room of its row: between it and Reset stands its value alone,
+  // 190 px, and two gaps (the owner, 2026-12-11).
+  const [slider, reset] = await Promise.all([
+    page.getByTestId('payoff-date').boundingBox(),
+    payoff(page).getByRole('button', { name: 'Reset' }).boundingBox(),
+  ])
+  expect(reset!.x - (slider!.x + slider!.width)).toBeLessThan(190 + 2 * 16 + 1)
   // The line at expiry between the short strikes is the credit, and beyond the wings the loss.
   await plot(page).focus()
   await page.keyboard.press('Home')
@@ -289,11 +296,21 @@ test('a double click or Delete takes the range and the shift back to their defau
   const shift = page.getByTestId('payoff-shift')
   await expect(range).toHaveAttribute('title', /A double click or Delete: auto$/)
   await expect(shift).toHaveAttribute('title', /A double click or Delete: none$/)
+  // Beside a control its value alone, muted at its default (the owner, 2026-12-11); the words
+  // with "auto" are its value for a screen reader.
+  const rangeValue = payoff(page).locator('.value.range')
+  const shiftValue = payoff(page).locator('.value.shift')
+  await expect(rangeValue).toHaveText(/^(±\d+|−\d+\/\+\d+) %$/)
+  await expect(rangeValue).toHaveClass(/default/)
+  await expect(shiftValue).toHaveText('0 pts')
+  await expect(shiftValue).toHaveClass(/default/)
   await range.focus()
   await page.keyboard.press('ArrowLeft')
   await expect(range).not.toHaveAttribute('aria-valuetext', /^auto/)
+  await expect(rangeValue).not.toHaveClass(/default/)
   await page.keyboard.press('Delete')
   await expect(range).toHaveAttribute('aria-valuetext', /^auto/)
+  await expect(rangeValue).toHaveClass(/default/)
   await page.keyboard.press('ArrowRight')
   await expect(range).not.toHaveAttribute('aria-valuetext', /^auto/)
   await range.dblclick()
@@ -303,12 +320,42 @@ test('a double click or Delete takes the range and the shift back to their defau
   await page.keyboard.press('ArrowRight')
   await page.keyboard.press('ArrowRight')
   await expect(shift).toHaveAttribute('aria-valuetext', '+2 pts')
+  await expect(shiftValue).toHaveText('+2 pts')
+  await expect(shiftValue).not.toHaveClass(/default/)
   await page.keyboard.press('Delete')
   await expect(shift).toHaveAttribute('aria-valuetext', 'unchanged')
   await page.keyboard.press('ArrowLeft')
   await expect(shift).toHaveAttribute('aria-valuetext', '−1 pts')
   await shift.dblclick()
   await expect(shift).toHaveAttribute('aria-valuetext', 'unchanged')
+  expect(errors).toEqual([])
+})
+
+test('a shift of its own per expiration marks its button, and goes back by a double click', async ({
+  page,
+  baseURL,
+  errors,
+}) => {
+  // The owner, 2026-12-11: the button says that there is more behind the shift, and a double
+  // click or Delete in the pop-up takes an expiration back to the shift for all.
+  await open(page, baseURL, [option(-1, 6000, 'call', EARLIER), option(1, 6000, 'call')], -40)
+  const button = page.getByTestId('payoff-shifts')
+  await expect(button).not.toHaveClass(/own/)
+  await button.click()
+  const own = page.getByTestId(`payoff-shift-${EARLIER}`)
+  await own.focus()
+  await page.keyboard.press('ArrowLeft')
+  await expect(own).toHaveAttribute('aria-valuetext', '−1 pts')
+  await expect(button).toHaveClass(/own/)
+  await expect(button).toHaveAttribute('title', /1 of 2 have a shift of their own$/)
+  await page.keyboard.press('Delete')
+  await expect(own).toHaveAttribute('aria-valuetext', 'as all, unchanged')
+  await expect(button).not.toHaveClass(/own/)
+  await page.keyboard.press('ArrowRight')
+  await expect(own).toHaveAttribute('aria-valuetext', '+1 pts')
+  await own.dblclick()
+  await expect(own).toHaveAttribute('aria-valuetext', 'as all, unchanged')
+  await expect(button).not.toHaveClass(/own/)
   expect(errors).toEqual([])
 })
 
@@ -467,12 +514,14 @@ for (const [name, legs, limit] of [
   })
 }
 
-// The two rows of controls on a narrow panel (WP-1.7S, S2): the controls wrap whole, and the
-// breakevens and the expected move take a row of their own under them.
-for (const [width, height] of [
-  [1024, 600],
-  [800, 560],
-]) {
+// The two rows of controls on a narrower panel (WP-1.7S, S2; the owner's look, 2026-12-11): at
+// 800 by 560 the range, the levels and the shift stand in one row; at 1024 by 600 (a panel of
+// 462 px) the range and the shift share a row, the shift named "IV", and the levels take a row of
+// their own.
+for (const [width, height, levelsBelow] of [
+  [1024, 600, true],
+  [800, 560, false],
+] as const) {
   test.describe(`at ${width} by ${height}`, () => {
     test.use({ viewport: { width, height } })
 
@@ -495,10 +544,17 @@ for (const [width, height] of [
         expect(box.x + box.width).toBeLessThanOrEqual(panel.x + panel.width)
       }
       const [, range, shift] = boxes
-      const below = (await levels(page).boundingBox())!
-      expect(below.y).toBeGreaterThanOrEqual(
-        Math.max(range.y + range.height, shift.y + shift.height),
-      )
+      const middle = (box: { y: number; height: number }) => box.y + box.height / 2
+      // The range and the shift share a row.
+      expect(Math.abs(middle(range) - middle(shift))).toBeLessThan(4)
+      const at = (await levels(page).boundingBox())!
+      if (levelsBelow) {
+        expect(at.y).toBeGreaterThanOrEqual(range.y + range.height)
+        await expect(payoff(page).locator('.long')).toBeHidden() // "IV" alone
+      } else {
+        expect(Math.abs(middle(at) - middle(range))).toBeLessThan(4)
+        await expect(payoff(page).locator('.long')).toBeVisible() // "IV shift"
+      }
       expect(errors).toEqual([])
     })
   })

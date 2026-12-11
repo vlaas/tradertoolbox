@@ -581,8 +581,7 @@ test.describe('at the smallest window that does not scroll', () => {
   test('the chain scrolls inside its area', async ({ page }) => {
     await openSpx(page)
     expect(await pageScrolls(page)).toEqual([false, false])
-    // The top line holds one row with the mark of the fake broker (WP-1.7S, S1).
-    await expect(page.getByTestId('source-mark-top')).toBeVisible()
+    // The top line holds one row (WP-1.7S, S1).
     expect(await topLine(page)).toEqual({ height: 38, outside: [] })
     expect(await clipped(page)).toEqual([])
     await expect(money(page, FIRST)).toBeInViewport()
@@ -600,8 +599,9 @@ test.describe('below that size', () => {
   test('the areas stack and the page scrolls as a whole', async ({ page }) => {
     await openSpx(page)
     expect((await pageScrolls(page))[0]).toBe(true)
-    // The top line wraps: the workbench's controls take a row of their own.
-    expect((await topLine(page)).outside).toEqual([])
+    // The top line wraps only where its room ends (the owner, 2026-12-11): at 800 wide it is one
+    // row still.
+    expect(await topLine(page)).toEqual({ height: 38, outside: [] })
     const chain = await grid(page).boundingBox()
     const right = await page
       .getByRole('region', { name: 'Ticket, probabilities and payoff' })
@@ -635,7 +635,7 @@ for (const [width, height] of [
         String(EXPIRATIONS.length + STRIKES.length + 1),
       )
       expect(await pageScrolls(page)).toEqual([false, false])
-      // The widest last price in the top line, with the mark of the fake broker.
+      // The widest last price in the top line.
       expect(await topLine(page)).toEqual({ height: 38, outside: [] })
       const divider = page.getByRole('separator')
       const widest = Number(await divider.getAttribute('aria-valuemax'))

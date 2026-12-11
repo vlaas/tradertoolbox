@@ -22,6 +22,12 @@ export function shiftLabel(shift: number): string {
   return `${shift > 0 ? '+' : '−'}${Math.abs(shift)} pts`
 }
 
+/** The shift as it stands beside its control (the owner, 2026-12-11): "0 pts", "+3 pts",
+ * "−3 pts". That it is unchanged is said by the control's style and by `shiftLabel`. */
+export function shiftShort(shift: number): string {
+  return shift === 0 ? '0 pts' : shiftLabel(shift)
+}
+
 /** Days, with one decimal: "4.9 d". */
 function daysText(us: number): string {
   return `${(us / 86_400e6).toFixed(1)} d`
