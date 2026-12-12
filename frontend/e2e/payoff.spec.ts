@@ -26,8 +26,6 @@ const CONDOR = [
   option(1, 6200, 'call'),
 ]
 
-/** The readout with the probability of a selected date. */
-const DATED = /on \d{4}-\d\d-\d\d \d\d:\d\d \w+: below/
 /** How long the first probability of a newly selected date may take: its smiles are fitted first. */
 const DATED_MS = 45_000
 
@@ -37,7 +35,19 @@ const plot = (page: Page): Locator => page.getByTestId('payoff-plot')
 /** The panel's state, in a badge over the plot's corner since WP-1.7S, S2. */
 const chip = (page: Page): Locator => page.getByTestId('payoff-state')
 const levels = (page: Page): Locator => page.getByTestId('payoff-levels')
-const readout = (page: Page): Locator => page.getByTestId('payoff-readout')
+/** The values at the pointer, in a window beside the graph since WP-1.7S, S4 (the readout strip
+ * of part A before): `data-values` is the readout's JSON. */
+const pointerWindow = (page: Page): Locator => page.getByTestId('payoff-window')
+const price = (page: Page): Locator => page.getByTestId('payoff-window-price')
+const windowLines = (page: Page): Locator => page.getByTestId('payoff-window-line')
+
+/** The window shows the probability of a selected date: its row is named by the date, and its
+ * cells have values. */
+async function datedShown(page: Page): Promise<void> {
+  const row = page.getByTestId('payoff-odds-date')
+  await expect(row.locator('th')).toHaveText(/^On \d{4}-\d\d-\d\d \d\d:\d\d \w+$/)
+  await expect(row.locator('td').first()).toHaveText(/^\d+\.\d %$/, { timeout: DATED_MS })
+}
 
 interface Asked {
   path: 'grid' | 'below'
@@ -69,7 +79,8 @@ async function open(page: Page, baseURL: string | undefined, legs?: Leg[], limit
     await api.select(id)
   }
   await page.goto('/#/workbench?symbol=SPX')
-  await expect(payoff(page)).toBeVisible()
+  // Attached: at 1024 by 600 the Ticket tab hides it (WP-1.7S, S5).
+  await expect(payoff(page)).toBeAttached()
   if (legs !== undefined) await expect(graph(page)).toHaveAttribute('data-revision', '1')
   return { api, id }
 }
@@ -85,8 +96,8 @@ interface Values {
 }
 
 async function values(page: Page): Promise<Values> {
-  const text = await readout(page).getAttribute('data-values')
-  if (text === null) throw new Error('the readout has no values')
+  const text = await pointerWindow(page).getAttribute('data-values')
+  if (text === null) throw new Error('the pointer window has no values')
   return JSON.parse(text) as Values
 }
 
@@ -128,8 +139,6 @@ test('an iron condor is drawn with the strikes and breakevens of its legs and it
   // Flat at both edges, every strike inside the auto range: no edge mark.
   await expect(page.getByTestId('payoff-edge-left')).toHaveCount(0)
   await expect(page.getByTestId('payoff-edge-right')).toHaveCount(0)
-  await expect(page.getByTestId('payoff-legend')).toContainText('At expiry')
-  await expect(page.getByTestId('payoff-legend')).toContainText('Now')
   await expect(chip(page)).toHaveCount(0)
   // The breakevens and the expected move in the second row, between the range and the shift
   // (WP-1.7S, S2), the whole list and the method in its title.
@@ -161,6 +170,19 @@ test('an iron condor is drawn with the strikes and breakevens of its legs and it
   await plot(page).focus()
   await page.keyboard.press('Home')
   expect((await values(page)).expiry).toBe(-7000)
+  // The legend of the lines is in the pointer window, each line with its stroke (WP-1.7S, S4).
+  await expect(windowLines(page).locator('.name')).toHaveText([
+    'At expiry',
+    'Selected date, IV unchanged',
+    'Now',
+  ])
+  await expect(windowLines(page).first().locator('.value')).toHaveText('−$7,000')
+  await expect(windowLines(page).locator('svg line')).toHaveCount(3)
+  expect(
+    await windowLines(page)
+      .locator('.name')
+      .evaluateAll((names) => names.every((one) => one.scrollWidth <= one.clientWidth)),
+  ).toBe(true)
   await page.keyboard.press('End')
   expect((await values(page)).expiry).toBe(-7000)
   expect(errors).toEqual([])
@@ -212,17 +234,26 @@ test('the pointer reads the lines and the probabilities, by the mouse and by the
   errors,
 }) => {
   await open(page, baseURL, CONDOR, 30)
-  // The hint on pointing is behind the icon (WP-1.7S, S2): the readout is empty until then.
-  await expect(readout(page)).toHaveText('')
+  // The hint on pointing is behind the icon (WP-1.7S, S2); the window is hidden until a price is
+  // pointed at (S4).
+  await expect(pointerWindow(page)).toBeHidden()
   await pointAt(page, 0.5)
-  await expect(readout(page)).toContainText(/^SPX [\d,]+\.\d\d/)
-  await expect(readout(page)).toContainText('at expiry 2026-12-31: below')
+  await expect(pointerWindow(page)).toBeVisible()
+  await expect(price(page)).toHaveText(/^SPX [\d,]+\.\d\d$/)
+  const atExpiry = page.getByTestId('payoff-odds-expiry')
+  await expect(atExpiry.locator('th')).toHaveText('At expiry 2026-12-31')
+  await expect(atExpiry.locator('td')).toHaveText([/^\d+\.\d %$/, /^\d+\.\d %$/])
+  await expect(pointerWindow(page).locator('.model')).toHaveText('Market-implied')
   await expect(page.getByTestId('payoff-pointer')).toBeVisible()
-  // The keys move by one price of the grid.
+  // The mouse leaving takes it away.
   await page.mouse.move(0, 0)
   await expect(page.getByTestId('payoff-pointer')).toHaveCount(0)
+  await expect(pointerWindow(page)).toBeHidden()
+  // The keys move by one price of the grid, and the window takes no focus from the plot.
   await plot(page).focus()
   await page.keyboard.press('Home')
+  await expect(pointerWindow(page)).toBeVisible()
+  await expect(plot(page)).toBeFocused()
   const low = Number(await graph(page).getAttribute('data-low'))
   expect((await values(page)).price).toBe(low)
   await page.keyboard.press('ArrowRight')
@@ -231,8 +262,122 @@ test('the pointer reads the lines and the probabilities, by the mouse and by the
   await page.keyboard.press('PageUp')
   expect((await values(page)).price).toBeCloseTo(low + 11 * step, 6)
   await expect(plot(page)).toHaveAttribute('aria-valuetext', /^SPX /)
+  await expect(plot(page)).toBeFocused()
   await page.keyboard.press('Escape')
   await expect(page.getByTestId('payoff-pointer')).toHaveCount(0)
+  await expect(pointerWindow(page)).toBeHidden()
+  // Tab away takes it away while it is not pinned.
+  await page.keyboard.press('Home')
+  await expect(pointerWindow(page)).toBeVisible()
+  await page.keyboard.press('Tab')
+  await expect(pointerWindow(page)).toBeHidden()
+  expect(errors).toEqual([])
+})
+
+test('a click pins the window; a second click, Esc, its close or a click elsewhere take it away', async ({
+  page,
+  baseURL,
+  errors,
+}) => {
+  // WP-1.7S, S4 (decided 2026-12-11). The click elsewhere still acts on what it hits.
+  const { api, id } = await open(page, baseURL, CONDOR, 30)
+  const win = pointerWindow(page)
+  const box = (await plot(page).boundingBox())!
+  const clickAt = (part: number) =>
+    page.mouse.click(box.x + box.width * part, box.y + box.height / 2)
+  await clickAt(0.4)
+  await expect(win).toHaveAttribute('data-pinned', 'true')
+  await expect(plot(page)).toBeFocused()
+  const pinnedAt = (await values(page)).price
+  // Pinned, the mouse moves nothing, and leaving keeps the window.
+  await pointAt(page, 0.8)
+  expect((await values(page)).price).toBe(pinnedAt)
+  await page.mouse.move(0, 0)
+  await expect(win).toBeVisible()
+  expect((await values(page)).price).toBe(pinnedAt)
+  // The keys move the price and keep the pin.
+  await page.keyboard.press('ArrowRight')
+  expect((await values(page)).price).toBeGreaterThan(pinnedAt)
+  await expect(win).toHaveAttribute('data-pinned', 'true')
+  // Tab away keeps it: the next stop is its close. Esc there takes it away, and the focus goes
+  // back to the plot.
+  await page.keyboard.press('Tab')
+  await expect(page.getByTestId('payoff-window-close')).toBeFocused()
+  await expect(win).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(win).toBeHidden()
+  await expect(plot(page)).toBeFocused()
+  // A second click unpins it: it follows the mouse again.
+  await clickAt(0.4)
+  await expect(win).toHaveAttribute('data-pinned', 'true')
+  await clickAt(0.6)
+  await expect(win).not.toHaveAttribute('data-pinned')
+  await expect(win).toBeVisible()
+  await pointAt(page, 0.7)
+  expect((await values(page)).price).toBeGreaterThan(pinnedAt)
+  // Enter pins it as a click does, and Esc takes it away.
+  await page.keyboard.press('Enter')
+  await expect(win).toHaveAttribute('data-pinned', 'true')
+  await page.keyboard.press('Escape')
+  await expect(win).toBeHidden()
+  // Its close.
+  await clickAt(0.4)
+  await page.getByTestId('payoff-window-close').click()
+  await expect(win).toBeHidden()
+  // A click elsewhere takes it away, and a click on a bid still sells.
+  await clickAt(0.4)
+  await expect(win).toHaveAttribute('data-pinned', 'true')
+  const bid = page
+    .getByTestId('chain-grid')
+    .locator('[data-col="call.bid"]')
+    .filter({ hasText: /^\d+\.\d\d$/ })
+    .first()
+  await bid.click()
+  await expect(win).toBeHidden()
+  await expect.poll(async () => (await api.ticket(id!)).revision).toBe(2)
+  await expect(graph(page)).toHaveAttribute('data-revision', '2')
+  expect(errors).toEqual([])
+})
+
+test('the window stands left of the graph over the chain, above it where the areas stack', async ({
+  page,
+  baseURL,
+  errors,
+}) => {
+  await open(page, baseURL, CONDOR, 30)
+  const win = pointerWindow(page)
+  const boxOf = async (one: Locator) => (await one.boundingBox())!
+  await pointAt(page, 0.5)
+  await expect(win).toHaveAttribute('data-side', 'left')
+  let [at, area, chain] = await Promise.all([
+    boxOf(win),
+    boxOf(graph(page)),
+    boxOf(page.getByTestId('chain-grid')),
+  ])
+  expect(at.x + at.width).toBeLessThanOrEqual(area.x)
+  expect(at.x).toBeGreaterThanOrEqual(0)
+  expect(at.x).toBeLessThan(chain.x + chain.width)
+  expect(Math.abs(at.y - (await boxOf(plot(page))).y)).toBeLessThan(1)
+  // Stacked (800 by 560), at the end of the page: above the graph, inside the window.
+  await page.setViewportSize({ width: 800, height: 560 })
+  await page.mouse.move(0, 0)
+  await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight))
+  await pointAt(page, 0.5)
+  await expect(win).toHaveAttribute('data-side', 'above')
+  ;[at, area] = await Promise.all([boxOf(win), boxOf(graph(page))])
+  expect(at.y + at.height).toBeLessThanOrEqual(area.y)
+  expect(at.y).toBeGreaterThanOrEqual(0)
+  // With no room above (a lower window, where the graph cannot scroll far enough down): inside
+  // the plot, on the side away from the pointer.
+  await page.setViewportSize({ width: 800, height: 420 })
+  await page.mouse.move(0, 0)
+  await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight))
+  await pointAt(page, 0.25)
+  await expect(win).toHaveAttribute('data-side', 'inside')
+  const inside = await boxOf(plot(page))
+  at = await boxOf(win)
+  expect(at.x).toBeGreaterThan(inside.x + inside.width / 2)
+  expect(at.x + at.width).toBeLessThanOrEqual(inside.x + inside.width)
   expect(errors).toEqual([])
 })
 
@@ -256,7 +401,7 @@ test('a date asks below with its index, again while its column has no values, un
   // engines and their backends at once (load 3.4) the first fit of the smiles around a date took
   // more than 20 s once in WebKit, 2026-12-10; alone it took a few seconds.
   await pointAt(page, 0.5)
-  await expect(readout(page)).toContainText(DATED, { timeout: DATED_MS })
+  await datedShown(page)
   // Without a shift the date's line asks no grid with a shift.
   expect(asked.filter((a) => a.path === 'grid' && a.body.shift !== 0)).toEqual([])
   expect(errors).toEqual([])
@@ -273,7 +418,8 @@ test('a shift asks a grid with it; the model of the switch asks below of its own
   await shift.focus()
   for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowRight')
   await expect.poll(() => asked.some((a) => a.path === 'grid' && a.body.shift === 3)).toBe(true)
-  await expect(page.getByTestId('payoff-legend')).toContainText('IV +3 pts')
+  await pointAt(page, 0.5)
+  await expect(windowLines(page).nth(1).locator('.name')).toHaveText('Selected date, IV +3 pts')
   await page.getByTestId('model-tastytrade_replica').click()
   await expect
     .poll(
@@ -281,7 +427,7 @@ test('a shift asks a grid with it; the model of the switch asks below of its own
     )
     .toMatchObject({ dates: 1, shown: 0, expiration: FIRST })
   await pointAt(page, 0.5)
-  await expect(readout(page)).toContainText('Platform replica')
+  await expect(pointerWindow(page).locator('.model')).toHaveText('Platform replica')
   expect(errors).toEqual([])
 })
 
@@ -391,7 +537,7 @@ test('a drop of the stream mutes the panel and says why', async ({
   expect(badge.y + badge.height).toBeLessThan(area.y + area.height / 4)
   await page.mouse.move(badge.x + badge.width / 2, badge.y + badge.height / 2)
   await expect(page.getByTestId('payoff-pointer')).toBeVisible()
-  await expect(readout(page)).toContainText(/^SPX /)
+  await expect(price(page)).toHaveText(/^SPX /)
   await expect(chip(page)).toHaveCount(0, { timeout: 30_000 })
   await expect(plot(page)).not.toHaveClass(/old/)
   expect(errors).toEqual([])
@@ -410,7 +556,8 @@ test('the panel takes the rest of the right side, and the pointer moves nothing'
   // At 1440 by 900 the panel ends inside the right side: the window does not scroll.
   expect(before.y + before.height).toBeLessThanOrEqual(area.y + area.height)
   await pointAt(page, 0.3)
-  await expect(readout(page)).toContainText(/^SPX /)
+  await expect(pointerWindow(page)).toBeVisible()
+  await expect(price(page)).toHaveText(/^SPX /)
   await pointAt(page, 0.8)
   expect(await plot(page).boundingBox()).toEqual(before)
   expect(await page.getByTestId('ticket').boundingBox()).toEqual(ticketBox)
@@ -444,7 +591,7 @@ for (const [name, legs, limit] of [
     await date.focus()
     for (let i = 0; i < 20; i++) await page.keyboard.press('ArrowRight')
     await pointAt(page, 0.5)
-    await expect(readout(page)).toContainText(DATED, { timeout: DATED_MS })
+    await datedShown(page)
     const origin = { origin: new URL(baseURL ?? '').origin }
 
     /** The page's next question of a route, held while the same question at `price` alone is
@@ -531,6 +678,8 @@ for (const [width, height, levelsBelow] of [
       errors,
     }) => {
       await open(page, baseURL, CONDOR, 30)
+      // At 1024 by 600 the right side has tabs (WP-1.7S, S5): the payoff by its own.
+      if (levelsBelow) await page.getByRole('tab', { name: 'Payoff' }).click()
       await expect(levels(page)).toHaveText(/^BE 5,870\.00 \/ 6,130\.00 · EM ±/)
       expect(await levels(page).evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true)
       const panel = (await payoff(page).boundingBox())!
@@ -559,3 +708,124 @@ for (const [width, height, levelsBelow] of [
     })
   })
 }
+
+// The tabs of a narrow right side (WP-1.7S, S5; decided 2026-12-11): at 1024 by 600 the right side
+// shows the ticket or the payoff, which fills it.
+test.describe('the tabs of a narrow right side', () => {
+  test.use({ viewport: { width: 1024, height: 600 } })
+
+  const tab = (page: Page, name: 'Ticket' | 'Payoff') => page.getByRole('tab', { name })
+  const right = (page: Page) =>
+    page.getByRole('region', { name: 'Ticket, probabilities and payoff' })
+  /** Whether the page and the right side scroll. */
+  const scrolls = (page: Page) =>
+    right(page).evaluate((side) => [
+      document.documentElement.scrollHeight > innerHeight,
+      side.scrollHeight > side.clientHeight,
+    ])
+
+  test('show the ticket, or the payoff filling the side; the choice is kept', async ({
+    page,
+    baseURL,
+    errors,
+  }) => {
+    await open(page, baseURL, CONDOR, 30)
+    await expect(page.getByRole('tab')).toHaveText(['Ticket', 'Payoff'])
+    await expect(tab(page, 'Ticket')).toHaveAttribute('aria-selected', 'true')
+    await expect(page.getByTestId('ticket')).toBeVisible()
+    await expect(payoff(page)).toBeHidden()
+    expect(await scrolls(page)).toEqual([false, false])
+    await tab(page, 'Payoff').click()
+    await expect(payoff(page)).toBeVisible()
+    await expect(page.getByTestId('ticket')).toBeHidden()
+    expect(await scrolls(page)).toEqual([false, false])
+    // The payoff fills the side (its plot was 142 px high below the ticket before S5).
+    const [side, panel, area] = await Promise.all(
+      [right(page), payoff(page), plot(page)].map(async (one) => (await one.boundingBox())!),
+    )
+    expect(Math.abs(panel.y + panel.height - (side.y + side.height))).toBeLessThan(2)
+    expect(area.height).toBeGreaterThanOrEqual(300)
+    // The keys choose a tab too.
+    await tab(page, 'Payoff').focus()
+    await page.keyboard.press('ArrowLeft')
+    await expect(tab(page, 'Ticket')).toHaveAttribute('aria-selected', 'true')
+    await expect(tab(page, 'Ticket')).toBeFocused()
+    await page.keyboard.press('End')
+    await expect(tab(page, 'Payoff')).toHaveAttribute('aria-selected', 'true')
+    // Kept in the browser.
+    await page.reload()
+    await expect(tab(page, 'Payoff')).toHaveAttribute('aria-selected', 'true')
+    await expect(payoff(page)).toBeVisible()
+    expect(errors).toEqual([])
+  })
+
+  test("a refused click in the chain is said in the payoff's badge under its tab", async ({
+    page,
+    baseURL,
+  }) => {
+    // The ticket's line is hidden there; the badge says its word, and its close is the ticket's.
+    await open(page, baseURL, CONDOR, 30)
+    await tab(page, 'Payoff').click()
+    await page.route('**/api/tickets/*', async (route) => {
+      if (route.request().method() !== 'PUT') return route.continue()
+      await route.fulfill({
+        status: 422,
+        json: { code: 'invalid', message: 'two legs of one contract: add their quantities' },
+      })
+    })
+    await page
+      .getByTestId('chain-grid')
+      .locator('[data-col="call.bid"]')
+      .filter({ hasText: /^\d+\.\d\d$/ })
+      .first()
+      .click()
+    const said = page.getByTestId('payoff-said')
+    await expect(said).toContainText('The ticket was not changed: two legs of one contract')
+    await expect(said).toHaveRole('alert')
+    // Under Ticket the word stands in the ticket's line, until it is closed.
+    await tab(page, 'Ticket').click()
+    await expect(page.getByTestId('ticket-said')).toBeVisible()
+    await tab(page, 'Payoff').click()
+    await payoff(page).getByRole('button', { name: 'Close the message of the ticket' }).click()
+    await expect(said).toHaveCount(0)
+    await tab(page, 'Ticket').click()
+    await expect(page.getByTestId('ticket-said')).toHaveCount(0)
+  })
+
+  test('the legs out of view are counted again when the ticket is shown again', async ({
+    page,
+    baseURL,
+    errors,
+  }) => {
+    const five = [...CONDOR, option(1, 5700, 'put')]
+    const { api, id } = await open(page, baseURL, five, 30)
+    const more = page.getByTestId('ticket-more')
+    await expect(more).toContainText('▼ 1 more')
+    // A leg comes while the ticket is hidden.
+    await tab(page, 'Payoff').click()
+    await api.replace(await api.ticket(id!), [...five, option(1, 6300, 'call')])
+    await expect(graph(page)).toHaveAttribute('data-revision', '2')
+    await tab(page, 'Ticket').click()
+    await expect(more).toContainText('▼ 2 more')
+    expect(errors).toEqual([])
+  })
+})
+
+test('the tabs come where the right side is narrow or short, and not where the areas stack', async ({
+  page,
+  baseURL,
+  errors,
+}) => {
+  // WP-1.7S, S5: narrower than 720 px or lower than 600 px, while the chain stands beside.
+  await open(page, baseURL, CONDOR, 30)
+  const tabs = page.getByRole('tablist')
+  await expect(tabs).toHaveCount(0) // 1440 by 900: the right side 878 by 823
+  await page.setViewportSize({ width: 1440, height: 660 })
+  await expect(tabs).toBeVisible() // lower than 600 px
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await expect(tabs).toBeVisible() // 718 px wide
+  await page.setViewportSize({ width: 800, height: 560 })
+  await expect(tabs).toHaveCount(0) // stacked: the page scrolls
+  await expect(payoff(page)).toBeVisible()
+  expect(errors).toEqual([])
+})

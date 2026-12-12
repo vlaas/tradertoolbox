@@ -11,6 +11,7 @@ import {
   shiftLabel,
   shiftShort,
   stateWords,
+  windowRows,
 } from './words'
 
 const ZONE = 'America/New_York'
@@ -137,6 +138,93 @@ describe('the readout', () => {
   it('asks to be pointed at while there is no pointer', () => {
     // The hint on pointing is behind the icon (WP-1.7S, S2).
     expect(readoutLines({ ...facts, readout: null })).toEqual(['', ''])
+  })
+
+  // The pointer window (WP-1.7S, S4): the same facts as rows, always the same rows.
+  const inWindow = {
+    ...facts,
+    expiryLine: 'At expiry',
+    dateLine: 'On 2026-12-15 13:44 ET, IV +3 pts',
+  }
+
+  it('gives the window the price, three lines with their names and two probabilities', () => {
+    expect(windowRows(inWindow)).toEqual({
+      price: 'SPX 6,012.50',
+      move: '+0.4 %',
+      lines: [
+        { key: 'expiry', name: 'At expiry', title: 'At expiry', value: '$1,240' },
+        {
+          key: 'date',
+          name: 'Selected date, IV +3 pts',
+          title: 'On 2026-12-15 13:44 ET, IV +3 pts',
+          value: '$310',
+        },
+        { key: 'now', name: 'Now', title: 'Now, IV unchanged', value: '−$20' },
+      ],
+      odds: [
+        {
+          key: 'expiry',
+          name: 'At expiry 2026-12-31',
+          below: '48.2 %',
+          above: '51.8 %',
+          reason: null,
+        },
+        {
+          key: 'date',
+          name: 'On 2026-12-15 13:44 ET',
+          below: '46.9 %',
+          above: '53.1 %',
+          reason: null,
+        },
+      ],
+      model: 'Market-implied',
+    })
+  })
+
+  it('keeps its rows with dashes and the reason where a value is missing', () => {
+    const none = { ...facts.readout, move: null, belowExpiry: null, belowDate: null }
+    const rows = windowRows({
+      ...inWindow,
+      readout: none,
+      expiryReason: 'no smile yet',
+      dateReason: 'the quotes are coming',
+    })!
+    expect(rows.move).toBe('')
+    expect(rows.odds).toEqual([
+      {
+        key: 'expiry',
+        name: 'At expiry 2026-12-31',
+        below: '—',
+        above: '—',
+        reason: 'no smile yet',
+      },
+      {
+        key: 'date',
+        name: 'On 2026-12-15 13:44 ET',
+        below: '—',
+        above: '—',
+        reason: 'the quotes are coming',
+      },
+    ])
+    expect(windowRows({ ...inWindow, expiryOnly: true })!.odds[1]).toMatchObject({
+      below: '—',
+      reason: 'the platform model has no rule before the expiration',
+    })
+  })
+
+  it('says that the date is now or the expiry, and has nothing without a price', () => {
+    expect(windowRows({ ...inWindow, index: 0 })!.odds[1]).toEqual({
+      key: 'date',
+      name: 'On the date',
+      below: '—',
+      above: '—',
+      reason: 'the selected date is now',
+    })
+    expect(windowRows({ ...inWindow, index: 60 })!.odds[1].reason).toBe(
+      'the selected date is the expiry',
+    )
+    expect(windowRows({ ...inWindow, shift: 0 })!.lines[1].name).toBe('Selected date, IV unchanged')
+    expect(windowRows({ ...inWindow, readout: null })).toBeNull()
   })
 })
 

@@ -283,7 +283,8 @@ for (const colorScheme of ['dark', 'light'] as const) {
       page,
       baseURL,
     }) => {
-      // WP-1.7: a calendar, so that the shifts per expiration open; the pointer by the keys, the
+      // WP-1.7: a calendar, so that the shifts per expiration open; the pointer by the keys with
+      // its window, then the window pinned by a click with its close (WP-1.7S, S4), the
       // information box, the pop-up of the shifts.
       test.setTimeout(60_000)
       await logIn(page)
@@ -309,8 +310,18 @@ for (const colorScheme of ['dark', 'light'] as const) {
 
       await page.getByTestId('payoff-plot').focus()
       await page.keyboard.press('ArrowRight')
-      await expect(page.getByTestId('payoff-readout')).toContainText(/^SPX /)
+      const pointerWindow = page.getByTestId('payoff-window')
+      await expect(pointerWindow).toBeVisible()
+      await expect(page.getByTestId('payoff-window-price')).toHaveText(/^SPX /)
+      // The slider keeps its value text.
+      await expect(page.getByTestId('payoff-plot')).toHaveAttribute('aria-valuetext', /^SPX /)
       expect(await violations(page)).toEqual([])
+      await page.getByTestId('payoff-plot').click()
+      await expect(pointerWindow).toHaveAttribute('data-pinned', 'true')
+      await expect(page.getByTestId('payoff-window-close')).toBeVisible()
+      expect(await violations(page)).toEqual([])
+      await page.keyboard.press('Escape')
+      await expect(pointerWindow).toBeHidden()
 
       await payoff.getByRole('button', { name: 'About Payoff' }).click()
       await expect(page.getByRole('region', { name: 'About Payoff' })).toBeVisible()
@@ -321,6 +332,26 @@ for (const colorScheme of ['dark', 'light'] as const) {
       await expect(page.getByRole('dialog', { name: 'IV shift per expiration' })).toBeVisible()
       expect(await violations(page)).toEqual([])
       await page.keyboard.press('Escape')
+    })
+
+    test('the workbench: the tabs of a narrow right side, under each', async ({
+      page,
+      baseURL,
+    }) => {
+      // WP-1.7S, S5: at 1024 by 600 the right side shows the ticket or the payoff by tabs.
+      await page.setViewportSize({ width: 1024, height: 600 })
+      await logIn(page)
+      await new Api(page, baseURL ?? '').clear()
+      await page.goto('/#/workbench?symbol=SPY')
+      await expect(page.getByRole('tab', { name: 'Ticket' })).toHaveAttribute(
+        'aria-selected',
+        'true',
+      )
+      await expect(page.getByTestId('ticket')).toBeVisible()
+      expect(await violations(page)).toEqual([])
+      await page.getByRole('tab', { name: 'Payoff' }).click()
+      await expect(page.getByTestId('payoff-state')).toHaveText(/^No ticket/)
+      expect(await violations(page)).toEqual([])
     })
 
     test('the status screen while the connection is lost', async ({ page, control }) => {

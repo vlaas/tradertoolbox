@@ -122,6 +122,95 @@ export function readoutLines(f: ReadoutFacts): [string, string] {
   return [parts.join(' · '), second.join(' · ')]
 }
 
+/** What the pointer window shows (WP-1.7S, S4; decided 2026-12-11): the readout's facts, and the
+ * names of the lines as the graph draws them. */
+export interface WindowFacts extends ReadoutFacts {
+  /** The line at expiry's name (`expiryName`). */
+  expiryLine: string
+  /** The selected date's line in full (`dateLineName`), for its title. */
+  dateLine: string
+}
+
+/** A line of the graph at the pointer: its name, its whole name, and its P/L there. */
+export interface WindowLine {
+  key: 'expiry' | 'date' | 'now'
+  name: string
+  title: string
+  value: string
+}
+
+/** A probability below and above the pointer's price; dashes and the reason where there is none. */
+export interface WindowOdds {
+  key: 'expiry' | 'date'
+  name: string
+  below: string
+  above: string
+  /** Why there is no value; null where there is. */
+  reason: string | null
+}
+
+export interface WindowRows {
+  /** "SPX 6,012.50". */
+  price: string
+  /** "+0.4 %"; empty without a price of the underlying. */
+  move: string
+  /** Always three, in the order of the legend: at expiry, the selected date, now. */
+  lines: WindowLine[]
+  /** Always two: at expiry, on the selected date. */
+  odds: WindowOdds[]
+  model: string
+}
+
+/** The rows of the pointer window: always the same rows, so that a new price changes texts and
+ * moves nothing (the rule of WP-1.6). Null where nothing is pointed at. */
+export function windowRows(f: WindowFacts): WindowRows | null {
+  const r = f.readout
+  if (r === null) return null
+  const between = f.index > 0 && f.index < f.last
+  const odds = (
+    key: WindowOdds['key'],
+    name: string,
+    below: number | null,
+    reason: string | null,
+  ): WindowOdds =>
+    below === null || reason !== null
+      ? { key, name, below: MISSING, above: MISSING, reason: reason ?? 'no probability' }
+      : { key, name, below: percent(below), above: percent(100 - below), reason: null }
+  const dateReason = !between
+    ? f.index <= 0
+      ? 'the selected date is now'
+      : 'the selected date is the expiry'
+    : f.expiryOnly
+      ? 'the platform model has no rule before the expiration'
+      : r.belowDate === null
+        ? (f.dateReason ?? 'no probability')
+        : null
+  return {
+    price: `${f.underlying} ${decimal(r.price, 2)}`,
+    move: r.move === null ? '' : `${r.move >= 0 ? '+' : '−'}${decimal(Math.abs(r.move), 1)} %`,
+    lines: [
+      { key: 'expiry', name: f.expiryLine, title: f.expiryLine, value: dollars(r.expiry) },
+      {
+        key: 'date',
+        name: `Selected date, IV ${shiftLabel(f.shift)}`,
+        title: f.dateLine,
+        value: dollars(r.date),
+      },
+      { key: 'now', name: 'Now', title: 'Now, IV unchanged', value: dollars(r.now) },
+    ],
+    odds: [
+      odds(
+        'expiry',
+        `At expiry ${f.expiryText}`,
+        r.belowExpiry,
+        r.belowExpiry === null ? (f.expiryReason ?? 'no probability') : null,
+      ),
+      odds('date', between ? `On ${f.dateText}` : 'On the date', r.belowDate, dateReason),
+    ],
+    model: f.model,
+  }
+}
+
 /** What the panel's header says of its state (decision D10); empty for nothing. The order is the
  * order of what matters: no ticket, nothing that counts, a refusal, not live, no answer yet,
  * an answer under way. */

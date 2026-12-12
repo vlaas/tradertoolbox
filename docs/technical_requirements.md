@@ -4728,7 +4728,12 @@ table, the maximised panel, PRF-02) is not built. On the fake broker: nothing li
    Interpolated in price only.
 8. **D10 to D12:** the panel's words in its header's chip; the readout a strip of two lines of a
    fixed height; the plot a slider for the keys; the edge marks read from the grid's line and the
-   legs, the number at zero the payoff's `at_zero`.
+   legs, the number at zero the payoff's `at_zero`. **Changed by WP-1.7S** (decided 2026-12-11,
+   built 2026-12-11 and 12): the chip is a badge over the plot's top left corner (S2); the legend
+   line and the readout strip are replaced by the pointer window beside the graph (S4: a pop-up
+   in the top layer, `components/payoff/PointerWindow.svelte`, with the readout's JSON in
+   `data-values`); the plot stays the keys' slider and keeps the readout's two lines as its value
+   text (implementation plan, section 8, "From WP-1.7S, S4 and S5").
 9. **D13:** each question a quiet job of the working ticket's one queue (`Working.ask`), dropped
    when the store moved on or the record's id or revision changed.
 10. **B1:** the grid's bounds are the backend's defaults, kept as constants in `lib/payoff/sizes.ts`
@@ -5141,7 +5146,7 @@ State after WP-0.7 (2026-11-25):
 | UI-08 | At laptop size the window does not scroll: the top bars and the status bar stay in place and each area that can overflow scrolls on its own. Below a stated width the areas stack and the page scrolls as a whole. | R1 | T |
 | UI-09 | Pop-ups and menus are drawn above the scrolling areas and are never cut off by them. | R1 | T |
 | UI-10 | Gaps between panels and margins at the window edges are small and come from one spacing scale. | R1 | R |
-| UI-11 | Instructions and explanations open from an information icon in the header of their panel, one component used everywhere. A legend needed to read a view stays visible and follows the view (graph or table). Amended 2026-12-11 (owner): a panel without a title has the icon in its first row (built 2026-12-11 for the chain and the payoff, WP-1.7S S1 and S2, and for the ticket and the probabilities, S3); the legend of the payoff graph's lines is shown in its pointer window with the values it explains and behind its icon, and the table keeps its legend line (not built yet: S4 and part B of WP-1.7) (implementation plan, section 8, "From the session on vertical space"). | R1 | T, R |
+| UI-11 | Instructions and explanations open from an information icon in the header of their panel, one component used everywhere. A legend needed to read a view stays visible and follows the view (graph or table). Amended 2026-12-11 (owner): a panel without a title has the icon in its first row (built 2026-12-11 for the chain and the payoff, WP-1.7S S1 and S2, and for the ticket and the probabilities, S3); the legend of the payoff graph's lines is shown in its pointer window with the values it explains and behind its icon (built 2026-12-12, WP-1.7S S4), and the table keeps its legend line (not built yet: part B of WP-1.7) (implementation plan, section 8, "From the session on vertical space" and "From WP-1.7S, S4 and S5"). | R1 | T, R |
 | UI-12 | A time is shown by default in the exchange time of its instrument. The user can choose local time, UTC or a time zone by its name instead, and every time says its zone. Times are compared as instants, never as written. Decided 2026-11-27 (owner, WP-0.8 review). | R0 | T |
 
 ### 4.13 Trade workbench

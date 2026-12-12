@@ -1,21 +1,24 @@
 <script lang="ts">
   // The payoff panel (WB-07, WB-10, WB-16, WB-17; WP-1.7): the graph of the working ticket's P/L
   // over the price, with the date and the volatility controls, the range, the pointer with its
-  // readout, and its words. It takes the `.payoff` area of the workbench.
+  // window, and its words. It takes the `.payoff` area of the workbench.
   //
   // - **Every figure is the backend's** (the grid and the probability below a price, asked through
   //   the working ticket's one queue: `stores/payoff.svelte.ts`). Between the prices of an answer
   //   the page reads straight across (WB-10); nothing else is computed here.
-  // - **Nothing comes and goes above what is pointed at** (WP-1.6): the readout is a strip of a
-  //   fixed height under the legend, not a box beside the pointer; the controls stand in a row of
-  //   their own, each with a label of a fixed width; the chip of the header is cut to one line.
+  // - **Nothing comes and goes above what is pointed at** (WP-1.6): the values at the pointer
+  //   stand in a window beside the graph, of a fixed size; the controls stand in rows of their
+  //   own, each value of a fixed width; the state's badge is cut to one line.
   // - **The probabilities are of the model of the switch** (`model`, the workbench's).
   // - **No header** (WP-1.7S, S2; decided 2026-12-11): the title stays for a screen reader. Two
   //   rows of controls: the date as wide as there is room, Reset and the icon; then the range,
   //   the breakevens and the expected move, the IV shift with the button of its shifts per
   //   expiration. Narrow, the breakevens take a row of their own and the controls wrap whole.
-  //   The panel's state is a badge over the plot's top left corner (`PayoffGraph`). The legend
-  //   line and the readout stay until the pointer window (S4).
+  //   The panel's state is a badge over the plot's top left corner (`PayoffGraph`).
+  // - **The pointer window** (WP-1.7S, S4; decided 2026-12-11) in place of part A's legend line
+  //   and readout strip (`PointerWindow`): the legend of the lines is there and behind the icon.
+  // - **Where the workbench's tabs hide the ticket** (S5), the badge says the ticket's word to the
+  //   user first (`sayTicket`): a refused click in the chain is said where the eye is.
   import { onDestroy } from 'svelte'
   import { dayOf, decimal, hmZoned, micros, timeZoned } from '../../lib/format'
   import { readoutAt } from '../../lib/payoff/interpolate'
@@ -32,6 +35,7 @@
     shiftLabel,
     shiftShort,
     stateWords,
+    windowRows,
   } from '../../lib/payoff/words'
   import { totalsLine, numberLive } from '../../lib/ticket/live'
   import { MARKET_IMPLIED, type Model, modelName } from '../../lib/ticket/numbers'
@@ -43,8 +47,20 @@
   import type { TicketStore } from '../../stores/ticket.svelte'
   import InfoButton from '../InfoButton.svelte'
   import PayoffGraph from './PayoffGraph.svelte'
+  import PointerWindow from './PointerWindow.svelte'
 
-  let { ticket, chain, model }: { ticket: TicketStore; chain: ChainStore; model: Model } = $props()
+  let {
+    ticket,
+    chain,
+    model,
+    sayTicket = false,
+  }: {
+    ticket: TicketStore
+    chain: ChainStore
+    model: Model
+    /** The ticket is hidden (the workbench's Payoff tab): its word to the user is said here. */
+    sayTicket?: boolean
+  } = $props()
   const id = $props.id()
   // svelte-ignore state_referenced_locally
   const store = new PayoffStore(ticket, chain, () => model)
@@ -109,7 +125,9 @@
 
   // ------------------------------------------------------------------ the pointer
   let pointer = $state<number | null>(null)
-  let focused = $state(false)
+  let pinned = $state(false)
+  let graphElement = $state<HTMLDivElement>()
+  let plotElement = $state<HTMLDivElement>()
   const readout = $derived(
     pointer === null || plain === null
       ? null
@@ -162,22 +180,31 @@
     }
     return lines.join('\n')
   })
-  const lines = $derived(
-    readoutLines({
-      underlying: ticket.underlying,
-      readout,
-      index: store.shown,
-      last,
-      dateText: shortDate,
-      expiryText: payoff?.horizonUs === undefined ? '' : dayOf(payoff.horizonUs, zone),
-      shift: store.shift,
-      model: modelName(below?.model ?? model),
-      expiryOnly: model !== MARKET_IMPLIED,
-      expiryReason: expiryColumn?.values === null ? expiryColumn.reason : null,
-      dateReason: dateColumn?.values === null ? dateColumn.reason : null,
-    }),
-  )
+  const facts = $derived({
+    underlying: ticket.underlying,
+    readout,
+    index: store.shown,
+    last,
+    dateText: shortDate,
+    expiryText: payoff?.horizonUs === undefined ? '' : dayOf(payoff.horizonUs, zone),
+    shift: store.shift,
+    model: modelName(below?.model ?? model),
+    expiryOnly: model !== MARKET_IMPLIED,
+    expiryReason: expiryColumn?.values === null ? expiryColumn.reason : null,
+    dateReason: dateColumn?.values === null ? dateColumn.reason : null,
+  })
+  const lines = $derived(readoutLines(facts))
+  /** The slider's value for a screen reader: the readout's two lines, as before the window. */
   const valuetext = $derived(readout === null ? 'No price pointed at' : `${lines[0]}. ${lines[1]}`)
+  const rows = $derived(windowRows({ ...facts, expiryLine, dateLine }))
+  /** Where the pointer is across the plot: the window inside the plot keeps away from it. */
+  const at = $derived(
+    pointer === null || store.prices === null || !(store.prices.high > store.prices.low)
+      ? null
+      : (pointer - store.prices.low) / (store.prices.high - store.prices.low),
+  )
+  /** The ticket's word to the user, where the ticket is hidden. */
+  const said = $derived(sayTicket ? ticket.said : null)
 
   /** The graph in words, for a screen reader (decision D11). */
   const summary = $derived.by(() => {
@@ -205,15 +232,6 @@
       placeAt(shiftsBox, shiftsButton.getBoundingClientRect())
     }
   }
-  const bandWords = $derived(
-    store.band === null ? null : `Expected move ±${decimal(store.band.move, 2)}`,
-  )
-  const bandTitle = $derived(
-    store.band === null
-      ? undefined
-      : `The expected move of the first expiry, about its money${store.band.method ? ` (${store.band.method})` : ''}`,
-  )
-
   /** The expirations that have a shift of their own: the shift's button says so. */
   const ownShifts = $derived(expirations.filter((key) => store.shifts[key] !== undefined).length)
   const rangeWords = $derived(rangeLabel(store.choice, store.spread))
@@ -310,6 +328,51 @@
         the probabilities panel. Between two prices of an answer the values are read straight
         across.
       </p>
+      <p>
+        The values at the pointer stand in a window beside the graph. A click on the graph pins it
+        there, and so does Enter; a second click, Esc, its close or a click elsewhere takes it away.
+      </p>
+      <!-- The legend of the lines (UI-11): here and in the pointer window. -->
+      <ul class="legend" aria-label="Legend">
+        <li>
+          <svg class="sample" aria-hidden="true" viewBox="0 0 24 6"
+            ><line
+              x1="0"
+              y1="3"
+              x2="24"
+              y2="3"
+              class="expiry"
+              stroke-width={STROKES.expiry.width}
+            /></svg
+          >{expiryLine}
+        </li>
+        <li>
+          <svg class="sample" aria-hidden="true" viewBox="0 0 24 6"
+            ><line
+              x1="0"
+              y1="3"
+              x2="24"
+              y2="3"
+              class="date"
+              stroke-width={STROKES.date.width}
+            /></svg
+          >Selected date, IV shifted
+        </li>
+        <li>
+          <svg class="sample" aria-hidden="true" viewBox="0 0 24 6"
+            ><line
+              x1="0"
+              y1="3"
+              x2="24"
+              y2="3"
+              class="now"
+              stroke-width={STROKES.now.width}
+              stroke-dasharray={STROKES.now.dash.join(' ')}
+            /></svg
+          >Now, IV unchanged
+        </li>
+        <li><span class="swatch band" aria-hidden="true"></span>Expected move</li>
+      </ul>
     </InfoButton>
   </div>
 
@@ -386,58 +449,22 @@
     </span>
   </div>
 
-  <div class="legend" data-testid="payoff-legend">
-    <span title={expiryLine}
-      ><svg class="sample" aria-hidden="true" viewBox="0 0 24 6"
-        ><line
-          x1="0"
-          y1="3"
-          x2="24"
-          y2="3"
-          class="expiry"
-          stroke-width={STROKES.expiry.width}
-        /></svg
-      >{expiryLine}</span
-    >
-    <!-- The date itself stands in the control's label above; the legend names the line. -->
-    <span class="dated" title={dateLine}
-      ><svg class="sample" aria-hidden="true" viewBox="0 0 24 6"
-        ><line x1="0" y1="3" x2="24" y2="3" class="date" stroke-width={STROKES.date.width} /></svg
-      >Selected date, IV {shiftLabel(store.shift)}</span
-    >
-    <span
-      ><svg class="sample" aria-hidden="true" viewBox="0 0 24 6"
-        ><line
-          x1="0"
-          y1="3"
-          x2="24"
-          y2="3"
-          class="now"
-          stroke-width={STROKES.now.width}
-          stroke-dasharray={STROKES.now.dash.join(' ')}
-        /></svg
-      >Now</span
-    >
-    {#if bandWords}<span title={bandTitle}
-        ><span class="swatch band" aria-hidden="true"></span>{bandWords}</span
-      >{/if}
-  </div>
-
-  <div
-    class="readout"
-    aria-live={focused ? 'polite' : 'off'}
-    data-testid="payoff-readout"
-    data-values={readout === null ? undefined : JSON.stringify(readout)}
-  >
-    <span class="line" title={readout === null ? undefined : lines[0]}>{lines[0]}</span>
-    <span class="line odds" class:old={!oddsLive} title={oddsTitle || undefined}
-      >{lines[1]}{#if oddsMarks}<span class="marks"> · {oddsMarks}</span>{/if}</span
-    >
-  </div>
-
   {#snippet badge()}
-    <span class="state" title={chip} data-testid="payoff-state">{chip}</span>
-    {#if store.refused !== null}
+    {#if said !== null}
+      <!-- The ticket's word to the user, where the tabs hide the ticket (S5): read out at once, as
+           in the ticket's line; its close is the ticket's. -->
+      <span class="state said" role="alert" title={said} data-testid="payoff-said">{said}</span>
+      <button
+        type="button"
+        class="hush"
+        aria-label="Close the message of the ticket"
+        title="Close the message"
+        onclick={() => ticket.hush()}>×</button
+      >
+    {:else}
+      <span class="state" title={chip} data-testid="payoff-state">{chip}</span>
+    {/if}
+    {#if said === null && store.refused !== null}
       <button
         type="button"
         class="hush"
@@ -450,13 +477,33 @@
   <PayoffGraph
     {store}
     bind:pointer
-    bind:focused
+    bind:pinned
+    bind:element={graphElement}
+    bind:plot={plotElement}
     {muted}
     {summary}
     {valuetext}
-    badge={chip ? badge : undefined}
+    badge={chip || said !== null ? badge : undefined}
   />
 </section>
+
+<PointerWindow
+  {rows}
+  values={readout === null ? undefined : JSON.stringify(readout)}
+  shown={pointer !== null}
+  {pinned}
+  {muted}
+  {oddsLive}
+  {oddsTitle}
+  marks={oddsMarks}
+  {at}
+  graph={graphElement}
+  plot={plotElement}
+  onunpin={() => {
+    pinned = false
+    pointer = null
+  }}
+/>
 
 <!-- The shifts per expiration (PRB-12), from their button. -->
 <div
@@ -659,27 +706,19 @@
     line-height: 1;
     background: var(--panel);
   }
-  /* The legend wraps by whole items, by the width alone: the item of the date has the width of
-     its longest words, so a change of the shift moves nothing. */
+  /* The legend behind the icon (UI-11). */
   .legend {
     display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-1) var(--space-5);
-    min-width: 0;
-    padding: 0 var(--space-4);
-    font-size: 11px;
-    line-height: 16px;
-    color: var(--muted);
-    white-space: nowrap;
+    flex-direction: column;
+    gap: var(--space-2);
+    margin: var(--space-3) 0 0;
+    padding: 0;
+    list-style: none;
   }
-  .legend > span {
-    display: inline-flex;
-    flex: none;
+  .legend li {
+    display: flex;
     align-items: center;
     gap: var(--space-3);
-  }
-  .legend > .dated {
-    min-width: 172px;
   }
   .sample {
     flex: none;
@@ -702,24 +741,6 @@
     height: 10px;
     background: var(--range);
     border: 1px solid var(--accent);
-  }
-  /* Two lines of a fixed height: the readout comes and goes in its place, and moves nothing. */
-  .readout {
-    display: flex;
-    flex-direction: column;
-    height: 34px;
-    padding: 0 var(--space-4);
-    font-size: 12px;
-  }
-  .readout .line {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    line-height: 17px;
-  }
-  .readout .odds.old {
-    color: var(--muted);
-    background: var(--stale-row);
   }
   .payoff :global(.graph) {
     margin: 0 var(--space-4) 0 0;

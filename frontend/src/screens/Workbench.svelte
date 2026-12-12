@@ -9,6 +9,12 @@
   //   ticket and the probabilities stand side by side or the probabilities under the ticket.
   //   Side by side the probabilities take the ticket's height and scroll inside it, so that a
   //   level that comes or goes moves nothing below; stacked they have a height of their own.
+  // - **Tabs on a narrow or short right side** (WP-1.7S, S5; decided 2026-12-11): where the chain
+  //   stands beside it and it is narrower than 720 px or lower than 600 px (`lib/tabs.ts`),
+  //   "Ticket" (the ticket with the probabilities) and "Payoff" (the payoff filling the side). Both
+  //   panels stay mounted under either; a click in the chain edits the ticket under either, and
+  //   under Payoff the payoff's badge says the ticket's word to the user. The choice is kept in
+  //   the browser.
   //
   // - The address says what the window shows (UI-01): `#/workbench?symbol=SPX&open=SPXW:2026-12-18`,
   //   the underlying and the open expirations. Without a symbol it is the one used last in this
@@ -31,6 +37,7 @@
   import ProbabilitiesPanel from '../components/probabilities/ProbabilitiesPanel.svelte'
   import TicketPanel from '../components/ticket/TicketPanel.svelte'
   import { MARKET_IMPLIED, type Model, REPLICA } from '../lib/ticket/numbers'
+  import { tabbed } from '../lib/tabs'
   import {
     columnsOf,
     EXTRA,
@@ -49,6 +56,9 @@
   const SYMBOL_KEY = 's3t.workbench.symbol'
   const WIDTH_KEY = 's3t.workbench.chain-width'
   const MODEL_KEY = 's3t.workbench.model'
+  const TAB_KEY = 's3t.workbench.tab'
+  /** Where the chain stands beside the right side: the media query of the stacking below. */
+  const BESIDE = '(min-width: 1024px) and (min-height: 600px)'
   const DEFAULT_SYMBOL = 'SPY'
   /** px, as the mock-up has them: the width of the chain as it opens, the least the divider
    * gives it, what the right side keeps, and the divider itself. */
@@ -189,6 +199,55 @@
     model = to
     save(MODEL_KEY, to)
   }
+
+  // ------------------------------------------------------------------ the tabs (WP-1.7S, S5)
+  type Tab = 'ticket' | 'payoff'
+  const TABS: readonly Tab[] = ['ticket', 'payoff']
+  let tab = $state<Tab>(saved(TAB_KEY) === 'payoff' ? 'payoff' : 'ticket')
+  function chooseTab(to: Tab): void {
+    tab = to
+    save(TAB_KEY, to)
+  }
+
+  let right = $state<HTMLElement>()
+  /** The right side's own box (not its content's: a scroll bar never switches the tabs). */
+  let side = $state({ width: 0, height: 0 })
+  $effect(() => {
+    const element = right
+    if (!element) return
+    const sizes = new ResizeObserver(() => {
+      side = { width: element.offsetWidth, height: element.offsetHeight }
+    })
+    sizes.observe(element)
+    return () => sizes.disconnect()
+  })
+  let beside = $state(matchMedia(BESIDE).matches)
+  $effect(() => {
+    const query = matchMedia(BESIDE)
+    const changed = () => (beside = query.matches)
+    query.addEventListener('change', changed)
+    return () => query.removeEventListener('change', changed)
+  })
+  const tabs = $derived(tabbed(beside, side.width, side.height))
+
+  /** The arrows, Home and End choose a tab, as a tab list's keys do. */
+  function tabKey(event: KeyboardEvent): void {
+    const at = TABS.indexOf(tab)
+    const to =
+      event.key === 'ArrowRight'
+        ? TABS[(at + 1) % TABS.length]
+        : event.key === 'ArrowLeft'
+          ? TABS[(at + TABS.length - 1) % TABS.length]
+          : event.key === 'Home'
+            ? TABS[0]
+            : event.key === 'End'
+              ? TABS[TABS.length - 1]
+              : null
+    if (to === null) return
+    event.preventDefault()
+    chooseTab(to)
+    document.getElementById(`tab-${to}`)?.focus()
+  }
 </script>
 
 <LendTopLine>
@@ -248,8 +307,37 @@
       snap={SNAP}
       label="Width of the option chain"
     />
-    <section class="right" aria-label="Ticket, probabilities and payoff">
-      <div class="top">
+    <section
+      bind:this={right}
+      class="right"
+      class:tabbed={tabs}
+      aria-label="Ticket, probabilities and payoff"
+    >
+      {#if tabs}
+        <div class="tabs" role="tablist" aria-label="The right side">
+          {#each TABS as one (one)}
+            <!-- An explicit tabindex: WebKit's Tab passes over a plain button (PopupButton). -->
+            <button
+              type="button"
+              id="tab-{one}"
+              role="tab"
+              aria-selected={tab === one}
+              aria-controls="pane-{one}"
+              tabindex={tab === one ? 0 : -1}
+              onclick={() => chooseTab(one)}
+              onkeydown={tabKey}
+              data-testid="tab-{one}">{one === 'ticket' ? 'Ticket' : 'Payoff'}</button
+            >
+          {/each}
+        </div>
+      {/if}
+      <div
+        class="top"
+        id="pane-ticket"
+        role={tabs ? 'tabpanel' : undefined}
+        aria-labelledby={tabs ? 'tab-ticket' : undefined}
+        hidden={tabs && tab !== 'ticket'}
+      >
         {#if store && ticket && ticket.underlying === store.underlying}
           {#key ticket}
             <TicketPanel {ticket} chain={store} {model} />
@@ -257,10 +345,16 @@
           {/key}
         {/if}
       </div>
-      <div class="payoff">
+      <div
+        class="payoff"
+        id="pane-payoff"
+        role={tabs ? 'tabpanel' : undefined}
+        aria-labelledby={tabs ? 'tab-payoff' : undefined}
+        hidden={tabs && tab !== 'payoff'}
+      >
         {#if store && ticket && ticket.underlying === store.underlying}
           {#key ticket}
-            <PayoffPanel {ticket} chain={store} {model} />
+            <PayoffPanel {ticket} chain={store} {model} sayTicket={tabs && tab === 'payoff'} />
           {/key}
         {/if}
       </div>
@@ -375,6 +469,55 @@
     flex-direction: column;
     min-width: 0;
     min-height: 300px;
+  }
+  /* The tabs (WP-1.7S, S5): a strip of their own above the panel shown, as the model switch looks. */
+  .tabs {
+    display: flex;
+    flex: none;
+    gap: 0;
+  }
+  .tabs button {
+    height: 24px;
+    min-width: 88px;
+    padding: 0 var(--space-5);
+    font-size: 12px;
+    border-radius: 0;
+  }
+  .tabs button:first-child {
+    border-radius: 3px 0 0 3px;
+  }
+  .tabs button:last-child {
+    border-left: none;
+    border-radius: 0 3px 3px 0;
+  }
+  .tabs button[aria-selected='true'] {
+    color: var(--on-accent);
+    background: var(--accent);
+    border-color: var(--accent);
+  }
+  /* The panel not shown: `hidden` alone loses to the display of its rule. */
+  .top[hidden],
+  .payoff[hidden] {
+    display: none;
+  }
+  /* Under Ticket, stacked, the probabilities take the rest of the height and scroll inside, so that
+     the side itself does not scroll (at 1024 by 600: 523 px for the strip, the ticket and 194 of
+     them). Side by side (a short side of 720 px or more) they keep the ticket's height. */
+  @container (width < 720px) {
+    .tabbed > .top {
+      flex: 1 1 auto;
+      min-height: 0;
+    }
+    .tabbed > .top > :global(.probabilities) {
+      flex: 1 1 0;
+      height: auto;
+      min-height: 0;
+    }
+  }
+  /* Under Payoff the payoff fills the side. */
+  .tabbed > .payoff {
+    flex: 1 1 auto;
+    min-height: 0;
   }
   /* Below laptop size the areas stack and the page scrolls (UI-08). The chain keeps a height of
      its own there: its rows are placed by it. */

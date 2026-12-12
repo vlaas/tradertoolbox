@@ -11,6 +11,10 @@
   //   one price of the grid, PageUp and PageDown by ten, Home and End go to the ends, Esc takes it
   //   away. A screen reader hears the readout as the slider's value. The canvas says nothing to
   //   it; the graph has a summary in words, and the Table view stands for the whole graph.
+  // - **The pointer window is pinned here** (WP-1.7S, S4; `PointerWindow`): a click on the plot
+  //   pins it and focuses the plot, a second click unpins it, and so do Enter and Esc. Pinned, the
+  //   price stays where it was clicked while the mouse moves or leaves, and the keys move it;
+  //   unpinned, the focus leaving the plot takes the pointer away.
   // - **What is drawn of the legs is of the legs that count** (the store's `strikes`).
   // - **The panel's state stands in a badge at the plot's top left corner** (WP-1.7S, S2; decided
   //   2026-12-11): beside the plot, not inside it, since the slider's children are not its own
@@ -27,28 +31,33 @@
   let {
     store,
     pointer = $bindable(null),
+    pinned = $bindable(false),
+    element = $bindable(),
+    plot = $bindable(),
     muted,
     summary,
     valuetext,
-    focused = $bindable(false),
     badge,
   }: {
     store: PayoffStore
     /** The price under the pointer; null for none. */
     pointer?: number | null
+    /** The pointer window is pinned: the price stays while the mouse moves. */
+    pinned?: boolean
+    /** The graph with its labels, and its plot: the pointer window stands beside them. */
+    element?: HTMLDivElement
+    plot?: HTMLDivElement
     /** The lines are of an older answer, or not live. */
     muted: boolean
     /** The graph in words, for a screen reader. */
     summary: string
     /** The readout, as the value of the slider. */
     valuetext: string
-    focused?: boolean
     /** What the panel says of its state, over the plot's top left corner; none for nothing. */
     badge?: Snippet
   } = $props()
 
   const id = $props.id()
-  let plot = $state<HTMLDivElement>()
   let canvas = $state<HTMLCanvasElement>()
   let width = $state(0)
   let height = $state(0)
@@ -200,7 +209,7 @@
     store.prices === null ? 1 : (store.prices.high - store.prices.low) / (store.prices.count - 1),
   )
 
-  function moved(event: PointerEvent): void {
+  function moved(event: MouseEvent): void {
     if (!plot || !(high > low)) return
     const box = plot.getBoundingClientRect()
     const x = Math.max(0, Math.min(box.width, event.clientX - box.left))
@@ -225,15 +234,31 @@
     else if (event.key === 'Home') to = low
     else if (event.key === 'End') to = high
     else if (event.key === 'Escape' && pointer !== null) to = null
-    else return
+    else if (event.key === 'Enter') {
+      // The keys pin the window as a click does.
+      event.preventDefault()
+      if (pointer === null) pointer = from
+      pinned = !pinned
+      return
+    } else return
     event.preventDefault()
+    if (to === null) pinned = false
     pointer = to === null ? null : Math.max(low, Math.min(high, to))
+  }
+
+  /** A click pins the pointer window where it is, and a second click unpins it; the plot takes
+   * the focus, as a slider does. */
+  function clicked(event: MouseEvent): void {
+    plot?.focus({ preventScroll: true })
+    moved(event)
+    pinned = !pinned
   }
 
   const pointerX = $derived(pointer === null ? null : xOf(pointer, low, high, width))
 </script>
 
 <div
+  bind:this={element}
   class="graph"
   role="group"
   aria-label="Payoff graph"
@@ -262,11 +287,17 @@
     aria-valuenow={pointer ?? spot ?? low}
     aria-valuetext={valuetext}
     data-testid="payoff-plot"
-    onpointermove={moved}
-    onpointerleave={() => (pointer = null)}
+    onpointermove={(e) => {
+      if (!pinned) moved(e)
+    }}
+    onpointerleave={() => {
+      if (!pinned) pointer = null
+    }}
+    onclick={clicked}
     onkeydown={keyed}
-    onfocus={() => (focused = true)}
-    onblur={() => (focused = false)}
+    onblur={() => {
+      if (!pinned) pointer = null
+    }}
   >
     <canvas bind:this={canvas} aria-hidden="true" style:width="{width}px" style:height="{height}px"
     ></canvas>

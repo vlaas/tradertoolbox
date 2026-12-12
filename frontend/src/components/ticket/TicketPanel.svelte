@@ -295,6 +295,16 @@
     requestAnimationFrame(measured)
   })
 
+  // Measured again when the place changes size: also when the workbench's Ticket tab shows the
+  // panel again, which measured nothing while hidden (WP-1.7S, S5).
+  $effect(() => {
+    const body = legsBody
+    if (!body) return
+    const sizes = new ResizeObserver(() => measured())
+    sizes.observe(body)
+    return () => sizes.disconnect()
+  })
+
   // ---------------------------------------------------------------- the purchase price of a held leg
 
   let costBox = $state<HTMLDivElement>()

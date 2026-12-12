@@ -288,9 +288,10 @@ Workbench:
   "From the session on vertical space"). The stages of WP-1.7S build it, before part B of
   WP-1.7. **Built 2026-12-11 (S1 and S2):** the top line, the chain and the payoff without their
   headers, the payoff's rows. **Built 2026-12-11 (S3):** the ticket's rows and figures, the
-  probabilities panel. **Not built yet:** the pointer window, the tabs (S4 and S5). At 1440 by 900
-  the plot was 204 px high (measured), 268 after S1 and S2 (measured), 374 after S3 (measured),
-  about 430 with all of it (estimated).
+  probabilities panel. **Built 2026-12-12 (S4 and S5):** the pointer window, the tabs. At 1440 by
+  900 the plot was 204 px high, 268 after S1 and S2, 374 after S3 and 432 with all of it (each
+  measured; 430 estimated); at 1024 by 600 the plot of the Payoff tab is 375 px (measured; 340
+  estimated, 142 below the ticket before).
   - **The top line** (built, S1). The screens are in a menu that names the current one
     ("☰ Workbench"); each screen opens there or in a new window. A screen's own controls stand in
     the top line: on the workbench the symbol box, the last price with its source and the kind
@@ -392,17 +393,44 @@ Workbench:
     behind the icon. As built: the breakevens are written with two decimals, as on the graph; a
     narrow panel puts them in a row of their own under the controls, which wrap whole (at 1024 by
     600 the range, the shift and the breakevens take a row each). The breakevens stood in the
-    ticket too until S3; until S4 the legend line and the readout stay.
-  - **The pointer window** takes the place of the legend line and the strip of two lines: a small
+    ticket too until S3; the legend line and the readout went with S4.
+  - **The pointer window** (built, S4) takes the place of the legend line and the strip of two lines: a small
     window beside the graph (left of it over the chain's edge; above it where the areas stack;
     inside the plot, away from the pointer, when the panel is maximised). It shows the price and
     its move, each line with its stroke, its name and its P/L, the probabilities below and above
     at expiry and on the date, and the model. A click on the graph pins it; a second click, Esc,
     its close or a click elsewhere takes it away; the keys keep it. The legend of the lines is
     there and behind the icon.
-  - **A narrow right side** (1024 by 600, or the chain widened) has two tabs, "Ticket" (the ticket
-    with the probabilities under it) and "Payoff" (the payoff filling the side), always there. A
-    click in the chain edits the ticket under either.
+  - **A narrow right side** (built, S5; 1024 by 600, or the chain widened) has two tabs, "Ticket"
+    (the ticket with the probabilities under it) and "Payoff" (the payoff filling the side), always
+    there. A click in the chain edits the ticket under either.
+  - **Decided by the owner on 2026-12-12, with the plan of S4 and S5** (the plan approved, each
+    proposal as proposed):
+    - The tabs come where the chain stands beside the right side and the side is narrower than
+      720 px or lower than 600 px. 600 is measured: the ticket 293 px, a gap of 6, the payoff 92
+      besides its plot, and a plot of at least 200 beside the ticket (209 at 600). Where the areas
+      stack the page scrolls as a whole: no tabs there. At 800 by 560 the areas stack and the
+      right side is 788 px wide, so there are none; the plot there is 288 px.
+    - Under the Payoff tab a refused click in the chain is said in the payoff's badge, read out
+      at once; its close is the ticket's, which keeps the word in its line until closed.
+    - Enter on the plot pins and unpins the pointer window, as a click does. Pinned, the mouse
+      does not move the pointer; the keys do.
+    - Ticket is the first tab until another is chosen; the choice is kept in the browser.
+    - Under the Ticket tab, where the probabilities stand under the ticket, they take the rest of
+      the side's height and scroll inside: the side itself does not scroll (at 1024 by 600 they
+      are 194 px). Where they stand beside it (a short side of 720 px or more) they keep its
+      height.
+    - Where the areas stack the payoff keeps its 380 px, so its plot is taller there.
+  - **As built with S4 and S5, not decided:** the window is 300 by 170 px, on the panel's colour
+    (on the pop-ups' colour the muted text of a not-live row fell below 4.5:1 in the dark theme);
+    it always has the same rows (the line of the selected date also at now; the probability on
+    the date a dash with its reason at now, at the expiry and under the replica); it stands at the
+    top of the plot on the left, above the graph where the areas stack and the page is scrolled to
+    the payoff's end, inside the plot away from the pointer where there is no room above (seen
+    at 800 by 420); it is not a live region: the slider's value text, the
+    readout's two lines as before, is what a screen reader hears; a click on the payoff's own
+    controls is a click elsewhere and unpins it, while Tab to them keeps it; the payoff keeps
+    asking while the Ticket tab hides it, so it is current when shown.
 
 Chart:
 
