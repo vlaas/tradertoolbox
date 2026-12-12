@@ -4651,7 +4651,15 @@ Found but not planned into a package yet.
     error "Failed to load resource: The network connection was lost" of the payoff's calendar test
     in this stage's first full run, and likely the WebKit error that S1 and S2 saw once and could
     not read. Proposed, not done (it is a change of the backend): a keep-alive longer than the
-    browsers keep an idle connection, or a retry of a lost request in the page.
+    browsers keep an idle connection, or a retry of a lost request in the page. **Repaired
+    2026-12-12, the first way, on the owner's word:** the backend keeps an idle connection 130 s
+    (`KEEP_ALIVE_S`; requirements, section 3, "The API package (WP-0.7)"). Measured
+    (`docs/measurements.md`, 2026-12-12): WebKit closes an idle connection after 29 s, Firefox after
+    120 s, Chromium kept one over 400 s; with 5 s WebKit lost 3 of 41 PUTs sent about 5 s after the
+    one before, with 130 s none (each engine). A test of the server holds it: a second request on
+    one connection after 6 s is answered (it fails with 5 s). `make check` (2,225 backend tests,
+    493 of the app; load 1.27 to 1.99) and `make e2e` in full, 339 of 339 in 11.8 minutes (load
+    1.99 at the start, 2.17 at the end). Safari itself was not measured.
   - **The runs after the second look (2026-12-12, the machine not idle):** `ticket.spec` and
     `a11y.spec` in three engines, 102 of 102 (load 1.67 at the start, 2.80 at the end). `make e2e`
     in full: 337 of 339 in 11.5 minutes (load 2.80 to 2.76), both failures WebKit's: the lost

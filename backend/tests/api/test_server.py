@@ -76,6 +76,34 @@ async def test_a_stop_event_ends_the_server_and_frees_the_port() -> None:
                 await client.get(url)
 
 
+async def test_an_idle_connection_is_kept_longer_than_uvicorns_five_seconds() -> None:
+    """The browser closes an idle connection first (``KEEP_ALIVE_S``): a second request on the same
+    connection after 6 s is answered. With uvicorn's 5 s the server had closed it, and WebKit lost a
+    request sent at that moment (found 2026-12-11, WP-1.7S S3)."""
+    config = ServerConfig(listen_address="127.0.0.1", port=free_port())
+    stop = asyncio.Event()
+    task = asyncio.create_task(serve(_plain, listen(config), stop=stop))
+    try:
+        for _ in range(50):
+            with contextlib.suppress(OSError):
+                reader, writer = await asyncio.open_connection("127.0.0.1", config.port)
+                break
+            await asyncio.sleep(0.05)
+        else:
+            pytest.fail("the server did not answer")
+        request = b"GET / HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n"
+        for wait_s in (0, 6):
+            await asyncio.sleep(wait_s)
+            writer.write(request)
+            await writer.drain()
+            head = await asyncio.wait_for(reader.readuntil(b"\r\n\r\n"), 5)
+            assert head.startswith(b"HTTP/1.1 204")
+        writer.close()
+    finally:
+        stop.set()
+        await asyncio.wait_for(task, 10)
+
+
 # ---------------------------------------------------------------------- one address
 
 

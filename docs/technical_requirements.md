@@ -609,6 +609,12 @@ The API package (WP-0.7). The signatures are in `s3t.system` and `s3t.api`, the 
   regular session only.
 - **Dependencies:** uvicorn 0.54.0 (BSD-3-Clause) and argon2-cffi 25.1.0 (MIT). With them click,
   argon2-cffi-bindings, cffi and pycparser.
+- **An idle connection is kept 130 s** (`KEEP_ALIVE_S` in `s3t.api.server`; decided 2026-12-12,
+  owner, after WP-1.7S S3): longer than the browsers keep one, so that the browser closes it first.
+  uvicorn's default of 5 s closed it first, and WebKit lost a PUT or a POST that it sent at that
+  moment ("Load failed"; implementation plan, section 8, "From WP-1.7S, S3"). Measured idle times
+  in `docs/measurements.md` (2026-12-12). A retry of a lost request in the page is the second way,
+  kept in reserve.
 
 The frontend shell (WP-0.8). The code is in `frontend/src`; its parts are named in the plan,
 WP-0.8.

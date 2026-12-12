@@ -10,6 +10,9 @@ again after serving and end the process without closing anything, so the signals
 
 A browser that takes nothing more holds up uvicorn's send, its close and its shutdown. The message
 layer gives up a send after a while, and the shutdown has a time limit.
+
+An idle connection is kept longer than a browser keeps it (`KEEP_ALIVE_S`), so that the browser,
+not the server, closes it: a request sent as the server closes is lost in WebKit.
 """
 
 import asyncio
@@ -28,6 +31,13 @@ SIGNALS = (signal.SIGINT, signal.SIGTERM)
 LARGEST_MESSAGE = 64 * 1024
 """Bytes of one message from the browser. What it sends is small: the topics it wants."""
 SHUTDOWN_S = 5
+KEEP_ALIVE_S = 130
+"""Seconds an idle connection is kept: longer than the browsers keep one, so that they close it
+first. Measured 2026-12-12 in Playwright's engines on the loopback: WebKit closes an idle
+connection after 29 s, Firefox after 120 s; Chromium kept one over 400 s. With uvicorn's 5 s the
+server closed first, and WebKit lost a PUT or a POST that it sent at that moment ("Load failed": 3
+of 41 sent 4.985 to 5.005 s after the one before; it does not send those again); Chromium and
+Firefox lost none, and no engine a GET. Safari itself was not measured."""
 
 LOG = logging.getLogger(__name__)
 
@@ -61,6 +71,7 @@ async def serve(app: ASGIApp, sock: socket.socket, *, stop: asyncio.Event | None
             ws="websockets-sansio",
             ws_max_size=LARGEST_MESSAGE,
             timeout_graceful_shutdown=SHUTDOWN_S,
+            timeout_keep_alive=KEEP_ALIVE_S,
         )
     )
     loop = asyncio.get_running_loop()
