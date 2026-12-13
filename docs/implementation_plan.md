@@ -5110,3 +5110,49 @@ session; it describes how the work was run until then, and the owner can change 
     had not made after its last change. `make properties` was not run: nothing of the backend
     changed since it passed on 2026-12-10.
 
+
+**Open on 2026-12-14, beside the packages of the status table.** Written by the coordinating
+session after WP-1.7. The list of 2026-12-08 above is kept as it was written and is not carried
+further; this one takes its place.
+
+- **Done since 2026-12-08:** the backend session in two halves (2026-12-08 and 09), WP-1.6Z
+  (2026-12-10), the backend fix session (2026-12-10), WP-1.7 in two parts (2026-12-10 and 13)
+  with WP-1.7S between them (2026-12-11 to 13), and the idle connection kept 130 s (2026-12-12,
+  the one change of the backend since the fix session). **Milestone M2 was reached on
+  2026-12-13,** on the fake broker.
+- **Open packages:** WP-1.8, WP-1.4F, WP-1.9.
+- **The third review is due, and proposed now, at M2, before WP-1.8** (the coordinating session,
+  2026-12-14; not decided). The order of 2026-12-08 has it after WP-1.8. The reasons: the code
+  since the review of 2026-12-05 is 17,333 added lines of the backend, the app and the wire
+  (counted with git from `50f4233`, generated code among them), against three or four packages
+  before each of the two reviews so far; both reviews were held at a milestone; WP-1.8 builds on
+  the top line, the connection of a window and the stores that this code changed; and the items
+  below wait for it. WP-1.8 is small and would then be read with the fixes' package or at WP-1.9.
+- **Left for the review by the sessions** (each in section 8 under its block):
+  - the profit threshold of a very large ticket typed at a net price of 0 (`prob_profit`), the
+    atom of two flat pieces a float apart and its note, and numpy's warnings as errors in the
+    backend's tests (From the backend fix session);
+  - the replica's simulation asked again at every edit, and Save's snapshot after an evaluation
+    that failed (From WP-1.6Z);
+  - the first probability of a newly chosen date, about 39 s for three of five dates, on the
+    backend's side (From WP-1.7, part A and part B);
+  - the canvas drawn again at every evaluation, and the panel asking 12 grids and 6 probabilities
+    a minute also while collapsed (From WP-1.7, part B);
+  - the status bar on two lines at 800 wide (From WP-1.7, part B);
+  - Firefox's accessibility test of the made-up chain, which times out at a load of 4 to 8
+    (From WP-1.7, part B).
+- **Built and not decided by the owner** (product definition 6.3): the details of S3, of S4 and
+  S5, and of part B of WP-1.7, among them the table's rows on round steps.
+- **Open and small:** PRF-02's Table view maximised, measured with 7 date columns where it now
+  has 12 to 21, to be measured again on the owner's word; a cheap symbol of the fake broker for a
+  browser test of the table (a backend change; asked, not answered).
+- **Sessions the owner wished, none a package:** the beta-weighted figures; how the expected P/L
+  is shown and named; the two models together on the screen (2026-12-07); held positions
+  (2026-12-11); the payoff's UX and behaviour, with finer steps of the range, of the IV shift
+  and of the date, and the side button of the pointer window (2026-12-13). To be placed with the
+  owner: in R1, or after it.
+- **Not decided:** how the strikes of an index without a price are placed (RUT). **Not read:**
+  the broker's API terms. **Open since the start:** the licence and the final name; SEC-06 on
+  Linux.
+- **The order as proposed now:** the review, with WP-1.4F beside it; the fixes' package; WP-1.8;
+  WP-1.9.
