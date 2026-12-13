@@ -388,7 +388,7 @@ Workbench:
     replica, which has no levels, the probabilities panel holds the switch and the caption alone;
     stacked (below 720 px of the right side) the probabilities are 200 px high (320 before).
   - **The payoff's rows** (built, S2). The first: the date, as wide as there is room, its value of
-    a fixed width; Reset and the icon (and part B's Graph | Table and maximise). The second: the
+    a fixed width; Reset and the icon (and Graph | Table and maximise, built with WP-1.7 part B). The second: the
     range on the left; the breakevens and the expected move in the middle ("BE 5,870 / 6,130 · EM
     ±226.82"; the type shrinks, and beyond what fits "+2" with the whole list in its title); the
     IV shift on the right, with a small button for the shift per expiration. The range and the
@@ -459,6 +459,35 @@ Workbench:
     and "Expand the ticket" for a screen reader, with what stays in its title; the payoff no longer
     needs its least height of 300 px (its controls and the graph's 160 hold it); where the areas
     stack the collapse shortens the page.
+- Decided by the owner on 2026-12-13, with the plan of WP-1.7 part B (the plan approved, each
+  proposal as proposed; technical requirements, section 3, "WP-1.7, part B"). The decisions of
+  2026-12-11 hold where the plan of WP-1.7 said "in the header": the panel has none. **Built the same
+  day.**
+  - **The Table view** lists the profit and loss of the whole ticket in dollars by price and date:
+    the line of the selected date (with the IV shift) at prices of the graph, high to low, about 25
+    rows in the panel and 50 maximised; now, five dates between, the expiry, and the selected date
+    as a column of its own where it is none of them; Move % beside the price. Five tints of profit
+    and loss by size; the row nearest the price has an edge, not a colour of its text. It keeps a
+    legend line of its own (UI-11), with the panel's state first. The area scrolls around the
+    table, its head and its price column staying in view.
+  - **Graph | Table and maximise** are icon buttons in the date's row, their words as their names.
+    Where the panel is narrower than 560 px (1024 by 600), Reset is "↺" and the date's value drops
+    the year and the zone, so the row keeps one line. The view is kept in the browser; maximised is
+    in the address (`payoff=max`).
+  - **Maximised,** the payoff fills the workbench's area, with the ticket's two rows of figures and
+    the switch of the models above it; the chain and the ticket are hidden and come back as they
+    were (the chain's scroll kept). The pointer window stands inside the plot, away from the
+    pointer. Esc returns, once the pointer, the pinned window and any pop-up have had it. A word of
+    the ticket to the user is said in the payoff's badge. The payoff is open whatever the person
+    collapsed, and the collapses hold again after.
+- As built with WP-1.7 part B, not decided: the rows step by a round number that is a multiple of the
+  grid's step (1, 1.25, 1.5, 2, 2.5, 3, 4, 5, 6, 7.5 or 8 times a power of ten), the least that keeps
+  them within 25 (50): 19 to 25 rows, prices on multiples of that step (the plan's multiples gave
+  15 rows for a range of 700 points); the switch of the models at the strip's right, level with the
+  money row; the table's rows 20 px, its heads two lines (the day and the time; "Now", "Expiry");
+  muted, the table loses its tints; the maximise button's title names Esc; the hidden chain keeps
+  its subscriptions and streams while maximised. Seen at the session's look: at 1024 by 600
+  maximised the pointer window covers the far strike's mark at the plot's top.
 
 Chart:
 

@@ -63,8 +63,11 @@
   let height = $state(0)
   /** Bumped when the theme changes: the colours are read again. */
   let theme = $state(0)
-  /** How many times the canvas was drawn, for the tests and the measurement of PRF-02. */
+  /** How many times the canvas was drawn, and when last (the page's clock, `performance.now()`):
+   * for the tests and the measurement of PRF-02, which reads beside them how many grids the store
+   * had taken (`data-answered`): a draw seen after an answer was taken shows it. */
   let drawn = $state(0)
+  let drawnAt = $state(0)
 
   /** The price axis: the prices the questions are asked over. */
   const low = $derived(store.prices?.low ?? 0)
@@ -197,6 +200,7 @@
       }
       ctx.setTransform(ratio, 0, 0, ratio, 0, 0)
       draw(ctx, p, colours)
+      drawnAt = Math.round(performance.now() * 10) / 10
       drawn += 1
     })
     return () => cancelAnimationFrame(frame)
@@ -265,6 +269,8 @@
   aria-describedby="payoff-summary-{id}"
   data-testid="payoff-graph"
   data-drawn={drawn}
+  data-drawn-at={drawnAt}
+  data-answered={store.answered}
   data-revision={store.plain?.revision}
   data-low={low}
   data-high={high}

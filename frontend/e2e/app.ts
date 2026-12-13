@@ -85,17 +85,49 @@ export function streamSymbol(key: string, right: 'C' | 'P', strike: number): str
   return `.${root}${date.slice(2).replaceAll('-', '')}${right}${strike}`
 }
 
+/** When the tests of a page last changed a ticket from outside it (`Api`): the edits that the page
+ * learns of only by its topic. */
+const outside = new WeakMap<Page, number>()
+
+/** How long after an edit from outside the panel's questions may still be of the ticket before it. */
+const RACE_MS = 3000
+
+/** The payoff panel's own questions (WP-1.7): `grid` and `below` of a ticket. */
+const PAYOFF_ROUTE = /\/api\/tickets\/[^/]+\/(grid|below)$/
+
+/** The browser's report of a refusal of the payoff panel's question in flight while the test changed
+ * the ticket from outside: a race of the page's REST question with an edit it does not know of yet
+ * (WP-1.7, part A, section 8; mended in the tests with part B, 2026-12-13). The page drops such a
+ * refusal once the topic tells the new revision, and asks again; the browser has written it to the
+ * console all the same (Chromium and WebKit; Firefox writes nothing). Only 404, 422 and 503, only of
+ * those routes, only within `RACE_MS` of an edit from outside. */
+function raced(page: Page, text: string, url: string): boolean {
+  const at = outside.get(page)
+  if (at === undefined || Date.now() - at > RACE_MS) return false
+  const path = (() => {
+    try {
+      return new URL(url).pathname
+    } catch {
+      return ''
+    }
+  })()
+  return PAYOFF_ROUTE.test(path) && /status of (404|422|503)\b/.test(text)
+}
+
 export const test = base.extend<{ control: Control; errors: string[] }>({
   control: async ({ baseURL }, use) => {
     await use(new Control(baseURL ?? ''))
   },
   // The page's own errors. A browser reports an answer of 401 to a request as an error of the
-  // console; the app asks for its session that way on purpose, so those are left out.
+  // console; the app asks for its session that way on purpose, so those are left out. So is the
+  // race of the payoff's questions with an edit from outside (`raced`).
   errors: async ({ page }, use) => {
     const errors: string[] = []
     page.on('pageerror', (e) => errors.push(e.message))
     page.on('console', (m) => {
-      if (m.type() === 'error' && !/401|Unauthorized/.test(m.text())) errors.push(m.text())
+      if (m.type() !== 'error' || /401|Unauthorized/.test(m.text())) return
+      if (raced(page, m.text(), m.location().url)) return
+      errors.push(m.text())
     })
     await use(errors)
   },
@@ -162,6 +194,17 @@ export class Api {
     return { origin: this.origin }
   }
 
+  /** An edit of a ticket from outside the page: the page learns of it by its topic (`raced`). The
+   * moment is noted before and after the request, since the page may ask while it is under way. */
+  private async edited<T>(request: () => Promise<T>): Promise<T> {
+    outside.set(this.page, Date.now())
+    try {
+      return await request()
+    } finally {
+      outside.set(this.page, Date.now())
+    }
+  }
+
   async select(ticket: string | null): Promise<void> {
     await this.ok(
       await this.page.request.put('/api/selection', {
@@ -193,10 +236,12 @@ export class Api {
   }
 
   async replace(ticket: Ticket, legs: Leg[]): Promise<Ticket> {
-    const answer = await this.page.request.put(`/api/tickets/${ticket.id}`, {
-      data: { revision: ticket.revision, body: { ...ticket.body, legs } },
-      headers: this.headers,
-    })
+    const answer = await this.edited(() =>
+      this.page.request.put(`/api/tickets/${ticket.id}`, {
+        data: { revision: ticket.revision, body: { ...ticket.body, legs } },
+        headers: this.headers,
+      }),
+    )
     return (await (await this.ok(answer)).json()) as Ticket
   }
 
@@ -213,7 +258,11 @@ export class Api {
   }
 
   async delete(id: string): Promise<void> {
-    await this.ok(await this.page.request.delete(`/api/tickets/${id}`, { headers: this.headers }))
+    await this.ok(
+      await this.edited(() =>
+        this.page.request.delete(`/api/tickets/${id}`, { headers: this.headers }),
+      ),
+    )
   }
 
   /** The working tickets of an underlying, the one changed last first. */

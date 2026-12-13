@@ -334,6 +334,53 @@ for (const colorScheme of ['dark', 'light'] as const) {
       await page.keyboard.press('Escape')
     })
 
+    test('the workbench: the payoff table overflowing, and the payoff maximised', async ({
+      page,
+      baseURL,
+    }) => {
+      // WP-1.7, part B: the Table view with more rows than its region shows (the scroll around the
+      // table, a stop of the Tab key), its tints and its legend line; then maximised, with the
+      // ticket's figures and the switch of the models above it, and the pinned window inside the
+      // plot.
+      test.setTimeout(60_000)
+      await logIn(page)
+      const api = new Api(page, baseURL ?? '')
+      await api.clear()
+      const condor = await api.create(
+        'SPX',
+        [
+          { quantity: 1, expiration: 'SPXW:2026-12-31', strike: 5800, right: 'put', held: false },
+          { quantity: -1, expiration: 'SPXW:2026-12-31', strike: 5900, right: 'put', held: false },
+          { quantity: -1, expiration: 'SPXW:2026-12-31', strike: 6100, right: 'call', held: false },
+          { quantity: 1, expiration: 'SPXW:2026-12-31', strike: 6200, right: 'call', held: false },
+        ],
+        { limit: 30 },
+      )
+      await api.select(condor.id)
+      await page.goto('/#/workbench?symbol=SPX')
+      await expect(page.getByTestId('payoff-graph')).toHaveAttribute('data-revision', '1')
+      await page.getByTestId('payoff-view-table').click()
+      const region = page.getByTestId('payoff-table')
+      await expect(page.getByTestId('payoff-row').first()).toBeVisible()
+      expect(await region.evaluate((e) => e.scrollHeight > e.clientHeight)).toBe(true)
+      await expect(region).toHaveAttribute('tabindex', '0')
+      expect(await violations(page)).toEqual([])
+
+      await page.getByTestId('payoff-maximise').click()
+      await expect(page.getByTestId('payoff-strip')).toBeVisible()
+      await expect.poll(() => page.getByTestId('payoff-row').count()).toBeGreaterThan(37)
+      expect(await violations(page)).toEqual([])
+      await page.getByTestId('payoff-view-graph').click()
+      const plot = page.getByTestId('payoff-plot')
+      const box = (await plot.boundingBox())!
+      await page.mouse.move(box.x + box.width * 0.3, box.y + box.height / 2)
+      await plot.click()
+      const pointerWindow = page.getByTestId('payoff-window')
+      await expect(pointerWindow).toHaveAttribute('data-pinned', 'true')
+      await expect(pointerWindow).toHaveAttribute('data-side', 'inside')
+      expect(await violations(page)).toEqual([])
+    })
+
     test('the workbench: the panels collapsed and opened again', async ({ page, baseURL }) => {
       // WP-1.7S, S5 changed (2026-12-13): at 1024 by 600 the probabilities stand under the ticket,
       // so all three panels collapse.

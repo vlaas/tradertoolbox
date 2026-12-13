@@ -85,6 +85,11 @@ make e2e        # build the frontend; Playwright in 3 browsers, each against its
 make prf08      # the kept measurement of PRF-08: the frames of the chain grid while its cells
                 # stream, in the 3 engines one after the other, about a quarter of an hour, on an
                 # idle machine (frontend/e2e/measure/, port 4184); it prints the load average
+make prf02      # the kept measurement of PRF-02: from a changed control of the payoff panel to its
+                # redrawn frame (the date, the shift, the range, the model, a leg step; the graph,
+                # and the table maximised), in the 3 engines one after the other, about a quarter of
+                # an hour, on an idle machine (frontend/e2e/measure/prf02.spec.ts, port 4192); it
+                # prints the load average
 make notlive    # the kept measurement of how long a market-implied number of a ticket is not live
                 # after the stream comes back: 10 drops of the fake stream in Chromium, about five
                 # minutes (frontend/e2e/measure/notlive.spec.ts, port 4188); it prints the load average

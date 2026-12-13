@@ -54,4 +54,23 @@ describe('the place of the pointer window', () => {
       EDGE,
     )
   })
+
+  it('stands inside the plot, away from the pointer, where the panel is maximised', () => {
+    // Maximised at 1440 by 900 (estimated): room on the left and above, and still inside.
+    const graph = { left: 400, top: 300, width: 1020, height: 560 }
+    const plot = { left: 464, top: 300, width: 956, height: 542 }
+    const view = { width: 1440, height: 900 }
+    expect(placeWindow(graph, plot, SIZE, view, 600, true)).toEqual({
+      left: 464 + 956 - GAP - SIZE.width,
+      top: 300 + GAP,
+      side: 'inside',
+    })
+    expect(placeWindow(graph, plot, SIZE, view, 1300, true)).toEqual({
+      left: 464 + GAP,
+      top: 300 + GAP,
+      side: 'inside',
+    })
+    // Without it the same graph has its window on the left.
+    expect(placeWindow(graph, plot, SIZE, view, 600).side).toBe('left')
+  })
 })

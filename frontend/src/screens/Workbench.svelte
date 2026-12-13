@@ -15,6 +15,13 @@
   //   the browser (`lib/collapse.ts`). The payoff takes the rest of the side; collapsed, the
   //   stacked probabilities take it.
   //
+  // - **The payoff maximised** (WB-07; WP-1.7, part B, D8): `payoff=max` in the address. The
+  //   chain and the divider are hidden in place (`visibility`, `inert`; out of the flow at the size
+  //   they had), so the chain keeps its scroll, the view it stated and its subscriptions, and comes
+  //   back as it was; the top of the right side is hidden. The payoff fills the area at every size,
+  //   with the ticket's figures above it, and the page does not scroll. Esc leaves it (the panel's).
+  //   The person's collapses hold again after. The panel's view, Graph or Table, is kept in the
+  //   browser, as the model is.
   // - The address says what the window shows (UI-01): `#/workbench?symbol=SPX&open=SPXW:2026-12-18`,
   //   the underlying and the open expirations. Without a symbol it is the one used last in this
   //   browser. The width of the chain is kept in the browser, as a choice of the person.
@@ -33,6 +40,7 @@
   import Divider from '../components/Divider.svelte'
   import LendTopLine from '../components/LendTopLine.svelte'
   import PayoffPanel from '../components/payoff/PayoffPanel.svelte'
+  import type { View } from '../lib/payoff/table'
   import ProbabilitiesPanel from '../components/probabilities/ProbabilitiesPanel.svelte'
   import TicketPanel from '../components/ticket/TicketPanel.svelte'
   import { MARKET_IMPLIED, type Model, REPLICA } from '../lib/ticket/numbers'
@@ -56,6 +64,7 @@
   const WIDTH_KEY = 's3t.workbench.chain-width'
   const MODEL_KEY = 's3t.workbench.model'
   const COLLAPSED_KEY = 's3t.workbench.collapsed'
+  const VIEW_KEY = 's3t.workbench.payoff-view'
   const DEFAULT_SYMBOL = 'SPY'
   /** px, as the mock-up has them: the width of the chain as it opens, the least the divider
    * gives it, what the right side keeps, and the divider itself. */
@@ -197,6 +206,19 @@
     save(MODEL_KEY, to)
   }
 
+  // ------------------------------------------------------------------ the payoff's view, maximised
+  /** Graph or Table, kept in the browser as a choice of the person (the plan of part B). */
+  let view = $state<View>(saved(VIEW_KEY) === 'table' ? 'table' : 'graph')
+  function chooseView(to: View): void {
+    view = to
+    save(VIEW_KEY, to)
+  }
+  /** The payoff fills the area (D8): in the address, so a window opens as it was. */
+  const maximised = $derived(route.params.payoff === 'max')
+  function maximise(to: boolean): void {
+    setParams({ payoff: to ? 'max' : '' })
+  }
+
   // ------------------------------------------------------------------ the collapsed panels
   let collapsed = $state<Collapsed>(collapsedOf(saved(COLLAPSED_KEY)))
   function collapse(panel: Panel, to: boolean): void {
@@ -244,9 +266,14 @@
   {/if}
 </LendTopLine>
 
-<div class="workbench">
+<div class="workbench" class:maximised>
   <div class="areas" bind:this={areas}>
-    <div class="left" style:flex-basis="{width}px">
+    <div
+      class="left"
+      style:flex-basis="{width}px"
+      style:width={maximised ? `${width}px` : undefined}
+      inert={maximised}
+    >
       {#if store && ticket && ticket.underlying === store.underlying}
         {#key store}
           <Chain {store} {ticket} extras={shown} />
@@ -264,7 +291,7 @@
     />
     <section
       class="right"
-      class:payoff-collapsed={collapsed.payoff}
+      class:payoff-collapsed={collapsed.payoff && !maximised}
       aria-label="Ticket, probabilities and payoff"
     >
       <div class="top">
@@ -287,7 +314,7 @@
           {/key}
         {/if}
       </div>
-      <div class="payoff" class:collapsed={collapsed.payoff}>
+      <div class="payoff" class:collapsed={collapsed.payoff && !maximised}>
         {#if store && ticket && ticket.underlying === store.underlying}
           {#key ticket}
             <PayoffPanel
@@ -296,6 +323,11 @@
               {model}
               collapsed={collapsed.payoff}
               oncollapse={(to) => collapse('payoff', to)}
+              {view}
+              onview={chooseView}
+              {maximised}
+              onmaximise={maximise}
+              onmodel={chooseModel}
             />
           {/key}
         {/if}
@@ -438,6 +470,26 @@
       min-height: 0;
     }
   }
+  /* The payoff maximised (D8): the chain and the divider hidden in place, out of the flow at the
+     size they had (so the chain's grid sees no change of size); the top of the right side hidden;
+     the payoff fills the rest. */
+  .areas {
+    position: relative;
+  }
+  .maximised .left,
+  .maximised .areas > :global(.divider) {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    visibility: hidden;
+  }
+  .maximised .right {
+    flex: 1 1 auto;
+  }
+  .maximised .top {
+    display: none;
+  }
   /* Below laptop size the areas stack and the page scrolls (UI-08). The chain keeps a height of
      its own there: its rows are placed by it. */
   @media not ((min-width: 1024px) and (min-height: 600px)) {
@@ -461,6 +513,27 @@
     .payoff {
       flex: none;
       height: 380px;
+    }
+    /* Maximised the page does not scroll at any size: the payoff takes the window's height. */
+    .workbench.maximised {
+      height: 100%;
+    }
+    .maximised .right {
+      flex: 1 1 auto;
+      min-height: 0;
+    }
+    .maximised .payoff {
+      flex: 1 1 auto;
+      height: auto;
+      min-height: 0;
+    }
+    :global(.shell:has(.workbench.maximised)) {
+      height: 100vh;
+      overflow: hidden;
+    }
+    :global(.screen:has(.workbench.maximised)) {
+      min-height: 0;
+      overflow: hidden;
     }
   }
 </style>

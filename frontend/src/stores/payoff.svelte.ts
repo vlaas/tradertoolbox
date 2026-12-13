@@ -104,6 +104,8 @@ export class PayoffStore {
   plain = $state.raw<Held<GridRecord> | null>(null)
   shiftedGrid = $state.raw<Held<GridRecord> | null>(null)
   below = $state.raw<Held<BelowRecord> | null>(null)
+  /** How many grids were taken: the table's `data-answered`, for its tests and PRF-02. */
+  answered = $state(0)
   /** The last time each question was asked. */
   attempts = $state.raw<Attempts>({})
   /** A refusal of the last question of a kind, by its kind. */
@@ -418,6 +420,7 @@ export class PayoffStore {
     const held = { key: q.key, revision: got.revision, answer: answer as GridRecord }
     if (q.kind === 'plain') this.plain = held
     else this.shiftedGrid = held
+    this.answered += 1
   }
 
   /** Set the timer for the next question that falls due by time. */

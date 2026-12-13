@@ -20,16 +20,30 @@
   // - **Collapsed** (WP-1.7S, S5 changed; decided 2026-12-13, owner, in place of the tabs of
   //   2026-12-12): the date's row stays; the second row and the graph hide, and with the graph the
   //   pointer window.
-  import { onDestroy } from 'svelte'
-  import { dayOf, decimal, hmZoned, micros, timeZoned } from '../../lib/format'
+  // - **Graph or Table** (WB-07; WP-1.7, part B, D7): the Table view lists the values of the line
+  //   of the selected date by price and date, with its own legend line (UI-11). The view not shown
+  //   is not mounted. The choice is the workbench's, kept in the browser.
+  // - **Maximised** (WB-07; WP-1.7, part B, D8): the workbench hides the chain and the top of the
+  //   right side, and the panel fills the area with the ticket's figures and the switch of the
+  //   models above it (`PayoffStrip`). The pointer window stands inside the plot. The ticket's word
+  //   to the user is said in the badge, as the tabs of S5 had it (a949e55). It is never collapsed
+  //   then, and the person's collapse holds again after. Esc leaves it, when nothing else took
+  //   the key and no pop-up was open.
+  // - **The date's row at a narrow panel** (the plan of part B, 2026-12-13): Graph, Table and
+  //   maximise are icons with their words as names; below 560 px Reset is "↺" and the date's value
+  //   is short, its whole text in its title and in the slider's value text.
+  import { onDestroy, tick } from 'svelte'
+  import { dayOf, hmZoned, micros, timeZoned } from '../../lib/format'
   import { readoutAt } from '../../lib/payoff/interpolate'
   import { STROKES } from '../../lib/payoff/draw'
   import { AUTO, LADDER, ladderIndex, rangeLabel, rangeShort } from '../../lib/payoff/range'
   import {
     dateLabel,
     dateLineName,
+    dateShort,
     expiryName,
     fittingIn,
+    graphSummary,
     levelsCandidates,
     levelsTitle,
     readoutLines,
@@ -48,8 +62,12 @@
   import type { TicketStore } from '../../stores/ticket.svelte'
   import InfoButton from '../InfoButton.svelte'
   import CollapseButton from '../CollapseButton.svelte'
+  import Icon from '../Icon.svelte'
   import PayoffGraph from './PayoffGraph.svelte'
+  import PayoffStrip from './PayoffStrip.svelte'
+  import PayoffTable from './PayoffTable.svelte'
   import PointerWindow from './PointerWindow.svelte'
+  import type { View } from '../../lib/payoff/table'
 
   let {
     ticket,
@@ -57,13 +75,25 @@
     model,
     collapsed = false,
     oncollapse,
+    view = 'graph',
+    onview,
+    maximised = false,
+    onmaximise,
+    onmodel,
   }: {
     ticket: TicketStore
     chain: ChainStore
     model: Model
-    /** The person has collapsed the panel: the date's row stays. */
+    /** The person has collapsed the panel: the date's row stays. Not while maximised. */
     collapsed?: boolean
     oncollapse?: (to: boolean) => void
+    view?: View
+    onview?: (to: View) => void
+    /** The panel fills the workbench's area. */
+    maximised?: boolean
+    onmaximise?: (to: boolean) => void
+    /** The switch of the models in the maximised strip. */
+    onmodel?: (to: Model) => void
   } = $props()
   const id = $props.id()
   // svelte-ignore state_referenced_locally
@@ -94,6 +124,10 @@
   )
   const dateText = $derived(
     dateLabel(store.shown, last, instantUs(store.shown), instantUs(0), zone),
+  )
+  /** The date's value where the panel is narrow: no year, no zone (P1 of the plan of part B). */
+  const narrowDate = $derived(
+    dateShort(store.shown, last, instantUs(store.shown), instantUs(0), zone),
   )
   const shortDate = $derived.by(() => {
     const us = instantUs(store.shown)
@@ -207,25 +241,53 @@
       ? null
       : (pointer - store.prices.low) / (store.prices.high - store.prices.low),
   )
-  // Collapsed, the graph hides, and a pinned window goes with it.
+  /** Collapsed, unless maximised: the person's collapse holds again after (P3). */
+  const folded = $derived(collapsed && !maximised)
+  const graphShown = $derived(!folded && view === 'graph')
+  // The graph hidden (collapsed, or the Table view): a pinned window goes with it.
   $effect(() => {
-    if (!collapsed) return
+    if (graphShown) return
     pinned = false
     pointer = null
   })
 
-  /** The graph in words, for a screen reader (decision D11). */
-  const summary = $derived.by(() => {
-    if (store.prices === null || plain === null) return 'The payoff graph has no answer yet.'
-    const strikes = store.strikes.map((k) => decimal(k, 2)).join(', ')
-    const bes = (payoff?.breakeven ?? []).map((b) => decimal(b, 2)).join(', ')
-    return (
-      `Profit and loss of the ticket by the price of ${ticket.underlying}, from ` +
-      `${decimal(store.prices.low, 2)} to ${decimal(store.prices.high, 2)}: ${expiryLine}; ` +
-      `${dateLine}; and now. Strikes: ${strikes || 'none'}. Breakevens: ${bes || 'none'}. ` +
-      'Move the pointer with the arrow keys for the values at a price.'
-    )
-  })
+  /** The graph in words, for a screen reader (decision D11); it names the Table view. */
+  const summary = $derived(
+    graphSummary({
+      underlying: ticket.underlying,
+      low: store.prices === null || plain === null ? null : store.prices.low,
+      high: store.prices === null || plain === null ? null : store.prices.high,
+      expiryLine,
+      dateLine,
+      strikes: store.strikes,
+      breakevens: payoff?.breakeven ?? [],
+    }),
+  )
+
+  // ------------------------------------------------------------------ maximised
+  /** The ticket's word to the user, where the ticket is hidden: maximised (P2). */
+  const said = $derived(maximised ? ticket.said : null)
+  let maximiseButton = $state<HTMLButtonElement>()
+  /** A pop-up was open when Esc came down: the key is the pop-up's. */
+  let popupAtEscape = false
+  function escapeDown(event: KeyboardEvent): void {
+    if (event.key !== 'Escape') return
+    popupAtEscape = document.querySelector('[popover="auto"]:popover-open, dialog[open]') !== null
+  }
+  /** Esc leaves the maximised panel when nothing else took it: the pointer, the pinned window and
+   * a pop-up have it first. */
+  function escapeUp(event: KeyboardEvent): void {
+    if (!maximised || event.key !== 'Escape' || event.defaultPrevented || popupAtEscape) return
+    event.preventDefault()
+    onmaximise?.(false)
+    void tick().then(() => maximiseButton?.focus({ preventScroll: true }))
+  }
+  /** The shift in words, for the table's legend line. */
+  const ivWords = $derived(
+    Object.keys(store.shifts).length > 0
+      ? `IV ${shiftLabel(store.shift)}, per expiration too`
+      : `IV ${shiftLabel(store.shift)}`,
+  )
 
   // ------------------------------------------------------------------ the controls
   const rangeIndex = $derived(
@@ -286,8 +348,21 @@
   )
 </script>
 
-<section class="payoff" class:collapsed aria-labelledby="payoff-{id}" data-testid="payoff">
+<svelte:window onkeydowncapture={escapeDown} onkeydown={escapeUp} />
+
+<section
+  class="payoff"
+  class:collapsed={folded}
+  class:maximised
+  aria-labelledby="payoff-{id}"
+  data-testid="payoff"
+  data-view={view}
+  data-maximised={maximised ? true : undefined}
+>
   <h2 id="payoff-{id}" class="sr-only">Payoff</h2>
+  {#if maximised && onmodel}
+    <PayoffStrip {ticket} {model} {onmodel} />
+  {/if}
   <div class="row first">
     <label class="control date">
       <span class="muted">Date</span>
@@ -302,13 +377,53 @@
         aria-valuetext={dateText}
         data-testid="payoff-date"
       />
-      <span class="value date" title={dateText}>{dateText}</span>
+      <span class="value date" title={dateText}
+        ><span class="wide">{dateText}</span><span class="narrow">{narrowDate}</span></span
+      >
     </label>
+    <!-- Graph | Table, and maximise (decided 2026-12-11: in the date's row), as icons with their
+         words as names (the plan of part B, 2026-12-13). -->
+    <span class="views" role="group" aria-label="View">
+      <button
+        type="button"
+        class="small icon"
+        aria-pressed={view === 'graph'}
+        aria-label="Graph"
+        title="Graph: the lines over the price"
+        onclick={() => onview?.('graph')}
+        data-testid="payoff-view-graph"><Icon name="graph" /></button
+      >
+      <button
+        type="button"
+        class="small icon"
+        aria-pressed={view === 'table'}
+        aria-label="Table"
+        title="Table: the profit and loss by price and date"
+        onclick={() => onview?.('table')}
+        data-testid="payoff-view-table"><Icon name="table" /></button
+      >
+    </span>
+    {#if onmaximise}
+      <button
+        bind:this={maximiseButton}
+        type="button"
+        class="small icon"
+        aria-pressed={maximised}
+        aria-label="Maximise the payoff"
+        title={maximised
+          ? 'Back to the chain and the ticket (Esc)'
+          : 'Maximise the payoff: the chain and the ticket hide (Esc returns)'}
+        onclick={() => onmaximise(!maximised)}
+        data-testid="payoff-maximise"><Icon name={maximised ? 'restore' : 'maximise'} /></button
+      >
+    {/if}
     <button
       type="button"
-      class="small"
+      class="small reset"
+      aria-label="Reset"
       onclick={() => store.reset()}
-      title="The date at now, no shift, the range auto">Reset</button
+      title="Reset: the date at now, no shift, the range auto"
+      ><span class="wide">Reset</span><span class="narrow" aria-hidden="true">↺</span></button
     >
     <InfoButton label="About Payoff">
       <p>
@@ -339,6 +454,16 @@
       <p>
         The values at the pointer stand in a window beside the graph. A click on the graph pins it
         there, and so does Enter; a second click, Esc, its close or a click elsewhere takes it away.
+      </p>
+      <p>
+        Table lists the profit and loss of the whole ticket in dollars, by price and date: the line
+        of the selected date at the prices of the graph, now, five dates between and the expiry,
+        with the selected date as a column of its own. The tints say profit and loss by their size;
+        the row nearest the price has an edge.
+      </p>
+      <p>
+        Maximise gives the payoff the whole area, with the ticket's figures and the switch of the
+        models above it; the values at the pointer then stand inside the graph. Esc returns.
       </p>
       <!-- The legend of the lines (UI-11): here and in the pointer window. -->
       <ul class="legend" aria-label="Legend">
@@ -382,7 +507,7 @@
         <li><span class="swatch band" aria-hidden="true"></span>Expected move</li>
       </ul>
     </InfoButton>
-    {#if oncollapse}
+    {#if oncollapse && !maximised}
       <CollapseButton name="the payoff" {collapsed} stays="the date's row" onchange={oncollapse} />
     {/if}
   </div>
@@ -461,8 +586,22 @@
   </div>
 
   {#snippet badge()}
-    <span class="state" title={chip} data-testid="payoff-state">{chip}</span>
-    {#if store.refused !== null}
+    {#if said !== null}
+      <!-- The ticket's word to the user, where the maximised panel hides the ticket (P2; as the
+           tabs of S5 had it, a949e55): read out at once, as in the ticket's line; its close is the
+           ticket's. -->
+      <span class="state said" role="alert" title={said} data-testid="payoff-said">{said}</span>
+      <button
+        type="button"
+        class="hush"
+        aria-label="Close the message of the ticket"
+        title="Close the message"
+        onclick={() => ticket.hush()}>×</button
+      >
+    {:else}
+      <span class="state" title={chip} data-testid="payoff-state">{chip}</span>
+    {/if}
+    {#if said === null && store.refused !== null}
       <button
         type="button"
         class="hush"
@@ -472,17 +611,31 @@
       >
     {/if}
   {/snippet}
-  <PayoffGraph
-    {store}
-    bind:pointer
-    bind:pinned
-    bind:element={graphElement}
-    bind:plot={plotElement}
-    {muted}
-    {summary}
-    {valuetext}
-    badge={chip ? badge : undefined}
-  />
+  {#if view === 'table'}
+    {#if !folded}
+      <PayoffTable
+        {store}
+        underlying={ticket.underlying}
+        {maximised}
+        {muted}
+        {ivWords}
+        {zone}
+        badge={chip || said !== null ? badge : undefined}
+      />
+    {/if}
+  {:else}
+    <PayoffGraph
+      {store}
+      bind:pointer
+      bind:pinned
+      bind:element={graphElement}
+      bind:plot={plotElement}
+      {muted}
+      {summary}
+      {valuetext}
+      badge={chip || said !== null ? badge : undefined}
+    />
+  {/if}
 </section>
 
 <PointerWindow
@@ -495,6 +648,7 @@
   {oddsTitle}
   marks={oddsMarks}
   {at}
+  inside={maximised}
   graph={graphElement}
   plot={plotElement}
   onunpin={() => {
@@ -686,6 +840,50 @@
   .more {
     width: 22px;
     padding: 0;
+  }
+  /* Graph | Table: one pair; maximise beside it. Pressed, the accent (as the switch of the models). */
+  .views {
+    display: inline-flex;
+    flex: none;
+  }
+  .icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 26px;
+    padding: 0;
+  }
+  .views .icon:first-child {
+    border-radius: 3px 0 0 3px;
+  }
+  .views .icon:last-child {
+    border-left: none;
+    border-radius: 0 3px 3px 0;
+  }
+  .icon[aria-pressed='true'] {
+    color: var(--on-accent);
+    background: var(--accent);
+    border-color: var(--accent);
+  }
+  /* The narrow forms of the date's row (the plan of part B): shown below 560 px. */
+  .narrow {
+    display: none;
+  }
+  @container (width < 560px) {
+    .first .wide {
+      display: none;
+    }
+    .first .narrow {
+      display: inline;
+    }
+    .value.date {
+      width: 118px;
+    }
+    .reset {
+      width: 26px;
+      padding: 0;
+      font-size: 14px;
+    }
   }
   /* The state over the plot's corner: one line, cut, its whole text in its title. */
   .state {

@@ -11,7 +11,7 @@
   import type { SavedAnswer } from '../../lib/ticket/working'
   import { shownZone } from '../../stores/settings.svelte'
   import type { TicketStore } from '../../stores/ticket.svelte'
-  import Icon from './Icon.svelte'
+  import Icon from '../Icon.svelte'
 
   let { ticket }: { ticket: TicketStore } = $props()
   const id = $props.id()

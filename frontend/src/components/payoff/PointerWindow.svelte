@@ -10,7 +10,8 @@
   //   so the plot keeps the focus and the keys go on moving the pointer. Until it is pinned the
   //   mouse passes through it.
   // - **Placed beside the graph** (`lib/payoff/window.ts`): left of it over the chain's edge, above
-  //   it where the areas stack, inside the plot away from the pointer where neither has room.
+  //   it where the areas stack, inside the plot away from the pointer where neither has room; and
+  //   inside the plot always where the panel is maximised (`inside`; WP-1.7, part B).
   // - **Always the same rows, of a fixed width** (`windowRows`): a new price changes texts and
   //   moves nothing (the rule of WP-1.6). Each text is cut, its whole in its title.
   // - **Pinned** by a click on the plot (`PayoffGraph`); a second click, Esc, its close or a click
@@ -31,6 +32,7 @@
     oddsTitle,
     marks,
     at,
+    inside = false,
     graph,
     plot,
     onunpin,
@@ -52,6 +54,8 @@
     marks: string
     /** Where the pointer is across the plot, from 0 to 1; null for none. */
     at: number | null
+    /** Inside the plot whatever room there is beside it: the panel is maximised. */
+    inside?: boolean
     /** The graph with its labels, and its plot: the window stands beside them. */
     graph: HTMLElement | undefined
     plot: HTMLElement | undefined
@@ -77,6 +81,7 @@
       { width: element.offsetWidth, height: element.offsetHeight },
       { width: root.clientWidth, height: root.clientHeight },
       at === null ? null : p.left + at * p.width,
+      inside,
     )
     element.style.left = `${spot.left}px`
     element.style.top = `${spot.top}px`
@@ -95,10 +100,11 @@
     } else if (!showing && open) element.hidePopover()
   })
 
-  // Inside the plot it keeps away from the pointer.
+  // Inside the plot it keeps away from the pointer; maximised or back, it is placed again.
   $effect(() => {
     void at
-    if (showing && side === 'inside') place()
+    void inside
+    if (showing && (side === 'inside' || inside)) place()
   })
 
   // Placed again while the page scrolls or the window changes size.

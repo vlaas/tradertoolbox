@@ -70,7 +70,7 @@
   import InfoButton from '../InfoButton.svelte'
   import QuantityControl from '../QuantityControl.svelte'
   import HeldForm from './HeldForm.svelte'
-  import Icon from './Icon.svelte'
+  import Icon from '../Icon.svelte'
   import LimitControl from './LimitControl.svelte'
   import LoadMenu from './LoadMenu.svelte'
   import TicketFigures from './TicketFigures.svelte'

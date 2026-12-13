@@ -4774,6 +4774,88 @@ backend changed); PRF-02 is not measured.
 change of every screen: for a session of its own, a brainstorm first, before part B (plan, section
 10).
 
+**WP-1.7, part B (2026-12-13): the table, the maximised panel, PRF-02.** Built in `frontend/` alone,
+after WP-1.7S: no `.proto` file, no route and nothing under `backend/` is changed. New:
+`lib/payoff/table.ts` with its unit tests, `components/payoff/PayoffTable.svelte` and
+`PayoffStrip.svelte`, `e2e/measure/prf02.spec.ts`, `playwright.prf02.config.ts` and `make prf02`.
+`Icon.svelte` moved from `components/ticket/` to `components/` with four more icons. Changed:
+`PayoffPanel.svelte`, `PayoffGraph.svelte` (`data-drawn-at`, `data-answered`),
+`PointerWindow.svelte` and `lib/payoff/window.ts` (the place inside the plot, forced),
+`lib/payoff/words.ts` (`dateShort`, `graphSummary`), `stores/payoff.svelte.ts` (`answered`),
+`screens/Workbench.svelte`, and the tests' `e2e/app.ts`. On the fake broker: nothing live, no real
+quotes.
+
+**Decided 2026-12-13 (owner): the plan of part B, its proposals P1 to P8 as proposed** (the plan
+approved; P7's rows changed while building, below). The decisions of 2026-12-11 hold where D7 and D8
+said "in the header": the panel has no header. The rules, as built:
+
+1. **The table (D7, P7).** The Table view lists the line of the selected date (`store.dated`: the
+   grid with the shift while a shift is asked) by price and date, in whole dollars with "−". Rows
+   are prices of the answer, high to low, at most 25 in the panel and 50 maximised. Columns are the
+   price (sticky on the left), Move %, now, five dates between, the expiry, and the selected date as
+   an eighth with an accent edge where it is none of them. Five tints of profit and loss by the size
+   against the largest in the table, the strongest the quantity mark's (`--bought`, `--sold`); the
+   text is `--fg`. The row nearest the price of the answer has an edge and a heavier weight. Muted
+   (an older answer, or not live) the cells lose their tints for `--stale-row` and the text is
+   `--muted`. A native `<table>` with a sticky head in a `div role="region"` with `scrollable`: the
+   scroll is around the table (the fault of WP-1.6Z). Rows are keyed by price and columns by the
+   date's index, so Svelte writes only the cells whose text or tint changed (a browser test counts
+   the writes). The view not shown is not mounted.
+2. **Its legend line (UI-11):** the panel's state first while it has words, then profit, loss,
+   the row nearest the price, the selected date, the shift ("IV unchanged", "IV +3 pts", "…, per
+   expiration too"), "dollars, whole ticket"; one line, cut, the whole in its title. The graph's
+   summary for a screen reader ends by naming the Table view.
+3. **Graph | Table and maximise (P1, P4)** stand in the date's row as icon buttons with
+   `aria-pressed`, their words their names and titles. Below 560 px of the panel Reset is "↺" and
+   the date's value drops the year and the zone, its whole text in its title and the slider's value
+   text. The choice of the view is kept in the browser (`s3t.workbench.payoff-view`).
+4. **Maximised (D8, P3, P5):** `payoff=max` in the address. The chain and the divider are hidden in
+   place (`visibility: hidden`, out of the flow at their size, the chain `inert`), so the chain keeps
+   its scroll, the view it stated and its subscriptions; the top of the right side is hidden. The
+   payoff fills the area at every size and the page does not scroll, also where the areas stack.
+   The strip above it is `TicketFigures` with `ModelSwitch` (the workbench's `model`). The pointer
+   window stands inside the plot, away from the pointer. The payoff is open whatever the person
+   collapsed and has no chevron; the kept choice holds again after.
+5. **Esc leaves the maximised panel** when the key was not taken (`defaultPrevented`) and no
+   pop-up was open when it came down: the pointer, then the pinned window, then a pop-up take it
+   first. The focus goes back to the maximise button.
+6. **The ticket's word to the user while maximised (P2):** the payoff's badge says `ticket.said`
+   first, as an alert, its close the ticket's (`ticket.hush()`), as the tabs of S5 had it.
+7. **Part A's races (P6), mended in the tests:** the page already drops a refusal of an older
+   revision once the topic tells the new one, and asks again; the browser writes the refusal to its
+   console all the same (Chromium and WebKit; Firefox writes nothing). The tests' `errors` leave out
+   only a 404, 422 or 503 of the panel's own `grid` or `below`, by the message's location, within
+   3 s of an edit made through `Api`; the test of a leg left out checks that no refusal stays said.
+8. **PRF-02 (D14, P8):** from the input event's `timeStamp` to the frame that draws the change, in
+   the page's clock: the date, the shift, the range, the model, a leg step on the graph at 1440 by
+   900; the date, the shift and the range on the Table view maximised. Measured on 2026-12-13
+   (`docs/measurements.md`): every step within 96 ms in the three engines on the loopback address.
+
+**Changed while building** (each from a fault seen):
+
+1. **The hidden chain took its full height:** out of the flow with only `top: 0` it was as high as
+   its content, so it lost its scroll and stated a larger view to the backend. It has `bottom: 0`;
+   a test holds the scroll.
+2. **The rows of P7:** the plan's multiples of the grid's step (1, 2, 4, 5, 10, 20, …) gave 15 rows
+   for a range of 700 points (25 points gave 29). The rows step by a round number that is a multiple
+   of the grid's step, 1, 1.25, 1.5, 2, 2.5, 3, 4, 5, 6, 7.5 or 8 times a power of ten, the least
+   that keeps them within their most: 19 to 25 rows in the panel. Prices can then be multiples of
+   30 or 12.5. **As built, not decided.**
+
+**Details as built, not decided:** the switch of the models 240 px at the strip's right, level with
+the money row; the strip's name for a screen reader with the ticket's name; rows of 20 px and a
+head of two lines (the day, the time in small type; "Now", "Expiry"); the muted table without its
+tints; the information box's two paragraphs on the table and maximising; the maximise button's
+title says Esc; the hidden chain keeps streaming its rows (PRF-02 measured with it); the first
+probability of a new date waits up to about 39 s where the backend fills its column after the
+page's 20 tries (D9; the backend's side not looked into).
+
+**Verified (2026-12-13):** `make check` twice (2,225 backend tests, 519 of the app), `make
+properties` twice (41), `make e2e` in full, 399 of 399 in the three engines; `make prf02` on an idle
+machine (`docs/measurements.md`); looked at by the session in the three engines at 1440 by 900, 1024
+by 600 and 800 by 560, light and dark. **Not verified:** the owner's look; nothing live, no real
+quotes, no touch, Safari itself; a LAN; a screen reader beyond the tests' accessibility checks.
+
 ## 4. Requirements
 
 ### 4.1 General
@@ -5146,7 +5228,7 @@ State after WP-0.7 (2026-11-25):
 | UI-08 | At laptop size the window does not scroll: the top bars and the status bar stay in place and each area that can overflow scrolls on its own. Below a stated width the areas stack and the page scrolls as a whole. | R1 | T |
 | UI-09 | Pop-ups and menus are drawn above the scrolling areas and are never cut off by them. | R1 | T |
 | UI-10 | Gaps between panels and margins at the window edges are small and come from one spacing scale. | R1 | R |
-| UI-11 | Instructions and explanations open from an information icon in the header of their panel, one component used everywhere. A legend needed to read a view stays visible and follows the view (graph or table). Amended 2026-12-11 (owner): a panel without a title has the icon in its first row (built 2026-12-11 for the chain and the payoff, WP-1.7S S1 and S2, and for the ticket and the probabilities, S3); the legend of the payoff graph's lines is shown in its pointer window with the values it explains and behind its icon (built 2026-12-12, WP-1.7S S4), and the table keeps its legend line (not built yet: part B of WP-1.7) (implementation plan, section 8, "From the session on vertical space" and "From WP-1.7S, S4 and S5"). | R1 | T, R |
+| UI-11 | Instructions and explanations open from an information icon in the header of their panel, one component used everywhere. A legend needed to read a view stays visible and follows the view (graph or table). Amended 2026-12-11 (owner): a panel without a title has the icon in its first row (built 2026-12-11 for the chain and the payoff, WP-1.7S S1 and S2, and for the ticket and the probabilities, S3); the legend of the payoff graph's lines is shown in its pointer window with the values it explains and behind its icon (built 2026-12-12, WP-1.7S S4), and the table keeps its legend line (built 2026-12-13, WP-1.7 part B) (implementation plan, section 8, "From the session on vertical space" and "From WP-1.7S, S4 and S5"). | R1 | T, R |
 | UI-12 | A time is shown by default in the exchange time of its instrument. The user can choose local time, UTC or a time zone by its name instead, and every time says its zone. Times are compared as instants, never as written. Decided 2026-11-27 (owner, WP-0.8 review). | R0 | T |
 
 ### 4.13 Trade workbench
@@ -5250,6 +5332,15 @@ browsers, looked at by the session; not yet by the owner. None of the four is cl
 - WB-17: the range control and the edge marks (unlimited; the value at zero; a line that goes on
   beyond a range cut short); tested.
 
+State after WP-1.7, part B (2026-12-13; section 3, "WP-1.7, part B"): on the fake broker, in three
+browsers, looked at by the session; the owner's look to come. Each of the four with part A's.
+- WB-07 is met and tested (`frontend/e2e/payoff.spec.ts`): the Table view of the profit and loss by
+  price and date, and the maximised panel with the ticket's figures and the switch of the models.
+- WB-10 is met: its M is PRF-02, measured (4.18).
+- WB-16 is met: the pointer's window also inside the plot when maximised; tested.
+- WB-17 is met: the range reaches the table's rows too.
+- UI-11: the table keeps its legend line; tested in both themes for accessibility.
+
 ### 4.14 Chart
 
 Requirements are those of the product definition, section 6.1; the time model is that of the
@@ -5325,7 +5416,7 @@ Targets unless marked measured. Each is measured in the release named and record
 | ID | Requirement | Release | Verify |
 |---|---|---|---|
 | PRF-01 | A P/L grid for a four-leg ticket (200 prices, 60 dates) is computed in under 50 ms of server time. Server time is read as the service's call, the gathering of the legs' marks included; the route with its JSON answer is timed beside it. Measured at WP-1.3 (2026-11-28) on the synthetic market, on an idle machine: median 3.7, p95 5.0, max 5.7 ms by the service (200 runs); by the route 22.8 ms at most (`docs/measurements.md`). | R1 | M |
-| PRF-02 | From a changed control to the redrawn payoff panel: under 200 ms on the LAN. | R1 | M |
+| PRF-02 | From a changed control to the redrawn payoff panel: under 200 ms on the LAN. Measured at WP-1.7 part B (2026-12-13) on the fake broker, on the loopback address and an idle machine, 20 steps of each control in Chromium, Firefox and WebKit: every step of the date, the shift, the range, the model and a leg step within 96 ms, the medians 1.8 to 63 ms, on the graph and on the Table view maximised (`docs/measurements.md`; `make prf02`). Proposed: met for the loopback address, to be taken again on a LAN and in Safari with WP-1.9. | R1 | M |
 | PRF-03 | A flush that recomputes IV and Greeks for 1,000 changed contracts takes under 100 ms and never delays the stream reader. Measured at WP-1.2 (2026-11-28), on the synthetic market and a local recording: a flush of 900 to 1,725 contracts took 15.8 ms at most, no batch was lost, and the longest step of the chain on the event loop was 18.0 ms (PRF-05). | R1 | M |
 | PRF-04 | A path simulation with 20,000 paths, 45 daily steps and four legs finishes in under 1 s. | R1b | M |
 | PRF-05 | A surface fit for one underlying runs in the process pool; the event loop is never blocked for more than 50 ms by numerics. Measured at WP-1.1 on the synthetic market (2026-11-28): the fit runs in a worker, and the longest block of the event loop was 5.6 ms. | R1 | M |

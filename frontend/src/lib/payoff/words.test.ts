@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest'
 import {
   dateLabel,
   dateLineName,
+  dateShort,
+  graphSummary,
   expiryName,
   fittingIn,
   levelsCandidates,
@@ -41,6 +43,13 @@ describe('the labels of the controls', () => {
     expect(dateLabel(30, 60, MID, NOW, ZONE)).toBe('2026-12-15 13:44 ET · 5.0 d')
     expect(dateLabel(60, 60, EXPIRY, NOW, ZONE)).toBe('Expiry 2026-12-18 16:00 ET')
     expect(dateLabel(30, 60, null, NOW, ZONE)).toBe('—')
+  })
+
+  it('say a date shortly where the panel is narrow: no year, no zone', () => {
+    expect(dateShort(0, 60, NOW, NOW, ZONE)).toBe('Now')
+    expect(dateShort(30, 60, MID, NOW, ZONE)).toBe('12-15 13:44 · 5.0 d')
+    expect(dateShort(60, 60, EXPIRY, NOW, ZONE)).toBe('Expiry 12-18 16:00')
+    expect(dateShort(30, 60, null, NOW, ZONE)).toBe('—')
   })
 
   it('say the shift in points, with a minus sign', () => {
@@ -277,5 +286,24 @@ describe('the text that fits', () => {
     expect(fittingIn(candidates, 160, widthOf)?.text).toBe('BE 5,870.00 +1 · EM ±226.82')
     expect(fittingIn(candidates, 10, widthOf)).toEqual(candidates[3])
     expect(fittingIn([], 400, widthOf)).toBeNull()
+  })
+})
+
+describe('the summary of the graph for a screen reader', () => {
+  it('says the lines, the range, the marks, and names the Table view', () => {
+    const facts = {
+      underlying: 'SPX',
+      low: 5700,
+      high: 6300,
+      expiryLine: 'At expiry',
+      dateLine: 'Now, IV unchanged',
+      strikes: [5800, 6200],
+      breakevens: [5870],
+    }
+    const text = graphSummary(facts)
+    expect(text).toContain('from 5,700.00 to 6,300.00: At expiry; Now, IV unchanged; and now.')
+    expect(text).toContain('Strikes: 5,800.00, 6,200.00. Breakevens: 5,870.00.')
+    expect(text).toMatch(/The Table view lists the profit and loss by price and date\.$/)
+    expect(graphSummary({ ...facts, low: null })).toBe('The payoff graph has no answer yet.')
   })
 })

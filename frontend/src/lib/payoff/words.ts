@@ -1,6 +1,6 @@
 /** The words of the payoff panel (WP-1.7): the names of its three lines, the labels of its
  * controls, and what the panel says of its state (decisions D2, D4, D5, D10). */
-import { dayOf, decimal, hmZoned, MISSING } from '../format'
+import { dayOf, decimal, hm, hmZoned, MISSING } from '../format'
 import { dollars } from '../ticket/panel'
 import type { Readout } from './interpolate'
 
@@ -47,6 +47,49 @@ export function dateLabel(
   const when = `${dayOf(instantUs, zone)} ${hmZoned(instantUs, zone)}`
   if (index >= last) return `Expiry ${when}`
   return nowUs === null ? when : `${when} · ${daysText(instantUs - nowUs)}`
+}
+
+/** The short label of a date of the grid, where the panel is narrow (WP-1.7, part B; the plan of
+ * 2026-12-13): without the year and the zone, "11-29 08:33 · 8.9 d" or "Expiry 12-31 16:00". The
+ * whole label (`dateLabel`) is the control's title and its value for a screen reader. */
+export function dateShort(
+  index: number,
+  last: number,
+  instantUs: number | null,
+  nowUs: number | null,
+  zone: string,
+): string {
+  if (index <= 0) return 'Now'
+  if (instantUs === null) return MISSING
+  const when = `${dayOf(instantUs, zone).slice(5)} ${hm(instantUs, zone)}`
+  if (index >= last) return `Expiry ${when}`
+  return nowUs === null ? when : `${when} · ${daysText(instantUs - nowUs)}`
+}
+
+/** What a screen reader hears of the graph (decision D11): its lines, its range, its marks, how to
+ * move the pointer, and that the Table view lists the same values (WP-1.7, part B). */
+export interface SummaryFacts {
+  underlying: string
+  /** The range of the price axis; null while there is no answer. */
+  low: number | null
+  high: number | null
+  expiryLine: string
+  dateLine: string
+  strikes: readonly number[]
+  breakevens: readonly number[]
+}
+
+export function graphSummary(f: SummaryFacts): string {
+  if (f.low === null || f.high === null) return 'The payoff graph has no answer yet.'
+  const strikes = f.strikes.map((k) => decimal(k, 2)).join(', ')
+  const bes = f.breakevens.map((b) => decimal(b, 2)).join(', ')
+  return (
+    `Profit and loss of the ticket by the price of ${f.underlying}, from ` +
+    `${decimal(f.low, 2)} to ${decimal(f.high, 2)}: ${f.expiryLine}; ${f.dateLine}; and now. ` +
+    `Strikes: ${strikes || 'none'}. Breakevens: ${bes || 'none'}. ` +
+    'Move the pointer with the arrow keys for the values at a price. ' +
+    'The Table view lists the profit and loss by price and date.'
+  )
 }
 
 /** The name of the line of the selected date: "Now, IV unchanged", "On 2026-12-15 14:20 ET, IV
