@@ -8,8 +8,14 @@
  *   range gives about 19 to 25 rows in the panel. Where the grid's prices have no step of the
  *   ladder the rows are evenly spaced indices. Nothing is interpolated: every row is a price of
  *   the answer.
- * - **Columns** are dates of the grid: now, five evenly spaced between, and the expiry; the
- *   selected date as an eighth where it is none of them.
+ * - **Columns** are dates of the grid, evenly spaced from now to the expiry, as many as the
+ *   table's width holds (the owner's look of part B, 2026-12-13: a narrower chain or the maximised
+ *   panel gives more of them), at least now, one between and the expiry. **The selected date takes
+ *   the place of the nearest date between** where it is none of them (never now or the expiry), so
+ *   the columns keep their count and their places, in the order of their dates, as it moves (the
+ *   owner, the same day: added among the dates, it shifted the columns after it; a place of its own
+ *   first was not wanted). Columns are keyed by their place.
+ * - **The price and the move** take only their width; the dates share the rest.
  * - **Cells** in whole dollars with a minus sign, and one of five tints of profit or loss by their
  *   size against the largest size in the table (a side is told by the sign too: UI-06).
  * - The row nearest the price of the answer is marked. */
@@ -22,8 +28,14 @@ export type View = 'graph' | 'table'
 /** The most rows, in the panel and maximised (D7: about 25 and 50). */
 export const ROWS = 25
 export const ROWS_MAXIMISED = 50
-/** The dates of the table besides the selected one: now, five between, the expiry. */
-export const DATE_COLUMNS = 7
+/** The least dates of the table besides the selected one: now, one between, the expiry. */
+export const LEAST_COLUMNS = 3
+/** px a character of the table's figures takes (the font of one width at 12 px: 0.6 em), and what
+ * a cell adds to its text (padding and edges). */
+export const CHAR_PX = 7.2
+export const CELL_PAD_PX = 14
+/** px of the narrowest date column: its head ("Expiry", "12-31"). */
+export const LEAST_CELL_PX = 52
 /** The tints of each side. */
 export const TINTS = 5
 
@@ -75,26 +87,64 @@ export function rowIndices(prices: readonly number[], most: number): number[] {
 
 /** A column of the table: an index of the grid's dates. */
 export interface Column {
+  /** The index of the grid's date. */
   index: number
+  /** What keys the column: its place, so that a change of its date rewrites its cells in place. */
+  key: string
   kind: 'now' | 'between' | 'expiry'
-  /** The selected date, where it is none of the seven. */
+  /** The selected date: a date of the columns, or one that took the place of a date between. */
   selected: boolean
 }
 
-/** The columns: now, five between, the expiry, and the selected date where it is none of them;
- * in the order of their dates. `last` is the last index of the grid's dates. */
-export function columnsOf(last: number, shown: number): Column[] {
+/** How many evenly spaced dates a table of `room` px holds beside its price and move, whose cells
+ * hold `chars` characters: at least `LEAST_COLUMNS`, at most every date of the grid (`last` + 1). */
+export function columnCount(room: number, chars: number, last: number): number {
+  const cell = Math.max(LEAST_CELL_PX, chars * CHAR_PX + CELL_PAD_PX)
+  const fits = Math.floor(Math.max(0, room) / cell)
+  return Math.max(Math.min(LEAST_COLUMNS, last + 1), Math.min(last + 1, fits))
+}
+
+/** The longest text of a cell of `answer` at the rows `indices`, over every date: the width the
+ * date columns are counted by, so that it does not change with the columns chosen. */
+export function longestCell(answer: Answer, indices: readonly number[]): number {
+  let longest = 1
+  for (const values of answer.values) {
+    for (const i of indices) longest = Math.max(longest, cellText(values[i]).length)
+  }
+  return longest
+}
+
+/** The columns: `count` dates evenly spaced from now to the expiry, in their order. The selected
+ * date is one of them, or takes the place of the nearer of the two dates between which it lies
+ * that is neither now nor the expiry: the count and the places stay. `last` is the last index of
+ * the grid's dates; with one date (stock alone) there is one column. */
+export function columnsOf(last: number, shown: number, count = 7): Column[] {
   const kind = (index: number): Column['kind'] =>
     index <= 0 ? 'now' : index >= last ? 'expiry' : 'between'
-  if (last <= 0) return [{ index: 0, kind: 'now', selected: false }]
-  const indices = new Set<number>()
-  for (let i = 0; i < DATE_COLUMNS; i++) indices.add(Math.round((i * last) / (DATE_COLUMNS - 1)))
+  if (last <= 0) return [{ index: 0, key: '0', kind: 'now', selected: false }]
+  const n = Math.max(2, Math.min(last + 1, count))
+  const indices: number[] = []
+  for (let i = 0; i < n; i++) {
+    const index = Math.round((i * last) / (n - 1))
+    if (indices.at(-1) !== index) indices.push(index)
+  }
   const chosen = Math.max(0, Math.min(last, shown))
-  const extra = !indices.has(chosen)
-  if (extra) indices.add(chosen)
-  return [...indices]
-    .sort((a, b) => a - b)
-    .map((index) => ({ index, kind: kind(index), selected: extra && index === chosen }))
+  let place = indices.indexOf(chosen)
+  if (place < 0) {
+    // Between the dates at `after - 1` and `after`: the nearer of them that is a date between.
+    const after = indices.findIndex((index) => index > chosen)
+    const near = [after - 1, after]
+      .filter((i) => i > 0 && i < indices.length - 1)
+      .sort((a, b) => Math.abs(indices[a] - chosen) - Math.abs(indices[b] - chosen))
+    place = near[0] ?? -1
+    if (place >= 0) indices[place] = chosen
+  }
+  return indices.map((index, i) => ({
+    index,
+    key: String(i),
+    kind: kind(index),
+    selected: i === place,
+  }))
 }
 
 /** A value in whole dollars with a minus sign, without the dollar sign: the legend says the
@@ -152,6 +202,15 @@ export interface Answer {
   spot: number
 }
 
+/** The fewest decimals, up to four, that write each of `prices` exactly; two at least where a
+ * price is not whole, as money is written. */
+export function priceDecimals(prices: readonly number[]): number {
+  for (let d = 0; d < 4; d++) {
+    if (prices.every((p) => onStep(p, 10 ** -d))) return d === 1 ? 2 : d
+  }
+  return 4
+}
+
 /** The table of an answer: rows at `indices` of its prices (`rowIndices`), columns `columns`. */
 export function tableOf(answer: Answer, indices: readonly number[], columns: Column[]): Table {
   const at = indices.filter((i) => i >= 0 && i < answer.prices.length)
@@ -173,8 +232,9 @@ export function tableOf(answer: Answer, indices: readonly number[], columns: Col
       nearest = i
     }
   }
-  // One count of decimals for the column (UI-07): none where every row's price is whole.
-  const decimals = at.every((i) => onStep(answer.prices[i], 1)) ? 0 : 2
+  // One count of decimals for the column (UI-07): the fewest that write every row's price whole
+  // (a cheap underlying steps by 0.125 or 0.025: three decimals, never a price rounded).
+  const decimals = priceDecimals(at.map((i) => answer.prices[i]))
   const rows = [...at].reverse().map((i) => {
     const price = answer.prices[i]
     return {

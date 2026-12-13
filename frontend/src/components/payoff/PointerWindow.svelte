@@ -11,7 +11,9 @@
   //   mouse passes through it.
   // - **Placed beside the graph** (`lib/payoff/window.ts`): left of it over the chain's edge, above
   //   it where the areas stack, inside the plot away from the pointer where neither has room; and
-  //   inside the plot always where the panel is maximised (`inside`; WP-1.7, part B).
+  //   inside the plot where the panel is maximised (`inside`; WP-1.7, part B), on the left unless
+  //   the person moved it with its button (the owner's look of part B, 2026-12-13): pinned, the
+  //   window has a button that moves it to the other side.
   // - **Always the same rows, of a fixed width** (`windowRows`): a new price changes texts and
   //   moves nothing (the rule of WP-1.6). Each text is cut, its whole in its title.
   // - **Pinned** by a click on the plot (`PayoffGraph`); a second click, Esc, its close or a click
@@ -19,7 +21,7 @@
   //   sells): it is seen on its way down and not stopped.
   // - `data-values` is the readout's JSON, for the tests of WB-10.
   import { STROKES } from '../../lib/payoff/draw'
-  import { placeWindow, type Side } from '../../lib/payoff/window'
+  import { type Corner, placeWindow, type Side } from '../../lib/payoff/window'
   import type { WindowRows } from '../../lib/payoff/words'
 
   let {
@@ -32,7 +34,8 @@
     oddsTitle,
     marks,
     at,
-    inside = false,
+    inside = null,
+    onside,
     graph,
     plot,
     onunpin,
@@ -54,8 +57,10 @@
     marks: string
     /** Where the pointer is across the plot, from 0 to 1; null for none. */
     at: number | null
-    /** Inside the plot whatever room there is beside it: the panel is maximised. */
-    inside?: boolean
+    /** Inside the plot on this side, whatever room there is beside it: the panel is maximised. */
+    inside?: Corner | null
+    /** Moves the window inside the plot to the other side. */
+    onside?: (to: Corner) => void
     /** The graph with its labels, and its plot: the window stands beside them. */
     graph: HTMLElement | undefined
     plot: HTMLElement | undefined
@@ -176,6 +181,20 @@
     <div class="head">
       <span class="price" title={rows.price} data-testid="payoff-window-price">{rows.price}</span>
       <span class="move">{rows.move}</span>
+      {#if pinned && inside !== null && onside}
+        {@const to = inside === 'left' ? 'right' : 'left'}
+        <!-- Pinned, the mouse reaches it: the window moves to the other side of the plot. -->
+        <button
+          type="button"
+          class="side"
+          tabindex="0"
+          aria-label="Move the values to the {to} of the graph"
+          title="Move the values to the {to} of the graph"
+          onclick={() => onside(to)}
+          onkeydown={keyed}
+          data-testid="payoff-window-side">{to === 'right' ? '→' : '←'}</button
+        >
+      {/if}
       {#if pinned}
         <!-- An explicit tabindex: WebKit's Tab passes over a plain button (PopupButton). -->
         <button
@@ -282,13 +301,21 @@
     color: var(--muted);
     white-space: nowrap;
   }
-  .close {
+  .close,
+  .side {
     flex: none;
     width: 22px;
     height: 22px;
-    margin-left: auto;
     padding: 0;
     line-height: 1;
+  }
+  /* At the head's right end: the side's button, then the close. */
+  .side,
+  .close {
+    margin-left: auto;
+  }
+  .side + .close {
+    margin-left: var(--space-2);
   }
   table {
     width: 100%;

@@ -3,7 +3,10 @@ import { describe, expect, it } from 'vitest'
 import { pricesOf } from './sizes'
 import {
   cellText,
+  columnCount,
   columnsOf,
+  longestCell,
+  priceDecimals,
   moveText,
   ROWS,
   ROWS_MAXIMISED,
@@ -70,9 +73,9 @@ describe('the rows of the table', () => {
 })
 
 describe('the columns of the table', () => {
-  it('are now, five between and the expiry', () => {
+  it('are now, five between and the expiry, now selected at first', () => {
     expect(columnsOf(60, 0).map((c) => [c.index, c.kind, c.selected])).toEqual([
-      [0, 'now', false],
+      [0, 'now', true],
       [10, 'between', false],
       [20, 'between', false],
       [30, 'between', false],
@@ -82,17 +85,39 @@ describe('the columns of the table', () => {
     ])
   })
 
-  it('take the selected date as an eighth, in its order, where it is none of them', () => {
-    const columns = columnsOf(60, 13)
-    expect(columns.map((c) => c.index)).toEqual([0, 10, 13, 20, 30, 40, 50, 60])
-    expect(columns.filter((c) => c.selected).map((c) => c.index)).toEqual([13])
-    expect(columnsOf(60, 30).some((c) => c.selected)).toBe(false)
+  it('take the selected date in the place of the nearest date between: no column moves', () => {
+    // The owner, 2026-12-13: added among the dates it moved the columns after it, and a place of
+    // its own was not wanted. The count and the keys of the places stay whatever the date.
+    const keys = columnsOf(60, 0).map((c) => c.key)
+    for (let shown = 0; shown <= 60; shown++) {
+      const columns = columnsOf(60, shown)
+      expect(columns.map((c) => c.key)).toEqual(keys)
+      const selected = columns.filter((c) => c.selected)
+      expect(selected.map((c) => c.index)).toEqual([shown])
+      // In the order of the dates; now and the expiry stay.
+      const indices = columns.map((c) => c.index)
+      expect([...indices].sort((a, b) => a - b)).toEqual(indices)
+      expect(indices[0]).toBe(0)
+      expect(indices.at(-1)).toBe(60)
+    }
+    // 13 lies between 10 and 20, nearer 10: it takes 10's place.
+    expect(columnsOf(60, 13).map((c) => c.index)).toEqual([0, 13, 20, 30, 40, 50, 60])
+    // 17, nearer 20: 20's place. 3, beside now: 10's place, now stays.
+    expect(columnsOf(60, 17).map((c) => c.index)).toEqual([0, 10, 17, 30, 40, 50, 60])
+    expect(columnsOf(60, 3).map((c) => c.index)).toEqual([0, 3, 20, 30, 40, 50, 60])
+    expect(columnsOf(60, 57).map((c) => c.index)).toEqual([0, 10, 20, 30, 40, 57, 60])
     // A date beyond the grid is its last.
-    expect(columnsOf(60, 99).length).toBe(7)
+    expect(columnsOf(60, 99).filter((c) => c.selected)).toMatchObject([{ index: 60 }])
   })
 
   it('are one where the grid has one date (stock alone)', () => {
-    expect(columnsOf(0, 0)).toEqual([{ index: 0, kind: 'now', selected: false }])
+    expect(columnsOf(0, 0)).toEqual([{ index: 0, key: '0', kind: 'now', selected: false }])
+  })
+
+  it('are now, one between and the expiry at the least, the selected date in the middle', () => {
+    for (const shown of [1, 29, 31, 59]) {
+      expect(columnsOf(60, shown, 3).map((c) => c.index)).toEqual([0, shown, 60])
+    }
   })
 })
 
@@ -131,6 +156,7 @@ describe('the table of an answer', () => {
   const answer = { prices, values: [now, between, expiry], spot: 101.2 }
 
   it('reads every row and column from the answer, high to low', () => {
+    // Now, the date between and the expiry.
     const table = tableOf(answer, [0, 5, 10, 15, 20], columnsOf(2, 0))
     expect(table.rows.map((r) => r.priceText)).toEqual(['110', '105', '100', '95', '90'])
     expect(table.rows[0].cells.map((c) => c.text)).toEqual(['920', '850', '800'])
@@ -151,5 +177,105 @@ describe('the table of an answer', () => {
     expect(table.rows.map((r) => r.priceText)).toEqual(['92', '91', '90'])
     const half = tableOf({ ...answer, prices: prices.map((p) => p + 0.5) }, [0, 1], columnsOf(2, 0))
     expect(half.rows.map((r) => r.priceText)).toEqual(['91.50', '90.50'])
+  })
+})
+
+// A cheap underlying (the owner's look of part B, 2026-12-13: a price of 15 to 50): the grid steps
+// by a cent or a few, and the rows by a round step of it, written without a price rounded.
+describe('the rows of a cheap underlying', () => {
+  /** The rows of a grid asked from `low` to `high` with these strikes, as the panel asks it. */
+  function rowsOf(low: number, high: number, strikes: number[], most = ROWS, asked = 400) {
+    const p = pricesOf(low, high, strikes, asked)
+    const prices = linspace(p.low, p.high, p.count)
+    const at = rowIndices(prices, most)
+    const answer = { prices, values: [prices.map(() => 0)], spot: (low + high) / 2 }
+    const table = tableOf(answer, at, columnsOf(0, 0))
+    return {
+      step: p.step,
+      prices: at.map((i) => prices[i]),
+      texts: table.rows.map((r) => r.priceText),
+    }
+  }
+
+  it('a stock at 15: a grid of cents, rows of 0.15', () => {
+    const { step, prices, texts } = rowsOf(13.5, 16.5, [14, 14.5, 15.5, 16])
+    expect(step).toBe(0.01)
+    expect(prices.length).toBeGreaterThanOrEqual(19)
+    expect(prices.length).toBeLessThanOrEqual(ROWS)
+    expect(prices[1] - prices[0]).toBeCloseTo(0.15, 9)
+    expect(texts.at(-1)).toBe('13.50')
+    expect(texts[0]).toBe('16.50')
+  })
+
+  it('a stock at 25: a grid of 0.025, rows of 0.25', () => {
+    const { step, prices, texts } = rowsOf(22, 28, [23, 24, 26, 27])
+    expect(step).toBe(0.025)
+    expect(prices.length).toBe(25)
+    expect(prices[1] - prices[0]).toBeCloseTo(0.25, 9)
+    expect(texts.slice(-2)).toEqual(['22.25', '22.00'])
+  })
+
+  it('a stock at 50: a grid of 0.05, rows of 0.75', () => {
+    const { step, prices } = rowsOf(42, 58, [45, 47.5, 52.5, 55])
+    expect(step).toBe(0.05)
+    expect(prices.length).toBeGreaterThanOrEqual(19)
+    expect(prices.length).toBeLessThanOrEqual(ROWS)
+    expect(prices[1] - prices[0]).toBeCloseTo(0.75, 9)
+  })
+
+  it('writes a row on an eighth with three decimals, not rounded', () => {
+    // Eight legs ask at most 245 prices: 27 to 30 steps by 0.025, and 0.1 would give 31 rows, so
+    // the rows step by 0.125.
+    const { step, prices, texts } = rowsOf(27, 30, [27.5, 28.5, 29.5], ROWS, 245)
+    expect(step).toBe(0.025)
+    expect(prices[1] - prices[0]).toBeCloseTo(0.125, 9)
+    expect(texts).toContain('27.125')
+    expect(new Set(texts.map((t) => t.split('.')[1]?.length))).toEqual(new Set([3]))
+  })
+
+  it('takes the fewest decimals that write every price', () => {
+    expect(priceDecimals([30, 31])).toBe(0)
+    expect(priceDecimals([13.5, 13.65])).toBe(2)
+    expect(priceDecimals([13.5, 14])).toBe(2)
+    expect(priceDecimals([27.125, 27.25])).toBe(3)
+  })
+})
+
+describe('the count of the date columns', () => {
+  it('follows the width of the table', () => {
+    // 740 px beside the price and the move, cells of "−7,000": 57.2 px a date, 12 dates.
+    expect(columnCount(740, 6, 60)).toBe(12)
+    // Narrow (the panel at 1024 by 600): 335 px, 5 dates.
+    expect(columnCount(335, 6, 60)).toBe(5)
+    // Very narrow: still now, one between and the expiry.
+    expect(columnCount(100, 6, 60)).toBe(3)
+    // Very wide: every date of the grid, no more.
+    expect(columnCount(10_000, 6, 60)).toBe(61)
+    // One date (stock alone).
+    expect(columnCount(740, 6, 0)).toBe(1)
+    // Longer figures: fewer columns.
+    expect(columnCount(740, 10, 60)).toBeLessThan(columnCount(740, 6, 60))
+  })
+
+  it('spreads that many dates evenly from now to the expiry', () => {
+    expect(columnsOf(60, 0, 11).map((c) => c.index)).toEqual([
+      0, 6, 12, 18, 24, 30, 36, 42, 48, 54, 60,
+    ])
+    const selected = columnsOf(60, 3, 11)
+    expect(selected).toHaveLength(11)
+    expect(selected.filter((c) => c.selected).map((c) => c.index)).toEqual([3])
+    expect(columnsOf(60, 0, 61)).toHaveLength(61)
+  })
+
+  it('counts the cells by the longest figure over every date', () => {
+    const answer = {
+      prices: [1, 2],
+      values: [
+        [-7000, 50],
+        [12345, 0],
+      ],
+      spot: 1,
+    }
+    expect(longestCell(answer, [0, 1])).toBe('12,345'.length)
   })
 })

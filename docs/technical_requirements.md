@@ -4793,7 +4793,8 @@ said "in the header": the panel has no header. The rules, as built:
    grid with the shift while a shift is asked) by price and date, in whole dollars with "−". Rows
    are prices of the answer, high to low, at most 25 in the panel and 50 maximised. Columns are the
    price (sticky on the left), Move %, now, five dates between, the expiry, and the selected date as
-   an eighth with an accent edge where it is none of them. Five tints of profit and loss by the size
+   an eighth with an accent edge where it is none of them (the dates by the width since the owner's
+   look, below). Five tints of profit and loss by the size
    against the largest in the table, the strongest the quantity mark's (`--bought`, `--sold`); the
    text is `--fg`. The row nearest the price of the answer has an edge and a heavier weight. Muted
    (an older answer, or not live) the cells lose their tints for `--stale-row` and the text is
@@ -4842,6 +4843,32 @@ said "in the header": the panel has no header. The rules, as built:
    that keeps them within their most: 19 to 25 rows in the panel. Prices can then be multiples of
    30 or 12.5. **As built, not decided.**
 
+**Changed at the owner's look (2026-12-13), and built the same day** (product definition 6.3,
+"Decided by the owner at the look of WP-1.7 part B"):
+
+1. **The date columns follow the table's width** (in place of the seven of D7): as many as fit
+   beside the price and the move, by the longest figure of the answer at the rows over every date
+   (`columnCount`, `longestCell`), evenly spaced from now to the expiry, at least three, at most
+   every date of the grid; one place is kept for the selected date. The table does not scroll
+   sideways at the three sizes.
+2. **The price and the move take only their width** (`width: 1%` in the table's own layout).
+3. **A price is written with the decimals it needs** (`priceDecimals`): none where every row is
+   whole, else two or more, three on an eighth (the rows of a cheap underlying step by 0.125 or
+   0.075; two decimals rounded them). Tested on grids of 15, 25 and 50.
+4. **Maximised, the pointer window stands on the left of the plot** whatever the pointer does
+   (`placeWindow`'s `inside` is the side now); pinned, a button in its head moves it to the other
+   side, kept as `s3t.workbench.window-side`. Esc on that button unpins the window, as on its close.
+5. **The range and the shift grow with the room:** their sliders flex between 96 and 360 px beside
+   the levels (measured 104 to 314 px at the three sizes). Their steps are unchanged.
+6. **No column moves as the date changes:** the selected date is one of the evenly spaced dates, or
+   takes the place of the nearer of the two between which it lies that is neither now nor the
+   expiry (`columnsOf`); columns are keyed by their place, so the count and the places stay, in
+   the order of the dates. Until then it was added among them and shifted the columns after it; a
+   place of its own first after the move was tried and not wanted (the owner). The table is laid
+   out by its heads' widths (`table-layout: fixed`, the price and the move set to their figures'
+   widths), so no figure moves a column; a browser test holds the places of the heads while the
+   date steps. With no place kept for the selected date, one more date fits (12 at 1440 by 900).
+
 **Details as built, not decided:** the switch of the models 240 px at the strip's right, level with
 the money row; the strip's name for a screen reader with the ticket's name; rows of 20 px and a
 head of two lines (the day, the time in small type; "Now", "Expiry"); the muted table without its
@@ -4853,8 +4880,12 @@ page's 20 tries (D9; the backend's side not looked into).
 **Verified (2026-12-13):** `make check` twice (2,225 backend tests, 519 of the app), `make
 properties` twice (41), `make e2e` in full, 399 of 399 in the three engines; `make prf02` on an idle
 machine (`docs/measurements.md`); looked at by the session in the three engines at 1440 by 900, 1024
-by 600 and 800 by 560, light and dark. **Not verified:** the owner's look; nothing live, no real
-quotes, no touch, Safari itself; a LAN; a screen reader beyond the tests' accessibility checks.
+by 600 and 800 by 560, light and dark. After the owner's look: the changed tests in the three
+engines; `make e2e` in full 396 of 399 at a load of 5 to 16 (two timeouts of the load, one test
+mended; plan, section 8, "From WP-1.7, part B"); on the final tree, the machine quiet, `make e2e`
+in full 399 of 399 and `make check` (528 tests of the app). **Not verified:** nothing live, no real quotes, no
+touch, Safari itself; a LAN; a screen reader beyond the tests' accessibility checks; the changes of
+the owner's look, by the owner; PRF-02's Table view maximised with its new count of columns.
 
 ## 4. Requirements
 
@@ -5333,7 +5364,8 @@ browsers, looked at by the session; not yet by the owner. None of the four is cl
   beyond a range cut short); tested.
 
 State after WP-1.7, part B (2026-12-13; section 3, "WP-1.7, part B"): on the fake broker, in three
-browsers, looked at by the session; the owner's look to come. Each of the four with part A's.
+browsers, looked at by the session and by the owner (2026-12-13: five points, built the same day).
+Each of the four with part A's.
 - WB-07 is met and tested (`frontend/e2e/payoff.spec.ts`): the Table view of the profit and loss by
   price and date, and the maximised panel with the ticket's figures and the switch of the models.
 - WB-10 is met: its M is PRF-02, measured (4.18).

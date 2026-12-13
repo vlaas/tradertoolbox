@@ -873,6 +873,10 @@ interface DrawnCell {
 interface DrawnTable {
   /** The first line of each head: "Price", "Move", "Now", "11-27", …, "Expiry". */
   heads: string[]
+  /** The index of the grid's date of each date column. */
+  dates: number[]
+  /** px the table is wider than its region: it scrolls sideways. */
+  sideways: number
   rows: { price: string; nearest: boolean; cells: DrawnCell[] }[]
 }
 
@@ -885,6 +889,10 @@ async function drawnTable(page: Page): Promise<DrawnTable | null> {
       heads: Array.from(table.querySelectorAll('thead th')).map(
         (th) => th.firstChild?.textContent?.trim() ?? '',
       ),
+      dates: Array.from(table.querySelectorAll('thead th[data-index]')).map((th) =>
+        Number(th.getAttribute('data-index')),
+      ),
+      sideways: region.scrollWidth - region.clientWidth,
       rows: Array.from(table.querySelectorAll('tbody tr')).map((tr) => ({
         price: tr.querySelector('th')?.textContent ?? '',
         nearest: tr.classList.contains('nearest'),
@@ -910,10 +918,9 @@ interface GridAnswer {
   values: number[][]
 }
 
-/** Whether the table drawn holds the values of `answer` at its rows and columns (7 dates). */
+/** Whether the table drawn holds the values of `answer` at its rows and its dates. */
 function holds(drawn: DrawnTable, answer: GridAnswer): boolean {
-  const last = answer.values.length - 1
-  const columns = Array.from({ length: 7 }, (_, i) => Math.round((i * last) / 6))
+  const columns = drawn.dates
   return drawn.rows.every((row) => {
     const price = Number(row.price.replaceAll(',', ''))
     const i = answer.prices.findIndex((p) => Math.abs(p - price) < 1e-6)
@@ -957,11 +964,24 @@ test('the Table view lists the payoff by price and date from the answer, and is 
   for (let i = 1; i < prices.length; i++) expect(prices[i - 1] - prices[i]).toBeCloseTo(step, 6)
   for (const p of prices) expect(Math.abs(p / step - Math.round(p / step))).toBeLessThan(1e-9)
   expect(drawn.rows.filter((r) => r.nearest)).toHaveLength(1)
-  // Columns: the price, the move, now, five dates between, the expiry.
-  expect(drawn.heads).toHaveLength(9)
+  // Columns: the price, the move, then as many dates as the width holds (the owner's look of part
+  // B), evenly spaced from now to the expiry, without a scroll sideways; the price and the move
+  // take only their width. The selected date (now, at first) is one of them, marked.
+  const dates = drawn.dates.length
+  expect(dates).toBeGreaterThanOrEqual(9)
   expect(drawn.heads.slice(0, 3)).toEqual(['Price', 'Move', 'Now'])
-  expect(drawn.heads[8]).toBe('Expiry')
-  for (const head of drawn.heads.slice(3, 8)) expect(head).toMatch(/^\d\d-\d\d$/)
+  expect(drawn.heads.at(-1)).toBe('Expiry')
+  for (const head of drawn.heads.slice(3, -1)) expect(head).toMatch(/^\d\d-\d\d$/)
+  expect(drawn.dates[0]).toBe(0)
+  expect(drawn.dates.at(-1)).toBe(60)
+  const selectedHead = tableRegion(page).locator('thead th.selected')
+  await expect(selectedHead).toHaveAttribute('title', /^The selected date: now, /)
+  await expect(selectedHead).toHaveAttribute('data-index', '0')
+  expect(drawn.sideways).toBeLessThanOrEqual(0)
+  const narrow = await tableRegion(page)
+    .locator('thead th.price, thead th.move')
+    .evaluateAll((heads) => heads.map((h) => h.getBoundingClientRect().width))
+  for (const w of narrow) expect(w).toBeLessThan(80)
   // The cells are the backend's: the values of an answer at its prices, in whole dollars.
   await expect
     .poll(async () => {
@@ -980,21 +1000,41 @@ test('the Table view lists the payoff by price and date from the answer, and is 
   await expect(legend).toContainText('nearest the price')
   await expect(legend).toContainText('IV unchanged')
   await expect(legend).toContainText('dollars, whole ticket')
-  // A selected date that is none of the seven is an eighth column, marked.
+  // As the date moves it takes the place of the nearest date between, in their order, and no
+  // column moves (the owner, 2026-12-13: added among the dates it shifted the columns after it).
+  const places = () =>
+    tableRegion(page)
+      .locator('thead th')
+      .evaluateAll((heads) => heads.map((h) => Math.round(h.getBoundingClientRect().x)))
+  const before = await places()
   await page.getByTestId('payoff-date').focus()
-  for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowRight')
-  await expect(tableRegion(page).locator('thead th.selected')).toHaveCount(1)
-  await expect(tableRegion(page).locator('thead th')).toHaveCount(10)
+  for (let i = 0; i < 3; i++) {
+    await page.keyboard.press('ArrowRight')
+    await expect(selectedHead).toHaveAttribute('data-index', String(i + 1))
+    expect(await places()).toEqual(before)
+    const order = (await drawnTable(page))!.dates
+    expect([...order].sort((a, b) => a - b)).toEqual(order)
+  }
+  await expect(selectedHead).toHaveCount(1)
+  await expect(selectedHead).toHaveAttribute('title', /^The selected date: \d{4}-\d\d-\d\d /)
+  await expect(tableRegion(page).locator('thead th')).toHaveCount(dates + 2)
   await expect(tableRegion(page).locator('tbody tr').first().locator('td.selected')).toHaveCount(1)
+  expect((await drawnTable(page))!.sideways).toBeLessThanOrEqual(0)
   // A shift: the table reads the shifted grid, and its legend says so.
   const shift = page.getByTestId('payoff-shift')
   await shift.focus()
   for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowRight')
   await expect(legend).toContainText('IV +3 pts')
-  // Kept in the browser.
+  // Kept in the browser. Maximised the table is wider: more dates.
   await page.reload()
   await expect(viewButton(page, 'table')).toHaveAttribute('aria-pressed', 'true')
   await expect(page.getByTestId('payoff-row').first()).toBeVisible()
+  await page.getByTestId('payoff-maximise').click()
+  await expect
+    .poll(async () => (await drawnTable(page))?.dates.length ?? 0)
+    .toBeGreaterThan(dates + 5)
+  expect((await drawnTable(page))!.sideways).toBeLessThanOrEqual(0)
+  await page.getByTestId('payoff-maximise').click()
   await viewButton(page, 'graph').click()
   await expect(graph(page)).toBeVisible()
   expect(errors).toEqual([])
@@ -1175,7 +1215,7 @@ test('maximised by its button and from the address; Esc returns after the pointe
   expect(errors).toEqual([])
 })
 
-test('maximised, the switch of the models is in the strip and the window inside the plot', async ({
+test('maximised, the switch of the models is in the strip, the window inside the plot on a side', async ({
   page,
   baseURL,
   errors,
@@ -1184,21 +1224,40 @@ test('maximised, the switch of the models is in the strip and the window inside 
   await open(page, baseURL, CONDOR, 30)
   await maximiseButton(page).click()
   await expect(strip(page)).toBeVisible()
-  // The window stands inside the plot, on the side away from the pointer.
+  // The window stands inside the plot on the left, wherever the pointer is (the owner's look of
+  // part B, 2026-12-13); pinned, its button moves it to the right, and the choice is kept.
   const win = pointerWindow(page)
   const inside = (await plot(page).boundingBox())!
-  await pointAt(page, 0.2)
-  await expect(win).toHaveAttribute('data-side', 'inside')
-  let at = (await win.boundingBox())!
-  expect(at.x).toBeGreaterThan(inside.x + inside.width / 2)
-  expect(at.x + at.width).toBeLessThanOrEqual(inside.x + inside.width)
-  expect(at.y).toBeGreaterThanOrEqual(inside.y)
-  await pointAt(page, 0.8)
+  for (const part of [0.2, 0.8]) {
+    await pointAt(page, part)
+    await expect(win).toHaveAttribute('data-side', 'inside')
+    const at = (await win.boundingBox())!
+    expect(at.x).toBeGreaterThanOrEqual(inside.x)
+    expect(at.x).toBeLessThan(inside.x + inside.width / 2)
+    expect(at.y).toBeGreaterThanOrEqual(inside.y)
+  }
+  await expect(page.getByTestId('payoff-window-side')).toHaveCount(0)
+  await plot(page).click()
+  await expect(win).toHaveAttribute('data-pinned', 'true')
+  const side = page.getByTestId('payoff-window-side')
+  await expect(side).toHaveAccessibleName('Move the values to the right of the graph')
+  await side.click()
+  await expect(win).toHaveAttribute('data-pinned', 'true')
   await expect
     .poll(async () => (await win.boundingBox())!.x)
-    .toBeLessThan(inside.x + inside.width / 2)
+    .toBeGreaterThan(inside.x + inside.width / 2)
+  let at = (await win.boundingBox())!
+  expect(at.x + at.width).toBeLessThanOrEqual(inside.x + inside.width)
+  await expect(side).toHaveAccessibleName('Move the values to the left of the graph')
+  await page.keyboard.press('Escape')
+  await page.reload()
+  await expect(strip(page)).toBeVisible()
+  // The pointer reads a grid: point once the first has come.
+  await expect(graph(page)).toHaveAttribute('data-revision', /\d+/)
+  await pointAt(page, 0.8)
+  await expect(win).toHaveAttribute('data-side', 'inside')
   at = (await win.boundingBox())!
-  expect(at.x).toBeGreaterThanOrEqual(inside.x)
+  expect(at.x).toBeGreaterThan(inside.x + inside.width / 2)
   // The switch of the models: the same model as the probabilities panel's.
   await strip(page).getByTestId('model-tastytrade_replica').click()
   await expect(strip(page).getByTestId('model-tastytrade_replica')).toHaveAttribute(
@@ -1309,10 +1368,29 @@ for (const [width, height, narrow] of [
         narrow ? /^\d\d-\d\d \d\d:\d\d · \d+\.\d d$/ : /^\d{4}-\d\d-\d\d \d\d:\d\d ET · /,
         { useInnerText: true },
       )
+      // The range and the shift grow with the room, and keep 96 px at least (the owner's look of
+      // part B, 2026-12-13).
+      const sliders = () =>
+        Promise.all(
+          ['payoff-range', 'payoff-shift'].map(
+            async (id) => (await page.getByTestId(id).boundingBox())!.width,
+          ),
+        )
+      const before = await sliders()
+      for (const w of before) expect(w).toBeGreaterThanOrEqual(96)
+      // Each name of the row keeps one line.
+      for (const name of await payoff(page).locator('.row.second .control > .muted').all()) {
+        expect((await name.boundingBox())!.height).toBeLessThan(20)
+      }
       await maximiseButton(page).click()
       await expect(strip(page)).toBeVisible()
       expect(await pageScrolls(page)).toBe(false)
       expect((await plot(page).boundingBox())!.height).toBeGreaterThanOrEqual(250)
+      const after = await sliders()
+      for (const [i, w] of after.entries()) {
+        if (width > 800) expect(w).toBeGreaterThan(before[i])
+        else expect(w).toBeGreaterThanOrEqual(before[i] - 1)
+      }
       expect(errors).toEqual([])
     })
   })

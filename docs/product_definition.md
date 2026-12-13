@@ -487,7 +487,35 @@ Workbench:
   money row; the table's rows 20 px, its heads two lines (the day and the time; "Now", "Expiry");
   muted, the table loses its tints; the maximise button's title names Esc; the hidden chain keeps
   its subscriptions and streams while maximised. Seen at the session's look: at 1024 by 600
-  maximised the pointer window covers the far strike's mark at the plot's top.
+  maximised the pointer window covers the far strike's mark at the plot's top (since the owner's
+  look below it stands on the left, and covers what is there).
+- Decided by the owner at the look of WP-1.7 part B (2026-12-13), and built the same day ("everything
+  else seems to be very good"):
+  - **The table's rows:** "the current selection algorithm may be very good"; to be tested on a
+    cheap underlying (a price of 15 to 50). Tested by unit tests on grids of 15, 25 and 50 and an
+    eighth: rows of 0.15, 0.25, 0.75 and 0.125, 19 to 25 of them; a price is written with the
+    decimals it needs, three for an eighth (it was rounded to two). A browser test needs a cheap
+    symbol of the fake broker, which is the backend's (asked).
+  - **The table's columns follow its width:** as many dates, evenly spaced from now to the expiry, as
+    the width holds (a narrower chain or the maximised panel gives more resolution), up to every
+    date of the grid; one place is kept for the selected date, so the table never scrolls sideways
+    when a date is chosen. Measured: 11 dates beside the ticket at 1440 by 900, 21 maximised, 4 at
+    1024 by 600 with the ticket and the probabilities collapsed.
+  - **The price and the move stand close together,** each only as wide as its figures; the dates
+    share the rest.
+  - **No column moves as the date changes** (asked at the same look, before the commit: added among
+    the dates in their order, the selected date shifted the columns after it). The columns keep
+    their count and places: the selected date is one of them, or takes the place of the nearer of
+    the two dates between which it lies (never now or the expiry), with its accent edges, in the
+    order of the dates. A place of its own, first after the move, was built and tried first; the
+    owner asked for the dates' order instead. The table is laid out by its heads' widths, so a
+    figure that grows moves no column either.
+  - **Maximised, the pointer window stays on the left** of the plot, wherever the pointer is: moving
+    from side to side with the pointer was not good to use. Pinned, it has a button that moves it to
+    the other side; the choice is kept in the browser.
+  - **The range and the IV shift take more room where there is room,** their sliders growing up to
+    360 px and shrinking to 96 where the panel is narrow. Wished, for a session of its own: a finer
+    step of each (the range's ladder, the shift's point), which a longer slider makes usable.
 
 Chart:
 

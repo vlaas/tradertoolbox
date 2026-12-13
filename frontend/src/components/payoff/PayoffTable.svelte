@@ -5,8 +5,12 @@
   // panel: it stands for the whole graph.
   //
   // - **Rows** are prices of the answer on round multiples of its step, high to low; 25 in the
-  //   panel, 50 maximised. **Columns** are now, five dates between, the expiry, and the selected
-  //   date as an eighth where it is none of them (`lib/payoff/table.ts`).
+  //   panel, 50 maximised. **Columns** are dates evenly spaced from now to the expiry, as many as
+  //   the region's width holds; the selected date is one of them or takes the place of the nearest
+  //   date between, so its column stands in the order of the dates and no column moves as it
+  //   changes (the owner's look of part B, 2026-12-13; `lib/payoff/table.ts`). The price and the
+  //   move take only their width; the dates share the rest, laid out by the heads' widths, so no
+  //   figure moves a column either.
   // - **Only the cells that changed are written** (the many cells of WebKit, WP-1.5 part 2): rows
   //   are keyed by price and columns by the date's index, and a cell's text and tint are written
   //   by Svelte only when they differ from what is drawn. A browser test counts the writes.
@@ -20,7 +24,12 @@
   import { dayOf, hm, hmZoned, micros } from '../../lib/format'
   import { scrollable } from '../../lib/scrollable'
   import {
+    CELL_PAD_PX,
+    CHAR_PX,
+    columnCount,
     columnsOf,
+    LEAST_CELL_PX,
+    longestCell,
     ROWS,
     ROWS_MAXIMISED,
     rowIndices,
@@ -53,25 +62,58 @@
 
   const dated = $derived(store.dated)
   const last = $derived(dated === null ? 0 : Math.max(0, dated.values.length - 1))
-  const columns = $derived(columnsOf(last, store.shown))
   const indices = $derived(
     dated === null ? [] : rowIndices(dated.prices, maximised ? ROWS_MAXIMISED : ROWS),
   )
+
+  /** The region's inner width: the dates it holds are counted by it. */
+  let region = $state<HTMLDivElement>()
+  let width = $state(0)
+  $effect(() => {
+    const element = region
+    if (!element) return
+    const sizes = new ResizeObserver(() => (width = element.clientWidth))
+    sizes.observe(element)
+    width = element.clientWidth
+    return () => sizes.disconnect()
+  })
+  /** The px of a column whose longest text has `chars` characters. */
+  const columnPx = (chars: number) => chars * CHAR_PX + CELL_PAD_PX
+  /** The widths of the price and the move, from their texts: they do not depend on the dates
+   * chosen. The table is laid out by its heads' widths (`table-layout: fixed`), so a figure that
+   * changes moves no column (the owner, 2026-12-13). */
+  const fixed = $derived.by(() => {
+    if (dated === null) return { price: 0, move: 0 }
+    const rows = tableOf(dated, indices, []).rows
+    const longest = (texts: string[]) => Math.max(1, ...texts.map((t) => t.length))
+    return {
+      price: Math.ceil(columnPx(longest(rows.map((r) => r.priceText)))),
+      move: Math.ceil(columnPx(longest(rows.map((r) => r.move)))),
+    }
+  })
+  const chars = $derived(dated === null ? 1 : longestCell(dated, indices))
+  const count = $derived(
+    dated === null ? 0 : columnCount(width - fixed.price - fixed.move, chars, last),
+  )
+  const columns = $derived(columnsOf(last, store.shown, count))
   const table = $derived(dated === null ? null : tableOf(dated, indices, columns))
+  /** The least width of the table: below it, it scrolls sideways rather than cut its figures. */
+  const least = $derived(
+    fixed.price + fixed.move + columns.length * Math.max(LEAST_CELL_PX, columnPx(chars)),
+  )
 
   const instantUs = (i: number) => (dated === null ? null : micros(dated.instants[i]))
   /** A column's head: its first line, its second in small type, and its whole date. */
   function head(c: Column): { top: string; bottom: string; title: string } {
     const us = instantUs(c.index)
     const whole = us === null ? '' : `${dayOf(us, zone)} ${hmZoned(us, zone)}`
-    if (c.kind === 'now') return { top: 'Now', bottom: hm(us, zone), title: `Now, ${whole}` }
+    const of = c.selected ? 'The selected date: ' : ''
+    if (c.kind === 'now') return { top: 'Now', bottom: hm(us, zone), title: `${of}now, ${whole}` }
     const day = dayOf(us, zone).slice(5)
-    if (c.kind === 'expiry') return { top: 'Expiry', bottom: day, title: `At expiry, ${whole}` }
-    return {
-      top: day,
-      bottom: hm(us, zone),
-      title: c.selected ? `The selected date, ${whole}` : whole,
+    if (c.kind === 'expiry') {
+      return { top: 'Expiry', bottom: day, title: `${of}at expiry, ${whole}` }
     }
+    return { top: day, bottom: hm(us, zone), title: `${of}${whole}` }
   }
   const legend = $derived(
     `Profit; loss; the row nearest the price; the selected date; ${ivWords}; dollars, whole ticket`,
@@ -95,6 +137,7 @@
     </span>
   </div>
   <div
+    bind:this={region}
     class="region"
     role="region"
     aria-label="Payoff table"
@@ -105,19 +148,23 @@
     {#if table === null}
       <p class="empty">The payoff table has no answer yet.</p>
     {:else}
-      <table class:old={muted}>
+      <table class:old={muted} style:width="max(100%, {least}px)">
         <caption class="sr-only">
           Profit and loss of the whole ticket in dollars, by the price of {underlying} and the date,
           {ivWords}. The row nearest the price is marked.
         </caption>
         <thead>
           <tr>
-            <th scope="col" class="price">Price</th>
-            <th scope="col" class="move">Move</th>
-            {#each table.columns as c (c.index)}
+            <th scope="col" class="price" style:width="{fixed.price}px">Price</th>
+            <th scope="col" class="move" style:width="{fixed.move}px">Move</th>
+            {#each table.columns as c (c.key)}
               {@const h = head(c)}
-              <th scope="col" class="date" class:selected={c.selected} title={h.title}
-                >{h.top}<span class="small">{h.bottom}</span></th
+              <th
+                scope="col"
+                class="date"
+                class:selected={c.selected}
+                title={h.title}
+                data-index={c.index}>{h.top}<span class="small">{h.bottom}</span></th
               >
             {/each}
           </tr>
@@ -127,7 +174,7 @@
             <tr class:nearest={row.nearest} data-testid="payoff-row">
               <th scope="row" class="price">{row.priceText}</th>
               <td class="move">{row.move}</td>
-              {#each table.columns as c, j (c.index)}
+              {#each table.columns as c, j (c.key)}
                 <td class="cell {row.cells[j].tint}" class:selected={c.selected}
                   >{row.cells[j].text}</td
                 >
@@ -208,7 +255,7 @@
     color: var(--muted);
   }
   table {
-    min-width: 100%;
+    table-layout: fixed;
     border-collapse: separate;
     border-spacing: 0;
     font-size: 12px;
@@ -243,6 +290,8 @@
     font-weight: normal;
     color: var(--muted);
   }
+  /* The price and the move take only their width (set on their heads), close together; the dates
+     share the rest (the owner's look of part B, 2026-12-13). */
   /* The price stays in view when the table scrolls sideways. */
   .price {
     position: sticky;

@@ -25,7 +25,8 @@
   //   is not mounted. The choice is the workbench's, kept in the browser.
   // - **Maximised** (WB-07; WP-1.7, part B, D8): the workbench hides the chain and the top of the
   //   right side, and the panel fills the area with the ticket's figures and the switch of the
-  //   models above it (`PayoffStrip`). The pointer window stands inside the plot. The ticket's word
+  //   models above it (`PayoffStrip`). The pointer window stands inside the plot, on the left unless
+  //   the person moved it with its button (the owner, 2026-12-13). The ticket's word
   //   to the user is said in the badge, as the tabs of S5 had it (a949e55). It is never collapsed
   //   then, and the person's collapse holds again after. Esc leaves it, when nothing else took
   //   the key and no pop-up was open.
@@ -68,6 +69,7 @@
   import PayoffTable from './PayoffTable.svelte'
   import PointerWindow from './PointerWindow.svelte'
   import type { View } from '../../lib/payoff/table'
+  import type { Corner } from '../../lib/payoff/window'
 
   let {
     ticket,
@@ -265,6 +267,25 @@
   )
 
   // ------------------------------------------------------------------ maximised
+  /** The side of the plot the pointer window stands on while maximised: the left unless the
+   * person moved it (the owner's look of part B, 2026-12-13), kept in the browser. */
+  const SIDE_KEY = 's3t.workbench.window-side'
+  let windowSide = $state<Corner>(keptSide())
+  function keptSide(): Corner {
+    try {
+      return localStorage.getItem(SIDE_KEY) === 'right' ? 'right' : 'left'
+    } catch {
+      return 'left' // no storage: the default
+    }
+  }
+  function chooseSide(to: Corner): void {
+    windowSide = to
+    try {
+      localStorage.setItem(SIDE_KEY, to)
+    } catch {
+      // kept for this page only
+    }
+  }
   /** The ticket's word to the user, where the ticket is hidden: maximised (P2). */
   const said = $derived(maximised ? ticket.said : null)
   let maximiseButton = $state<HTMLButtonElement>()
@@ -648,7 +669,8 @@
   {oddsTitle}
   marks={oddsMarks}
   {at}
-  inside={maximised}
+  inside={maximised ? windowSide : null}
+  onside={chooseSide}
   graph={graphElement}
   plot={plotElement}
   onunpin={() => {
@@ -745,11 +767,36 @@
   .second {
     flex-wrap: wrap;
   }
-  .range {
+  /* The range and the shift share the room with the levels: their sliders grow with it, up to
+     360 px, and shrink to 96 (the owner's look of part B, 2026-12-13: a longer slider is easier
+     to set; finer steps are a decision of their own). */
+  .second > .range,
+  .second > .shift {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+  .second > .shift,
+  .second > .shift > .control {
+    justify-content: flex-end;
+  }
+  .second > .shift > .control {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  .second input[type='range'] {
+    flex: 1 1 auto;
+    width: auto;
+    min-width: 96px;
+    max-width: 360px;
+  }
+  /* A control's name keeps one line while its slider shrinks ("IV shift" broke in two in WebKit,
+     seen 2026-12-13). */
+  .second .control > .muted {
     flex: none;
+    white-space: nowrap;
   }
   .levels {
-    flex: 1 1 0;
+    flex: 1.2 1 0;
     min-width: 0;
     overflow: hidden;
     font-size: 12px;
@@ -764,9 +811,9 @@
     margin-left: auto;
   }
   /* Narrow: the levels take a row of their own, under the controls (the three stand in one row
-     from about 720 px with two breakevens). Narrower still the sliders of the second row are
-     shorter and the shift is "IV", so that the range and the shift keep one row (at 1024 by 600
-     the panel is 462 px wide). */
+     from about 720 px with two breakevens). Narrower still the shift is "IV" and the sliders are
+     near their least, so that the range and the shift keep one row (at 1024 by 600 the panel is
+     462 px wide). */
   @container (width < 720px) {
     .levels {
       flex: 1 1 100%;
@@ -775,9 +822,6 @@
     }
   }
   @container (width < 560px) {
-    .second input[type='range'] {
-      width: 96px;
-    }
     .long {
       display: none;
     }

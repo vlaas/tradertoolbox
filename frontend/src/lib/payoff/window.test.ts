@@ -55,22 +55,25 @@ describe('the place of the pointer window', () => {
     )
   })
 
-  it('stands inside the plot, away from the pointer, where the panel is maximised', () => {
-    // Maximised at 1440 by 900 (estimated): room on the left and above, and still inside.
-    const graph = { left: 400, top: 300, width: 1020, height: 560 }
-    const plot = { left: 464, top: 300, width: 956, height: 542 }
+  it('stands inside the plot on the side chosen, where the panel is maximised', () => {
+    // Maximised at 1440 by 900 (measured 2026-12-13): room on the left and above, and still inside;
+    // the pointer does not move it (the owner's look of part B).
+    const graph = { left: 7, top: 186, width: 1416, height: 674 }
+    const plot = { left: 71, top: 186, width: 1352, height: 656 }
     const view = { width: 1440, height: 900 }
-    expect(placeWindow(graph, plot, SIZE, view, 600, true)).toEqual({
-      left: 464 + 956 - GAP - SIZE.width,
-      top: 300 + GAP,
-      side: 'inside',
-    })
-    expect(placeWindow(graph, plot, SIZE, view, 1300, true)).toEqual({
-      left: 464 + GAP,
-      top: 300 + GAP,
-      side: 'inside',
-    })
-    // Without it the same graph has its window on the left.
-    expect(placeWindow(graph, plot, SIZE, view, 600).side).toBe('left')
+    for (const pointer of [200, 1300, null]) {
+      expect(placeWindow(graph, plot, SIZE, view, pointer, 'left')).toEqual({
+        left: 71 + GAP,
+        top: 186 + GAP,
+        side: 'inside',
+      })
+      expect(placeWindow(graph, plot, SIZE, view, pointer, 'right')).toEqual({
+        left: 71 + 1352 - GAP - SIZE.width,
+        top: 186 + GAP,
+        side: 'inside',
+      })
+    }
+    // Without it, a graph with room above has its window above.
+    expect(placeWindow(graph, plot, SIZE, view, 600).side).toBe('above')
   })
 })
