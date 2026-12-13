@@ -166,6 +166,7 @@ Workbench:
   opens with the at-the-money line in view. The right side (ticket, probabilities, payoff)
   scrolls separately when it does not fit; the payoff graph takes the height that is left.
   Changed 2026-12-11: a narrow right side shows the ticket or the payoff by tabs (below).
+  Changed 2026-12-13 (owner): no tabs; the person collapses the panels of the right side (below).
 - A divider between the chain and the right side is dragged to widen the chain. The default
   columns are delta, bid and ask per side, with strike and IV in the middle. Widening reveals
   open interest, volume, theta and gamma, in that order.
@@ -288,10 +289,12 @@ Workbench:
   "From the session on vertical space"). The stages of WP-1.7S build it, before part B of
   WP-1.7. **Built 2026-12-11 (S1 and S2):** the top line, the chain and the payoff without their
   headers, the payoff's rows. **Built 2026-12-11 (S3):** the ticket's rows and figures, the
-  probabilities panel. **Built 2026-12-12 (S4 and S5):** the pointer window, the tabs. At 1440 by
-  900 the plot was 204 px high, 268 after S1 and S2, 374 after S3 and 432 with all of it (each
-  measured; 430 estimated); at 1024 by 600 the plot of the Payoff tab is 375 px (measured; 340
-  estimated, 142 below the ticket before).
+  probabilities panel. **Built 2026-12-12 (S4 and S5):** the pointer window, the tabs; the tabs
+  were replaced by panels the person collapses on 2026-12-13 (below). At 1440 by 900 the plot was
+  204 px high, 268 after S1 and S2, 374 after S3 and 432 with all of it (each measured; 430
+  estimated). At 1024 by 600, with the ticket and the probabilities collapsed, the plot is 236 px
+  and nothing scrolls (measured; 142 below the ticket before, 375 on the Payoff tab of
+  2026-12-12; 340 estimated for the tab).
   - **The top line** (built, S1). The screens are in a menu that names the current one
     ("☰ Workbench"); each screen opens there or in a new window. A screen's own controls stand in
     the top line: on the workbench the symbol box, the last price with its source and the kind
@@ -403,10 +406,31 @@ Workbench:
     there and behind the icon.
   - **A narrow right side** (built, S5; 1024 by 600, or the chain widened) has two tabs, "Ticket"
     (the ticket with the probabilities under it) and "Payoff" (the payoff filling the side), always
-    there. A click in the chain edits the ticket under either.
+    there. A click in the chain edits the ticket under either. **Replaced on 2026-12-13** (the
+    owner, at the look of S5: the tabs "nice but not too convenient"; below).
+  - **The person collapses panels** (decided 2026-12-13, owner, each answer as recommended; built
+    the same day, in place of the tabs). The ticket, the probabilities and the payoff each have a
+    control at the end of their first row that collapses the panel and opens it again; the choice
+    is kept in the browser, and nothing is collapsed unless chosen.
+    - A collapsed ticket keeps its first row and its figures, so POP still leads (PRB-01): 117 px
+      of 293 (measured). The second row and the legs hide; the line under the legs stays while it
+      holds a word to the user, so a refused click in the chain is said in the ticket.
+    - The probabilities collapse only where they stand under the ticket (the right side narrower
+      than 720 px), to their switch of the models: 40 px of 200. Beside the ticket collapsing frees
+      no height, so there is no control there, and a choice kept from a narrow side does nothing.
+    - A collapsed payoff keeps its date's row (40 px); the second row, the graph and the pointer
+      window hide.
+    - What is not collapsed takes the rest: the payoff, else the stacked probabilities, which then
+      fill the side and scroll inside.
+    - Measured at 1024 by 600: nothing collapsed, the side scrolls 242 px to the payoff, whose plot
+      is 142; the ticket and the probabilities collapsed, the plot is 236 and nothing scrolls; the
+      payoff collapsed, the ticket and the probabilities fit, the probabilities 178 px. At 1440 by
+      900 the ticket collapsed gives a plot of 608 (432), and the probabilities beside it take its
+      117 px and scroll inside.
   - **Decided by the owner on 2026-12-12, with the plan of S4 and S5** (the plan approved, each
     proposal as proposed):
-    - The tabs come where the chain stands beside the right side and the side is narrower than
+    - Replaced on 2026-12-13 with the tabs, as the next point and the fourth and fifth: the tabs
+      come where the chain stands beside the right side and the side is narrower than
       720 px or lower than 600 px. 600 is measured: the ticket 293 px, a gap of 6, the payoff 92
       besides its plot, and a plot of at least 200 beside the ticket (209 at 600). Where the areas
       stack the page scrolls as a whole: no tabs there. At 800 by 560 the areas stack and the
@@ -421,7 +445,7 @@ Workbench:
       are 194 px). Where they stand beside it (a short side of 720 px or more) they keep its
       height.
     - Where the areas stack the payoff keeps its 380 px, so its plot is taller there.
-  - **As built with S4 and S5, not decided:** the window is 300 by 170 px, on the panel's colour
+  - **As built with S4 and S5, not decided** (the tabs' points went with the tabs on 2026-12-13): the window is 300 by 170 px, on the panel's colour
     (on the pop-ups' colour the muted text of a not-live row fell below 4.5:1 in the dark theme);
     it always has the same rows (the line of the selected date also at now; the probability on
     the date a dash with its reason at now, at the expiry and under the replica); it stands at the
@@ -430,7 +454,11 @@ Workbench:
     at 800 by 420); it is not a live region: the slider's value text, the
     readout's two lines as before, is what a screen reader hears; a click on the payoff's own
     controls is a click elsewhere and unpins it, while Tab to them keeps it; the payoff keeps
-    asking while the Ticket tab hides it, so it is current when shown.
+    asking while it is collapsed, so it is current when opened. As built with the collapse, not
+    decided: the control is a chevron, "▾" open and "▸" collapsed, named "Collapse the ticket"
+    and "Expand the ticket" for a screen reader, with what stays in its title; the payoff no longer
+    needs its least height of 300 px (its controls and the graph's 160 hold it); where the areas
+    stack the collapse shortens the page.
 
 Chart:
 

@@ -28,6 +28,9 @@
   // - **The word to the user** (`said`) stands in the line under the legs, for every edit that is
   //   refused, from the chain or from here (decided 2026-12-11; until WP-1.7S S3 it stood in the
   //   header, and until WP-1.6 in a line below the chain). The held form keeps its own errors.
+  // - **Collapsed** (WP-1.7S, S5 changed; decided 2026-12-13, owner): the name row and the figures
+  //   stay, so POP still leads (PRB-01); the second row and the legs hide. While a word to the user
+  //   stands, the line under the legs stays, so that a refused click is said here.
   // - **The legs scroll around their table** (WP-1.7S, S3): the area that scrolls holds the whole
   //   table, its head sticky, so that the table's rows are its own children (the fault of WP-1.6Z,
   //   `aria-required-children`, once a fifth leg made the place inside the table scroll).
@@ -63,6 +66,7 @@
   import type { ChainStore } from '../../stores/chain.svelte'
   import { shownZone } from '../../stores/settings.svelte'
   import type { TicketStore } from '../../stores/ticket.svelte'
+  import CollapseButton from '../CollapseButton.svelte'
   import InfoButton from '../InfoButton.svelte'
   import QuantityControl from '../QuantityControl.svelte'
   import HeldForm from './HeldForm.svelte'
@@ -71,7 +75,20 @@
   import LoadMenu from './LoadMenu.svelte'
   import TicketFigures from './TicketFigures.svelte'
 
-  let { ticket, chain, model }: { ticket: TicketStore; chain: ChainStore; model: Model } = $props()
+  let {
+    ticket,
+    chain,
+    model,
+    collapsed = false,
+    oncollapse,
+  }: {
+    ticket: TicketStore
+    chain: ChainStore
+    model: Model
+    /** The person has collapsed the panel: the name row and the figures stay. */
+    collapsed?: boolean
+    oncollapse?: (to: boolean) => void
+  } = $props()
   const id = $props.id()
   /** px: the height of a leg's row (decided 2026-12-11: 24, four in view). */
   const ROW = 24
@@ -295,14 +312,18 @@
     requestAnimationFrame(measured)
   })
 
-  // Measured again when the place changes size: also when the workbench's Ticket tab shows the
-  // panel again, which measured nothing while hidden (WP-1.7S, S5).
+  // Measured again when the place changes size, and when the collapsed panel opens again: hidden,
+  // it measured nothing when a leg came (WP-1.7S, S5). WebKit did not always report the size of
+  // the place shown again (seen 2026-12-13, at a load of 19), so the opening measures by itself.
   $effect(() => {
     const body = legsBody
     if (!body) return
     const sizes = new ResizeObserver(() => measured())
     sizes.observe(body)
     return () => sizes.disconnect()
+  })
+  $effect(() => {
+    if (!collapsed) requestAnimationFrame(measured)
   })
 
   // ---------------------------------------------------------------- the purchase price of a held leg
@@ -347,6 +368,8 @@
 
 <section
   class="ticket"
+  class:collapsed
+  class:saying={ticket.said !== null}
   aria-labelledby="ticket-{id}"
   aria-busy={ticket.pending > 0}
   data-testid="ticket"
@@ -539,6 +562,14 @@
         </p>
       {/if}
     </InfoButton>
+    {#if oncollapse}
+      <CollapseButton
+        name="the ticket"
+        {collapsed}
+        stays="the name row and the figures"
+        onchange={oncollapse}
+      />
+    {/if}
   </div>
 
   <div class="line" class:old={totalsOld}>
@@ -974,6 +1005,12 @@
   }
   .figures {
     margin: 0 var(--space-4);
+  }
+  /* Collapsed: the name row and the figures stay; the line under the legs while it holds a word. */
+  .collapsed > .line:not(.name-line),
+  .collapsed:not(.saying) > .legs,
+  .collapsed .legs > .body {
+    display: none;
   }
   .legs {
     --cols: 52px minmax(0, 1.6fr) 52px 40px repeat(5, minmax(0, 1fr));

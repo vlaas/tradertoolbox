@@ -334,23 +334,23 @@ for (const colorScheme of ['dark', 'light'] as const) {
       await page.keyboard.press('Escape')
     })
 
-    test('the workbench: the tabs of a narrow right side, under each', async ({
-      page,
-      baseURL,
-    }) => {
-      // WP-1.7S, S5: at 1024 by 600 the right side shows the ticket or the payoff by tabs.
+    test('the workbench: the panels collapsed and opened again', async ({ page, baseURL }) => {
+      // WP-1.7S, S5 changed (2026-12-13): at 1024 by 600 the probabilities stand under the ticket,
+      // so all three panels collapse.
       await page.setViewportSize({ width: 1024, height: 600 })
       await logIn(page)
       await new Api(page, baseURL ?? '').clear()
       await page.goto('/#/workbench?symbol=SPY')
-      await expect(page.getByRole('tab', { name: 'Ticket' })).toHaveAttribute(
-        'aria-selected',
-        'true',
-      )
-      await expect(page.getByTestId('ticket')).toBeVisible()
-      expect(await violations(page)).toEqual([])
-      await page.getByRole('tab', { name: 'Payoff' }).click()
       await expect(page.getByTestId('payoff-state')).toHaveText(/^No ticket/)
+      const buttons = page
+        .getByRole('region', { name: 'Ticket, probabilities and payoff' })
+        .getByTestId('collapse')
+      await expect(buttons).toHaveCount(3)
+      for (let i = 0; i < 3; i++) await buttons.nth(i).click()
+      await expect(page.getByRole('button', { name: 'Expand the payoff' })).toBeVisible()
+      expect(await violations(page)).toEqual([])
+      for (let i = 0; i < 3; i++) await buttons.nth(i).click()
+      await expect(page.getByRole('button', { name: 'Collapse the payoff' })).toBeVisible()
       expect(await violations(page)).toEqual([])
     })
 

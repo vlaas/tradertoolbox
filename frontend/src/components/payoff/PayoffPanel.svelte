@@ -17,8 +17,9 @@
   //   The panel's state is a badge over the plot's top left corner (`PayoffGraph`).
   // - **The pointer window** (WP-1.7S, S4; decided 2026-12-11) in place of part A's legend line
   //   and readout strip (`PointerWindow`): the legend of the lines is there and behind the icon.
-  // - **Where the workbench's tabs hide the ticket** (S5), the badge says the ticket's word to the
-  //   user first (`sayTicket`): a refused click in the chain is said where the eye is.
+  // - **Collapsed** (WP-1.7S, S5 changed; decided 2026-12-13, owner, in place of the tabs of
+  //   2026-12-12): the date's row stays; the second row and the graph hide, and with the graph the
+  //   pointer window.
   import { onDestroy } from 'svelte'
   import { dayOf, decimal, hmZoned, micros, timeZoned } from '../../lib/format'
   import { readoutAt } from '../../lib/payoff/interpolate'
@@ -46,6 +47,7 @@
   import { shownZone } from '../../stores/settings.svelte'
   import type { TicketStore } from '../../stores/ticket.svelte'
   import InfoButton from '../InfoButton.svelte'
+  import CollapseButton from '../CollapseButton.svelte'
   import PayoffGraph from './PayoffGraph.svelte'
   import PointerWindow from './PointerWindow.svelte'
 
@@ -53,13 +55,15 @@
     ticket,
     chain,
     model,
-    sayTicket = false,
+    collapsed = false,
+    oncollapse,
   }: {
     ticket: TicketStore
     chain: ChainStore
     model: Model
-    /** The ticket is hidden (the workbench's Payoff tab): its word to the user is said here. */
-    sayTicket?: boolean
+    /** The person has collapsed the panel: the date's row stays. */
+    collapsed?: boolean
+    oncollapse?: (to: boolean) => void
   } = $props()
   const id = $props.id()
   // svelte-ignore state_referenced_locally
@@ -203,8 +207,12 @@
       ? null
       : (pointer - store.prices.low) / (store.prices.high - store.prices.low),
   )
-  /** The ticket's word to the user, where the ticket is hidden. */
-  const said = $derived(sayTicket ? ticket.said : null)
+  // Collapsed, the graph hides, and a pinned window goes with it.
+  $effect(() => {
+    if (!collapsed) return
+    pinned = false
+    pointer = null
+  })
 
   /** The graph in words, for a screen reader (decision D11). */
   const summary = $derived.by(() => {
@@ -278,7 +286,7 @@
   )
 </script>
 
-<section class="payoff" aria-labelledby="payoff-{id}" data-testid="payoff">
+<section class="payoff" class:collapsed aria-labelledby="payoff-{id}" data-testid="payoff">
   <h2 id="payoff-{id}" class="sr-only">Payoff</h2>
   <div class="row first">
     <label class="control date">
@@ -374,6 +382,9 @@
         <li><span class="swatch band" aria-hidden="true"></span>Expected move</li>
       </ul>
     </InfoButton>
+    {#if oncollapse}
+      <CollapseButton name="the payoff" {collapsed} stays="the date's row" onchange={oncollapse} />
+    {/if}
   </div>
 
   <div class="row second">
@@ -450,21 +461,8 @@
   </div>
 
   {#snippet badge()}
-    {#if said !== null}
-      <!-- The ticket's word to the user, where the tabs hide the ticket (S5): read out at once, as
-           in the ticket's line; its close is the ticket's. -->
-      <span class="state said" role="alert" title={said} data-testid="payoff-said">{said}</span>
-      <button
-        type="button"
-        class="hush"
-        aria-label="Close the message of the ticket"
-        title="Close the message"
-        onclick={() => ticket.hush()}>×</button
-      >
-    {:else}
-      <span class="state" title={chip} data-testid="payoff-state">{chip}</span>
-    {/if}
-    {#if said === null && store.refused !== null}
+    <span class="state" title={chip} data-testid="payoff-state">{chip}</span>
+    {#if store.refused !== null}
       <button
         type="button"
         class="hush"
@@ -483,7 +481,7 @@
     {muted}
     {summary}
     {valuetext}
-    badge={chip || said !== null ? badge : undefined}
+    badge={chip ? badge : undefined}
   />
 </section>
 
@@ -557,6 +555,14 @@
     border: 1px solid var(--border);
     border-radius: 4px;
     container-type: inline-size;
+  }
+  /* Collapsed: the date's row alone. */
+  .payoff.collapsed {
+    flex: none;
+  }
+  .collapsed > .second,
+  .collapsed > :global(.graph) {
+    display: none;
   }
   .row {
     display: flex;

@@ -74,7 +74,7 @@ names its split point.
 | WP-1.6 | Ticket and probability panels | M | done 2026-12-07 and closed by the owner the same day, in the frontend alone (requirements, section 3, "WP-1.6"). The plan was approved by the owner on 2026-12-06, with one question answered: three texts that the documents gave WP-1.6 to show and the backend does not make are carried to the backend session. Built: the ticket panel (rows from the record with the evaluated values, totals, every breakeven, the signed limit, the name, Load, Save, Clear, stock and held positions with their price, the switch of cost and now, event dates) and the probabilities column (one model at a time, market-implied first, POP first, each number with its marks, reason, times and notes, the levels, early assignment), drawing the store's live states and `behind`. Looked at by the session in three engines at three sizes, and by the owner twice on 2026-12-07: the feedback of the first look built and seen at the second, the second's built the same day (13 decisions). WB-05, WB-06, WB-08, WB-09 (tickets), WB-12 to WB-15 (frontend part), UI-06 and UI-07 are met. Measured: a market-implied number is not live for up to 28.7 s after a return of the stream (median 17.8 s); a fit due at the return was agreed, for the backend session. Carried: legs kept at zero and left out of the evaluation (WP-1.6Z), beta-weighted figures, and three more sessions the owner named (section 8). On the fake broker: not verified live or on real quotes |
 | WP-1.6Z | Legs at zero, and legs left out | S | done 2026-12-10 and closed by the owner the same day, after the owner's look; built 2026-12-09 and 10, on both sides in one session, and looked at by the session in three engines at three sizes. The plan's eight decisions were taken by the owner on 2026-12-09, two of them not as proposed (the feed is asked for such a leg as for any; a ticket in which nothing counts can be saved): requirements, section 3, "WP-1.6Z". Built: a quantity of 0 and the flag `out` in the record, the REST record and the wire (`TicketLeg.out`, one `make gen`); one place on each side where a leg counts (`Leg.counts` with `counted`, and `counts` in `lib/ticket/step.ts`); every figure made from the legs that count, the rows from every leg; the control that leaves a leg out in the quantity pop-up of the ticket and of the chain; the leg kept at zero, removed by the control and by Clear; the stand-in of WP-1.6 gone. Held by a property test of six properties and by the reference market, compared without a tolerance: a ticket with such a leg gives what the ticket without it gives. The 14 details as built were decided by the owner on 2026-12-10, every one as built but the line beneath the legs, which now says the number of legs and the legs out of view at once (built). Found and not repaired: a fault of the accessibility of a ticket with more than four legs (section 8, "From WP-1.6Z"). On the fake broker: not verified live or on real quotes |
 | WP-1.7 | Payoff panel | L | part A (the graph with its lines, band, marks, pointer line and controls) built 2026-12-10, in the frontend alone; the plan approved by the owner the same day with every proposal as proposed, and D1 decided after a trial: an own canvas, not ECharts (requirements, section 3, "WP-1.7, part A"). `make check` passed; the payoff's browser tests 36 of 36 in three engines; looked at by the session in three engines at three sizes. At the split the owner found vertical space the main challenge, likely of every screen: a session of its own comes first, a brainstorm, then the changes (section 10). That session was held on 2026-12-11: decisions and a staged plan of five stages before part B (section 8, "From the session on vertical space"), nothing built. Part B (the table, the maximised panel, PRF-02, the close) not started. Sized M in the plan; it takes two sessions. Part A was committed on the owner's word before the owner's own look of it. Part B comes after WP-1.7S (decided 2026-12-11, owner), all of whose stages are built (2026-12-12). On the fake broker: not verified live or on real quotes |
-| WP-1.7S | The workbench's vertical space | L | all five stages built: S1, S2 and S3 2026-12-11, S4 and S5 2026-12-12; S4 and S5 committed on the owner's word the same day, the owner's look of the final tree to come. Decided as a package on 2026-12-11 (owner): the five stages of the session on vertical space, between the two parts of WP-1.7, in the frontend alone. What is built is decided (product definition 6.3, "Decided 2026-12-11"); the stages are in section 4 and their briefs in section 8, "From the session on vertical space". **S1 (the top line and the chain) and S2 (the payoff's rows) built 2026-12-11** in one session, in the frontend alone, with four decisions of the owner on its plan (product definition 6.3); at 1440 by 900 the plot is 268 px high (204 before; measured); `make check` twice and `make e2e` in full (336 of 336) on the final tree, looked at by the session in three engines at three sizes; committed (706cddf). The owner looked the same day (Safari too): ten points, then one more at a second look, built after it in the same session and committed (section 8, "From WP-1.7S, S1 and S2"); **S3 (the ticket and the probabilities) built 2026-12-11** in a session of its own, in the frontend alone, with three decisions of the owner on its plan (product definition 6.3); at 1440 by 900 the ticket is 293 px high (399 before) and the plot 374 px (268; measured); looked at by the session in three engines at three sizes, then by the owner the same day: the compact row became boxes, built the same day ("otherwise the decisions made are good"); not committed (section 8, "From WP-1.7S, S3"); **S4 (the pointer window) and S5 (tabs on a narrow or short right side) built 2026-12-12** in a session of their own, in the frontend alone, the plan's proposals approved by the owner (product definition 6.3); at 1440 by 900 the plot is 432 px (374; estimated 430), at 1024 by 600 375 px on the Payoff tab (142 below the ticket; estimated 340; measured, the three engines alike); `make check` twice, `make e2e` in full (363 of 363) and `make properties` on the final tree; looked at by the session in three engines, light and dark; committed on the owner's word the same day; the owner's look of the final tree to come (section 8, "From WP-1.7S, S4 and S5"). Held in three sessions, as proposed |
+| WP-1.7S | The workbench's vertical space | L | all five stages built: S1, S2 and S3 2026-12-11, S4 and S5 2026-12-12; S4 and S5 committed on the owner's word the same day; at the owner's look the tabs of S5 were replaced by panels the person collapses (decided and built 2026-12-13; section 8, "From WP-1.7S, S5 changed"), looked at by the owner ("Collapsable windows look good") and committed on the owner's word the same day. Decided as a package on 2026-12-11 (owner): the five stages of the session on vertical space, between the two parts of WP-1.7, in the frontend alone. What is built is decided (product definition 6.3, "Decided 2026-12-11"); the stages are in section 4 and their briefs in section 8, "From the session on vertical space". **S1 (the top line and the chain) and S2 (the payoff's rows) built 2026-12-11** in one session, in the frontend alone, with four decisions of the owner on its plan (product definition 6.3); at 1440 by 900 the plot is 268 px high (204 before; measured); `make check` twice and `make e2e` in full (336 of 336) on the final tree, looked at by the session in three engines at three sizes; committed (706cddf). The owner looked the same day (Safari too): ten points, then one more at a second look, built after it in the same session and committed (section 8, "From WP-1.7S, S1 and S2"); **S3 (the ticket and the probabilities) built 2026-12-11** in a session of its own, in the frontend alone, with three decisions of the owner on its plan (product definition 6.3); at 1440 by 900 the ticket is 293 px high (399 before) and the plot 374 px (268; measured); looked at by the session in three engines at three sizes, then by the owner the same day: the compact row became boxes, built the same day ("otherwise the decisions made are good"); not committed (section 8, "From WP-1.7S, S3"); **S4 (the pointer window) and S5 (tabs on a narrow or short right side) built 2026-12-12** in a session of their own, in the frontend alone, the plan's proposals approved by the owner (product definition 6.3); at 1440 by 900 the plot is 432 px (374; estimated 430), at 1024 by 600 375 px on the Payoff tab (142 below the ticket; estimated 340; measured, the three engines alike); `make check` twice, `make e2e` in full (363 of 363) and `make properties` on the final tree; looked at by the session in three engines, light and dark; committed on the owner's word the same day; the owner's look of the final tree to come (section 8, "From WP-1.7S, S4 and S5"). Held in three sessions, as proposed |
 | WP-1.8 | Symbols, watchlists, windows | S | not started; WP-1.4D is done. Proposed 2026-12-11: after stage S1 of WP-1.7S, which changes the same top line, and not beside a stage |
 | WP-1.9 | R1 acceptance | M | not started |
 
@@ -1310,8 +1310,10 @@ only: a difference it finds is reported, not repaired in passing)
     D7 and D8 above (a switch "in the header", a toggle "in the header"), the decisions of
     2026-12-11 hold: the panel has no header then. **WP-1.7S is built** (2026-12-12): what part B
     finds of S4 and S5 is in section 8, "From WP-1.7S, S4 and S5", "For part B of WP-1.7" (the
-    window's place inside the plot is written, `placeWindow`; maximised, the tabs go and the badge
-    says the ticket's word, `sayTicket`).
+    window's place inside the plot is written, `placeWindow`; maximised, the ticket is hidden, so its
+    word to the user needs a place, as the payoff's badge had it under the tabs of S5, a949e55;
+    the tabs were replaced by collapsible panels on 2026-12-13, section 8, "From WP-1.7S, S5
+    changed").
 
 **WP-1.7S The workbench's vertical space** (L; five stages in three sessions; decided as a package
 on 2026-12-11, owner. Frontend only)
@@ -1333,7 +1335,7 @@ on 2026-12-11, owner. Frontend only)
   | S2 | The payoff's two rows of controls, the breakevens and the expected move in the second, the state as a badge in the plot; no header | S | nothing | first | built 2026-12-11 (the same block) |
   | S3 | The ticket's two rows of controls and two rows of figures, the legs' rows of 24 px, the line under the legs; the probabilities panel; no headers | M | S2 (the breakevens leave the ticket for the payoff's row) | second | built 2026-12-11 (section 8, "From WP-1.7S, S3") |
   | S4 | The pointer window in place of the legend line and the readout | S to M | S2 (the legend line and the readout stay until here) | third | built 2026-12-12 (section 8, "From WP-1.7S, S4 and S5") |
-  | S5 | Tabs "Ticket · Payoff" on a narrow right side | S | S1, S2 and S3 (their heights decide when the side is too short) | third | built 2026-12-12 (the same block) |
+  | S5 | Tabs "Ticket · Payoff" on a narrow right side | S | S1, S2 and S3 (their heights decide when the side is too short) | third | built 2026-12-12 (the same block); replaced 2026-12-13 by panels the person collapses (owner; section 8, "From WP-1.7S, S5 changed") |
 
 - *Rules of every stage* (the session's, kept): plan mode first; the tests change with the
   layout, in the same stage; the chain's layout tests (`pageScrolls`, three sizes) and
@@ -4757,7 +4759,8 @@ Found but not planned into a package yet.
   - **For part B of WP-1.7:**
     - `placeWindow` has the "inside, away from the pointer" place that the maximised panel needs.
     - Maximised, the chain is hidden and the right side is wide, so the tabs go. The maximised
-      panel hides the ticket, so it needs `sayTicket` as the Payoff tab has it.
+      panel hides the ticket, so it needs `sayTicket` as the Payoff tab has it. (The tabs and
+      `sayTicket` went on 2026-12-13: section 8, "From WP-1.7S, S5 changed".)
     - The table keeps its own legend line (UI-11).
     - The payoff asks while the Ticket tab hides it, a cost for PRF-02 to see.
   - **Not verified:**
@@ -4766,6 +4769,68 @@ Found but not planned into a package yet.
     - A screen reader: the value text and the alert in the badge are read by the tests'
       accessibility checks only.
     - The owner's look.
+
+- From WP-1.7S, S5 changed (2026-12-13): panels the person collapses, in place of the tabs.
+  Built in the frontend alone, in the session of S4 and S5; no backend, wire or `.proto` change.
+  - **Asked by the owner at the look of S5:** "Ticket/payoff tab is nice but not too convenient
+    feature." They asked instead for a probabilities window that collapses where the right side
+    is narrow, so that the payoff under it gets bigger.
+  - **Measured first** (`docs/measurements.md`, 2026-12-13): collapsing the probabilities alone
+    does not make 1024 by 600 fit. The side still scrolls 76 px with the plot at its least of 142;
+    with no probabilities panel at all, 36 px.
+  - **Decided by the owner on 2026-12-13** (product definition 6.3, "The person collapses
+    panels"): "Collapse option everywhere where it makes sense is good but the user needs to be
+    able to select which windows to collapse." Then three answers, each as recommended:
+    - The ticket, the probabilities and the payoff each collapse.
+    - A collapsed ticket keeps its first row and its figures (PRB-01).
+    - The probabilities collapse only where they stand under the ticket.
+    The tabs go. The plan of the change was approved the same day.
+  - **What is built:**
+    - `components/CollapseButton.svelte`: a chevron at the end of a panel's first row, with
+      `aria-expanded`, a name for a screen reader and an explicit `tabindex`.
+    - `lib/collapse.ts`: the kept choice, `s3t.workbench.collapsed`, read in try/catch.
+    - `TicketPanel`, `ProbabilitiesPanel` and `PayoffPanel` take `collapsed` and `oncollapse`. The
+      ticket keeps its name row and figures, and the line under the legs while it holds a word.
+      The probabilities keep their switch, and only under the container query of 720 px. The
+      payoff keeps its date's row; a pinned pointer window is unpinned.
+    - In `Workbench.svelte`, the payoff's least height of 300 px is gone. Where the probabilities
+      stack, a collapsed payoff gives them the rest of the side.
+    - Gone: `lib/tabs.ts`, the tab list, and `PayoffPanel`'s `sayTicket`.
+  - **Found and mended while building:**
+    - **The count of the legs out of view in WebKit.** At a load of 19 it was not refreshed when
+      the collapsed ticket opened again: the size of the place shown again was not reported. The
+      opening measures by itself now, and the test passed 9 of 9 in the three engines.
+    - **A collapsed payoff at 1440 by 900** let the top grow, and stretched the ticket and the
+      probabilities beside it to 777 px.
+    - **A collapsed payoff at 1024 by 600:** the side scrolled 22 px. The top grows only where
+      the probabilities stack, and they shrink there and scroll inside.
+  - **Heights** (`docs/measurements.md`, 2026-12-13; Chromium, the look in three engines):
+    - The collapsed ticket is 117 px, the collapsed probabilities 40, the collapsed payoff 40.
+    - At 1024 by 600, with the ticket and the probabilities collapsed, the plot is 236 and
+      nothing scrolls.
+    - At 1280 by 800 the plot is 436 with both collapsed. At 1440 by 900, with the ticket
+      collapsed, it is 608.
+  - **The runs (2026-12-13; the owner's jobs ran, load 15 to 32):**
+    - The collapse tests in three engines: 18 of 18. Four specs in Chromium: 70 of 72, two
+      accessibility tests of the chain timing out at 30 s.
+    - `make check`: 2,225 backend tests and 502 of the app, in 17 minutes (6 when idle); load
+      17.70 to 21.31.
+    - `make e2e` in full: 353 of 363 in 21.3 minutes (load 16.97 at the start, 32.41 at the end).
+      All ten failures were in `a11y.spec` and were timeouts of 30, 60 or 90 s, or a wait of
+      10 s inside one, in tests that passed in the full run of 2026-12-12 at a load of about 3.
+      The failures are kept in the session's scratch directory.
+    - `make check` again: 2,225 and 502, in 12 minutes (load 29.90 at the start, 2.93 at the end).
+    - Once the owner's jobs had ended: `make e2e` in full, 363 of 363 in 12.2 minutes (load 2.55
+      at the start, 2.61 at the end).
+  - **Looked at by the session** in Chromium, Firefox and WebKit. Shown at 1024 by 600: the ticket
+    and the probabilities collapsed with the window over the chain; the payoff collapsed. Also the
+    ticket collapsed at 1440 by 900, dark, and both collapsed at 800 by 560, dark. The three engines
+    draw the same.
+  - **For part B:** maximised, the ticket is hidden, so its word to the user needs a place again.
+    The payoff's badge did it under the tabs (a949e55).
+  - **The owner's look (2026-12-13):** "Collapsable windows look good." **Committed** on the
+    owner's word the same day.
+  - **Not verified:** nothing live, no touch, Safari itself.
 
 ## 9. Starting a package in a fresh session
 

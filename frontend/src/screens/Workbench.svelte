@@ -9,12 +9,11 @@
   //   ticket and the probabilities stand side by side or the probabilities under the ticket.
   //   Side by side the probabilities take the ticket's height and scroll inside it, so that a
   //   level that comes or goes moves nothing below; stacked they have a height of their own.
-  // - **Tabs on a narrow or short right side** (WP-1.7S, S5; decided 2026-12-11): where the chain
-  //   stands beside it and it is narrower than 720 px or lower than 600 px (`lib/tabs.ts`),
-  //   "Ticket" (the ticket with the probabilities) and "Payoff" (the payoff filling the side). Both
-  //   panels stay mounted under either; a click in the chain edits the ticket under either, and
-  //   under Payoff the payoff's badge says the ticket's word to the user. The choice is kept in
-  //   the browser.
+  // - **The person collapses panels** (WP-1.7S, S5 changed; decided 2026-12-13, owner, in place of
+  //   the tabs of 2026-12-12): the ticket to its name row and figures, the probabilities to their
+  //   switch where they stand under the ticket, the payoff to its date's row. The choice is kept in
+  //   the browser (`lib/collapse.ts`). The payoff takes the rest of the side; collapsed, the
+  //   stacked probabilities take it.
   //
   // - The address says what the window shows (UI-01): `#/workbench?symbol=SPX&open=SPXW:2026-12-18`,
   //   the underlying and the open expirations. Without a symbol it is the one used last in this
@@ -37,7 +36,7 @@
   import ProbabilitiesPanel from '../components/probabilities/ProbabilitiesPanel.svelte'
   import TicketPanel from '../components/ticket/TicketPanel.svelte'
   import { MARKET_IMPLIED, type Model, REPLICA } from '../lib/ticket/numbers'
-  import { tabbed } from '../lib/tabs'
+  import { collapsedOf, type Collapsed, type Panel } from '../lib/collapse'
   import {
     columnsOf,
     EXTRA,
@@ -56,9 +55,7 @@
   const SYMBOL_KEY = 's3t.workbench.symbol'
   const WIDTH_KEY = 's3t.workbench.chain-width'
   const MODEL_KEY = 's3t.workbench.model'
-  const TAB_KEY = 's3t.workbench.tab'
-  /** Where the chain stands beside the right side: the media query of the stacking below. */
-  const BESIDE = '(min-width: 1024px) and (min-height: 600px)'
+  const COLLAPSED_KEY = 's3t.workbench.collapsed'
   const DEFAULT_SYMBOL = 'SPY'
   /** px, as the mock-up has them: the width of the chain as it opens, the least the divider
    * gives it, what the right side keeps, and the divider itself. */
@@ -200,53 +197,11 @@
     save(MODEL_KEY, to)
   }
 
-  // ------------------------------------------------------------------ the tabs (WP-1.7S, S5)
-  type Tab = 'ticket' | 'payoff'
-  const TABS: readonly Tab[] = ['ticket', 'payoff']
-  let tab = $state<Tab>(saved(TAB_KEY) === 'payoff' ? 'payoff' : 'ticket')
-  function chooseTab(to: Tab): void {
-    tab = to
-    save(TAB_KEY, to)
-  }
-
-  let right = $state<HTMLElement>()
-  /** The right side's own box (not its content's: a scroll bar never switches the tabs). */
-  let side = $state({ width: 0, height: 0 })
-  $effect(() => {
-    const element = right
-    if (!element) return
-    const sizes = new ResizeObserver(() => {
-      side = { width: element.offsetWidth, height: element.offsetHeight }
-    })
-    sizes.observe(element)
-    return () => sizes.disconnect()
-  })
-  let beside = $state(matchMedia(BESIDE).matches)
-  $effect(() => {
-    const query = matchMedia(BESIDE)
-    const changed = () => (beside = query.matches)
-    query.addEventListener('change', changed)
-    return () => query.removeEventListener('change', changed)
-  })
-  const tabs = $derived(tabbed(beside, side.width, side.height))
-
-  /** The arrows, Home and End choose a tab, as a tab list's keys do. */
-  function tabKey(event: KeyboardEvent): void {
-    const at = TABS.indexOf(tab)
-    const to =
-      event.key === 'ArrowRight'
-        ? TABS[(at + 1) % TABS.length]
-        : event.key === 'ArrowLeft'
-          ? TABS[(at + TABS.length - 1) % TABS.length]
-          : event.key === 'Home'
-            ? TABS[0]
-            : event.key === 'End'
-              ? TABS[TABS.length - 1]
-              : null
-    if (to === null) return
-    event.preventDefault()
-    chooseTab(to)
-    document.getElementById(`tab-${to}`)?.focus()
+  // ------------------------------------------------------------------ the collapsed panels
+  let collapsed = $state<Collapsed>(collapsedOf(saved(COLLAPSED_KEY)))
+  function collapse(panel: Panel, to: boolean): void {
+    collapsed = { ...collapsed, [panel]: to }
+    save(COLLAPSED_KEY, JSON.stringify(collapsed))
   }
 </script>
 
@@ -308,53 +263,40 @@
       label="Width of the option chain"
     />
     <section
-      bind:this={right}
       class="right"
-      class:tabbed={tabs}
+      class:payoff-collapsed={collapsed.payoff}
       aria-label="Ticket, probabilities and payoff"
     >
-      {#if tabs}
-        <div class="tabs" role="tablist" aria-label="The right side">
-          {#each TABS as one (one)}
-            <!-- An explicit tabindex: WebKit's Tab passes over a plain button (PopupButton). -->
-            <button
-              type="button"
-              id="tab-{one}"
-              role="tab"
-              aria-selected={tab === one}
-              aria-controls="pane-{one}"
-              tabindex={tab === one ? 0 : -1}
-              onclick={() => chooseTab(one)}
-              onkeydown={tabKey}
-              data-testid="tab-{one}">{one === 'ticket' ? 'Ticket' : 'Payoff'}</button
-            >
-          {/each}
-        </div>
-      {/if}
-      <div
-        class="top"
-        id="pane-ticket"
-        role={tabs ? 'tabpanel' : undefined}
-        aria-labelledby={tabs ? 'tab-ticket' : undefined}
-        hidden={tabs && tab !== 'ticket'}
-      >
+      <div class="top">
         {#if store && ticket && ticket.underlying === store.underlying}
           {#key ticket}
-            <TicketPanel {ticket} chain={store} {model} />
-            <ProbabilitiesPanel {ticket} {model} onmodel={chooseModel} />
+            <TicketPanel
+              {ticket}
+              chain={store}
+              {model}
+              collapsed={collapsed.ticket}
+              oncollapse={(to) => collapse('ticket', to)}
+            />
+            <ProbabilitiesPanel
+              {ticket}
+              {model}
+              onmodel={chooseModel}
+              collapsed={collapsed.probabilities}
+              oncollapse={(to) => collapse('probabilities', to)}
+            />
           {/key}
         {/if}
       </div>
-      <div
-        class="payoff"
-        id="pane-payoff"
-        role={tabs ? 'tabpanel' : undefined}
-        aria-labelledby={tabs ? 'tab-payoff' : undefined}
-        hidden={tabs && tab !== 'payoff'}
-      >
+      <div class="payoff" class:collapsed={collapsed.payoff}>
         {#if store && ticket && ticket.underlying === store.underlying}
           {#key ticket}
-            <PayoffPanel {ticket} chain={store} {model} sayTicket={tabs && tab === 'payoff'} />
+            <PayoffPanel
+              {ticket}
+              chain={store}
+              {model}
+              collapsed={collapsed.payoff}
+              oncollapse={(to) => collapse('payoff', to)}
+            />
           {/key}
         {/if}
       </div>
@@ -461,63 +403,40 @@
       contain: none;
     }
   }
-  /* The payoff panel (WP-1.7): the rest of the height, at least the room for its controls and a
-     graph of 160 px. */
+  /* The payoff panel (WP-1.7): the rest of the height, at least its controls and the graph's
+     least of 160 px, which the panel holds itself (300 px here until WP-1.7S, S5 changed: with
+     the ticket and the probabilities collapsed, 1024 by 600 fits without a scroll). */
   .payoff {
     display: flex;
     flex: 1 0 auto;
     flex-direction: column;
     min-width: 0;
-    min-height: 300px;
   }
-  /* The tabs (WP-1.7S, S5): a strip of their own above the panel shown, as the model switch looks. */
-  .tabs {
-    display: flex;
+  /* Collapsed panels (WP-1.7S, S5 changed): a collapsed payoff keeps its row. Where the
+     probabilities stand under the ticket, the top then takes the rest of the side and they fill
+     it, scrolling inside, so that the side does not scroll (at 1024 by 600 they get 178 px).
+     Beside the ticket they keep its height, and the rest stays empty. Collapsed stacked
+     probabilities keep their switch's row. */
+  .payoff.collapsed {
     flex: none;
-    gap: 0;
+    height: auto;
+    min-height: 0;
   }
-  .tabs button {
-    height: 24px;
-    min-width: 88px;
-    padding: 0 var(--space-5);
-    font-size: 12px;
-    border-radius: 0;
-  }
-  .tabs button:first-child {
-    border-radius: 3px 0 0 3px;
-  }
-  .tabs button:last-child {
-    border-left: none;
-    border-radius: 0 3px 3px 0;
-  }
-  .tabs button[aria-selected='true'] {
-    color: var(--on-accent);
-    background: var(--accent);
-    border-color: var(--accent);
-  }
-  /* The panel not shown: `hidden` alone loses to the display of its rule. */
-  .top[hidden],
-  .payoff[hidden] {
-    display: none;
-  }
-  /* Under Ticket, stacked, the probabilities take the rest of the height and scroll inside, so that
-     the side itself does not scroll (at 1024 by 600: 523 px for the strip, the ticket and 194 of
-     them). Side by side (a short side of 720 px or more) they keep the ticket's height. */
   @container (width < 720px) {
-    .tabbed > .top {
+    .payoff-collapsed > .top {
       flex: 1 1 auto;
       min-height: 0;
     }
-    .tabbed > .top > :global(.probabilities) {
+    .payoff-collapsed > .top > :global(.probabilities) {
       flex: 1 1 0;
       height: auto;
       min-height: 0;
     }
-  }
-  /* Under Payoff the payoff fills the side. */
-  .tabbed > .payoff {
-    flex: 1 1 auto;
-    min-height: 0;
+    .top > :global(.probabilities.collapsed) {
+      flex: none;
+      height: auto;
+      min-height: 0;
+    }
   }
   /* Below laptop size the areas stack and the page scrolls (UI-08). The chain keeps a height of
      its own there: its rows are placed by it. */

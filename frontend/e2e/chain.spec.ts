@@ -590,11 +590,6 @@ test.describe('at the smallest window that does not scroll', () => {
       (element) => element.scrollHeight > element.clientHeight,
     )
     expect(scrolls).toBe(true)
-    // The right side has tabs here (WP-1.7S, S5): the payoff in view by its own, and the page
-    // still does not scroll.
-    await page.getByRole('tab', { name: 'Payoff' }).click()
-    await expect(page.getByTestId('payoff')).toBeInViewport({ ratio: 1 })
-    expect(await pageScrolls(page)).toEqual([false, false])
   })
 })
 

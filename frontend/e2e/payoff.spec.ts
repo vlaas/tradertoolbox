@@ -79,7 +79,7 @@ async function open(page: Page, baseURL: string | undefined, legs?: Leg[], limit
     await api.select(id)
   }
   await page.goto('/#/workbench?symbol=SPX')
-  // Attached: at 1024 by 600 the Ticket tab hides it (WP-1.7S, S5).
+  // Attached: at 1024 by 600 it begins below the fold, and the person may have collapsed it.
   await expect(payoff(page)).toBeAttached()
   if (legs !== undefined) await expect(graph(page)).toHaveAttribute('data-revision', '1')
   return { api, id }
@@ -678,8 +678,6 @@ for (const [width, height, levelsBelow] of [
       errors,
     }) => {
       await open(page, baseURL, CONDOR, 30)
-      // At 1024 by 600 the right side has tabs (WP-1.7S, S5): the payoff by its own.
-      if (levelsBelow) await page.getByRole('tab', { name: 'Payoff' }).click()
       await expect(levels(page)).toHaveText(/^BE 5,870\.00 \/ 6,130\.00 · EM ±/)
       expect(await levels(page).evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true)
       const panel = (await payoff(page).boundingBox())!
@@ -709,63 +707,84 @@ for (const [width, height, levelsBelow] of [
   })
 }
 
-// The tabs of a narrow right side (WP-1.7S, S5; decided 2026-12-11): at 1024 by 600 the right side
-// shows the ticket or the payoff, which fills it.
-test.describe('the tabs of a narrow right side', () => {
+// The panels the person collapses (WP-1.7S, S5 changed; decided 2026-12-13, owner, in place of
+// the tabs of 2026-12-12): the ticket to its name row and figures, the probabilities to their
+// switch where they stand under the ticket, the payoff to its date's row. The choice is kept.
+const panelOf = (page: Page, name: 'ticket' | 'probabilities' | 'payoff') => page.getByTestId(name)
+const collapseOf = (page: Page, name: 'ticket' | 'probabilities' | 'payoff') =>
+  panelOf(page, name).getByTestId('collapse')
+const right = (page: Page) => page.getByRole('region', { name: 'Ticket, probabilities and payoff' })
+/** Whether the page and the right side scroll. */
+const scrolls = (page: Page) =>
+  right(page).evaluate((side) => [
+    document.documentElement.scrollHeight > innerHeight,
+    side.scrollHeight > side.clientHeight,
+  ])
+
+test.describe('the panels collapse at 1024 by 600', () => {
   test.use({ viewport: { width: 1024, height: 600 } })
 
-  const tab = (page: Page, name: 'Ticket' | 'Payoff') => page.getByRole('tab', { name })
-  const right = (page: Page) =>
-    page.getByRole('region', { name: 'Ticket, probabilities and payoff' })
-  /** Whether the page and the right side scroll. */
-  const scrolls = (page: Page) =>
-    right(page).evaluate((side) => [
-      document.documentElement.scrollHeight > innerHeight,
-      side.scrollHeight > side.clientHeight,
-    ])
-
-  test('show the ticket, or the payoff filling the side; the choice is kept', async ({
+  test('each panel collapses and opens, and the choice is kept', async ({
     page,
     baseURL,
     errors,
   }) => {
     await open(page, baseURL, CONDOR, 30)
-    await expect(page.getByRole('tab')).toHaveText(['Ticket', 'Payoff'])
-    await expect(tab(page, 'Ticket')).toHaveAttribute('aria-selected', 'true')
-    await expect(page.getByTestId('ticket')).toBeVisible()
-    await expect(payoff(page)).toBeHidden()
+    // Nothing collapsed: the payoff begins below the fold, and the side scrolls to it.
+    expect(await scrolls(page)).toEqual([false, true])
+    for (const name of ['ticket', 'probabilities', 'payoff'] as const) {
+      await expect(collapseOf(page, name)).toHaveAttribute('aria-expanded', 'true')
+    }
+    // The ticket keeps its name row and its figures (POP leads, PRB-01); the legs hide.
+    await collapseOf(page, 'ticket').click()
+    await expect(collapseOf(page, 'ticket')).toHaveAttribute('aria-expanded', 'false')
+    await expect(collapseOf(page, 'ticket')).toHaveAccessibleName('Expand the ticket')
+    await expect(panelOf(page, 'ticket').getByLabel('Legs of the ticket')).toBeHidden()
+    await expect(panelOf(page, 'ticket').getByTestId('ticket-more')).toBeHidden()
+    await expect(page.getByTestId('ticket-totals')).toBeVisible()
+    // The probabilities keep their switch.
+    await collapseOf(page, 'probabilities').click()
+    await expect(page.getByTestId('model-market_implied')).toBeVisible()
+    await expect(panelOf(page, 'probabilities').locator('.levels')).toBeHidden()
+    // Both collapsed: the payoff fits the side, nothing scrolls.
     expect(await scrolls(page)).toEqual([false, false])
-    await tab(page, 'Payoff').click()
-    await expect(payoff(page)).toBeVisible()
-    await expect(page.getByTestId('ticket')).toBeHidden()
-    expect(await scrolls(page)).toEqual([false, false])
-    // The payoff fills the side (its plot was 142 px high below the ticket before S5).
-    const [side, panel, area] = await Promise.all(
-      [right(page), payoff(page), plot(page)].map(async (one) => (await one.boundingBox())!),
-    )
-    expect(Math.abs(panel.y + panel.height - (side.y + side.height))).toBeLessThan(2)
-    expect(area.height).toBeGreaterThanOrEqual(300)
-    // The keys choose a tab too.
-    await tab(page, 'Payoff').focus()
-    await page.keyboard.press('ArrowLeft')
-    await expect(tab(page, 'Ticket')).toHaveAttribute('aria-selected', 'true')
-    await expect(tab(page, 'Ticket')).toBeFocused()
-    await page.keyboard.press('End')
-    await expect(tab(page, 'Payoff')).toHaveAttribute('aria-selected', 'true')
+    expect((await plot(page).boundingBox())!.height).toBeGreaterThanOrEqual(200)
     // Kept in the browser.
     await page.reload()
-    await expect(tab(page, 'Payoff')).toHaveAttribute('aria-selected', 'true')
-    await expect(payoff(page)).toBeVisible()
+    await expect(collapseOf(page, 'ticket')).toHaveAttribute('aria-expanded', 'false')
+    await expect(collapseOf(page, 'probabilities')).toHaveAttribute('aria-expanded', 'false')
+    await expect(collapseOf(page, 'payoff')).toHaveAttribute('aria-expanded', 'true')
+    // The payoff keeps its date's row; the stacked probabilities, opened, fill the rest of the side
+    // (178 px here, scrolling inside).
+    await collapseOf(page, 'probabilities').click()
+    await collapseOf(page, 'payoff').click()
+    await expect(page.getByTestId('payoff-date')).toBeVisible()
+    await expect(plot(page)).toBeHidden()
+    expect(await scrolls(page)).toEqual([false, false])
+    const [side, panel, row] = await Promise.all(
+      [right(page), panelOf(page, 'probabilities'), payoff(page)].map(
+        async (one) => (await one.boundingBox())!,
+      ),
+    )
+    // The collapsed payoff ends the side, right under the probabilities and their gap.
+    expect(Math.abs(row.y + row.height - (side.y + side.height))).toBeLessThan(2)
+    expect(Math.abs(panel.y + panel.height + 6 - row.y)).toBeLessThan(2)
+    // All open again.
+    await collapseOf(page, 'payoff').click()
+    await collapseOf(page, 'ticket').click()
+    await expect(plot(page)).toBeAttached()
+    await expect(panelOf(page, 'ticket').getByLabel('Legs of the ticket')).toBeVisible()
     expect(errors).toEqual([])
   })
 
-  test("a refused click in the chain is said in the payoff's badge under its tab", async ({
+  test('a refused click in the chain is said in the line of a collapsed ticket', async ({
     page,
     baseURL,
   }) => {
-    // The ticket's line is hidden there; the badge says its word, and its close is the ticket's.
+    // The line under the legs stays while it holds a word, also with the payoff collapsed.
     await open(page, baseURL, CONDOR, 30)
-    await tab(page, 'Payoff').click()
+    await collapseOf(page, 'ticket').click()
+    await collapseOf(page, 'payoff').click()
     await page.route('**/api/tickets/*', async (route) => {
       if (route.request().method() !== 'PUT') return route.continue()
       await route.fulfill({
@@ -779,20 +798,19 @@ test.describe('the tabs of a narrow right side', () => {
       .filter({ hasText: /^\d+\.\d\d$/ })
       .first()
       .click()
-    const said = page.getByTestId('payoff-said')
+    const said = page.getByTestId('ticket-said')
     await expect(said).toContainText('The ticket was not changed: two legs of one contract')
     await expect(said).toHaveRole('alert')
-    // Under Ticket the word stands in the ticket's line, until it is closed.
-    await tab(page, 'Ticket').click()
-    await expect(page.getByTestId('ticket-said')).toBeVisible()
-    await tab(page, 'Payoff').click()
-    await payoff(page).getByRole('button', { name: 'Close the message of the ticket' }).click()
+    await expect(panelOf(page, 'ticket').getByLabel('Legs of the ticket')).toBeHidden()
+    await page
+      .getByTestId('ticket-more')
+      .getByRole('button', { name: 'Close', exact: true })
+      .click()
     await expect(said).toHaveCount(0)
-    await tab(page, 'Ticket').click()
-    await expect(page.getByTestId('ticket-said')).toHaveCount(0)
+    await expect(page.getByTestId('ticket-more')).toBeHidden()
   })
 
-  test('the legs out of view are counted again when the ticket is shown again', async ({
+  test('the legs out of view are counted again when the ticket opens again', async ({
     page,
     baseURL,
     errors,
@@ -801,31 +819,31 @@ test.describe('the tabs of a narrow right side', () => {
     const { api, id } = await open(page, baseURL, five, 30)
     const more = page.getByTestId('ticket-more')
     await expect(more).toContainText('▼ 1 more')
-    // A leg comes while the ticket is hidden.
-    await tab(page, 'Payoff').click()
+    // A leg comes while the legs are hidden.
+    await collapseOf(page, 'ticket').click()
     await api.replace(await api.ticket(id!), [...five, option(1, 6300, 'call')])
     await expect(graph(page)).toHaveAttribute('data-revision', '2')
-    await tab(page, 'Ticket').click()
+    await collapseOf(page, 'ticket').click()
     await expect(more).toContainText('▼ 2 more')
     expect(errors).toEqual([])
   })
 })
 
-test('the tabs come where the right side is narrow or short, and not where the areas stack', async ({
+test('beside the ticket the probabilities do not collapse, and a kept collapse does nothing there', async ({
   page,
   baseURL,
   errors,
 }) => {
-  // WP-1.7S, S5: narrower than 720 px or lower than 600 px, while the chain stands beside.
+  // Beside the ticket collapsing frees no height (the owner, 2026-12-13).
+  await page.addInitScript(() =>
+    localStorage.setItem('s3t.workbench.collapsed', '{"probabilities":true}'),
+  )
   await open(page, baseURL, CONDOR, 30)
-  const tabs = page.getByRole('tablist')
-  await expect(tabs).toHaveCount(0) // 1440 by 900: the right side 878 by 823
-  await page.setViewportSize({ width: 1440, height: 660 })
-  await expect(tabs).toBeVisible() // lower than 600 px
-  await page.setViewportSize({ width: 1280, height: 800 })
-  await expect(tabs).toBeVisible() // 718 px wide
-  await page.setViewportSize({ width: 800, height: 560 })
-  await expect(tabs).toHaveCount(0) // stacked: the page scrolls
-  await expect(payoff(page)).toBeVisible()
+  await expect(collapseOf(page, 'probabilities')).toBeHidden()
+  await expect(panelOf(page, 'probabilities').locator('.levels')).toBeVisible()
+  // The same choice acts where they stand under the ticket.
+  await page.setViewportSize({ width: 1024, height: 600 })
+  await expect(collapseOf(page, 'probabilities')).toHaveAttribute('aria-expanded', 'false')
+  await expect(panelOf(page, 'probabilities').locator('.levels')).toBeHidden()
   expect(errors).toEqual([])
 })

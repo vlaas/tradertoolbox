@@ -9,6 +9,10 @@
   //   and third number stand in the ticket's compact row (`TicketFigures`), where POP leads
   //   (PRB-01). Their notes, times and assumptions stay in the information box here. The column
   //   keeps the levels and early assignment.
+  // - **Collapsed** (WP-1.7S, S5 changed; decided 2026-12-13, owner) only where it stands under the
+  //   ticket (the right side narrower than 720 px): the switch row stays, since the payoff's
+  //   probabilities follow the switch. Beside the ticket collapsing frees no height, so neither the
+  //   button nor a kept collapse acts there.
   //
   // - **What the backend sends is shown with each number:** its value or the reason it has none;
   //   "e" for an estimated input and "!" for a model that is weak here, with their notes; the
@@ -46,6 +50,7 @@
   import { shownZone } from '../../stores/settings.svelte'
   import type { TicketStore } from '../../stores/ticket.svelte'
   import { scrollable } from '../../lib/scrollable'
+  import CollapseButton from '../CollapseButton.svelte'
   import InfoButton from '../InfoButton.svelte'
   import ModelSwitch from './ModelSwitch.svelte'
 
@@ -53,7 +58,16 @@
     ticket,
     model,
     onmodel,
-  }: { ticket: TicketStore; model: Model; onmodel: (model: Model) => void } = $props()
+    collapsed = false,
+    oncollapse,
+  }: {
+    ticket: TicketStore
+    model: Model
+    onmodel: (model: Model) => void
+    /** The person has collapsed the panel: the switch row stays, where it stands under the ticket. */
+    collapsed?: boolean
+    oncollapse?: (to: boolean) => void
+  } = $props()
   const id = $props.id()
 
   const evaluated = $derived(
@@ -129,7 +143,12 @@
   }
 </script>
 
-<section class="probabilities" aria-labelledby="probabilities-{id}" data-testid="probabilities">
+<section
+  class="probabilities"
+  class:collapsed
+  aria-labelledby="probabilities-{id}"
+  data-testid="probabilities"
+>
   <h2 id="probabilities-{id}" class="sr-only">Probabilities</h2>
   <div class="first">
     <ModelSwitch {model} {onmodel} />
@@ -190,6 +209,16 @@
         </ul>
       {/if}
     </InfoButton>
+    {#if oncollapse}
+      <span class="collapsing">
+        <CollapseButton
+          name="the probabilities"
+          {collapsed}
+          stays="the switch of the models"
+          onchange={oncollapse}
+        />
+      </span>
+    {/if}
   </div>
 
   <div class="body" data-model={model} {@attach scrollable}>
@@ -287,6 +316,22 @@
     align-items: center;
     gap: var(--space-3);
     margin: var(--space-3) var(--space-4) 0;
+  }
+  /* Collapsing acts only where the panel stands under the ticket: the nearest container is the
+     workbench's right side, which stacks them below 720 px. */
+  .collapsing {
+    display: none;
+  }
+  @container (width < 720px) {
+    .collapsing {
+      display: contents;
+    }
+    .collapsed > .body {
+      display: none;
+    }
+    .collapsed > .first {
+      margin-bottom: var(--space-3);
+    }
   }
   .body {
     flex: 1 1 auto;
