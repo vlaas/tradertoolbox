@@ -16,8 +16,22 @@ Above the last point the line goes on with its slope, and the piece ends at infi
 Q is 1 and M is the forward. A sum over pieces is exact for a line; a curve (legs of several
 expirations) is taken as the line through its points.
 
-- **Probability of profit:** one less the probability of a P/L at or below the payoff's own
-  threshold of a profit.
+**The sums of a curve are made on points that lie where the probability lies** (decided
+2026-12-14, WP-1.7R, part 1a; :func:`curve`). The scan of the payoff steps half a percent of the
+price, about four steps a standard deviation at seven days, and a chord lies above a curve that
+bends upwards: a long call calendar at the money at 6,000, 7 against 14 days, entered at the
+model's own value, said an expected P/L of +8.97 dollars where the curve's own sum is 0.00, and
+near the model's value the sign of the number was the scan's. So the expected P/L and the CVaR
+of a curve are summed on a line of their own: ``PER_DEVIATION`` points a standard deviation of
+the distribution, ``DEVIATIONS`` each way of the forward, and a quarter of a deviation apart
+out to ``FAR`` beyond that, laid out between the strikes so that every strike is a point. The
+sum is made on these points and on every second one of them, and the two are combined as 4/3 of
+the first less 1/3 of the second: the chord's error falls with the square of the step, and the
+combination takes its leading part out. The probability of profit stays on the scan's line,
+whose crossings are refined: it did not have the fault.
+
+- **Probability of profit:** one less the probability of a P/L at or below the line's own
+  threshold of a profit (``Line.zero``), which the payoff's figures and breakevens read too.
 - **Expected P/L:** the sum over all pieces. Under this measure a ticket that was entered at the
   smile's own value has an expected P/L of about zero by construction (the interest on the
   premium is what is left), so the number is the entry price against the smile's value of the
@@ -45,9 +59,16 @@ expirations) is taken as the line through its points.
   **The two ends of a piece that lie less than** ``LEVEL`` **apart are one level,** and the
   piece is flat (decided the same day): the P/L of a flat piece is computed and its two ends
   differ by a float or a few. Without the rule such a piece is no atom, the tail says an atom
-  of zero, and its share outside the fitted strikes is counted without the atom's part. Two
-  flat pieces a float apart (the wings of an iron condor) are two atoms: the value is right,
-  and the atom that the tail names is that of one of them.
+  of zero, and its share outside the fitted strikes is counted without the atom's part.
+
+  **Values within** ``LEVEL`` **are one level over the whole line** (decided 2026-12-14,
+  WP-1.7R, part 1a; :func:`levelled`). The rule of the two ends joined one piece only: the kink
+  beside a flat piece has a value some floats away from the piece, so at 3, 50 or 100 contracts
+  the worst outcomes of a credit spread were two levels a float apart, the mean lay up to
+  3.4e-7 dollars above its level, and the note that they are all one result was lost. Two flat
+  pieces a float apart (the wings of an iron condor) were two atoms, and the tail named that of
+  one. Every sum of this module is made on the levelled line; a value moves by less than
+  ``LEVEL``.
 - **Touch** (PRB-05): the probability that the price reaches a level before the date, in closed
   form for a constant volatility (the level's own IV on the smile) and the drift of the
   forward. It is the reflection principle of a Brownian motion with drift; it knows no smile
@@ -66,7 +87,7 @@ import numpy as np
 from scipy.optimize import brentq
 from scipy.special import log_ndtr, ndtr
 
-from s3t.pricing.payoff import PROFIT_TOL, Line
+from s3t.pricing.payoff import Line
 from s3t.pricing.surface import Marginal
 
 MODEL, VERSION = "market_implied", "1"
@@ -74,6 +95,14 @@ TAIL = 0.05
 CENT = 0.01
 """Dollars. A piece of the line counts as sloped when its slope moves the P/L by more than this
 over the width of the fitted range (decided 2026-12-08, the backend session)."""
+PER_DEVIATION = 32
+"""Points a standard deviation of the distribution on which the sums of a curve are made, in
+its dense part (:func:`curve`)."""
+DEVIATIONS = 8.0
+"""The dense part reaches this many standard deviations each way of the forward. The deviation
+is the at-the-money one; a wing of a smile has more, so the points go on to ``FAR``."""
+PER_DEVIATION_FAR = 4
+FAR = 24.0
 LEVEL = 1e-6
 """Dollars. The two ends of a piece of the line that lie less than this apart are one level, and
 the piece is flat (decided 2026-12-10, the backend fix session). The P/L at the two ends of a
@@ -108,7 +137,7 @@ class Tail(NamedTuple):
     atom: float
     """The probability of a P/L of exactly the threshold: above zero on a flat piece, which is a
     piece whose two ends are one level (``LEVEL``). Of two flat pieces whose values differ by a
-    rounding it is that of the one at the threshold."""
+    rounding it is that of both: they are one level (:func:`levelled`)."""
     outside: float
     """The share of the tail's probability at prices outside the given ones."""
     sloped: bool
@@ -117,10 +146,31 @@ class Tail(NamedTuple):
     probability lies there."""
 
 
+def levelled(line: Line) -> Line:
+    """The line with its values within ``LEVEL`` made one level: of the values in rising order
+    a level begins at a value and takes those less than ``LEVEL`` above it, and each of them
+    becomes that first one. Two values of the line that comes out are equal or ``LEVEL`` apart
+    at the least, so a level of it is the same for every piece and every point. A line whose
+    values all lie further apart comes back as it is."""
+    y = np.asarray(line.ys, dtype=np.float64)
+    values = np.unique(y)
+    if values.size < 2 or float(np.min(np.diff(values))) >= LEVEL:
+        return line
+    level = values.tolist()
+    first = level[0]
+    for i, value in enumerate(level):
+        if value - first < LEVEL:
+            level[i] = first
+        else:
+            first = value
+    return line._replace(ys=np.array(level)[np.searchsorted(values, y)])
+
+
 def _pieces(line: Line, level: float, strict: bool):
     """Per piece of the line, the part of it where the P/L is at or below ``level`` (below it
     when ``strict``): its two ends, equal where there is none. The one place that says which
-    piece is flat: every sum of this module comes through here."""
+    piece is flat: every sum of this module comes through here, on a line that
+    :func:`levelled` has made."""
     x, y = np.asarray(line.xs, dtype=np.float64), np.asarray(line.ys, dtype=np.float64)
     end = np.append(x[1:], np.inf)
     rise = np.diff(y)
@@ -158,6 +208,13 @@ def part(
 ) -> Part:
     """The outcomes with a P/L at or below ``level``; all of them without one. ``low`` and
     ``high`` are the prices between which the smile was fitted."""
+    return _part(marginal, levelled(line), level, strict, low, high)
+
+
+def _part(
+    marginal: Marginal, line: Line, level: float, strict: bool, low: float, high: float
+) -> Part:
+    """:func:`part` of a line that is levelled already."""
     x, y, slope, lo, hi = _pieces(line, level, strict)
     n = x.size
     below_low = np.clip(low, lo, hi)
@@ -186,8 +243,8 @@ def expected(marginal: Marginal, line: Line) -> float:
 
 
 def prob_profit(marginal: Marginal, line: Line) -> float:
-    """The probability of a profit at the date: a P/L above the payoff's threshold."""
-    return float(np.clip(1.0 - part(marginal, line, PROFIT_TOL).prob, 0.0, 1.0))
+    """The probability of a profit at the date: a P/L above the line's threshold."""
+    return float(np.clip(1.0 - part(marginal, line, line.zero).prob, 0.0, 1.0))
 
 
 def least_piece(marginal: Marginal, line: Line) -> float:
@@ -209,9 +266,10 @@ def cvar(
     """The mean P/L of the worst outcomes that have the probability ``tail`` together."""
     if not 0.0 < tail < 1.0:
         raise ValueError("the tail is a probability between 0 and 1")
+    line = levelled(line)
 
     def reach(level: float) -> float:
-        return part(marginal, line, level).prob - tail
+        return _part(marginal, line, level, False, 0.0, math.inf).prob - tail
 
     values = np.unique(np.asarray(line.ys, dtype=np.float64))
     first, last = 0, int(values.size)  # the first value whose probability reaches the tail
@@ -224,7 +282,7 @@ def cvar(
     spread = max(1.0, float(values[-1] - values[0]), float(np.max(np.abs(values))))
     if first < values.size:
         threshold = float(values[first])
-        if part(marginal, line, threshold, strict=True).prob >= tail:
+        if _part(marginal, line, threshold, True, 0.0, math.inf).prob >= tail:
             # No atom carries it: the level lies below this value, where the probability rises
             # without a jump. Below the least value that is the piece that falls without end.
             under = float(values[first - 1]) if first > 0 else threshold - spread
@@ -238,8 +296,8 @@ def cvar(
             spread *= 2
             over = float(values[-1]) + spread
         threshold = _root(reach, float(values[-1]), over)
-    under = part(marginal, line, threshold, strict=True, low=low, high=high)
-    whole = part(marginal, line, threshold, low=low, high=high)
+    under = _part(marginal, line, threshold, True, low, high)
+    whole = _part(marginal, line, threshold, False, low, high)
     atom = max(whole.prob - under.prob, 0.0)
     # What the tail takes of the outcomes at the threshold. Below zero where the search stopped
     # a rounding above the level and the outcomes below it hold more than the tail: the excess
@@ -254,6 +312,99 @@ def cvar(
     return Tail(
         float(value), threshold, atom, float(np.clip(beyond / tail, 0.0, 1.0)), under.sloped
     )
+
+
+class Curve(NamedTuple):
+    """A P/L that is a curve in the price, as two lines for the sums (the module's header)."""
+
+    fine: Line
+    coarse: Line
+    """Through every second point of ``fine`` between two strikes."""
+
+
+def curve(marginal: Marginal, line: Line, pnl, strikes) -> Curve:
+    """The lines on which the sums of a curve are made. ``line`` is the payoff's line through
+    the scan (its top and the slope above it are kept), ``pnl`` gives the P/L at the date in
+    dollars at an array of prices, ``strikes`` are those of the option legs: where the curve can
+    have a kink, and so the ends of the stretches that the points are laid out on."""
+    tau, forward = float(marginal.tau), float(marginal.forward)
+    top = float(line.xs[-1])
+    sd = float(marginal.iv(forward)) * math.sqrt(tau)
+    if not (math.isfinite(sd) and sd > 0.0 and forward > 0.0 and top > 0.0):
+        return Curve(line, line)
+
+    def z_of(price: float) -> float:
+        return (math.log(price / forward) + sd * sd / 2) / sd
+
+    def price_of(z):
+        return forward * np.exp(sd * z - sd * sd / 2)
+
+    # The ends of the stretches, in deviations from the forward, each with its price: the
+    # strikes (their own price, to the last digit), the edges of the dense part, and FAR each
+    # way; nothing above the scan's top.
+    last = min(FAR, z_of(top))
+    ends = {-FAR: float(price_of(-FAR)), last: float(price_of(last))}
+    for z in (-DEVIATIONS, DEVIATIONS):
+        if -FAR < z < last:
+            ends[z] = float(price_of(z))
+    for strike in np.unique(np.asarray(strikes, dtype=np.float64)).tolist():
+        if strike > 0.0 and -FAR < z_of(strike) < last:
+            ends[z_of(strike)] = strike
+    cuts = sorted(ends)
+    fine, coarse = [np.array([ends[cuts[0]]])], [np.array([ends[cuts[0]]])]
+    for a, b in zip(cuts, cuts[1:], strict=False):
+        dense = -DEVIATIONS <= a and b <= DEVIATIONS
+        per = PER_DEVIATION if dense else PER_DEVIATION_FAR
+        steps = 2 * max(1, math.ceil((b - a) * per / 2))  # even: every second point is one
+        xs = price_of(np.linspace(a, b, steps + 1))
+        xs[-1] = ends[b]
+        fine.append(xs[1:])
+        coarse.append(xs[2::2])
+
+    def through(points: list[np.ndarray]) -> Line:
+        # Zero and the top with the scan's own values: nothing is valued a second time there.
+        xs = np.unique(np.concatenate(points))
+        xs = xs[(xs > 0.0) & (xs < top)]
+        ys = np.asarray(pnl(xs), dtype=np.float64)
+        return Line(
+            np.concatenate(([0.0], xs, [top])),
+            np.concatenate(([float(line.ys[0])], ys, [float(line.ys[-1])])),
+            line.up,
+            False,
+            line.horizon,
+            line.zero,
+        )
+
+    return Curve(through(fine), through(coarse))
+
+
+def _combined(fine: float, coarse: float) -> float:
+    return (4.0 * fine - coarse) / 3.0
+
+
+def part_of_curve(
+    marginal: Marginal, found: Curve, *, low: float = 0.0, high: float = math.inf
+) -> Part:
+    """All outcomes of a curve: the mean from the two lines combined, the rest from the fine
+    one."""
+    fine = part(marginal, found.fine, low=low, high=high)
+    coarse = part(marginal, found.coarse, low=low, high=high)
+    return fine._replace(mean=_combined(fine.mean, coarse.mean))
+
+
+def cvar_of_curve(
+    marginal: Marginal,
+    found: Curve,
+    tail: float = TAIL,
+    *,
+    low: float = 0.0,
+    high: float = math.inf,
+) -> Tail:
+    """The mean P/L of the worst outcomes of a curve: the value from the two lines combined,
+    the threshold, the atom and what lies outside from the fine one."""
+    fine = cvar(marginal, found.fine, tail, low=low, high=high)
+    coarse = cvar(marginal, found.coarse, tail, low=low, high=high)
+    return fine._replace(value=_combined(fine.value, coarse.value))
 
 
 def outside(marginal: Marginal, low: float, high: float) -> tuple[float, float]:

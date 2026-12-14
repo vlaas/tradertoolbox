@@ -9,6 +9,7 @@ PRF-01), the replica's simulation (WP-1.4), and the counts of the subscription d
     uv run python tools/timings.py chain [--seconds 120] [--runs 50] [--config PATH]
     uv run python tools/timings.py chain NAME --config PATH [--speeds 1,10,30]
     uv run python tools/timings.py grid [--runs 200] [--seconds 60] [--config PATH]
+    uv run python tools/timings.py sized [--runs 50] [--cap 900] [--config PATH]
     uv run python tools/timings.py simulation [--runs 10] [--config PATH]
     uv run python tools/timings.py ingest [--runs 200]
     uv run python tools/timings.py demand [--runs 3] [--config PATH] [--closed]
@@ -46,6 +47,9 @@ A timing on a loaded machine is not a measurement: look at the load first.
   condor by the service, by the pricing core alone and by the route; the largest grid a request
   may ask; and the evaluation that is made again as the market moves
   (``tools/ticket_timings.py``). No broker and no network. With ``--config``, its ``[ticket]``.
+- ``sized``: one evaluation of a ticket by its size (WP-1.7R, part 1a): an iron condor at 1, 100
+  and 1,000 units, and at 300 with a held leg of 1,000, each call under ``--cap`` seconds
+  (``tools/ticket_timings.py``). No broker and no network.
 - ``simulation``: the simulation behind the platform replica's P50 and CVaR in the process pool,
   for one leg and four and for 14, 45 and 400 days, at the configured paths and at 1,000; the
   lag of a timer on the event loop beside it; and POP on the loop
@@ -325,6 +329,7 @@ def main() -> int:
             "surface",
             "chain",
             "grid",
+            "sized",
             "simulation",
             "ingest",
             "demand",
@@ -345,6 +350,9 @@ def main() -> int:
         "--closed",
         action="store_true",
         help="for demand: the two waits alone, on a synthetic market that does not move",
+    )
+    parser.add_argument(
+        "--cap", type=float, default=900.0, help="for sized: the most seconds one call may take"
     )
     args = parser.parse_args()
     if args.what == "calendar":
@@ -381,6 +389,14 @@ def main() -> int:
             return asyncio.run(
                 ticket_timings.grid(own, args.runs or 200, args.seconds or 60.0, show)
             )
+        finally:
+            print(f"load after: {load()}")
+    if args.what == "sized":
+        own = load_config(args.config) if args.config else None
+        print_machine()
+        print(f"load before: {load()}")
+        try:
+            return asyncio.run(ticket_timings.sized(own, args.runs or 50, args.cap, show))
         finally:
             print(f"load after: {load()}")
     if args.what == "simulation":

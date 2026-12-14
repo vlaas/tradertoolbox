@@ -198,10 +198,24 @@ def expiration_date(key: str) -> date:
         raise TicketInvalid("not the key of an expiration") from None
 
 
+def limit_of(legs: Sequence[Leg], limit: float | None) -> float | None:
+    """The limit that a body of these legs keeps. **A limit belongs to the new legs that count:
+    a body without one has none** (decided 2026-12-14, WP-1.7R, part 1a). It is the net price
+    of an order, and without a new leg that counts there is no order. Until then it stayed in
+    the record when its legs were removed, and priced the next leg that was added: a call that
+    was bought counted as sold for the credit of a spread that was gone (the review of
+    2026-12-14). Weighed and not taken: kept in the record with its field off, which comes back
+    to life on legs it was not typed for. So a new leg that is set to zero or left out as the
+    last one takes the limit with it, and stepping it back does not bring it back."""
+    if any(not leg.held and leg.counts for leg in legs):
+        return limit
+    return None
+
+
 def check(body: Body, most_legs: int) -> Body:
-    """The body, with its name trimmed. Raises :class:`TicketInvalid`. A leg that does not count
-    is a leg of the record: it is among the most legs, and no second one of its contract is
-    taken."""
+    """The body as it is stored: its name trimmed, and no limit without a new leg that counts
+    (:func:`limit_of`). Raises :class:`TicketInvalid`. A leg that does not count is a leg of the
+    record: it is among the most legs, and no second one of its contract is taken."""
     if len(body.legs) > most_legs:
         raise TicketInvalid(f"a ticket has at most {most_legs} legs")
     seen: set[tuple[bool, object]] = set()
@@ -243,7 +257,7 @@ def check(body: Body, most_legs: int) -> Body:
         raise TicketInvalid("a limit is a number")
     if body.basis not in ("cost", "now"):
         raise TicketInvalid("the basis is cost or now")
-    return Body(body.legs, name, body.limit, body.basis)
+    return Body(body.legs, name, limit_of(body.legs, body.limit), body.basis)
 
 
 def to_json(body: Body) -> dict[str, Any]:
@@ -279,7 +293,8 @@ def from_json(doc: Mapping[str, Any]) -> Body:
         )
         for item in doc["legs"]
     )
-    return Body(legs, doc.get("name"), doc.get("limit"), doc.get("basis", "cost"))
+    # A body stored before 2026-12-14 can hold a limit without a new leg that counts.
+    return Body(legs, doc.get("name"), limit_of(legs, doc.get("limit")), doc.get("basis", "cost"))
 
 
 # ---------------------------------------------------------------------- the name
@@ -760,9 +775,14 @@ def _marks(ticket: Ticket, context: Context) -> tuple[LegMark, ...]:
 
 
 def units_of(legs: Sequence[Leg]) -> tuple[int, float]:
-    """The units of the new legs, and the dollars of one point of their price: 100 a unit, or
-    the shares when the new legs are stock alone."""
-    new = [leg for leg in legs if not leg.held]
+    """The units of the new legs that count, and the dollars of one point of their price: 100 a
+    unit, or the shares when they are stock alone. **Without a new leg that counts there are no
+    units and no dollars of a point** (decided 2026-12-14, WP-1.7R, part 1a): there is no order
+    to price. Until then this gave one unit of 100 dollars, and what reads "no new legs" from
+    the units (the limit's field of the page) never saw it."""
+    new = [leg for leg in legs if not leg.held and leg.counts]
+    if not new:
+        return 0, 0.0
     contracts = [abs(leg.quantity) for leg in new if not leg.stock]
     shares = abs(sum(leg.quantity for leg in new if leg.stock))
     if not contracts:
@@ -894,12 +914,19 @@ def _first(marks: Sequence[LegMark], kept: Sequence[int], context: Context) -> E
     return min(found, key=lambda x: x.tau) if found else None
 
 
+type Curve = tuple[Callable[[np.ndarray], np.ndarray], np.ndarray]
+"""Of a payoff with later legs: the P/L at the first expiration in dollars at an array of
+prices, and the strikes of the option legs. For who sums over the curve itself and not over the
+line through the scan (``s3t.pricing.implied.curve``; WP-1.7R, part 1a)."""
+
+
 def _payoff(
     marks: Sequence[LegMark], context: Context, adjust: float
-) -> tuple[PayoffFigures | None, str | None, Line | None]:
-    """The payoff's figures, what is to be said of them, and its line for who sums over it."""
+) -> tuple[PayoffFigures | None, str | None, Line | None, Curve | None]:
+    """The payoff's figures, what is to be said of them, its line for who sums over it, and
+    with later legs the curve that the line runs through."""
     if not marks:
-        return None, None, None
+        return None, None, None, None
     try:
         legs, carry, kept = _arrays(marks, context, model=False)
         option = ~legs.stock
@@ -907,7 +934,7 @@ def _payoff(
         if several:  # later legs are valued by the model
             legs, carry, kept = _arrays(marks, context, model=True)
     except NotValued as e:
-        return None, str(e), None
+        return None, str(e), None, None
     left_out = len(marks) - len(kept)
     if not math.isfinite(adjust):
         # An entered limit counts from the mid of the new legs, and one of them has none: it
@@ -918,8 +945,9 @@ def _payoff(
                 None,
                 "the limit covers a leg that has settled: nothing is left to count it from",
                 None,
+                None,
             )
-        return None, "the limit has no mid of the new legs to count from", None
+        return None, "the limit has no mid of the new legs to count from", None, None
     with np.errstate(all="ignore"):  # one expiration needs no IV and no forward: NaN is not read
         line = payoff_line(legs, carry, adjust)
     found = payoff_figures(line)
@@ -935,7 +963,15 @@ def _payoff(
         breakevens=found.breakevens,
         at_zero=found.at_zero,
     )
-    return figures, f"{left_out} settled legs are left out" if left_out else None, line
+    curve: Curve | None = None
+    if not line.exact:
+        horizon = line.horizon
+
+        def at_the_horizon(prices: np.ndarray) -> np.ndarray:
+            return pnl_grid(legs, carry, [horizon], prices, 0.0, adjust)[0]
+
+        curve = at_the_horizon, np.asarray(legs.strike, dtype=np.float64)[~legs.stock]
+    return figures, f"{left_out} settled legs are left out" if left_out else None, line, curve
 
 
 def _credited(
@@ -1266,7 +1302,7 @@ def evaluate(
     body = ticket.body
     marks = tuple(m for m in rows if m.leg.counts)
     totals, adjust = _totals(body, marks)
-    figures, payoff_note, line = _payoff(marks, context, adjust)
+    figures, payoff_note, line, curve = _payoff(marks, context, adjust)
     notes = list(context.notes)
     if payoff_note is not None:
         notes.append(f"payoff: {payoff_note}")
@@ -1297,7 +1333,7 @@ def evaluate(
         probabilities=_with_said(
             (
                 *_market_numbers(
-                    implied, marks, context, line, figures, payoff_note, estimated, credited
+                    implied, marks, context, line, figures, payoff_note, estimated, credited, curve
                 ),
                 *_platform_numbers(replica, marks, totals, context, estimated),
             ),
@@ -1318,6 +1354,7 @@ def _market_numbers(
     payoff_note: str | None,
     estimated: int,
     credited: Sequence[tuple[date, float, bool]],
+    curve: Curve | None,
 ) -> tuple[Probability, ...]:
     if implied is None:
         return ()
@@ -1335,6 +1372,7 @@ def _market_numbers(
             bool(estimated),
             implied,
             credited=credited,
+            curve=curve,
         ),
     )
 

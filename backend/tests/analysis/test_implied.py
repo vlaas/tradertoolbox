@@ -7,6 +7,7 @@ ticket: which figures are read, what is marked, what is not shown, and the assig
 import ast
 import json
 import math
+import random
 import warnings
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
@@ -51,6 +52,7 @@ from s3t.analysis.ticket import (
     with_run,
 )
 from s3t.pricing import svi
+from s3t.pricing.black76 import black_price
 from s3t.pricing.surface import OK, SPARSE, SSVI, SVI, Slice, Surface
 
 SIGMA = 0.2
@@ -921,3 +923,139 @@ def test_a_number_on_quotes_that_no_longer_trade_says_so() -> None:
         assert column.values is not None and column.notes[-1] == STOPPED_SAID, model
         (column,) = ask(model=model).columns
         assert STOPPED_SAID not in column.notes
+
+
+# --- WP-1.7R, part 1a (the review of 2026-12-14): one level over the line, and the levels ---------
+
+
+def at_6000(*quotes: Any, forward: float = 6000.0, **fit: Any) -> Context:
+    """The market at a price of 6,000, where the sizes of an index show what a price of 500 and
+    one contract hid."""
+    fitted = smile(forward=forward, **fit)
+    return market(*quotes, spot=6000.0, expiries={KEY: expiry(forward=forward, smile=fitted)})
+
+
+def credit_spread(units: int, short: float, long: float) -> Evaluation:
+    """Put credit spreads 5900/5800 at the mids of two quotes: the maximum loss, below 5800,
+    holds far more than the tail's 5 %."""
+    t = ticket(opt(-units, 5900.0, "put"), opt(units, 5800.0, "put"))
+    return own(t, at_6000(quote(short - 0.05, short + 0.05), quote(long - 0.05, long + 0.05)))
+
+
+@pytest.mark.parametrize("units", [1, 3, 10, 50, 100, 1000])
+def test_the_note_of_the_same_result_is_said_at_every_size(units: int) -> None:
+    """The worst outcomes of a credit spread whose maximum loss holds more than the tail are one
+    result, and the CVaR says so. The note was lost at 3, 50 and 100 contracts in about one
+    made-up credit of seven: the kink beside the flat piece had a value some floats below the
+    piece, the rule of one level joined the two ends of one piece only, and the note asked for
+    1e-9 dollars. Values within ``LEVEL`` are one level over the whole line now, and the note
+    reads ``LEVEL``."""
+    lost = []
+    draw = random.Random(units)
+    for _ in range(150):
+        long = draw.randint(200, 8000) / 200  # mids on half cents
+        short = long + draw.randint(200, 8000) / 200
+        risk = by_kind(credit_spread(units, short, long))["cvar"]
+        loss = -(100.0 - (short - long)) * 100 * units
+        assert value(risk) == pytest.approx(loss, abs=1e-6 * units)
+        if not any("all the same result" in n for n in risk.notes):
+            lost.append((short, long))
+    assert not lost
+
+
+def test_a_short_strike_on_the_last_fitted_strike_is_not_beyond_the_fitted_strikes() -> None:
+    """The fit keeps the range of its strikes as logarithms against its forward. Read back as a
+    price, its last strike came out a float below itself in one fit of seven (6600 as
+    6599.999999999999), and a short call on it was "above the fitted strikes" and estimated, by
+    the fit's forward alone. A level is compared in the logarithm, with a margin of rounding."""
+
+    def rows(t: Any, forward: float, level: float) -> list[Probability]:
+        fit = {"k_min": math.log(5400.0 / forward), "k_max": math.log(6600.0 / forward)}
+        found = numbers(own(t, at_6000(quote(0.9, 1.1), forward=forward, **fit)))
+        return [p for p in found if p.level == level]
+
+    def said(p: Probability, words: str) -> bool:
+        return p.estimated and any(words in n for n in p.notes)
+
+    call = ticket(opt(-1, 6600.0, "call"), limit=1.0)
+    forwards = [5900.0 + 0.337 * i for i in range(600)]
+    off = sum(f * math.exp(math.log(6600.0 / f)) < 6600.0 for f in forwards)
+    assert off > 50  # the strike read back as a price lies below itself that often
+    marked = 0
+    for forward in forwards:
+        found = rows(call, forward, 6600.0)
+        assert {p.kind for p in found} == {"below", "touch"}
+        marked += any(p.estimated or any("fitted strikes" in n for n in p.notes) for p in found)
+    assert marked == 0
+    # A strike beyond the first or the last one is still said; one on the first is not.
+    above = rows(ticket(opt(-1, 6605.0, "call"), limit=1.0), 6000.0, 6605.0)
+    assert len(above) == 2 and all(said(p, "6605 lies above the fitted strikes") for p in above)
+    under = rows(ticket(opt(-1, 5395.0, "put"), limit=1.0), 6000.0, 5395.0)
+    assert len(under) == 2 and all(said(p, "5395 lies below the fitted strikes") for p in under)
+    for forward in forwards[::50]:
+        first = rows(ticket(opt(-1, 5400.0, "put"), limit=1.0), forward, 5400.0)
+        assert len(first) == 2 and not any(p.estimated for p in first)
+
+
+def test_a_held_short_leg_that_a_new_leg_closes_has_no_short_strike_rows() -> None:
+    """The short strikes are those of what is short on balance, a contract's held and new legs
+    together, as the assignment flags take them. A held short put with a new leg that buys it
+    back had its two rows all the same (WP-1.4's)."""
+    closing = ticket(
+        opt(-1, 470.0, "put", held=True, cost=3.0), opt(1, 470.0, "put"), opt(-1, 480.0, "put")
+    )
+    where = market(PUT_QUOTE, PUT_QUOTE, quote(5.9, 6.1))
+    strikes = [p for p in numbers(own(closing, where)) if p.level_of == "strike"]
+    assert [(p.kind, p.level) for p in strikes] == [("below", 480.0), ("touch", 480.0)]
+    # Half of it bought back: still short on balance.
+    half = ticket(
+        opt(-2, 470.0, "put", held=True, cost=3.0), opt(1, 470.0, "put"), opt(-1, 480.0, "put")
+    )
+    strikes = [p for p in numbers(own(half, where)) if p.level_of == "strike"]
+    assert sorted({p.level for p in strikes if p.level is not None}) == [470.0, 480.0]
+    # Bought on balance: no row.
+    long = ticket(
+        opt(-1, 470.0, "put", held=True, cost=3.0), opt(2, 470.0, "put"), opt(-1, 480.0, "put")
+    )
+    strikes = [p for p in numbers(own(long, where)) if p.level_of == "strike"]
+    assert {p.level for p in strikes} == {480.0}
+
+
+def test_a_calendar_at_the_models_own_value_expects_nothing_to_the_cent() -> None:
+    """The review of 2026-12-14: the expected P/L and the CVaR of a ticket with later legs were
+    summed on the line through the payoff's scan, and a long call calendar at the money at
+    6,000 entered at the model's own value said +8.97 dollars, the scan's own sign. They are
+    summed on the curve's own points now (``s3t.pricing.implied.curve``; its test against the
+    curve's own sum is the pricing core's). Here the evaluation of a ticket: an index without
+    carry on a flat smile, each leg at the model's value to the last digit. The probability of
+    profit is the scan's line's, as it was."""
+    price = 6000.0
+
+    def index(key: str) -> Expiry:
+        return expiry(
+            key, forward=price, df=1.0, proportional=True, american=False,
+            smile=smile(key, forward=price),
+        )  # fmt: skip
+
+    near, far = index(KEY), index(LATER)
+    values = [float(black_price(price, price, x.tau, 1.0, SIGMA, True)) for x in (near, far)]
+    pops = []
+    for units in (1, 300):
+        calendar = ticket(opt(-units, price, "call"), opt(units, price, "call", LATER))
+        where = market(
+            *(quote(v, v, own=SIGMA) for v in values),
+            spot=price, kind="index", expiries={KEY: near, LATER: far},
+        )  # fmt: skip
+        found = own(calendar, where)
+        mine = by_kind(found)
+        debit = (values[1] - values[0]) * 100 * units
+        assert abs(value(mine["expected_pl"])) < 0.005 * units
+        assert -debit < value(mine["cvar"]) < -0.5 * debit  # the worst lose most of the debit
+        assert all(
+            p.estimated and any("later expiration" in n for n in p.notes) for p in mine.values()
+        )
+        # POP: read on the payoff's own line, with nothing of the curve's points.
+        assert found.payoff is not None and not found.payoff.exact
+        assert 40.0 < value(mine["pop"]) < 60.0
+        pops.append(value(mine["pop"]))
+    assert pops[1] == pytest.approx(pops[0], abs=1e-9)

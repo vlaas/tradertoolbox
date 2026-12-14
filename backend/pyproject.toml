@@ -85,6 +85,10 @@ pythonpath = ["tools"]
 # -rs prints the reason of every skip, so a run with missing local data is never read as a
 # full run (implementation plan, 3.2).
 addopts = "-rs --strict-markers"
+# A warning of numpy's (a division by zero, an invalid value, an overflow) fails the test that
+# meets it (2026-12-14, WP-1.7R, part 1a): the code is quiet about one only where it says so, in
+# an `np.errstate` block. A worker of the real process pool starts without this filter.
+filterwarnings = ["error::RuntimeWarning"]
 markers = [
     "reference: agreement with frozen values of another implementation (implementation plan, 3.1)",
     "captures: needs the owner's tt directory with the platform captures; skipped where it is absent",

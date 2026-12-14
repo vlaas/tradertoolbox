@@ -75,7 +75,7 @@ names its split point.
 | WP-1.6Z | Legs at zero, and legs left out | S | done 2026-12-10 and closed by the owner the same day, after the owner's look; built 2026-12-09 and 10, on both sides in one session, and looked at by the session in three engines at three sizes. The plan's eight decisions were taken by the owner on 2026-12-09, two of them not as proposed (the feed is asked for such a leg as for any; a ticket in which nothing counts can be saved): requirements, section 3, "WP-1.6Z". Built: a quantity of 0 and the flag `out` in the record, the REST record and the wire (`TicketLeg.out`, one `make gen`); one place on each side where a leg counts (`Leg.counts` with `counted`, and `counts` in `lib/ticket/step.ts`); every figure made from the legs that count, the rows from every leg; the control that leaves a leg out in the quantity pop-up of the ticket and of the chain; the leg kept at zero, removed by the control and by Clear; the stand-in of WP-1.6 gone. Held by a property test of six properties and by the reference market, compared without a tolerance: a ticket with such a leg gives what the ticket without it gives. The 14 details as built were decided by the owner on 2026-12-10, every one as built but the line beneath the legs, which now says the number of legs and the legs out of view at once (built). Found and not repaired: a fault of the accessibility of a ticket with more than four legs (section 8, "From WP-1.6Z"). On the fake broker: not verified live or on real quotes |
 | WP-1.7 | Payoff panel | L | **done 2026-12-13.** Part A (the graph with its lines, band, marks, pointer line and controls) built 2026-12-10, the plan approved with every proposal as proposed and D1 decided after a trial: an own canvas, not ECharts (requirements, section 3, "WP-1.7, part A"). Between the parts, WP-1.7S (the workbench's vertical space, 2026-12-11 to 13). **Part B (the table, the maximised panel, PRF-02, the close) built 2026-12-13** in one session, in the frontend alone, the plan approved by the owner with its proposals P1 to P8 as proposed, a checkpoint before PRF-02 (requirements, section 3, "WP-1.7, part B"; section 8, "From WP-1.7, part B"). PRF-02 measured: every step within 96 ms in the three engines, on the loopback address, on an idle machine (`docs/measurements.md`). `make check` twice, `make properties` twice, `make e2e` in full (399 of 399); looked at by the session in three engines at three sizes, light and dark; committed on the owner's word (84c4f0c). The owner's look the same day: five points, built the same day (section 8, "From WP-1.7, part B"). Sized M in the plan; it took two sessions and WP-1.7S between them. On the fake broker: not verified live or on real quotes, nor on a LAN |
 | WP-1.7S | The workbench's vertical space | L | all five stages built: S1, S2 and S3 2026-12-11, S4 and S5 2026-12-12; S4 and S5 committed on the owner's word the same day; at the owner's look the tabs of S5 were replaced by panels the person collapses (decided and built 2026-12-13; section 8, "From WP-1.7S, S5 changed"), looked at by the owner ("Collapsable windows look good") and committed on the owner's word the same day. Decided as a package on 2026-12-11 (owner): the five stages of the session on vertical space, between the two parts of WP-1.7, in the frontend alone. What is built is decided (product definition 6.3, "Decided 2026-12-11"); the stages are in section 4 and their briefs in section 8, "From the session on vertical space". **S1 (the top line and the chain) and S2 (the payoff's rows) built 2026-12-11** in one session, in the frontend alone, with four decisions of the owner on its plan (product definition 6.3); at 1440 by 900 the plot is 268 px high (204 before; measured); `make check` twice and `make e2e` in full (336 of 336) on the final tree, looked at by the session in three engines at three sizes; committed (706cddf). The owner looked the same day (Safari too): ten points, then one more at a second look, built after it in the same session and committed (section 8, "From WP-1.7S, S1 and S2"); **S3 (the ticket and the probabilities) built 2026-12-11** in a session of its own, in the frontend alone, with three decisions of the owner on its plan (product definition 6.3); at 1440 by 900 the ticket is 293 px high (399 before) and the plot 374 px (268; measured); looked at by the session in three engines at three sizes, then by the owner the same day: the compact row became boxes, built the same day ("otherwise the decisions made are good"); not committed (section 8, "From WP-1.7S, S3"); **S4 (the pointer window) and S5 (tabs on a narrow or short right side) built 2026-12-12** in a session of their own, in the frontend alone, the plan's proposals approved by the owner (product definition 6.3); at 1440 by 900 the plot is 432 px (374; estimated 430), at 1024 by 600 375 px on the Payoff tab (142 below the ticket; estimated 340; measured, the three engines alike); `make check` twice, `make e2e` in full (363 of 363) and `make properties` on the final tree; looked at by the session in three engines, light and dark; committed on the owner's word the same day; the owner looked at the final tree after S5 changed (2026-12-13, "Collapsable windows look good"). Part B of WP-1.7 builds on it (2026-12-13). Held in three sessions, as proposed |
-| WP-1.7R | Fixes from the review of 2026-12-14 | L | not started. **Decided as a package on 2026-12-14 (owner), in the parts the review and the coordinating session proposed** (section 8, "From the review of 2026-12-14"; section 4): part 1a (the backend's numbers) not started; part 1b (the backend's concurrency) not started; part 2 (the wire) not started; part 3 (the page) not started. Each part a session of its own, and its open decisions put to the owner in its plan. Proposed, not decided: the whole package before WP-1.8 (the review named the margin's pairing, the payoff's store and a working ticket that is deleted elsewhere as what must come before it); before WP-1.9 all but what its text lets wait until after R1 |
+| WP-1.7R | Fixes from the review of 2026-12-14 | L | part 1a done 2026-12-14 (below). **Decided as a package on 2026-12-14 (owner), in the parts the review and the coordinating session proposed** (section 8, "From the review of 2026-12-14"; section 4): **part 1a (the backend's numbers) done 2026-12-14** in one session, in the backend alone, the plan approved by the owner with its five proposals as proposed (requirements, section 3, "WP-1.7R, part 1a"; section 8, "From WP-1.7R, part 1a"): the margin paired by the legs' quantities (an evaluation of 1,000 condors 2.3 ms where it took 270 s, measured), the threshold of a profit carried by the line, one level over the whole line, a level compared in the logarithm, the short strikes on balance, the sums of a line with later legs on points of their own, no units and no limit without a new leg that counts, numpy's warnings as errors; ten details as built are proposals; on made-up inputs and the fake broker: not verified live or on real quotes, no page looked at; part 1b (the backend's concurrency) not started; part 2 (the wire) not started; part 3 (the page) not started. Each part a session of its own, and its open decisions put to the owner in its plan. Proposed, not decided: the whole package before WP-1.8 (the review named the margin's pairing, the payoff's store and a working ticket that is deleted elsewhere as what must come before it); before WP-1.9 all but what its text lets wait until after R1 |
 | WP-1.8 | Symbols, watchlists, windows | S | not started; WP-1.4D is done. Proposed 2026-12-11: after stage S1 of WP-1.7S, which changes the same top line, and not beside a stage |
 | WP-1.9 | R1 acceptance | M | not started |
 
@@ -1385,7 +1385,7 @@ part 1 cut in two as the coordinating session proposed)
 
   | Part | Holds | Side | Needs | Model (suggested) | Status |
   |---|---|---|---|---|---|
-  | 1a | The numbers: the margin's pairing, the threshold of a profit, one level over the line, the levels, a line with later legs, the units and the limit, numpy's warnings | backend | nothing | Fable 5.2 | not started |
+  | 1a | The numbers: the margin's pairing, the threshold of a profit, one level over the line, the levels, a line with later legs, the units and the limit, numpy's warnings | backend | nothing | Fable 5.2 | done 2026-12-14 |
   | 1b | The concurrency: the surface's set, the sweeps' batches, the end of the fill after a return, the share at the load | backend | nothing; after 1a, since the margin's stall hides what the event loop does | Fable 5.2 | not started |
   | 2 | The grid's floor and its question for the exact line, the grid's bounds | backend and wire | after 1a and 1b, so that the wire changes once, with any field they find they need | Fable 5.2 | not started |
   | 3 | The payoff's store and screen, the ticket, the tests | page | 1a, 1b and 2 | Opus 5.5 | not started |
@@ -5460,6 +5460,126 @@ Found but not planned into a package yet.
     the tools, the browser specs in full; the documents' "as built" beyond where a reviewer
     passed. The WB-10 test's console error in WebKit (From WP-1.7S, S1 and S2): no cause
     found. The margin's stall on the fit at a return and on the feed's ingest: not tried.
+- From WP-1.7R, part 1a (2026-12-14; the backend's numbers, in `backend/` alone: no wire, no
+  page, no replica, nothing of the surface, the open interest or the feed). The plan was approved
+  by the owner the same day with its five proposals as proposed; the decisions are in the
+  requirements, section 3, "WP-1.7R, part 1a". Built in one session, in the order A, then B, C,
+  D, F, G and E. Each fix began with a test that failed for the reason found, but where a line
+  below says otherwise.
+  - **Every finding of the part, and its test.**
+    - *A ticket of some hundred contracts stalls the whole backend* (A). The margin is paired by
+      the legs' quantities (`pricing/margin.py`, `_transport`). Tests, `tests/pricing/test_margin.py`:
+      `test_the_pairing_by_quantities_gives_what_the_pairing_by_contract_gives` (a property; the
+      source's pairing, kept unchanged in `_margin_oracle.py`, is the oracle),
+      `test_a_tie_between_two_pairings_is_settled_by_the_order_of_the_series` (three pinned
+      positions with what each pairing gives), `test_the_work_of_the_pairing_does_not_grow_with_the_quantity`
+      (the solver's paths counted at 1, 100 and 1,000 units, no clock),
+      `test_the_largest_book_a_ticket_can_hold_is_paired_at_once`;
+      `tests/analysis/test_ticket.py`, `test_the_most_contracts_a_ticket_takes_are_evaluated_at_once`;
+      `tests/analysis/test_ticket_service.py`,
+      `test_a_working_ticket_of_the_most_contracts_in_a_state_file_opens` (written by one run of
+      the backend, opened by the next). **Not seen failing:** the four tests at 1,000 units, on the
+      old code: one call takes minutes there. The timing before is that evidence (270 s for one
+      evaluation; `docs/measurements.md`).
+    - *POP gains a flat piece that lies on a P/L of zero* (B). `tests/pricing/test_implied.py`,
+      `test_ten_butterflies_typed_at_a_net_price_of_zero_have_the_pop_of_one` (seen failing: 59.86 %
+      for ten against 18.42 % for one, on the test's flat smile; the computed P/L at zero is the
+      review's 1.862645149230957e-09); `tests/pricing/test_payoff.py`,
+      `test_a_flat_piece_on_zero_is_no_profit_at_ten_contracts` and the property
+      `test_a_typed_net_price_is_read_as_exact_arithmetic_reads_it` (against fractions).
+    - *The note "the worst outcomes are all the same result" is lost at ordinary sizes* (C).
+      `tests/analysis/test_implied.py`, `test_the_note_of_the_same_result_is_said_at_every_size`
+      (seen failing at 3, 50 and 100 contracts, passing at 1, 10 and 1,000, as the review said).
+      `test_two_flat_pieces_a_float_apart_are_one_atom_and_the_value_is_right` is the test of
+      2026-12-10 that recorded the atom of one wing: changed on the owner's word (the plan's D5).
+      The pinned examples and the two properties of the CVaR are unchanged and pass.
+    - *A short strike on the highest fitted strike is "beyond the fitted strikes" in one fit of
+      seven* (D). `test_a_short_strike_on_the_last_fitted_strike_is_not_beyond_the_fitted_strikes`
+      (seen failing: 105 of 600 forwards). It needs a price of 6,000: at 500 the strike reads back
+      exactly, which is why a first form of the test at 500 passed on the old code.
+    - *A held leg that a new leg of the same contract closes still has its "short strike" rows*
+      (D). `test_a_held_short_leg_that_a_new_leg_closes_has_no_short_strike_rows` (seen failing).
+    - *The expected P/L of a ticket with later legs is biased by the scan's step* (E).
+      `tests/pricing/test_implied.py`: `test_the_sums_of_a_line_with_later_legs_are_the_curves_own`
+      (eight spreads in time; each asserts what the scan said, +8.97 for 7 against 14 days, and
+      that the sums on the curve's own points are the test file's own sum to half a cent),
+      `test_the_mean_of_the_worst_of_a_calendar_that_expires_in_hours`,
+      `test_the_sums_of_a_curve_at_some_hundred_contracts`,
+      `test_the_probability_of_profit_of_a_calendar_is_the_scans`,
+      `test_a_curve_without_a_distribution_to_lay_points_on_keeps_the_scan`;
+      `tests/analysis/test_implied.py`,
+      `test_a_calendar_at_the_models_own_value_expects_nothing_to_the_cent` (the evaluation of a
+      ticket, at 1 and 300 units). The curve and its sum in the pricing test are the file's own:
+      its own Black formula and the lognormal's density on 400,001 points.
+    - *An entered limit outlives its legs and prices the next ones* (F; the backend's half).
+      `tests/analysis/test_ticket.py`, `test_a_limit_does_not_outlive_the_new_legs_it_was_entered_for`
+      and five new cases of `test_the_units_of_the_new_legs` (seen failing). Two old cases of it
+      said one unit of 100 dollars for no new leg and were changed. The page's half is part 3.
+    - *numpy's warnings as errors* (G). One line of `backend/pyproject.toml`. No test of its own:
+      the whole suite runs under it.
+    - *The constants of a rounding.* `PROFIT_TOL` is the default of a line written by hand only;
+      the bare 1e-9 of the note is `LEVEL`; `LEVEL` is one level over the whole line. **Carried,
+      known:** `LEVEL` is 1e-6 dollars at every size, so the atom is not seen near a P/L of 1e11
+      dollars (the value stays right).
+    - *What a test allows.* The CVaR's two properties stay as they are (1e-7 of the scale,
+      quantities up to 3 at 412). Beside them,
+      `test_the_numbers_keep_their_order_at_some_hundred_contracts`: quantities up to 500, prices
+      of 412 and 6,000, mids on half cents, a typed net price, the line as the pricing core makes
+      it, 1e-9 of the scale, and twice the ticket made as twice the quantities.
+    - **Carried, not built:** the reviewer's doubt that `units_of` gives 100 dollars a point
+      whatever the multiplier (not confirmed; no served kind has another multiplier).
+  - **Measured** (`docs/measurements.md`, four rows of 2026-12-14). An evaluation of an iron
+    condor: 2.2 ms at 1 unit, 203 ms at 100, 270 s at 1,000 and 239 s at 300 with a held leg of
+    1,000 before; 2.2, 2.3, 2.3 and 5.5 ms after. What the market-implied numbers add to an
+    evaluation of a calendar of SPX: 15.0 ms before the curve's sums, 23.3 ms after, the longest
+    evaluation 27.9 ms against the 50 ms of PRF-05. The plan estimated 4 ms more; it is 8.
+  - **As built and not confirmed: proposals.**
+    1. The points of a curve's sums are laid out between the strikes, an even count of steps on
+       each stretch, and go on to 24 deviations each way at 4 a deviation. The plan had one grid
+       of 8 deviations with the strikes put in. It took the error of 30 against 60 days from
+       0.012 dollars to 0.00004.
+    2. The curve's sums cost 7 to 8 ms an evaluation and not the 4 estimated. Proposed: leave it.
+       If it is to be less: the second sum's search for the level could start from the first's.
+    3. A body is read without a limit that has no new leg to belong to (`from_json`), not only
+       stored without one (`check`): for a body stored before.
+    4. `units_of` asks `Leg.counts` itself, so a leg at zero or left out is in no unit whoever
+       calls it.
+    5. The threshold of a profit moves a POP whose breakeven lies on a slope by some 1e-10 (seen:
+       4.4e-10 on a calendar): the threshold is some millionths of a dollar where it was 1e-9.
+    6. `PROFIT_TOL` stays, as the threshold of a line that names none (the tests' own lines).
+    7. The gross of a curve's threshold is taken at the scan's points before its refinement.
+    8. A level is "on" the fit's first or last strike within 1e-9 of forward moneyness
+       (`ON_THE_EDGE`).
+    9. The oracle's property holds three things: the cost of each right's pairing is the
+       source's always; with the same pieces both requirements are the source's; a position with
+       other pieces is a tie and is not compared further. "The same pieces" is the multiset of the
+       pieces with the static total to a millionth of a dollar.
+    10. A new command, `tools/timings.py sized`, with its line in `CLAUDE.md`.
+  - **The runs of the close (2026-12-14):** `make check` twice on the final tree, 2,267 backend
+    tests (2,234 before the part) and 528 of the app each time; `make properties` five times, 44
+    passed each time, in 34.5, 33.6, 34.0, 34.2 and 34.4 s; the load average was 2.11 before the
+    first, 1.74, 1.78, 1.62 and 1.68 before the others and 1.77 after the last; no failure, none
+    that named `too_slow`. `make e2e` once in full: 399 of 399 in the three engines, 12.9 minutes
+    (load average 1.71 before, 2.63 after). No browser test failed on a changed number.
+  - **Not verified:** nothing live, no real quotes, no page looked at. The four tests at 1,000
+    units were not seen failing on the old pairing (above). The oracle covers drawn positions of
+    up to eight legs and quantities up to four. The curve's sums were compared with a sum of
+    their own on a flat smile only. The 7 to 8 ms that they cost were measured on the synthetic
+    market, once.
+  - **For part 1b.** Nothing of the surface, the open interest or the feed was touched. The margin
+    no longer holds the event loop, so what the loop does at a return of the stream can be seen.
+    Its tests run with numpy's warnings as errors. An evaluation of a ticket with later legs
+    takes about 24 ms on the loop.
+  - **For part 2.** No field of the wire is needed by this part. `Line.zero` and the curve's lines
+    stay inside the backend. The grid is rounded to the cent as before; a flat piece on zero is
+    no profit for POP now, so the two agree.
+  - **For part 3.** The limit's field: `units` is 0 where no new leg counts, and the page reads
+    that as "no new legs" already (`LimitControl.svelte`, `panel.ts`). The backend answers an edit
+    that leaves no new leg that counts with a record without a limit, so `removeLeg` may go on
+    sending the limit it has; the page shows what comes back. A new leg that is set to zero or
+    left out as the last one takes the limit with it, and stepping it back does not bring it
+    back. `per` is 0 there too: nothing may divide by it. The expected P/L and the CVaR of a
+    ticket with later legs changed by some tenths of a percent of the debit; POP did not.
 
 ## 9. Starting a package in a fresh session
 

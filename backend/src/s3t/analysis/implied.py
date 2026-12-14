@@ -23,8 +23,14 @@ different IVs at one strike. "Beyond the fitted strikes" is said of the same pri
   early-exercise premium in an American quote, a held leg's cost. It is no edge, and the number
   says so in its notes (decided 2026-12-01, owner);
 - ``cvar``: dollars, the mean of the worst ``tail`` of the outcomes at the first expiration;
-- per short strike and per breakeven, ``below`` (percent; above is the rest) at the settlement
-  of its expiration, and ``touch`` (percent) up to it.
+- per strike that is short on balance and per breakeven, ``below`` (percent; above is the rest)
+  at the settlement of its expiration, and ``touch`` (percent) up to it.
+
+**With legs of a later expiration** the payoff is a curve of the pricing model. The probability
+of profit is read on the line through the payoff's scan; the expected P/L and the CVaR are
+summed on points of their own, laid out where the probability lies (2026-12-14, WP-1.7R, part
+1a; ``s3t.pricing.implied.curve``). On the scan's line they were biased by its step: a calendar
+entered at the model's own value said +8.97 dollars where the curve's own sum is 0.00.
 
 **A breakeven at a price of zero is a level, and the smile is not asked for it** (decided
 2026-12-10, the backend fix session). Bought shares and calls at a typed net price of nothing
@@ -76,12 +82,15 @@ from s3t.pricing.surface import SSVI, Marginal, Slice
 
 if TYPE_CHECKING:
     from s3t.analysis.chain import DateFacts
-    from s3t.analysis.ticket import Context, Expiry, LegMark, PayoffFigures
+    from s3t.analysis.ticket import Context, Curve, Expiry, LegMark, PayoffFigures
 
 MODEL, VERSION = model.MODEL, model.VERSION
 NEGATIVE = 1e-4
 """A piece of probability further below zero than this (a hundredth of a point) is said."""
 BROKER = "broker"
+ON_THE_EDGE = 1e-9
+"""In forward moneyness, a logarithm: a level this near the fit's first or last strike is on
+it. A rounding is some 1e-16; two listed strikes lie 1e-4 apart at the least."""
 CROSSING = 1e-3
 """A later smile may lie this share below the earlier one before the two are said to cross, at
 the least: ``_crossing`` allows what the two fits' own noise explains."""
@@ -166,16 +175,34 @@ class _Smile:
     """UTC, the time of the data of the fit the smile is of."""
     not_live: int = 0
     """The quotes of the smile that were not live at that fit."""
+    fitted: tuple[float, float, float] | None = None
+    """The forward that ``low`` and ``high`` were made with, and the fit's own range in forward
+    moneyness, the logarithms they were made from: what a level is compared with."""
 
     def outside(self) -> tuple[float, float]:
         return model.outside(self.marginal, self.low, self.high)
 
+    def _side(self, level: float) -> int:
+        """Below the strikes the fit saw (-1), among them (0) or above them (1). **Compared in
+        the logarithm** (2026-12-14, WP-1.7R, part 1a): the fit keeps its range as logarithms
+        against its forward, and its last strike read back as a price lies a float below itself
+        in one fit of seven (6600 as 6599.999999999999), so a short strike on it was "above the
+        fitted strikes" by the fit's forward alone. ``ON_THE_EDGE`` is the margin of rounding."""
+        if self.fitted is None or not level > 0:
+            return -1 if level < self.low else 1 if level > self.high else 0
+        forward, k_min, k_max = self.fitted
+        k = math.log(level / forward)
+        if math.isfinite(k_min) and k < k_min - ON_THE_EDGE:
+            return -1
+        return 1 if math.isfinite(k_max) and k > k_max + ON_THE_EDGE else 0
+
     def beyond(self, level: float) -> str | None:
         """What is to be said of a level outside the strikes the fit saw."""
-        if self.low <= level <= self.high:
+        side = self._side(level)
+        if side == 0:
             return None
         below, above = self.outside()
-        side, share = ("below", below) if level < self.low else ("above", above)
+        side, share = ("below", below) if side < 0 else ("above", above)
         return (
             f"{level:g} lies {side} the fitted strikes, where the smile is extrapolated "
             f"({_percent(share)} of the probability lies there)"
@@ -265,6 +292,7 @@ def _at_expiration(expiry: "Expiry", smile: Slice, at: datetime | None = None) -
         assumptions,
         expiry.smile_at,
         expiry.smile_not_live,
+        (smile.forward, smile.k_min, smile.k_max),
     )
 
 
@@ -342,6 +370,7 @@ def at_date(facts: "DateFacts") -> tuple[_Smile | None, str | None]:
         assumptions,
         facts.fit_at,
         facts.not_live,
+        (facts.forward, k_min, k_max),
     )
     return smile, None
 
@@ -491,15 +520,21 @@ def _later_at_the_brokers_iv(marks: Sequence["LegMark"], horizon: str) -> str | 
 def _levels(
     marks: Sequence["LegMark"], figures: "PayoffFigures"
 ) -> list[tuple[str, float, LevelOf]]:
-    """The prices that get a ``below`` and a ``touch``: each short strike at its own
-    expiration, each breakeven at the first one, also one at a price of zero. A price is named
-    once per expiration."""
+    """The prices that get a ``below`` and a ``touch``: each strike that is short on balance
+    at its own expiration, each breakeven at the first one, also one at a price of zero. A
+    price is named once per expiration."""
     found: dict[tuple[str, float], LevelOf] = {}
+    # What is short on balance: a contract's held and new legs together, as the assignment
+    # flags take them (2026-12-14, WP-1.7R, part 1a). A held short leg that a new leg closes
+    # had its rows.
+    net: dict[tuple[str, float, str], int] = {}
     for m in marks:
-        leg = m.leg
-        if leg.stock or leg.quantity >= 0 or leg.expiration is None or leg.strike is None:
-            continue
-        found.setdefault((leg.expiration, float(leg.strike)), "strike")
+        contract = m.leg.contract
+        if contract is not None:
+            net[contract] = net.get(contract, 0) + m.leg.quantity
+    for (expiration, strike, _), quantity in net.items():
+        if quantity < 0:
+            found.setdefault((expiration, float(strike)), "strike")
     if figures.horizon is not None:
         for price in figures.breakevens:
             found.setdefault((figures.horizon, float(price)), "breakeven")
@@ -516,11 +551,16 @@ def probabilities(
     tail: float,
     *,
     credited: Sequence[tuple[date, float, bool]] = (),
+    curve: "Curve | None" = None,
 ) -> tuple[Probability, ...]:
     """The market-implied numbers of a ticket. ``line`` and ``figures`` are the payoff at the
     first expiration; without them ``why_not`` says why the ticket has no payoff. ``credited``
     are the dividends that the payoff pays the stock of the ticket, each with its ex-date, its
-    cash and whether it is projected: a projected one makes the numbers ``estimated``."""
+    cash and whether it is projected: a projected one makes the numbers ``estimated``.
+    ``curve`` is the payoff of a ticket with later legs as a function of the price: the
+    expected P/L and the CVaR are summed on points of their own, where the probability lies,
+    and not on the line through the payoff's scan (2026-12-14, WP-1.7R, part 1a;
+    ``s3t.pricing.implied.curve``). The probability of profit stays on the scan's line."""
     at = context.at
 
     def none(reason: str) -> tuple[Probability, ...]:
@@ -580,7 +620,11 @@ def probabilities(
         of=first,
     )
 
-    whole = model.part(marginal, line, low=first.low, high=first.high)
+    sums = None if line.exact or curve is None else model.curve(marginal, line, *curve)
+    if sums is None:
+        whole = model.part(marginal, line, low=first.low, high=first.high)
+    else:
+        whole = model.part_of_curve(marginal, sums, low=first.low, high=first.high)
     open_ended = []
     if whole.sloped:
         open_ended.append(
@@ -599,7 +643,10 @@ def probabilities(
         of=first,
     )
 
-    worst = model.cvar(marginal, line, tail, low=first.low, high=first.high)
+    if sums is None:
+        worst = model.cvar(marginal, line, tail, low=first.low, high=first.high)
+    else:
+        worst = model.cvar_of_curve(marginal, sums, tail, low=first.low, high=first.high)
     reach = []
     if worst.sloped and worst.outside > 0:
         reach.append(
@@ -607,7 +654,7 @@ def probabilities(
             "loss still changes with the price: it rests on the extrapolated smile"
         )
     said = [f"the mean of the worst {100 * tail:g} % of the outcomes at the first expiration"]
-    if worst.atom > 0 and abs(worst.value - worst.threshold) < 1e-9:
+    if worst.atom > 0 and abs(worst.value - worst.threshold) < model.LEVEL:
         said.append("the worst outcomes are all the same result: a flat part of the payoff")
     risk = _number(
         "cvar",

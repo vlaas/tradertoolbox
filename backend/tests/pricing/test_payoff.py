@@ -6,6 +6,7 @@ The cases of one expiration are computed by hand in the comments. Those of sever
 are compared with the pricing core's own price of the later leg, and with a dense evaluation."""
 
 import math
+from fractions import Fraction
 
 import numpy as np
 import pytest
@@ -15,7 +16,9 @@ from hypothesis import strategies as st
 from s3t.pricing.black76 import black_price
 from s3t.pricing.carry import implied_pv, proportional_greeks
 from s3t.pricing.escrowed import escrowed_greeks
-from s3t.pricing.payoff import SIGMA_FLOOR, Carry, Legs, payoff, pnl_grid, values
+from s3t.pricing.payoff import SIGMA_FLOOR, Carry, Legs, in_profit, payoff, pnl_grid, values
+from s3t.pricing.payoff import figures as figures_of
+from s3t.pricing.payoff import line as line_of
 
 CENT = 1e-9  # the hand-computed cases are exact; this is rounding of doubles
 RATE = 0.04
@@ -629,3 +632,109 @@ def test_a_stock_leg_is_paid_the_dividends_that_go_ex_up_to_a_date() -> None:
     assert late.breakevens == pytest.approx(plain.breakevens)
     gone = values(*build(legs, dividends=((0.0, 1.80),)), [0.0, 30 / 365], [100.0])[0]
     assert gone.tolist() == [[100.0], [100.0]]
+
+
+# ---------------------------------------------------------------------- the threshold of a profit
+#
+# WP-1.7R, part 1a (the review of 2026-12-14): a P/L above 1e-9 dollars was a profit. The P/L of
+# a flat piece that lies on zero is computed, and at ten index contracts its rounding passes that:
+# 1.86e-9 dollars at a price of zero, and the piece from zero to the first strike read as a
+# profit. It needs a typed net price: a market's mids put no flat piece on zero.
+
+
+def typed(legs: list[tuple[int, str, float]], mids: list[float], limit: float):
+    """The line of option legs (quantity, right, strike) of one expiration that are entered at
+    a typed net price, as a ticket makes it (``s3t.analysis.ticket._totals``): each leg at its
+    mid, and the dollars by which the limit differs from the mids added to the P/L. ``limit``
+    is per share of one unit, a credit positive."""
+    quantity = np.array([q for q, _, _ in legs], dtype=np.float64)
+    n = len(legs)
+    made = Legs(
+        quantity=quantity,
+        multiplier=np.full(n, 100.0),
+        stock=np.zeros(n, dtype=bool),
+        strike=np.array([k for _, _, k in legs]),
+        is_call=np.array([right == "C" for _, right, _ in legs]),
+        sigma=np.full(n, math.nan),
+        entry=np.array(mids),
+    )
+    spot = float(legs[0][2])
+    carry = Carry(spot, np.full(n, 0.05), np.ones(n), np.full(n, spot), np.ones(n, dtype=bool))
+    per = 100.0 * math.gcd(*(abs(q) for q, _, _ in legs))
+    mid = -sum(q * 100.0 * m for (q, _, _), m in zip(legs, mids, strict=True)) / per
+    with np.errstate(all="ignore"):  # one expiration needs no IV: NaN is not read
+        return line_of(made, carry, (limit - mid) * per)
+
+
+def exactly(legs: list[tuple[int, str, float]], limit: Fraction, prices) -> list[Fraction]:
+    """The P/L at these prices in fractions: the limit by the units, and the legs' values."""
+    per = 100 * math.gcd(*(abs(q) for q, _, _ in legs))
+    out = []
+    for x in prices:
+        x = Fraction(float(x))
+        total = limit * per
+        for q, right, k in legs:
+            k = Fraction(k)
+            total += q * 100 * (max(x - k, 0) if right == "C" else max(k - x, 0))
+        out.append(total)
+    return out
+
+
+FLY = [(1, "P", 5950.0), (-2, "P", 6000.0), (1, "P", 6050.0)]
+FLY_MIDS = [595.87, 536.315, 192.695]
+"""Mids at which ten of the butterfly, typed at a net price of 0, have a computed P/L of
+1.862645149230957e-09 dollars at a price of zero (found 2026-12-14)."""
+
+
+def test_a_flat_piece_on_zero_is_no_profit_at_ten_contracts() -> None:
+    ten = typed([(10 * q, right, k) for q, right, k in FLY], FLY_MIDS, 0.0)
+    one = typed(FLY, FLY_MIDS, 0.0)
+    assert ten.ys[0] > 1e-9 and abs(one.ys[0]) < 1e-9  # the rounding that was read as a profit
+    for found, units in ((one, 1), (ten, 10)):
+        # A profit between the wings alone: 50 points by 100 a unit at the body.
+        assert in_profit(found).tolist() == [False, False, True, False]
+        assert figures_of(found).breakevens == (5950.0, 6050.0)
+        assert figures_of(found).max_profit == pytest.approx(5000.0 * units)
+        # The threshold lies far above the rounding and far below a cent a share of one unit.
+        assert 100 * float(np.max(np.abs(found.ys[[0, 1, 3]]))) < found.zero < 1e-4 * units
+
+
+STRUCTURES = {
+    # legs of one unit by the width w around a price, and the typed net price that puts a flat
+    # piece of the line on zero (a credit positive)
+    "a put butterfly at 0": (lambda b, w: [(1, "P", b - w), (-2, "P", b), (1, "P", b + w)], 0),
+    "a put debit spread at its width": (lambda b, w: [(1, "P", b), (-1, "P", b - w)], -1),
+    "a box at its width": (
+        lambda b, w: [(1, "C", b - w), (-1, "C", b), (1, "P", b), (-1, "P", b - w)],
+        -1,
+    ),
+    "a call credit spread at 0": (lambda b, w: [(-1, "C", b), (1, "C", b + w)], 0),
+}
+WIDTH = {50.0: 1.0, 412.0: 5.0, 6000.0: 50.0}
+
+
+@settings(max_examples=300, deadline=None)
+@given(
+    st.sampled_from(sorted(STRUCTURES)),
+    st.sampled_from(sorted(WIDTH)),
+    st.one_of(st.integers(1, 10), st.integers(11, 1000)),
+    st.lists(st.integers(1, 120_000), min_size=4, max_size=4),
+    st.sampled_from((0, 0, 1, -1)),
+)
+@example("a put butterfly at 0", 6000.0, 10, [119_174, 107_263, 38_539, 1], 0)
+def test_a_typed_net_price_is_read_as_exact_arithmetic_reads_it(
+    name: str, base: float, units: int, half_cents: list[int], beside: int
+) -> None:
+    """Typed net prices, quantities up to 1,000 and prices up to 6,000 (what the tests did not
+    have): the legs' mids on half cents, the limit on the price that puts a flat piece on zero,
+    or a cent a share beside it. Every point of the line is a profit or none as the exact P/L
+    says, worked out in fractions."""
+    make, widths = STRUCTURES[name]
+    one = make(base, WIDTH[base])
+    legs = [(units * q, right, k) for q, right, k in one]
+    mids = [h / 200 for h in half_cents[: len(legs)]]
+    limit = Fraction(widths) * Fraction(WIDTH[base]) + Fraction(beside, 100)
+    found = typed(legs, mids, float(limit))
+    # The typed limit as the decimal it is: its double differs from it in the last place.
+    exact = exactly(legs, limit, found.xs)
+    assert in_profit(found).tolist() == [value > 0 for value in exact]

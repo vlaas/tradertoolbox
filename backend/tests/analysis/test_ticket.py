@@ -3,12 +3,14 @@ PRC-10, PRC-11, PRB-12, WB-12 to WB-15. No backend: the service is in test_ticke
 
 import json
 import math
+import time
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 
 import pytest
 
 from s3t.analysis.ticket import (
+    MOST_CONTRACTS,
     Body,
     Context,
     Expiry,
@@ -250,12 +252,54 @@ CONDOR_QUOTES = (quote(0.38, 0.42), quote(0.98, 1.02), quote(1.08, 1.12), quote(
         ((shares(50),), 1, 50.0),
         ((shares(-300),), 1, 300.0),
         ((shares(100, held=True, cost=90.0), opt(-3, 105, "call")), 3, 300.0),
-        ((opt(-3, 105, "call", held=True, cost=1.0),), 1, 100.0),
-        ((), 1, 100.0),
+        # No new leg that counts: no units and no dollars of a point (2026-12-14, WP-1.7R, part
+        # 1a). Until then 1 and 100, and the page took the limit's field for one of new legs.
+        ((opt(-3, 105, "call", held=True, cost=1.0),), 0, 0.0),
+        ((), 0, 0.0),
+        ((opt(0, 105, "call"),), 0, 0.0),
+        ((opt(2, 105, "call", out=True), shares(100, out=True)), 0, 0.0),
+        ((opt(0, 100, "call"), shares(100, held=True, cost=90.0)), 0, 0.0),
+        # A leg that does not count is in no unit.
+        ((opt(4, 100, "call"), opt(-6, 105, "call"), opt(3, 110, "call", out=True)), 2, 200.0),
+        ((opt(4, 100, "call"), opt(0, 105, "call")), 4, 400.0),
     ],
 )
 def test_the_units_of_the_new_legs(legs: tuple[Leg, ...], units: int, per: float) -> None:
     assert units_of(legs) == (units, per)
+
+
+def test_a_limit_does_not_outlive_the_new_legs_it_was_entered_for() -> None:
+    """WP-1.7R, part 1a (the review of 2026-12-14): a put spread with a limit of 12.50 credit,
+    both legs removed, one call bought: the limit was kept and the bought call counted as sold
+    for 12.50 (a positive "max loss", POP 100 %). A limit belongs to the new legs that count.
+    A body without one has no limit when it is made ready to store, and none when it is read:
+    the next new leg is at its mid."""
+    spread = Body((opt(-1, 95, "put"), opt(1, 90, "put")), limit=12.5)
+    assert check(spread, 8).limit == 12.5
+    for legs in (
+        (),
+        (opt(-2, 95, "put", held=True, cost=1.0),),
+        (opt(0, 95, "put"), opt(1, 90, "put", out=True)),
+        (shares(100, held=True, cost=90.0), opt(0, 95, "put")),
+    ):
+        emptied = check(Body(legs, limit=12.5), 8)
+        assert emptied.limit is None and emptied.legs == legs
+        assert from_json(to_json(Body(legs, limit=12.5))).limit is None  # one stored before
+        found = evaluate(
+            ticket(*legs, limit=12.5), context(*(quote(1.98, 2.02) for _ in legs)), TASTY
+        )
+        t = found.totals
+        assert (t.units, t.per) == (0, 0.0) and not t.limit_entered
+        assert math.isnan(t.limit) and math.isnan(t.mid)
+    # The call that is bought next: at its mid, a debit, and not at the limit that was typed.
+    bought = check(Body((opt(1, 110, "call"),), limit=check(Body((), limit=12.5), 8).limit), 8)
+    found = evaluate(Ticket("t", "SPY", 1, bought, AT, AT), context(quote(1.08, 1.12)), TASTY)
+    assert found.totals.limit == pytest.approx(-1.10) and not found.totals.limit_entered
+    assert found.payoff is not None and found.payoff.max_loss == pytest.approx(-110.0)
+    # One new leg that counts keeps it, whatever else the ticket holds.
+    kept = (opt(-1, 95, "put"), opt(0, 90, "put"), shares(100, held=True, cost=90.0))
+    assert check(Body(kept, limit=1.25), 8).limit == 1.25
+    assert from_json(to_json(Body(kept, limit=1.25))).limit == 1.25
 
 
 def test_an_iron_condor_at_its_mid() -> None:
@@ -294,6 +338,41 @@ def test_two_condors_are_quoted_as_one() -> None:
     assert found.payoff is not None and found.payoff.max_profit == pytest.approx(240.0)
     assert found.margin.requirement == pytest.approx(1000.0)
     assert found.margin.effect == pytest.approx(760.0)
+
+
+def test_the_most_contracts_a_ticket_takes_are_evaluated_at_once() -> None:
+    """WP-1.7R, part 1a (the review of 2026-12-14): the margin paired one row for each short
+    contract, the time grew with the cube of the count, and some hundred contracts stalled the
+    backend: an evaluation runs on the event loop. 1,000 condors beside a held short put of
+    1,000, the most contracts a leg takes: the figures are those of one condor times 1,000, and
+    the evaluation ends at once. The bound of time is wide, for a loaded machine; before the fix
+    it did not end within minutes."""
+    assert MOST_CONTRACTS == 1000
+    legs = tuple(Leg(1000 * leg.quantity, *leg.contract) for leg in CONDOR)  # type: ignore[misc]
+    held = opt(-1000, 90, "put", held=True, cost=1.50)
+    started = time.perf_counter()
+    found = evaluate(ticket(*legs, held), context(*CONDOR_QUOTES, CONDOR_QUOTES[1]), TASTY)
+    took = time.perf_counter() - started
+    t = found.totals
+    assert (t.units, t.per) == (1000, 100_000.0)
+    assert t.mid == pytest.approx(1.20)
+    # 1,000 condors 5 wide, and 1,000 short 90 puts left naked: the mark of 1.00 and 20 % of
+    # the price less the 10 out of the money, by 100.
+    assert found.margin.requirement == pytest.approx(1000 * 500.0 + 1000 * 1100.0)
+    # The held puts alone take their naked requirement: the new legs add a condor each.
+    assert found.margin.effect == pytest.approx(1000 * 380.0)
+    assert took < 2.0
+
+    # Sixteen legs of 1,000, the most legs of the default configuration.
+    strikes = [80.0 + 2.5 * i for i in range(16)]
+    many = tuple(
+        opt(1000 if i % 3 else -1000, k, "put" if i % 2 else "call") for i, k in enumerate(strikes)
+    )
+    quotes = tuple(quote(1.00 + 0.1 * i, 1.04 + 0.1 * i) for i in range(16))
+    started = time.perf_counter()
+    found = evaluate(ticket(*many), context(*quotes), TASTY)
+    assert time.perf_counter() - started < 2.0
+    assert found.margin.requirement > 0 and found.margin.note is None
 
 
 def test_an_entered_limit_is_the_entry_price() -> None:

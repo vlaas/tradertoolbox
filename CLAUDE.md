@@ -138,6 +138,9 @@ cd backend && uv run python tools/timings.py chain NAME --config ../config/s3t.t
 # a ticket's P/L grid (PRF-01), its evaluation, what the market-implied numbers add to it and the
 # probability below a price over the grid (PRB-15), on the fake broker
 cd backend && uv run python tools/timings.py grid
+# one evaluation of a ticket by its size: an iron condor at 1, 100 and 1,000 units, and at 300 with
+# a held leg of 1,000, each call under a cap of time, on the fake broker
+cd backend && uv run python tools/timings.py sized
 # the platform replica's simulation in the process pool, and POP: made-up inputs, no broker
 cd backend && uv run python tools/timings.py simulation
 # the market state's ingest of quotes with pairs among them that the feed holds after a release

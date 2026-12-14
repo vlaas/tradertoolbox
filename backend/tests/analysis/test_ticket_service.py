@@ -1263,6 +1263,40 @@ async def test_the_tickets_of_a_state_file_written_before_the_flag_open(tmp_path
         view.close()
 
 
+async def test_a_working_ticket_of_the_most_contracts_in_a_state_file_opens(
+    tmp_path: Path,
+) -> None:
+    """WP-1.7R, part 1a (the review of 2026-12-14): a working ticket is in the state file, so a
+    backend that stalled on its margin stalled again after a restart, as soon as a page showed
+    the symbol. 1,000 condors and a held short put of 1,000, written by one run and opened by
+    the next: it is shown and valued, and no evaluation of it takes long. The bound is wide,
+    for a loaded machine: an evaluation takes some milliseconds, and took minutes."""
+    async with tickets(tmp_path) as rig:
+        _, body = await condor(rig)
+        short = body.legs[1]
+        legs = (
+            *(replace(leg, quantity=1000 * leg.quantity) for leg in body.legs),
+            Leg(-1000, short.expiration, short.strike, short.right, held=True, cost=1.0),
+        )
+        made = await rig.service.create("SPY", Body(legs))
+    async with tickets(tmp_path) as rig:
+        (working,) = await rig.service.working("SPY")
+        assert working == made and all(abs(leg.quantity) == 1000 for leg in working.body.legs)
+        view = await rig.shown(working.id)
+        found = await rig.valued(view)
+        assert found.totals.units == 1000
+        p1, p2, c1, c2 = (leg.strike or 0.0 for leg in body.legs)
+        width = p2 - p1
+        assert width == c2 - c1 > 0
+        # A condor a unit, and the 1,000 puts more than the wing covers left naked.
+        assert found.margin.note is None
+        assert found.margin.requirement > 1000 * 100 * width
+        assert found.margin.requirement - found.margin.effect > 0
+        timings = rig.service.evaluate_timings
+        assert timings and max(wall for wall, _ in timings) < 2.0
+        view.close()
+
+
 def beside(body: Body, *more: Leg) -> Body:
     """The body with legs that do not count put in: before, between and behind its own."""
     legs = list(body.legs)

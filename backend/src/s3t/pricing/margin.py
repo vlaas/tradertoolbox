@@ -2,7 +2,8 @@
 
 Source: `backtester` backtester/broker/margin_model.py at commit 0a296d2, with its tests
 (tests/unit/test_margin_model.py and the harness tests/fixtures/bpr_account.py; PRC-03). The
-rules and their code are unchanged. The numbers it gives are an estimate: the application labels
+rules are unchanged, and their code but for the pairing's solver, which works on the legs'
+quantities since 2026-12-14 (below). The numbers it gives are an estimate: the application labels
 them so, and nothing compares them with the broker's own figure yet.
 
 From the source docstring: it implements the Cboe Rule 10.3 / FINRA 4210 schedule as IBKR
@@ -24,8 +25,9 @@ Structure of a requirement, per margin group (one underlying):
 3. :func:`price_group` prices the result at the underlying's level and the marks.
 
 Greedy pairing by moneyness is not optimal (the cheapest pairing can leave the nearer short
-naked), hence the assignment solver. Unit counts are tiny, so the pure-Python Hungarian here is
-exact and cheap.
+naked), hence the assignment solver. The source adds: "unit counts are tiny, so the pure-Python
+Hungarian here is exact and cheap". That holds for a backtest's book and not for a ticket of
+up to 1,000 contracts a leg: see "Changed on 2026-12-14".
 
 Shares enter a group as its net signed share count, not as a :class:`Series`: every full
 100-share unit is one more column the opposite exposure's shorts may take (long stock covers
@@ -54,6 +56,39 @@ Changed in the port (2026-11-28, WP-1.3):
   :func:`group_requirement`, a fresh pairing each time.
 - As in the source, and to know: the strangle and the jade lizard rules pair a naked put with a
   naked call or a vertical of another expiration too; and the inputs are mappings, not arrays.
+
+Changed on 2026-12-14 (WP-1.7R, part 1a; decided by the owner that day): the pairing works on the
+legs' quantities.
+
+- **What was wrong.** The source pairs one row for each short contract (``_min_cost_assignment``,
+  the Hungarian method in Python, with one column for each long contract, each 100 shares and
+  each "stay naked"), and its cross-right rules and stock units walk one list entry for each
+  contract. The time grows with the cube of the count: 0.2 s for the requirement of an iron
+  condor of 100 units, minutes at 1,000. A ticket evaluates it on the event loop at every change
+  of a quote, so some hundred contracts stalled the whole backend (the review of 2026-12-14).
+- **What is here instead.** :func:`_transport` is the same method (the shortest augmenting path,
+  the rows in the same order, the lowest column on a tie) with one row for each short series and
+  one column for each long series, one for all stock units and one for "stay naked", each with
+  its units; a path carries as many units as fit along it. The cross-right rules and the stock
+  units run on ``[key, units]`` runs in the order that the source's unit lists had
+  (:func:`_runs`, :func:`_zip_runs`). The rules, their order and every formula are the source's.
+  The work grows with the number of series and not with the contracts.
+- **What it gives against the source.** The source's pairing is kept, unchanged, in
+  ``tests/pricing/_margin_oracle.py``, and a property test holds the two together on drawn
+  positions of small quantities. The cost of each right's pairing is always the source's: both
+  are cheapest. Wherever the cheapest pairing of a right is the only one, every piece and both
+  requirements are the source's. **Where two pairings of a right cost the same** (one strike
+  short in two expirations, two shorts whose covered add-on is equal), the source takes one by
+  the order of its unit rows, and not the same one at every size (the maintenance of ``TIED`` in
+  the tests, found 2026-12-05); this solver takes one by the order of the series, the same at
+  every size. The cross-right rules can price two such pairings differently, so on a tie the
+  requirement can differ from the source's, in either direction. Computed on 2026-12-14 on about
+  300,000 drawn positions with strikes on a coarse ladder, where ties are common: the initial
+  requirement differed in 6 and the maintenance in 13, each one a tie. The requirement here is a
+  function of the position, and it scales with its size.
+- **For the source** (the owner decides what it gets; `backtester` is not changed from here): its
+  solver's time at large unit counts, and that its requirement hangs on the solver's choice
+  between tied pairings.
 """
 
 from collections import Counter
@@ -295,56 +330,82 @@ def max_loss_at_expiry(positions: Mapping[Series, int]) -> float:
 _INELIGIBLE = 1e15  # finite so the solver never sees inf; a naked column always exists
 
 
-def _min_cost_assignment(cost: list[list[float]]) -> list[int]:
-    """Hungarian algorithm for an n × m cost matrix with n ≤ m. Returns the
-    column assigned to each row. O(n²·m); n here is the short-unit count."""
-    n, m = len(cost), len(cost[0])
+def _transport(
+    cost: list[list[float]], supply: list[int], room: list[int]
+) -> tuple[list[list[int]], int]:
+    """Exact min-cost transport: ``supply[i]`` units of row ``i`` go into the
+    columns, ``room[j]`` units each, at ``cost[i][j]`` a unit. Some column
+    must have room for everything at a finite cost (the "stay naked" one).
+    Returns the units of each row in each column, and the count of paths.
+
+    The Hungarian method's shortest augmenting path, as the source ran it
+    with one row per short contract (rows in their order, the lowest column
+    on a tie), on one row per short series and one column per long series:
+    a path carries as many units as fit along it. The work grows with the
+    number of series, not with the contracts (this module's header)."""
+    n, m = len(cost), len(room)
     inf = float("inf")
-    u = [0.0] * (n + 1)
-    v = [0.0] * (m + 1)
-    p = [0] * (m + 1)  # p[j] = row (1-based) matched to column j; 0 = free
-    way = [0] * (m + 1)
-    for i in range(1, n + 1):
-        p[0] = i
-        j0 = 0
-        minv = [inf] * (m + 1)
-        used = [False] * (m + 1)
-        while True:
-            used[j0] = True
-            i0 = p[j0]
-            delta = inf
-            j1 = 0
-            row = cost[i0 - 1]
-            for j in range(1, m + 1):
-                if used[j]:
-                    continue
-                cur = row[j - 1] - u[i0] - v[j]
-                if cur < minv[j]:
-                    minv[j] = cur
-                    way[j] = j0
-                if minv[j] < delta:
-                    delta = minv[j]
-                    j1 = j
-            for j in range(m + 1):
-                if used[j]:
-                    u[p[j]] += delta
-                    v[j] -= delta
-                else:
-                    minv[j] -= delta
-            j0 = j1
-            if p[j0] == 0:
-                break
-        while True:
-            j1 = way[j0]
-            p[j0] = p[j1]
-            j0 = j1
-            if j0 == 0:
-                break
-    out = [0] * n
-    for j in range(1, m + 1):
-        if p[j]:
-            out[p[j] - 1] = j - 1
-    return out
+    u = [0.0] * n
+    v = [0.0] * m
+    sent = [[0] * m for _ in range(n)]
+    filled = [0] * m
+    paths = 0
+    for i in range(n):
+        left = supply[i]
+        while left > 0:
+            minv = [inf] * m
+            way = [-1] * m  # the row from which a column is reached most cheaply
+            used = [False] * m
+            came = {i: -1}  # a row of the tree -> the full column it was reached through
+            fresh = [i]
+            while True:
+                for r in fresh:
+                    row, ur = cost[r], u[r]
+                    for j in range(m):
+                        if used[j]:
+                            continue
+                        cur = row[j] - ur - v[j]
+                        if cur < minv[j]:
+                            minv[j] = cur
+                            way[j] = r
+                delta = inf
+                j1 = -1
+                for j in range(m):
+                    if not used[j] and minv[j] < delta:
+                        delta = minv[j]
+                        j1 = j
+                for r in came:
+                    u[r] += delta
+                for j in range(m):
+                    if used[j]:
+                        v[j] -= delta
+                    else:
+                        minv[j] -= delta
+                if filled[j1] < room[j1]:
+                    break
+                used[j1] = True  # full: the path goes on through the rows that fill it
+                fresh = [r for r in range(n) if sent[r][j1] and r not in came]
+                for r in fresh:
+                    came[r] = j1
+            units = min(left, room[j1] - filled[j1])
+            path: list[tuple[int, int, int]] = []
+            j = j1
+            while True:
+                r = way[j]
+                back = came[r]
+                path.append((r, j, back))
+                if back < 0:
+                    break
+                units = min(units, sent[r][back])
+                j = back
+            for r, j, back in path:
+                sent[r][j] += units
+                if back >= 0:
+                    sent[r][back] -= units
+            filled[j1] += units
+            left -= units
+            paths += 1
+    return sent, paths
 
 
 def _unit_order(s: Series) -> tuple:
@@ -465,53 +526,40 @@ def pair_group(
     covered: Counter = Counter()  # short -> units written against stock
     n_units = abs(shares) // _UNIT_SHARES
     stock_long = shares > 0
-    spare_longs: list[Series] = []  # unpaired longs of the stock's own exposure
+    spare_longs: dict[Series, int] = {}  # unpaired longs of the stock's own exposure -> units
+    ordered = sorted(pos.items(), key=lambda kv: _unit_order(kv[0]))
 
     for is_call in (False, True):
-        short_units = [
-            s
-            for s, q in sorted(pos.items(), key=lambda kv: _unit_order(kv[0]))
-            if s.is_call == is_call and q < 0
-            for _ in range(-q)
-        ]
+        shorts = [(s, -q) for s, q in ordered if s.is_call == is_call and q < 0]
         protecting = n_units > 0 and is_call != stock_long
-        if not short_units and not protecting:
+        if not shorts and not protecting:
             continue
-        long_units = [
-            s
-            for s, q in sorted(pos.items(), key=lambda kv: _unit_order(kv[0]))
-            if s.is_call == is_call and q > 0
-            for _ in range(q)
-        ]
-        if not short_units:
-            spare_longs = long_units  # nothing to pair: every long may protect
+        longs = [(s, q) for s, q in ordered if s.is_call == is_call and q > 0]
+        if not shorts:
+            spare_longs = dict(longs)  # nothing to pair: every long may protect
             continue
         stock_cols = n_units if is_call == stock_long else 0
-        n_short, n_long = len(short_units), len(long_units)
-        cost: list[list[float]] = []
-        for s in short_units:
-            nk = naked_unit_req(s, U, marks[s], cfg)
-            row = [
-                vertical_unit_req(s, lg) if _covers(s, lg, U, cfg) else _INELIGIBLE
-                for lg in long_units
-            ]
-            if stock_cols:  # one column per 100-share unit
-                row.extend([_cover_addon(s, U, marks[s], cfg)] * stock_cols)
-            row.extend([nk] * n_short)  # one "stay naked" column per short
-            cost.append(row)
-        taken: set[int] = set()
-        for i, j in enumerate(_min_cost_assignment(cost)):
-            if j >= n_long + stock_cols:
-                naked[short_units[i]] += 1
-            elif j >= n_long:
-                covered[short_units[i]] += 1
-            elif cost[i][j] > 0.0:
-                verticals[(short_units[i], long_units[j])] += 1
-                taken.add(j)
-            else:  # debit spread — long covers short at zero requirement
-                taken.add(j)
+        n_long = len(longs)
+        cost = _pairing_costs(
+            [s for s, _ in shorts], [lg for lg, _ in longs], U, marks, cfg, stock_cols > 0
+        )
+        supply = [q for _, q in shorts]
+        sent, _ = _transport(cost, supply, [*(q for _, q in longs), stock_cols, sum(supply)])
+        taken = [0] * n_long
+        for (s, _), row, units in zip(shorts, cost, sent, strict=True):
+            for j, n in enumerate(units):
+                if not n:
+                    continue
+                if j > n_long:
+                    naked[s] += n
+                elif j == n_long:
+                    covered[s] += n
+                else:
+                    taken[j] += n
+                    if row[j] > 0.0:  # else a debit spread: the long covers at no requirement
+                        verticals[(s, longs[j][0])] += n
         if protecting:
-            spare_longs = [lg for j, lg in enumerate(long_units) if j not in taken]
+            spare_longs = {lg: q - taken[j] for j, (lg, q) in enumerate(longs) if q > taken[j]}
 
     static_total = 0.0
     dynamic: list[_Naked | _Strangle | _Lizard | _Stock | _OddLot] = []
@@ -521,42 +569,47 @@ def pair_group(
     # the wider wing for a proper condor (short put below short call), the
     # width for a box, the sum when the shorts cross and both wings can
     # finish in the money. Never more than the two widths, so always paired.
-    put_v = _expand(verticals, lambda k: not k[0].is_call)
-    call_v = _expand(verticals, lambda k: k[0].is_call)
-    for pv in list(put_v):
+    put_v = _runs(verticals, lambda k: not k[0].is_call)
+    call_v = _runs(verticals, lambda k: k[0].is_call)
+    for pv in put_v:
         for cv in call_v:
-            if cv[0].settle_key == pv[0].settle_key:
-                static_total += max_loss_at_expiry({pv[0]: -1, pv[1]: 1, cv[0]: -1, cv[1]: 1})
-                put_v.remove(pv)
-                call_v.remove(cv)
+            if not pv[1]:
                 break
+            if cv[1] and cv[0][0].settle_key == pv[0][0].settle_key:
+                n = min(pv[1], cv[1])
+                (ps, pl), (cs, cl) = pv[0], cv[0]
+                static_total += n * max_loss_at_expiry({ps: -1, pl: 1, cs: -1, cl: 1})
+                pv[1] -= n
+                cv[1] -= n
+    put_v = [run for run in put_v if run[1]]
+    call_v = [run for run in call_v if run[1]]
 
     # Cross-right 2: short straddle / strangle — greater side + other mark.
-    naked_puts = _expand(naked, lambda s: not s.is_call)
-    naked_calls = _expand(naked, lambda s: s.is_call)
+    naked_puts = _runs(naked, lambda s: not s.is_call)
+    naked_calls = _runs(naked, lambda s: s.is_call)
     strangles: Counter = Counter()
-    for pt, cl in zip(naked_puts, naked_calls, strict=False):
-        strangles[(pt, cl)] += 1
-    k = min(len(naked_puts), len(naked_calls))
-    naked_puts, naked_calls = naked_puts[k:], naked_calls[k:]
+    for pt, cl, n in _zip_runs(naked_puts, naked_calls):
+        strangles[(pt, cl)] += n
 
     # Cross-right 3: jade lizard — a naked remainder against a credit
     # vertical of the other right (``greater_of``); ``sum`` leaves them apart.
     lizards: Counter = Counter()
     if cfg.lizard_mode == "greater_of":
         for nk_list, v_list in ((naked_puts, call_v), (naked_calls, put_v)):
-            while nk_list and v_list:
-                lizards[(nk_list.pop(0), v_list.pop(0))] += 1
+            for nk, vertical, n in _zip_runs(nk_list, v_list):
+                lizards[(nk, vertical)] += n
 
     # whatever the cross-right rules did not absorb stays a plain vertical
-    for short, long in put_v + call_v:
-        static_total += vertical_unit_req(short, long)
+    for (short, long), n in put_v + call_v:
+        static_total += n * vertical_unit_req(short, long)
 
     for (pt, cl), units in strangles.items():
         dynamic.append(_Strangle(pt, cl, units))
     for (nk, (sv, lv)), units in lizards.items():
         dynamic.append(_Lizard(nk, sv, lv, vertical_unit_req(sv, lv), units))
-    rest: Counter = Counter(naked_puts + naked_calls)
+    rest: Counter = Counter()
+    for s, n in naked_puts + naked_calls:
+        rest[s] += n
     for s, units in sorted(rest.items(), key=lambda kv: _unit_order(kv[0])):
         dynamic.append(_Naked(s, units))
 
@@ -565,21 +618,41 @@ def pair_group(
     # highest unprotected maintenance takes the tightest protector, as
     # long as it lowers the figure.
     if n_units:
-        writers = _expand(covered, lambda _s: True)
-        unit_cover: list[Series | None] = writers + [None] * (n_units - len(writers))
-        unit_prot: list[Series | None] = [None] * n_units
-        if spare_longs:
-            protectors = sorted(spare_longs, key=lambda s: (_protect_level(s, U), _unit_order(s)))
-            by_need = sorted(
-                range(n_units),
-                key=lambda i: (-_stock_maint_base(stock_long, unit_cover[i], U, cfg), i),
+        cover: list[list] = _runs(covered, lambda _s: True)
+        bare = n_units - sum(n for _, n in cover)
+        if bare:
+            cover.append([None, bare])
+        # per run of units with one cover, in the units' order: [protector, units]
+        prot: list[list[list]] = [[] for _ in cover]
+        protectors = [
+            [lg, n]
+            for lg, n in sorted(
+                spare_longs.items(), key=lambda kv: (_protect_level(kv[0], U), _unit_order(kv[0]))
             )
-            for i, lg in zip(by_need, protectors, strict=False):
-                if _protect_level(lg, U) < _stock_maint_base(stock_long, unit_cover[i], U, cfg):
-                    unit_prot[i] = lg
-        stock_units: Counter = Counter(zip(unit_cover, unit_prot, strict=True))
-        for (cov, prot), units in stock_units.items():
-            dynamic.append(_Stock(stock_long, cov, prot, units))
+        ]
+        by_need = sorted(
+            range(len(cover)),
+            key=lambda i: (-_stock_maint_base(stock_long, cover[i][0], U, cfg), i),
+        )
+        for i in by_need:
+            cov, left = cover[i]
+            base = _stock_maint_base(stock_long, cov, U, cfg)
+            while left and protectors:
+                lg, room = protectors[0]
+                n = min(left, room)
+                prot[i].append([lg if _protect_level(lg, U) < base else None, n])
+                left -= n
+                protectors[0][1] -= n
+                if not protectors[0][1]:
+                    protectors.pop(0)
+            if left:
+                prot[i].append([None, left])
+        stock_units: Counter = Counter()
+        for (cov, _), found in zip(cover, prot, strict=True):
+            for lg, n in found:
+                stock_units[(cov, lg)] += n
+        for (cov, lg), units in stock_units.items():
+            dynamic.append(_Stock(stock_long, cov, lg, units))
     odd = abs(shares) % _UNIT_SHARES
     if odd:
         dynamic.append(_OddLot(stock_long, odd))
@@ -590,23 +663,57 @@ def pair_group(
         n_naked_units=sum(naked.values()),
         has_shorts=any(q < 0 for q in pos.values()),
         settle_keys=frozenset(s.settle_key for s in pos),
-        positions=tuple(sorted(pos.items(), key=lambda kv: _unit_order(kv[0]))),
+        positions=tuple(ordered),
         has_stock=shares != 0,
     )
 
 
-def _expand(counter: Counter, pred) -> list:
-    """Unit-expanded list of the counter's keys matching ``pred``, widest /
-    nearest-the-money first (deterministic zip order for the cross-right
-    rules)."""
-    out = []
-    for key, units in counter.items():
-        if pred(key):
-            out.extend([key] * units)
-    if out and isinstance(out[0], tuple):
-        out.sort(key=lambda k: (-vertical_unit_req(*k), _unit_order(k[0])))
+def _pairing_costs(
+    shorts: list[Series],
+    longs: list[Series],
+    U: float,
+    marks: Mapping[Series, float],
+    cfg: MarginConfig,
+    stock: bool,
+) -> list[list[float]]:
+    """The USD cost of one unit of each short series (a row) against one of
+    each long series (the width, or ineligible), written against 100 shares
+    (the broker's covered add-on; ineligible without stock of the opposite
+    exposure) and left naked: the source's cost matrix, one row and one
+    column per series where the source has one per contract."""
+    cost: list[list[float]] = []
+    for s in shorts:
+        row = [vertical_unit_req(s, lg) if _covers(s, lg, U, cfg) else _INELIGIBLE for lg in longs]
+        row.append(_cover_addon(s, U, marks[s], cfg) if stock else _INELIGIBLE)
+        row.append(naked_unit_req(s, U, marks[s], cfg))
+        cost.append(row)
+    return cost
+
+
+def _runs(counter: Counter, pred) -> list[list]:
+    """The counter's keys matching ``pred`` as ``[key, units]``, widest /
+    nearest-the-money first (deterministic order for the cross-right rules):
+    what the source held as one list entry per unit."""
+    keys = [key for key in counter if pred(key)]
+    if keys and isinstance(keys[0], tuple):
+        keys.sort(key=lambda k: (-vertical_unit_req(*k), _unit_order(k[0])))
     else:
-        out.sort(key=_unit_order)
+        keys.sort(key=_unit_order)
+    return [[key, counter[key]] for key in keys]
+
+
+def _zip_runs(a: list[list], b: list[list]) -> list[tuple]:
+    """Pair the units of two run lists in their order, as ``zip`` paired the
+    source's unit lists: ``(key of a, key of b, units)``. What is paired
+    leaves both lists; the longer one keeps its rest."""
+    out: list[tuple] = []
+    while a and b:
+        n = min(a[0][1], b[0][1])
+        out.append((a[0][0], b[0][0], n))
+        for runs in (a, b):
+            runs[0][1] -= n
+            if not runs[0][1]:
+                runs.pop(0)
     return out
 
 

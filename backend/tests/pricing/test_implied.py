@@ -23,7 +23,8 @@ from scipy.special import ndtr, ndtri
 from s3t.pricing import implied
 from s3t.pricing.black76 import black_price
 from s3t.pricing.bsm import bsm_price
-from s3t.pricing.payoff import Carry, Legs, Line
+from s3t.pricing.payoff import Carry, Legs, Line, pnl_grid
+from s3t.pricing.payoff import figures as payoff_figures
 from s3t.pricing.payoff import line as payoff_line
 from s3t.pricing.surface import OK, SSVI, SVI, Marginal, Slice, SliceInput, fit_surface
 
@@ -701,11 +702,13 @@ def test_a_flat_piece_whose_two_ends_lie_a_float_apart_is_one_level() -> None:
     assert wide.atom == 0.0 and lower < wide.value < wide.threshold
 
 
-def test_two_flat_pieces_a_float_apart_are_two_atoms_and_the_value_is_right() -> None:
+def test_two_flat_pieces_a_float_apart_are_one_atom_and_the_value_is_right() -> None:
     """The wings of an iron condor at a maximum loss that differs by a float between them: two
-    pieces, not the two ends of one. The rule of one level is not asked: each wing is an atom
-    of its own, the level is looked for among the values, and the mean is the maximum loss. The
-    atom that the tail names is that of one wing (found 2026-12-10, not changed)."""
+    pieces, not the two ends of one. The mean is the maximum loss. Until 2026-12-14 each wing
+    was an atom of its own, and the atom that the tail named was that of one wing (found
+    2026-12-10, not changed then; the test said so and was named for the two atoms). Values
+    within ``LEVEL`` are one level over the whole line since WP-1.7R, part 1a (decided
+    2026-12-14, owner): the two wings are one atom, that of the condor whose wings are equal."""
     marginal, _ = CASES["svi"]
     assert marginal is not None
     condor = TICKETS["iron condor"]
@@ -716,7 +719,7 @@ def test_two_flat_pieces_a_float_apart_are_two_atoms_and_the_value_is_right() ->
     for tail in (0.02, 0.05, 0.1):
         found = implied.cvar(marginal, apart, tail)
         assert found.value == pytest.approx(-940.0, abs=1e-9)
-        assert 0.0 < found.atom < both
+        assert found.atom == pytest.approx(both, abs=1e-12)
     assert implied.cvar(marginal, apart, 0.2).value == pytest.approx(
         implied.cvar(marginal, condor, 0.2).value, abs=1e-9
     )
@@ -792,3 +795,297 @@ def test_a_vertical_spread_is_flat_beyond_its_strikes(
     naked = _vertical(right, inner, width, quantity, entries, naked=True)
     outside = implied.outside(marginal, low, high)[1 if right == "C" else 0]
     assert implied.part(marginal, naked, low=low, high=high).sloped == (outside > 1e-12)
+
+
+# --- the threshold of a profit, the same for POP as for the breakevens (WP-1.7R, part 1a) ----
+
+
+def test_ten_butterflies_typed_at_a_net_price_of_zero_have_the_pop_of_one() -> None:
+    """The review of 2026-12-14: ten put butterflies 5950/6000/6050 typed at 0 said POP 61.68 %
+    where one said 22.33 %, with the same breakevens. The P/L of the flat piece below the lower
+    wing is computed, 1.86e-9 dollars at a price of zero, above the 1e-9 that was the threshold
+    of a profit: POP read the whole piece as a profit, the breakevens did not. Since 2026-12-14
+    the line carries its threshold, relative to the gross dollars of its terms, and POP, the
+    figures and the breakevens read it. On a flat smile of 16 %."""
+    strikes = np.array([5950.0, 6000.0, 6050.0])
+    mids = np.array([595.87, 536.315, 192.695])  # found 2026-12-14: 1.862645149230957e-09 at zero
+    flat = a_slice("flat", 0.05, 6000.0, x=(0.16**2, 0.0, 0.0, 0.0, 0.1), atm_iv=0.16).marginal()
+    assert flat is not None
+    carry = Carry(6000.0, np.full(3, 0.05), np.ones(3), np.full(3, 6000.0), np.ones(3, dtype=bool))
+    pops = {}
+    for units in (1, 10, 100, 1000):
+        quantity = units * np.array([1.0, -2.0, 1.0])
+        legs = Legs(
+            quantity, np.full(3, MULT), np.zeros(3, dtype=bool), strikes,
+            np.zeros(3, dtype=bool), np.full(3, np.nan), mids,
+        )  # fmt: skip
+        per = MULT * units
+        mid = -float(np.sum(quantity * MULT * mids)) / per  # as a ticket's totals make it
+        with np.errstate(all="ignore"):
+            found = payoff_line(legs, carry, (0.0 - mid) * per)
+        assert payoff_figures(found).breakevens == (5950.0, 6050.0)
+        pops[units] = implied.prob_profit(flat, found)
+    inside = float(flat.prob_below(6050.0) - flat.prob_below(5950.0))
+    # The threshold lies a few millionths of a dollar above zero: a billionth of a point of POP.
+    assert pops[1] == pytest.approx(inside, abs=1e-9)
+    for units in (10, 100, 1000):
+        assert pops[units] == pytest.approx(pops[1], abs=1e-12)
+
+
+# --- the properties at the sizes that hid the faults (WP-1.7R, part 1a) ----------------------
+#
+# The properties above draw quantities up to 3 at a price of 412, lines of this file's own
+# arithmetic, and allow 1e-7 of the line's scale: they stay as they are (the backend fix
+# session, 2026-12-10). This one draws what they do not have: quantities of some hundred, a
+# price of 6,000 too, the mids of a market on half cents and a typed net price, on the line
+# that the pricing core makes of them.
+
+BIG_LEG = st.tuples(
+    st.integers(-500, 500).filter(lambda q: q != 0),
+    st.sampled_from(["C", "P"]),
+    st.integers(-6, 6),
+)
+BUTTERFLY = [(100, "P", -1), (-200, "P", 0), (100, "P", 1)]
+
+
+def entered(price: float, legs, half_cents, cents, times: int = 1) -> Line | None:
+    """The line of legs (quantity, right, steps of the strike from the price) of one
+    expiration at their mids, at a typed net price in cents a share of one unit (None: at the
+    mid), as a ticket makes it (``s3t.analysis.ticket._totals``). ``times`` as many of it."""
+    net: dict[tuple[str, float], int] = {}
+    for q, right, step in legs:
+        key = right, round(price * (1 + 0.0125 * step), 0)
+        net[key] = net.get(key, 0) + q
+    net = {key: q for key, q in net.items() if q}
+    if not net:
+        return None
+    n = len(net)
+    quantity = times * np.array(list(net.values()), dtype=np.float64)
+    mids = np.array([h / 200 for h in half_cents[:n]])
+    made = Legs(
+        quantity, np.full(n, MULT), np.zeros(n, dtype=bool), np.array([k for _, k in net]),
+        np.array([right == "C" for right, _ in net]), np.full(n, np.nan), mids,
+    )  # fmt: skip
+    carry = Carry(price, np.full(n, TAU), np.ones(n), np.full(n, price), np.ones(n, dtype=bool))
+    per = MULT * times * math.gcd(*(abs(q) for q in net.values()))
+    mid = -float(np.sum(quantity * MULT * mids)) / per
+    adjust = 0.0 if cents is None else (cents / 100 - mid) * per
+    with np.errstate(all="ignore"):  # one expiration needs no IV: NaN is not read
+        return payoff_line(made, carry, adjust)
+
+
+@example(6000.0, BUTTERFLY, [119_174, 107_263, 38_539, 1], 0)
+@example(412.0, BUTTERFLY, [119_174, 107_263, 38_539, 1], 0)
+@given(
+    st.sampled_from([412.0, 6000.0]),
+    st.lists(BIG_LEG, min_size=1, max_size=4),
+    st.lists(st.integers(1, 120_000), min_size=4, max_size=4),
+    st.one_of(st.none(), st.integers(-5000, 5000)),
+)
+@settings(max_examples=200, deadline=None)
+def test_the_numbers_keep_their_order_at_some_hundred_contracts(
+    price, legs, half_cents, cents
+) -> None:
+    line = entered(price, legs, half_cents, cents)
+    if line is None:  # the legs netted to nothing
+        return
+    marginal = a_slice("p", TAU, price, x=(0.04, 0.0, 0.0, 0.0, 0.1), atm_iv=0.2).marginal()
+    assert marginal is not None
+    scale = max(1.0, float(np.max(np.abs(line.ys))), abs(line.up) * price)
+    eps = 1e-9 * scale
+    mean = implied.expected(marginal, line)
+    pop = implied.prob_profit(marginal, line)
+    assert 0.0 <= pop <= 1.0
+    low = -math.inf if line.up < 0 else float(np.min(line.ys))
+    high = math.inf if line.up > 0 else float(np.max(line.ys))
+    tight, wide = implied.cvar(marginal, line, 0.05), implied.cvar(marginal, line, 0.4)
+    assert low - eps <= tight.value <= wide.value + eps <= mean + 2 * eps <= high + 3 * eps
+    assert tight.threshold <= wide.threshold + eps
+    assert 0.0 <= tight.outside <= 1.0 and tight.atom >= 0.0
+    # The mean of the worst outcomes is not above their level, and what is all one result is
+    # its level to the last of the levels' digits.
+    for found in (tight, wide):
+        assert found.value <= found.threshold + eps
+    # Twice the ticket, made as a ticket of twice the quantities: twice the numbers, the same
+    # chance of a profit and the same breakevens. The rounding of a P/L is not the same at
+    # twice the size: a flat piece on zero was a profit at one size and none at the other.
+    twice = entered(price, legs, half_cents, cents, times=2)
+    assert twice is not None
+    assert implied.prob_profit(marginal, twice) == pytest.approx(pop, abs=1e-9)
+    assert payoff_figures(twice).breakevens == pytest.approx(payoff_figures(line).breakevens)
+    assert implied.expected(marginal, twice) == pytest.approx(2 * mean, abs=2 * eps)
+    assert implied.cvar(marginal, twice, 0.05).value == pytest.approx(2 * tight.value, abs=2 * eps)
+
+
+# --- a line with later legs: the sums against the curve's own sum (WP-1.7R, part 1a) ---------
+#
+# The review of 2026-12-14: the expected P/L and the CVaR of a ticket with later legs were
+# summed on the line through the payoff's scan, 600 steps of half a percent of the price. A
+# chord lies above a curve that bends upwards, so the number was biased towards the later legs
+# that are bought. Here the curve is this file's own: its own Black formula at a flat smile, on
+# a forward that is the price (an index without carry). Its sum is its own too, over the
+# lognormal's density on a dense grid. Nothing of it is the scan's or the pricing core's.
+
+FLAT = 0.16
+
+
+def own_value(x, strike: float, years: float, right: str):
+    """Undiscounted Black at the flat smile on a forward of x; the intrinsic value at no time."""
+    if years <= 0:
+        return np.maximum(x - strike, 0.0) if right == "C" else np.maximum(strike - x, 0.0)
+    call = own_call(x, strike, FLAT**2 * years)
+    return call if right == "C" else call - (x - strike)
+
+
+def spread_in_time(price, days, strikes, quantities, right="C", units=1):
+    """Two legs of one right at two expirations, entered at this file's own values: the legs
+    and the carry for the pricing core, the distribution at the first expiration, and this
+    file's own P/L at that date as a function of the price."""
+    years = [d / 365 for d in days]
+    entry = [float(own_value(price, k, t, right)) for k, t in zip(strikes, years, strict=True)]
+    size = [units * q * MULT for q in quantities]
+
+    def own_pnl(x):
+        return sum(
+            n * (own_value(x, k, t - years[0], right) - e)
+            for n, k, t, e in zip(size, strikes, years, entry, strict=True)
+        )
+
+    legs = Legs(
+        np.array([units * q for q in quantities], dtype=np.float64), np.full(2, MULT),
+        np.zeros(2, dtype=bool), np.array(strikes), np.array([right == "C"] * 2),
+        np.full(2, FLAT), np.array(entry),
+    )  # fmt: skip
+    carry = Carry(price, np.array(years), np.ones(2), np.full(2, price), np.ones(2, dtype=bool))
+    flat = a_slice("flat", years[0], price, x=(FLAT**2, 0.0, 0.0, 0.0, 0.1), atm_iv=FLAT)
+    return (
+        legs,
+        carry,
+        flat.marginal(),
+        own_pnl,
+        sum(n * e for n, e in zip(size, entry, strict=True)),
+    )
+
+
+def own_sums(own_pnl, price: float, years: float, tail: float = 0.05) -> tuple[float, float]:
+    """The expected P/L and the mean of the worst tail of this file's curve, by a sum over the
+    lognormal's density: 400,001 points over 12 deviations each way."""
+    sd = FLAT * math.sqrt(years)
+    z = np.linspace(-12.0, 12.0, 400_001)
+    weight = np.exp(-z * z / 2) / math.sqrt(2 * math.pi) * (z[1] - z[0])
+    y = own_pnl(price * np.exp(sd * z - sd * sd / 2))
+    order = np.argsort(y)
+    reached = np.cumsum(weight[order])
+    k = int(np.searchsorted(reached, tail))
+    worst = (float(np.sum((y * weight)[order][:k])) + y[order][k] * (tail - reached[k - 1])) / tail
+    return float(np.sum(y * weight)), float(worst)
+
+
+def sums_of(legs, carry, marginal):
+    """What the application sums: on the scan's line, as until 2026-12-14, and on the curve's
+    own points."""
+    horizon = float(np.min(carry.tau))
+    scan = payoff_line(legs, carry, 0.0)
+
+    def pnl(x):
+        return pnl_grid(legs, carry, [horizon], x, 0.0, 0.0)[0]
+
+    found = implied.curve(marginal, scan, pnl, legs.strike)
+    return (
+        scan,
+        implied.part(marginal, scan).mean,
+        implied.part_of_curve(marginal, found).mean,
+        implied.cvar_of_curve(marginal, found).value,
+        found,
+    )
+
+
+CALENDARS = {
+    # price, days, strikes, quantities, right: what the scan said of the expected P/L
+    "a call calendar, 7 against 14 days": (6000.0, (7, 14), (6000.0, 6000.0), (-1, 1), "C", 8.97),
+    "1 against 2 days": (6000.0, (1, 2), (6000.0, 6000.0), (-1, 1), "C", 3.59),
+    "30 against 60 days": (6000.0, (30, 60), (6000.0, 6000.0), (-1, 1), "C", 6.09),
+    "at a price of 600": (600.0, (7, 14), (600.0, 600.0), (-1, 1), "C", 0.90),
+    "a short put calendar": (6000.0, (7, 14), (6000.0, 6000.0), (1, -1), "P", -8.97),
+    "30 against 31 days": (6000.0, (30, 31), (6000.0, 6000.0), (-1, 1), "C", 4.13),
+    "a diagonal, 6,000 against 6,200": (6000.0, (7, 30), (6000.0, 6200.0), (-1, 1), "C", 7.18),
+    "3 hours against 7 days": (6000.0, (0.125, 7), (6000.0, 6000.0), (-1, 1), "C", 1.65),
+}  # fmt: skip
+
+
+@pytest.mark.parametrize("name", CALENDARS)
+def test_the_sums_of_a_line_with_later_legs_are_the_curves_own(name: str) -> None:
+    price, days, strikes, quantities, right, was = CALENDARS[name]
+    legs, carry, marginal, own_pnl, debit = spread_in_time(price, days, strikes, quantities, right)
+    assert marginal is not None
+    expected, worst = own_sums(own_pnl, price, days[0] / 365)
+    # Entered at the model's own value: nothing is expected, by this file's own sum.
+    assert abs(expected) < 1e-3
+    scan, on_the_scan, mean, risk, found = sums_of(legs, carry, marginal)
+    assert on_the_scan == pytest.approx(was, abs=0.006)  # the fault: the scan's own sign
+    assert mean == pytest.approx(expected, abs=0.005)  # 0.00, to the cent
+    assert risk == pytest.approx(worst, abs=0.02)
+    # The pricing core's curve is this file's, at the points of the sum.
+    xs = found.fine.xs[1:]
+    assert found.fine.ys[1:] == pytest.approx(own_pnl(xs), abs=1e-6 * max(1.0, abs(debit)))
+    # The probability of profit is the scan's line's, as before: every strike is a point of
+    # both lines and of the scan.
+    assert set(np.asarray(strikes).tolist()) <= set(found.fine.xs.tolist()) & set(
+        found.coarse.xs.tolist()
+    )
+    assert found.fine.zero == scan.zero and found.fine.up == scan.up
+
+
+def test_the_mean_of_the_worst_of_a_calendar_that_expires_in_hours() -> None:
+    """The review: the CVaR at 5 % of a calendar that expires in 3 hours was 48.6 dollars too
+    mild on the scan (25.7 on this file's flat smile and prices)."""
+    legs, carry, marginal, own_pnl, _ = spread_in_time(
+        6000.0, (0.125, 7), (6000.0, 6000.0), (-1, 1)
+    )
+    assert marginal is not None
+    _, worst = own_sums(own_pnl, 6000.0, 0.125 / 365)
+    scan, _, _, risk, _ = sums_of(legs, carry, marginal)
+    assert implied.cvar(marginal, scan).value - worst == pytest.approx(25.74, abs=0.05)
+    assert risk == pytest.approx(worst, abs=0.01)
+
+
+@pytest.mark.parametrize("units", [1, 300, 1000])
+def test_the_sums_of_a_curve_at_some_hundred_contracts(units: int) -> None:
+    """The error of the sums is a share of the dollars, not a number of dollars: at 1,000
+    calendars the scan was 8,972 dollars off; the curve's own points are within a hundred
+    millionth of the debit."""
+    legs, carry, marginal, own_pnl, debit = spread_in_time(
+        6000.0, (7, 14), (6000.0, 6000.0), (-1, 1), units=units
+    )
+    assert marginal is not None
+    expected, worst = own_sums(own_pnl, 6000.0, 7 / 365)
+    _, on_the_scan, mean, risk, _ = sums_of(legs, carry, marginal)
+    assert on_the_scan == pytest.approx(8.9725 * units, rel=1e-3)
+    assert abs(mean - expected) < 1e-7 * debit and abs(risk - worst) < 1e-5 * debit
+
+
+POP_OF_THE_CALENDAR = 0.45984317455792734
+
+
+def test_the_probability_of_profit_of_a_calendar_is_the_scans() -> None:
+    """POP does not move with the sums' own points (2026-12-14): it is read on the scan's line,
+    whose crossings are refined. The value is that of the tree before the sums were changed."""
+    legs, carry, marginal, _, _ = spread_in_time(6000.0, (7, 14), (6000.0, 6000.0), (-1, 1))
+    assert marginal is not None
+    scan = payoff_line(legs, carry, 0.0)
+    assert implied.prob_profit(marginal, scan) == POP_OF_THE_CALENDAR
+
+
+def test_a_curve_without_a_distribution_to_lay_points_on_keeps_the_scan() -> None:
+    legs, carry, marginal, _, _ = spread_in_time(6000.0, (7, 14), (6000.0, 6000.0), (-1, 1))
+    assert marginal is not None
+    scan = payoff_line(legs, carry, 0.0)
+
+    class NoWidth:
+        tau, forward = marginal.tau, marginal.forward
+
+        def iv(self, strike):
+            return np.float64(math.nan)
+
+    found = implied.curve(NoWidth(), scan, lambda x: x, legs.strike)  # type: ignore[arg-type]
+    assert found.fine is scan and found.coarse is scan

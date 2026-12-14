@@ -4887,6 +4887,114 @@ in full 399 of 399 and `make check` (528 tests of the app). **Not verified:** no
 touch, Safari itself; a LAN; a screen reader beyond the tests' accessibility checks; the changes of
 the owner's look, by the owner; PRF-02's Table view maximised with its new count of columns.
 
+**WP-1.7R, part 1a (2026-12-14): the backend's numbers.** Built in `backend/` alone: no change of
+the wire, the page, the replica or the reference tool, and nothing of the surface, the open
+interest or the feed. The findings are in the plan, section 8, "From the review of 2026-12-14";
+what was built and seen is in section 8, "From WP-1.7R, part 1a". **The plan was approved by the
+owner on 2026-12-14, with its five proposals as proposed.** Each fix began with a test that failed
+for the reason found, but where the plan's section 8 says otherwise.
+
+1. **The margin is paired by the legs' quantities, and by nothing else** (`s3t.pricing.margin`,
+   `_transport`; PRC-11, PRC-03). Not off the event loop and without a lower bound of a quantity:
+   the reason for both is gone. The method is the source's (the Hungarian method's shortest
+   augmenting path, the rows in the same order, the lowest column on a tie), with one row for each
+   short series and one column for each long series, one for all stock units and one for "stay
+   naked", each with its units. The cross-right rules and the stock units run on counts in the
+   order that the source's unit lists had. The rules, their order and every formula are the
+   source's; the module's header says what was changed and why.
+   - **Against the source.** The source's pairing is kept, unchanged, as the oracle of a property
+     test (`tests/pricing/_margin_oracle.py`). The cost of each right's pairing is always the
+     source's. Where the cheapest pairing of a right is the only one, every piece and both
+     requirements are the source's. **Where two pairings of a right cost the same, the result can
+     differ:** the source takes one by the order of its unit rows, and not the same one at every
+     size; the pairing by quantities takes one by the order of the series, the same at every size.
+     The cross-right rules and the maintenance price two such pairings differently, in either
+     direction. Computed on about 300,000 drawn positions with strikes on a coarse ladder, where
+     ties are common: the initial requirement differed in 6, the maintenance in 13. Three such
+     positions are pinned with what each pairing gives.
+   - **So the requirement is a function of the position and scales with its size.** The source's
+     stock property, which asserts that for both figures, holds again in the source's form; the
+     tie of 2026-12-05 (`TIED`) is settled the same way at every size, and its test says so. That
+     test was ours, not the source's. The source's own tests pass unchanged.
+   - **For the source** (`backtester` is not changed from here; the owner decides what it gets):
+     its solver's time at large unit counts, and that its requirement hangs on the solver's choice
+     between tied pairings.
+   - Measured, an evaluation of an iron condor (`docs/measurements.md`): 203 ms at 100 units and
+     270 s at 1,000 before; 2.3 ms at 1, 100 and 1,000 after.
+2. **A profit is a P/L above the line's own threshold** (`s3t.pricing.payoff`, `Line.zero`,
+   `PROFIT_REL`, `in_profit`): 1e-12 of the gross dollars of the line's terms, which are the
+   limit's dollars and each leg's size times its entry and its largest value at the line's points.
+   The scan, the figures, the breakevens and POP read the one threshold. `PROFIT_TOL` (1e-9
+   dollars) stays as the threshold of a line that names none, one written by hand in a test.
+   - Counted on 288,000 lines of typed net prices (a put butterfly at 0, a put debit spread and a
+     box at their width, a call credit spread at 0; prices of 50, 400 and 6,000; 1 to 1,000
+     contracts; mids on half cents; the exact P/L in fractions): of the 96,000 with a flat piece on
+     zero, 1e-9 dollars misread 2,260, from 10 contracts at 6,000 and 100 at 400. 1e-6 dollars,
+     1e-12 and 1e-10 of the gross and half a cent misread none, nor any of 192,000 lines a cent a
+     share beside zero.
+   - Why relative: the largest rounding seen is 1.4e-16 of the gross, and a cent a share of one
+     unit at 6,000 is about 4e-7 of it. 1e-6 dollars stops holding near a gross of 1e10 dollars;
+     half a cent would swallow a real half cent of one share.
+   - **What moves:** a POP whose breakeven lies on a slope, by some 1e-10 (seen: 4.4e-10 on a
+     calendar). The threshold is some millionths of a dollar where it was 1e-9. The figures of
+     `tools/expiry_figures.py`, of `docs/acceptance/R1.md` and of the reference market did not
+     move: their tests pass unchanged.
+3. **Values within `LEVEL` are one level over the whole line** (`s3t.pricing.implied`,
+   `levelled`): of the values in rising order a level begins at a value and takes those less
+   than `LEVEL` above it. Every sum of the module is made on the levelled line. The note that the
+   worst outcomes are all the same result reads `LEVEL` and not a bare 1e-9. The CVaR's fix of
+   2026-12-10 stands: its pinned examples and its two properties are unchanged and pass.
+   **One test of that session changed, on the owner's word:** the two wings of an iron condor a
+   float apart are one atom now, where the test recorded the atom of one wing.
+4. **A level is compared with the fit's range in the logarithm** (`s3t.analysis.implied`,
+   `_Smile._side`, `ON_THE_EDGE` = 1e-9 in forward moneyness). The fit keeps its range as
+   logarithms against its forward; its last strike read back as a price lay a float below itself
+   in one fit of seven.
+5. **The short strikes are those of what is short on balance,** a contract's held and new legs
+   together, as the assignment flags take them (`_levels`).
+6. **The expected P/L and the CVaR of a line with later legs are summed on points of their own**
+   (`s3t.pricing.implied`, `curve`, `part_of_curve`, `cvar_of_curve`). 32 points a standard
+   deviation of the distribution at the first expiration, 8 deviations each way of the forward;
+   the deviation is the smile's at-the-money IV times the root of the time, the application's own.
+   The sum is made on these points and on every second one, and combined as 4/3 of the first less
+   1/3 of the second. **POP stays on the line through the payoff's scan and does not move with
+   this.** The threshold, the atom and the share outside the fitted strikes are the finer line's.
+   - **As built, two things more than the plan said** (proposals): the points are laid out
+     between the strikes, an even count of steps on each stretch, so that every strike is a point
+     of both sums; and they go on to 24 deviations each way at 4 a deviation, for a smile whose
+     wing has more deviation than its money. With one grid and the strikes put into it, 30 against
+     60 days was 0.012 dollars off; laid out between the strikes it is 0.00004.
+   - Against the curve's own sum, which the test file makes from its own Black formula and its own
+     density (computed): the expected P/L within 0.0002 dollars on every case tried, where the
+     scan said +8.97 (7 against 14 days), +3.59 (1 against 2), +6.09 (30 against 60), +4.13 (30
+     against 31), +0.90 at 600; the CVaR within 0.005 dollars, where the scan was up to 25.7 off.
+     At 1,000 calendars within 1e-8 of the debit.
+7. **Without a new leg that counts a ticket has no units, no dollars of a point and no limit**
+   (`s3t.analysis.ticket`, `units_of`, `limit_of`). A limit belongs to the new legs that count: a
+   body without one has none when it is made ready to store (`check`) and none when it is read
+   (`from_json`; a proposal, for a body stored before). Kept with the field off was weighed: it
+   comes back to life on legs it was not typed for. **No field of the wire is new:** `units`,
+   `limit` and `limit_entered` are there, and the page reads `units === 0` as "no new legs"
+   already.
+8. **A warning of numpy's fails the backend test that meets it** (`backend/pyproject.toml`,
+   `filterwarnings = ["error::RuntimeWarning"]`). The eight `np.errstate` blocks stay as decided.
+   **Not seen by it:** a worker of the real process pool starts without the filter, so a warning
+   inside a surface fit or a simulation that only the pool's path reaches is no error. The same
+   functions are tested in the test's own process.
+
+**Verified (2026-12-14):** `make check` twice on the final tree (2,267 backend tests with numpy's
+warnings as errors, 2,234 before the part; 528 of the app, unchanged); `make properties` five
+times, 44 tests each (41 before), in 33.6 to 34.5 s at a load average of 1.6 to 2.1, no failing
+input and none that named `too_slow`; `make e2e` once in full, 399 of 399 in the three engines
+(load average 1.7 before, 2.6 after): no browser test failed on a changed number. The timings are
+in `docs/measurements.md`. The tests of `tools/expiry_figures.py` and of the reference market pass
+unchanged. **Not verified:** nothing live and no real quotes; no page was looked at; the four tests
+at 1,000 units a leg were not seen failing on the old pairing, where one call takes minutes (the
+timing before is that evidence); the pairing by quantities against the source's beyond drawn
+positions of up to eight legs and quantities up to four; the curve's sums on a smile that is not
+flat, against a sum of their own (the tests of a smile cover one expiration); the cost of the
+curve's sums on real quotes.
+
 ## 4. Requirements
 
 ### 4.1 General

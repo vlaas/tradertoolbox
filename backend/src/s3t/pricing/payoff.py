@@ -45,6 +45,15 @@ model, not bounds (``exact`` is false).
   shares and the calls (times their multiplier) do not sum to zero. Towards a price of zero
   nothing is unlimited; ``at_zero`` is the value there.
 - A breakeven is a price at which the ticket passes between profit and no profit.
+- **A profit is a P/L above the line's own threshold** (:attr:`Line.zero`; decided 2026-12-14,
+  WP-1.7R, part 1a): :data:`PROFIT_REL` of the gross dollars of the line's terms, the limit's
+  dollars and each leg's size times its entry and its largest value on the line. The P/L of a
+  flat piece that lies on zero is computed, and its rounding grows with the size of the ticket:
+  1.86e-9 dollars for ten index butterflies typed at a net price of 0, above the 1e-9 dollars
+  that was the threshold at every size. The scan, the figures and the breakevens here and the
+  probability of profit (``s3t.pricing.implied``) read the one threshold, through
+  :func:`in_profit` where they read points. The rounding seen is 1.4e-16 of the gross at the
+  most, and a cent a share of one unit at a price of 6,000 is about 4e-7 of it.
 
 Units are raw (PRC-04): prices per share, sigma per square root of a year, times in years. The
 P/L is in dollars, because the multiplier is in the legs. European exercise only (PRC-10).
@@ -62,7 +71,11 @@ SIGMA_FLOOR = 0.01  # a shifted IV does not go below one volatility point
 REACH = 3.0  # the scan of a curve ends at this multiple of the larger of spot and highest strike
 SCAN = 600  # steps of the scan
 FINE = 64  # steps of the second scan inside one step of the first
-PROFIT_TOL = 1e-9  # dollars: a P/L above it is a profit
+PROFIT_TOL = 1e-9
+"""Dollars. The threshold of a profit of a line that names none: one written by hand, of small
+numbers. A line that :func:`line` makes carries its own (:attr:`Line.zero`)."""
+PROFIT_REL = 1e-12
+"""Of the gross dollars of a line's terms: a P/L above that is a profit (the module's header)."""
 _TINY = 1e-12  # a forward does not go below it: the price of the underlying stays above its PV
 
 
@@ -228,6 +241,31 @@ class Line(NamedTuple):
     exact: bool
     horizon: float
     """As :class:`Payoff`."""
+    zero: float = PROFIT_TOL
+    """Dollars: a P/L above it is a profit, one at or below it is none (the module's header)."""
+
+
+def _profit(pnl, zero: float):
+    """Whether a P/L is a profit: above the threshold, and none at it or below. **The one
+    place of this comparison:** the scan, the figures and the breakevens come through here,
+    and the probability of profit is that of the rest (``s3t.pricing.implied.prob_profit``)."""
+    return pnl > zero
+
+
+def in_profit(found: Line) -> np.ndarray:
+    """Whether the P/L at each point of the line is a profit."""
+    return _profit(np.asarray(found.ys, dtype=np.float64), found.zero)
+
+
+def _zero(legs: Legs, carry: Carry, adjust: float, at: float, xs: np.ndarray) -> float:
+    """The threshold of a profit of the line through these prices: :data:`PROFIT_REL` of the
+    gross dollars of its terms. A value of an option is largest at an end of the prices, so
+    points that are put between them later change nothing."""
+    quantity, multiplier, _ = _columns(legs)
+    worth = np.abs(values(legs, carry, [at], xs, 0.0)[:, 0, :]).max(axis=1)
+    entry = np.abs(np.asarray(legs.entry, dtype=np.float64))
+    gross = abs(adjust) + float(np.sum(np.abs(quantity * multiplier) * (entry + worth)))
+    return PROFIT_REL * gross if math.isfinite(gross) else PROFIT_TOL
 
 
 def line(legs: Legs, carry: Carry, adjust: float = 0.0, *, reach: float = REACH) -> Line:
@@ -252,11 +290,12 @@ def line(legs: Legs, carry: Carry, adjust: float = 0.0, *, reach: float = REACH)
 
     if exact:
         xs = np.concatenate(([0.0], strikes))
-        return Line(xs, pnl(xs), up, exact, horizon)
+        return Line(xs, pnl(xs), up, exact, horizon, _zero(legs, carry, adjust, at, xs))
     top = reach * max(float(carry.spot), float(strikes[-1]))
     xs = np.unique(np.concatenate((np.linspace(0.0, top, SCAN + 1), strikes[strikes < top])))
     ys = pnl(xs)
-    profit = ys > PROFIT_TOL
+    zero = _zero(legs, carry, adjust, at, xs)
+    profit = _profit(ys, zero)
     steps = set(np.flatnonzero(profit[:-1] != profit[1:]).tolist())
     for i in (int(np.argmax(ys)), int(np.argmin(ys))):
         steps |= {j for j in (i - 1, i) if 0 <= j < xs.size - 1}
@@ -267,7 +306,7 @@ def line(legs: Legs, carry: Carry, adjust: float = 0.0, *, reach: float = REACH)
         ys = np.concatenate((ys, pnl(fine)))
         xs, first = np.unique(xs, return_index=True)
         ys = ys[first]
-    return Line(xs, ys, up, exact, horizon)
+    return Line(xs, ys, up, exact, horizon, zero)
 
 
 def payoff(legs: Legs, carry: Carry, adjust: float = 0.0, *, reach: float = REACH) -> Payoff:
@@ -279,10 +318,10 @@ def payoff(legs: Legs, carry: Carry, adjust: float = 0.0, *, reach: float = REAC
 def figures(found: Line) -> Payoff:
     """The payoff's figures from its line."""
     xs, ys, up = found.xs, found.ys, found.up
-    roots = _crossings(xs, ys)
+    roots = _crossings(xs, ys, found.zero)
     if found.exact:
         last = float(ys[-1])
-        if up != 0.0 and (last > PROFIT_TOL) != (up > 0.0):  # it crosses above the last kink
+        if up != 0.0 and _profit(last, found.zero) != (up > 0.0):  # it crosses above the last kink
             roots.append(max(float(xs[-1]), float(xs[-1]) - last / up))
     return Payoff(
         horizon=found.horizon,
@@ -296,9 +335,10 @@ def figures(found: Line) -> Payoff:
     )
 
 
-def _crossings(xs: np.ndarray, ys: np.ndarray) -> list[float]:
-    """Where a broken line through these points passes between profit and no profit."""
-    profit = ys > PROFIT_TOL
+def _crossings(xs: np.ndarray, ys: np.ndarray, zero: float) -> list[float]:
+    """Where a broken line through these points passes between profit and no profit: a P/L
+    above ``zero`` and one at or below it."""
+    profit = _profit(ys, zero)
     found: list[float] = []
     for i in np.flatnonzero(profit[:-1] != profit[1:]).tolist():
         a, b, fa, fb = float(xs[i]), float(xs[i + 1]), float(ys[i]), float(ys[i + 1])

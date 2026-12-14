@@ -9,10 +9,16 @@ From the source docstring: margin model against its specification (``docs/BPR.md
 section 12.6, the naked-base branches of 12.2, and property invariants. Every expected value is
 worked out in the test body from the spec formulas (per share, then x M x q); the spec tables are
 the independent oracle. The stock-lane section covers the stock rows of section 3.2.
+
+Below the source's tests, and not the source's: the pairing by the legs' quantities against the
+source's pairing of one row a contract, which is kept in ``_margin_oracle.py`` (WP-1.7R, part 1a,
+2026-12-14).
 """
 
 import math
+import time
 
+import _margin_oracle as source  # the pairing as the source has it
 import pytest
 from _margin_account import (  # tests/pricing is on sys.path (pytest prepend mode)
     SETTLE_1,
@@ -29,7 +35,10 @@ from s3t.pricing.margin import (
     RequirementCache,
     Series,
     _OddLot,
+    _pairing_costs,
     _Stock,
+    _transport,
+    _unit_order,
     accepts_order,
     group_requirement,
     max_loss_at_expiry,
@@ -760,25 +769,23 @@ TIED = ([(410.0, True, -1), (500.0, True, -1), (510.0, True, -1)], 451.261383232
 """Found by ``make properties`` on 2026-12-05: three short calls against 200 shares. The 500
 and the 510 call both sit on the 10 % floor of the naked requirement, and under the IBKR rules
 the add-on of a covered call is its mark, so leaving either naked costs the same initial
-requirement. The solver takes the 510 at one size and one of each at twice the size."""
+requirement. The source's solver, one row a contract, takes the 510 at one size and one of each
+at twice the size."""
 
 
 @given(_spy_legs, _U, st.integers(min_value=-3, max_value=3), st.integers(min_value=1, max_value=3))
 @example(*TIED)
 @settings(max_examples=200)
 def test_stock_requirement_is_homogeneous_in_lots(legs, U, lots, k):
-    """Scaling shares (in full units) and every option by ``k`` scales the initial requirement
-    by ``k``, and the maintenance wherever the pairing repeats.
+    """Scaling shares (in full units) and every option by ``k`` scales both
+    figures by ``k``: the assignment, cover and protection all replicate.
 
-    The source's property (``backtester``, tests/unit/test_margin_model.py) asserted both
-    figures always, with the reason "the assignment, cover and protection all replicate". They
-    do not where two pairings have the same initial requirement: the pairing minimises the
-    initial requirement alone, the solver takes either, and the maintenance differs between
-    them (a naked call carries its mark into it, a covered one does not). So the model's
-    maintenance is not a function of the position alone there. Found by this property on
-    2026-12-05 and decided the same day (owner, WP-1.5R): the ported model stays as its source
-    has it, the application shows the initial requirement only, and the property says what the
-    model gives. The fault is the source's, and is written down for it."""
+    The source's property, in the source's words and with its two assertions again since
+    2026-12-14 (WP-1.7R, part 1a). With the source's solver the second one did not hold where
+    two pairings have the same initial requirement: the solver took either, not the same one at
+    every size, and the maintenance differs between them (``TIED``, found 2026-12-05; from then
+    until 2026-12-14 this property asserted the maintenance only where the pairing repeated).
+    The pairing by the legs' quantities settles such a tie the same way at every size."""
     pos = _spy_book(legs)
     shares = 100 * lots
     if not pos and shares == 0:
@@ -786,19 +793,18 @@ def test_stock_requirement_is_homogeneous_in_lots(legs, U, lots, k):
     marks = _spy_marks(pos, U)
     scaled = {s: q * k for s, q in pos.items()}
     for cfg in (IBKR, TASTY):
-        one = pair_group(pos, U, marks, cfg, shares)
-        many = pair_group(scaled, U, marks, cfg, shares * k)
-        i1, m1 = price_group(one, U, marks, cfg), price_group_maint(one, U, marks, cfg)
-        ik, mk = price_group(many, U, marks, cfg), price_group_maint(many, U, marks, cfg)
+        i1, m1 = _both(pos, U, marks, cfg, shares)
+        ik, mk = _both(scaled, U, marks, cfg, shares * k)
         assert ik == pytest.approx(k * i1, rel=1e-9, abs=PRICE_TOL)
-        if _cover(many) == {key: units * k for key, units in _cover(one).items()}:
-            assert mk == pytest.approx(k * m1, rel=1e-9, abs=PRICE_TOL)
+        assert mk == pytest.approx(k * m1, rel=1e-9, abs=PRICE_TOL)
 
 
-def test_the_maintenance_hangs_on_the_solvers_choice_between_tied_pairings():
-    """The example itself, so that a change of the model that settles the tie says so here:
-    the initial requirement scales, the maintenance is 20 dollars off, the difference of the
-    two tied calls' marks times 100."""
+def test_the_tie_of_2026_12_05_is_settled_the_same_way_at_every_size():
+    """The example itself. Until 2026-12-14 this test said that the maintenance hung on the
+    solver's choice between two tied pairings, "so that a change of the model that settles the
+    tie says so here": the pairing by quantities does. Both figures scale. The source's own
+    pairing, kept as the oracle, is still 20 dollars off at twice the size: the difference of
+    the two tied calls' marks times 100. At one size the two pairings are the same."""
     legs, U, lots, k = TIED
     pos = _spy_book(legs)
     marks = _spy_marks(pos, U)
@@ -806,11 +812,16 @@ def test_the_maintenance_hangs_on_the_solvers_choice_between_tied_pairings():
     i1, m1 = _both(pos, U, marks, IBKR, 100 * lots)
     ik, mk = _both(scaled, U, marks, IBKR, 100 * lots * k)
     assert ik == pytest.approx(k * i1, abs=PRICE_TOL)
+    assert mk == pytest.approx(k * m1, abs=PRICE_TOL)
+    one = source.pair_group(pos, U, marks, IBKR, 100 * lots)
+    many = source.pair_group(scaled, U, marks, IBKR, 100 * lots * k)
+    assert _cover(one) == _cover(pair_group(pos, U, marks, IBKR, 100 * lots))
+    assert price_group_maint(one, U, marks, IBKR) == pytest.approx(m1, abs=PRICE_TOL)
+    assert price_group(many, U, marks, IBKR) == pytest.approx(ik, abs=PRICE_TOL)
     tied = [s for s in pos if s.strike in (500.0, 510.0)]
     spread = abs(marks[tied[0]] - marks[tied[1]]) * 100
-    assert spread == pytest.approx(20.0) and abs(mk - k * m1) == pytest.approx(
-        spread, abs=PRICE_TOL
-    )
+    assert spread == pytest.approx(20.0)
+    assert abs(price_group_maint(many, U, marks, IBKR) - mk) == pytest.approx(spread, abs=PRICE_TOL)
     # Under the tastytrade rules, which the application runs, the two do not tie.
     i1, m1 = _both(pos, U, marks, TASTY, 100 * lots)
     ik, mk = _both(scaled, U, marks, TASTY, 100 * lots * k)
@@ -864,3 +875,283 @@ def test_maintenance_never_exceeds_initial(legs, U, shares):
         assert maint <= initial + PRICE_TOL
         if shares == 0:
             assert maint == initial
+
+
+# ---------------------------------------------------------------------------
+# The pairing by the legs' quantities (WP-1.7R, part 1a, 2026-12-14). Not the
+# source's tests: the source's pairing, one row a contract, is the oracle.
+# ---------------------------------------------------------------------------
+
+_SETTLES = (SETTLE_1, (SETTLE_1[0], 0), SETTLE_LATER)  # afternoon, the same morning, later
+_RULES = (
+    IBKR,
+    TASTY,
+    MarginConfig.from_broker("tastytrade", lizard_mode="sum"),
+    MarginConfig.from_broker("ibkr", bwb_mode="max_loss"),
+)
+
+Case = tuple[str, tuple[tuple[float, bool, int, int, float], ...], float, int, int]
+"""A drawn position: the class of the underlying; legs of strike, call or put, the place of the
+settlement in ``_SETTLES``, signed quantity and mark; the underlying's level; the shares; the
+place of the rules in ``_RULES``. Two legs of one series add up, and the first one's mark holds."""
+
+
+@st.composite
+def _cases(draw) -> Case:
+    """Strikes on a coarse ladder and marks from a few values: two series cost the same often,
+    which is where a solver has a choice."""
+    base = draw(st.sampled_from((100.0, 500.0, 6000.0)))
+    step = base * draw(st.sampled_from((0.01, 0.02, 0.05)))
+    settles = draw(st.sampled_from((1, 1, 2, 3)))
+    leg = st.tuples(
+        st.integers(-4, 4).map(lambda i: base + i * step),
+        st.booleans(),
+        st.integers(0, settles - 1),
+        st.integers(-4, 4).filter(bool),
+        st.one_of(
+            st.sampled_from((0.5, 1.0, 2.0)), st.integers(5, 3000).map(lambda cents: cents / 100)
+        ),
+    )
+    level = st.one_of(
+        st.just(base),
+        st.integers(-3, 3).map(lambda i: base + i * step),
+        st.floats(0.9 * base, 1.1 * base),
+    )
+    shares = st.sampled_from((0, 0, 0, 100, 200, -100, -300, 150, -250, 50, 400, 800))
+    return (
+        draw(st.sampled_from(("index", "equity"))),
+        tuple(draw(st.lists(leg, min_size=1, max_size=8))),
+        draw(level),
+        draw(shares),
+        draw(st.integers(0, len(_RULES) - 1)),
+    )
+
+
+def _drawn(case: Case):
+    cls, legs, U, shares, rules = case
+    pos: dict[Series, int] = {}
+    marks: dict[Series, float] = {}
+    for strike, is_call, settle, q, mark in legs:
+        s = Series("X", is_call, strike, _SETTLES[settle], cls=cls)
+        pos[s] = pos.get(s, 0) + q
+        marks.setdefault(s, mark)
+    return {s: q for s, q in pos.items() if q != 0}, U, marks, shares, _RULES[rules]
+
+
+def _pieces(dec) -> tuple:
+    """What a decomposition holds, whatever the order of its pieces."""
+    units: dict[tuple, int] = {}
+    for piece in dec.dynamic:
+        if isinstance(piece, _OddLot):
+            key, n = ("odd", piece.long), piece.shares
+        elif isinstance(piece, _Stock):
+            key, n = ("stock", piece.long, piece.covered_by, piece.protected_by), piece.units
+        else:
+            fields = [getattr(piece, name) for name in type(piece).__slots__ if name != "units"]
+            key, n = (type(piece).__name__, *fields), piece.units
+        units[key] = units.get(key, 0) + n
+    return round(dec.static_total, 6), units, dec.n_naked_units
+
+
+def _costs_of_a_right(pos, U, marks, cfg, shares, is_call) -> tuple[float, float] | None:
+    """The cost of the pairing of one right by the quantities and by one row a contract, on
+    the same costs; None without a short of that right. The matrix of the second is the
+    source's: a row for each short contract, a column for each long contract, each 100 shares
+    and each "stay naked"."""
+    ordered = sorted(pos.items(), key=lambda kv: _unit_order(kv[0]))
+    shorts = [(s, -q) for s, q in ordered if s.is_call == is_call and q < 0]
+    longs = [(s, q) for s, q in ordered if s.is_call == is_call and q > 0]
+    if not shorts:
+        return None
+    lots = abs(shares) // 100 if is_call == (shares > 0) else 0
+    cost = _pairing_costs([s for s, _ in shorts], [s for s, _ in longs], U, marks, cfg, lots > 0)
+    supply = [q for _, q in shorts]
+    sent, _ = _transport(cost, supply, [*(q for _, q in longs), lots, sum(supply)])
+    by_quantity = sum(
+        n * c
+        for units, row in zip(sent, cost, strict=True)
+        for n, c in zip(units, row, strict=True)
+    )
+    rows = [
+        [
+            *(c for c, (_, q) in zip(row, longs, strict=False) for _ in range(q)),
+            *[row[-2]] * lots,
+            *[row[-1]] * sum(supply),
+        ]
+        for row, n in zip(cost, supply, strict=True)
+        for _ in range(n)
+    ]
+    by_contract = sum(rows[i][j] for i, j in enumerate(source._min_cost_assignment(rows)))
+    return by_quantity, by_contract
+
+
+TIES: tuple[tuple[Case, tuple[float, float], tuple[float, float]], ...] = (
+    # Three short calls against 200 shares under the IBKR rules: the 104 and the 106 call save
+    # the same when covered. The initial requirement is one; the maintenance is not.
+    (
+        (
+            "index",
+            ((102.0, True, 0, -1, 1.0), (106.0, True, 0, -4, 2.0), (104.0, True, 0, -2, 24.02)),
+            91.09474740581962,
+            200,
+            0,
+        ),
+        (19368.212110872944, 14413.474740581963),
+        (19368.212110872944, 10009.474740581962),
+    ),
+    # Short calls of two strikes on the 10 % floor against 200 shares, and four short puts: the
+    # calls left naked become strangles with the puts, and which calls they are changes the
+    # initial requirement too.
+    (
+        (
+            "equity",
+            (
+                (96.0, False, 1, -4, 1.0),
+                (106.0, True, 1, 2, 1.0),
+                (100.0, True, 0, -2, 13.17),
+                (104.0, True, 0, -3, 1.0),
+            ),
+            90.47053621451526,
+            200,
+            0,
+        ),
+        (18713.991156467593, 12773.464345741831),
+        (19618.69651861275, 12461.169707886984),
+    ),
+    # No shares: short 525 puts and short 550 puts against one long 500 put of their own
+    # settlement and four of a later one.
+    (
+        (
+            "index",
+            (
+                (525.0, False, 0, -4, 9.8),
+                (550.0, False, 0, -2, 6.48),
+                (500.0, False, 0, 1, 29.76),
+                (475.0, True, 1, -3, 24.78),
+                (500.0, False, 2, 4, 24.83),
+            ),
+            525.0,
+            0,
+            0,
+        ),
+        (35869.0, 35869.0),
+        (35376.0, 35376.0),
+    ),
+)
+"""Drawn positions on which two pairings of a right cost the same and the two solvers take
+different ones, each with the initial and the maintenance requirement of the source's pairing
+and of the pairing by quantities (found on 2026-12-14 by a search with this module's draws:
+26 such positions among 400,000 of up to six legs, 8 of them with another initial
+requirement)."""
+
+
+@pytest.mark.parametrize("case,by_contract,by_quantity", TIES)
+def test_a_tie_between_two_pairings_is_settled_by_the_order_of_the_series(
+    case: Case, by_contract: tuple[float, float], by_quantity: tuple[float, float]
+) -> None:
+    """Where two pairings of a right cost the same, the source's solver takes one by the order
+    of its unit rows and the pairing by quantities one by the order of the series. Both are
+    cheapest for the right; the cross-right rules and the maintenance price them differently,
+    in either direction. What each gives is pinned, and the pairing by quantities gives the
+    same at twice the size."""
+    pos, U, marks, shares, cfg = _drawn(case)
+    for is_call in (False, True):
+        costs = _costs_of_a_right(pos, U, marks, cfg, shares, is_call)
+        if costs is not None:
+            assert costs[0] == pytest.approx(costs[1], rel=1e-12, abs=1e-9)
+    old = source.pair_group(pos, U, marks, cfg, shares)
+    new = pair_group(pos, U, marks, cfg, shares)
+    assert _pieces(old) != _pieces(new)
+    for dec, pinned in ((old, by_contract), (new, by_quantity)):
+        found = price_group(dec, U, marks, cfg), price_group_maint(dec, U, marks, cfg)
+        assert found == pytest.approx(pinned, abs=PRICE_TOL)
+    twice = pair_group({s: 2 * q for s, q in pos.items()}, U, marks, cfg, 2 * shares)
+    assert price_group(twice, U, marks, cfg) == pytest.approx(2 * by_quantity[0], abs=PRICE_TOL)
+    assert price_group_maint(twice, U, marks, cfg) == pytest.approx(
+        2 * by_quantity[1], abs=PRICE_TOL
+    )
+
+
+@given(_cases())
+@example(TIES[0][0])
+@example(TIES[1][0])
+@example(TIES[2][0])
+@settings(max_examples=300)
+def test_the_pairing_by_quantities_gives_what_the_pairing_by_contract_gives(case: Case) -> None:
+    """Both pairings are cheapest for each right, always. Where they hold the same pieces, both
+    requirements are the same. Where they do not, that is a tie between two pairings of one
+    cost (``TIES``): the source takes one by the order of its unit rows, the pairing by
+    quantities by the order of the series, and the cross-right rules may price them differently
+    (the header of `s3t.pricing.margin`)."""
+    pos, U, marks, shares, cfg = _drawn(case)
+    if not pos and shares == 0:
+        return
+    old = source.pair_group(pos, U, marks, cfg, shares)
+    new = pair_group(pos, U, marks, cfg, shares)
+    for is_call in (False, True):
+        costs = _costs_of_a_right(pos, U, marks, cfg, shares, is_call)
+        if costs is not None:
+            assert costs[0] == pytest.approx(costs[1], rel=1e-12, abs=1e-9)
+    assert (new.has_shorts, new.settle_keys, new.positions, new.has_stock) == (
+        old.has_shorts,
+        old.settle_keys,
+        old.positions,
+        old.has_stock,
+    )
+    if _pieces(new) == _pieces(old):
+        for price in (price_group, price_group_maint):
+            assert price(new, U, marks, cfg) == pytest.approx(
+                price(old, U, marks, cfg), rel=1e-12, abs=PRICE_TOL
+            )
+
+
+def _condor_of(q: int, held: int = 0):
+    pos = {spx(5800, "P"): q, spx(5900, "P"): -q - held, spx(6100, "C"): -q, spx(6200, "C"): q}
+    return pos, 6000.0, {s: 5.0 + s.strike / 1000 for s in pos}
+
+
+@pytest.mark.parametrize("held", [0, 1000])
+def test_the_work_of_the_pairing_does_not_grow_with_the_quantity(held, monkeypatch) -> None:
+    """An iron condor at 1, 100 and 1,000 units, alone and beside 1,000 more of its short put:
+    1,000 contracts a leg is the most a ticket allows. The solver finds as many paths at 1,000
+    units as at one, and the requirement is that of one unit times the units. With one row a
+    contract the requirement of 100 units took 0.2 s and that of 1,000 minutes (the review of
+    2026-12-14)."""
+    found: list[int] = []
+
+    def counted(cost, supply, room):
+        sent, paths = _transport(cost, supply, room)
+        found.append(paths)
+        return sent, paths
+
+    monkeypatch.setattr("s3t.pricing.margin._transport", counted)
+    paths, requirement = {}, {}
+    for q in (1, 100, 1000):
+        found.clear()
+        pos, U, marks = _condor_of(q, held * (q > 1))
+        requirement[q] = group_requirement(pos, U, marks, TASTY)
+        paths[q] = sum(found)
+    assert paths[100] == paths[1000] <= paths[1] + 2 and paths[1] == 2
+    if not held:
+        assert requirement[1] == 10_000.0  # the wider wing of two that are equal: 100 by 100
+        assert requirement[1000] == 1000 * requirement[1]
+        assert requirement[100] == 100 * requirement[1]
+    else:
+        naked = naked_unit_req(spx(5900, "P"), 6000.0, 5.0 + 5.9, TASTY)
+        assert requirement[1000] == pytest.approx(1000 * 10_000.0 + 1000 * naked)
+
+
+def test_the_largest_book_a_ticket_can_hold_is_paired_at_once() -> None:
+    """16 series of about 1,000 contracts over two settlements with 1,000,000 shares, the most
+    of each that a ticket takes. The bound is wide, for a loaded machine: the pairing takes
+    well under a millisecond, and one row a contract would take hours."""
+    pos = {}
+    for i in range(16):
+        s = spx(5000.0 + 100 * (i % 9), "PC"[i % 2], SETTLE_1 if i % 3 else SETTLE_LATER)
+        pos[s] = (-1000, 1000, -999, 997, -640, 333)[i % 6]
+    marks = {s: 1.0 + abs(s.strike - 6000.0) / 100 for s in pos}
+    started = time.perf_counter()
+    for cfg in (IBKR, TASTY):
+        initial, maint = _both(pos, 6000.0, marks, cfg, 1_000_000)
+        assert 0 < maint <= initial + PRICE_TOL
+    assert time.perf_counter() - started < 2.0
