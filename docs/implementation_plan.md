@@ -75,6 +75,7 @@ names its split point.
 | WP-1.6Z | Legs at zero, and legs left out | S | done 2026-12-10 and closed by the owner the same day, after the owner's look; built 2026-12-09 and 10, on both sides in one session, and looked at by the session in three engines at three sizes. The plan's eight decisions were taken by the owner on 2026-12-09, two of them not as proposed (the feed is asked for such a leg as for any; a ticket in which nothing counts can be saved): requirements, section 3, "WP-1.6Z". Built: a quantity of 0 and the flag `out` in the record, the REST record and the wire (`TicketLeg.out`, one `make gen`); one place on each side where a leg counts (`Leg.counts` with `counted`, and `counts` in `lib/ticket/step.ts`); every figure made from the legs that count, the rows from every leg; the control that leaves a leg out in the quantity pop-up of the ticket and of the chain; the leg kept at zero, removed by the control and by Clear; the stand-in of WP-1.6 gone. Held by a property test of six properties and by the reference market, compared without a tolerance: a ticket with such a leg gives what the ticket without it gives. The 14 details as built were decided by the owner on 2026-12-10, every one as built but the line beneath the legs, which now says the number of legs and the legs out of view at once (built). Found and not repaired: a fault of the accessibility of a ticket with more than four legs (section 8, "From WP-1.6Z"). On the fake broker: not verified live or on real quotes |
 | WP-1.7 | Payoff panel | L | **done 2026-12-13.** Part A (the graph with its lines, band, marks, pointer line and controls) built 2026-12-10, the plan approved with every proposal as proposed and D1 decided after a trial: an own canvas, not ECharts (requirements, section 3, "WP-1.7, part A"). Between the parts, WP-1.7S (the workbench's vertical space, 2026-12-11 to 13). **Part B (the table, the maximised panel, PRF-02, the close) built 2026-12-13** in one session, in the frontend alone, the plan approved by the owner with its proposals P1 to P8 as proposed, a checkpoint before PRF-02 (requirements, section 3, "WP-1.7, part B"; section 8, "From WP-1.7, part B"). PRF-02 measured: every step within 96 ms in the three engines, on the loopback address, on an idle machine (`docs/measurements.md`). `make check` twice, `make properties` twice, `make e2e` in full (399 of 399); looked at by the session in three engines at three sizes, light and dark; committed on the owner's word (84c4f0c). The owner's look the same day: five points, built the same day (section 8, "From WP-1.7, part B"). Sized M in the plan; it took two sessions and WP-1.7S between them. On the fake broker: not verified live or on real quotes, nor on a LAN |
 | WP-1.7S | The workbench's vertical space | L | all five stages built: S1, S2 and S3 2026-12-11, S4 and S5 2026-12-12; S4 and S5 committed on the owner's word the same day; at the owner's look the tabs of S5 were replaced by panels the person collapses (decided and built 2026-12-13; section 8, "From WP-1.7S, S5 changed"), looked at by the owner ("Collapsable windows look good") and committed on the owner's word the same day. Decided as a package on 2026-12-11 (owner): the five stages of the session on vertical space, between the two parts of WP-1.7, in the frontend alone. What is built is decided (product definition 6.3, "Decided 2026-12-11"); the stages are in section 4 and their briefs in section 8, "From the session on vertical space". **S1 (the top line and the chain) and S2 (the payoff's rows) built 2026-12-11** in one session, in the frontend alone, with four decisions of the owner on its plan (product definition 6.3); at 1440 by 900 the plot is 268 px high (204 before; measured); `make check` twice and `make e2e` in full (336 of 336) on the final tree, looked at by the session in three engines at three sizes; committed (706cddf). The owner looked the same day (Safari too): ten points, then one more at a second look, built after it in the same session and committed (section 8, "From WP-1.7S, S1 and S2"); **S3 (the ticket and the probabilities) built 2026-12-11** in a session of its own, in the frontend alone, with three decisions of the owner on its plan (product definition 6.3); at 1440 by 900 the ticket is 293 px high (399 before) and the plot 374 px (268; measured); looked at by the session in three engines at three sizes, then by the owner the same day: the compact row became boxes, built the same day ("otherwise the decisions made are good"); not committed (section 8, "From WP-1.7S, S3"); **S4 (the pointer window) and S5 (tabs on a narrow or short right side) built 2026-12-12** in a session of their own, in the frontend alone, the plan's proposals approved by the owner (product definition 6.3); at 1440 by 900 the plot is 432 px (374; estimated 430), at 1024 by 600 375 px on the Payoff tab (142 below the ticket; estimated 340; measured, the three engines alike); `make check` twice, `make e2e` in full (363 of 363) and `make properties` on the final tree; looked at by the session in three engines, light and dark; committed on the owner's word the same day; the owner looked at the final tree after S5 changed (2026-12-13, "Collapsable windows look good"). Part B of WP-1.7 builds on it (2026-12-13). Held in three sessions, as proposed |
+| WP-1.7R | Fixes from the review of 2026-12-14 | L | not started. **Proposed 2026-12-14 by the review at M2, not decided** (section 8, "From the review of 2026-12-14"): three parts by side, the backend, the wire, the page. Proposed before WP-1.8: the margin's pairing, the payoff's store and a working ticket that is deleted elsewhere; before WP-1.9: the rest but what its text lets wait until after R1 |
 | WP-1.8 | Symbols, watchlists, windows | S | not started; WP-1.4D is done. Proposed 2026-12-11: after stage S1 of WP-1.7S, which changes the same top line, and not beside a stage |
 | WP-1.9 | R1 acceptance | M | not started |
 
@@ -1377,6 +1378,75 @@ on 2026-12-11, owner. Frontend only)
   beta-weighted figures and the name of the expected P/L (sessions of their own); the Status
   screen, which keeps its titles; the mock-ups, which are not changed or published.
 
+**WP-1.7R Fixes from the review of 2026-12-14** (L; three parts by side, each a session of its
+own; proposed 2026-12-14, not decided)
+- *Read first:* section 8, "From the review of 2026-12-14": every finding, where it is and how
+  it was established. Each fix begins with a test that fails for the reason found; where the
+  test tools hide a fault (a still market, one contract a leg, strikes on 100), the test gets
+  what it needs to show it.
+- *Decide in its plan, with the owner:*
+  - how the margin is kept from stalling the backend: paired by the legs' quantities, off the
+    event loop, a lower bound of a quantity, or more than one of these;
+  - the threshold of a profit: one tolerance that the line carries, relative to the gross
+    dollars of its terms, in place of `PROFIT_TOL`; it is the payoff's rule too, and the
+    breakevens of `docs/acceptance/R1.md` are read with it;
+  - what an entered limit is when no new leg counts: dropped, or kept with the field off;
+  - how the line at expiry stays exact where no step of the ladder fits: the strikes that count
+    among the grid's prices (a change of the grid's question), or a word on the panel;
+  - whether a collapsed payoff asks: proposed nothing, and at once when opened ("current when
+    opened" is as built, not decided);
+  - whether the chain behind the maximised payoff keeps its view: proposed yes, with a sentence
+    in SUB-05 (the requirement's wording is the owner's);
+  - Save under a name that another saved ticket of other legs has: say it, or put the strikes
+    into the generated name.
+- *Part 1, the backend:*
+  - the margin's pairing (`pricing/margin.py`), with a timing of an evaluation at a large
+    quantity beside PRF-01;
+  - the surface: a set that got its values is judged by the values the last fit took, not by
+    the pairs it was begun with (`analysis/surface.py`); a service test on a moving market
+    with the real `refresh_s`;
+  - the market-implied numbers: the threshold of a profit as decided; values within `LEVEL` one
+    level over the whole line, and the note reading `LEVEL`; a level on the fit's first or last
+    strike compared in the logarithm; the short strikes from what is short on balance; the
+    expected P/L and the CVaR of a line with later legs summed on points that lie where the
+    probability lies, with a test against the curve's own sum;
+  - `units_of` where no new leg counts, with the limit as decided;
+  - the open interest: a batch that waits for the sweeps' own share is not "not sent"; the fill
+    after a return ends when what was granted at the session's start is sent;
+    `[interest] change_share` refused at the load when it holds no chunk;
+  - numpy's warnings as errors in the backend's tests.
+- *Part 2, the wire (one change, one `make gen`), with part 1's fields:* the grid's answer says
+  that a shift was held at the floor; the grid's question as decided for the exact line; the
+  grid's `estimated` is already there. Proposed with it, since it was asked before and is the
+  cause of one finding: the grid's bounds on the wire (From WP-1.7, part A, B1).
+- *Part 3, the page:*
+  - the payoff's store: an answer is given to the screen only while its question is wanted (no
+    leg counts, no option leg counts, Clear); the refusal that is shown is the one that closes;
+    the badge says what blocks the asking; a new snapshot of the ticket counts as moved; the
+    P/L muted by the grids alone, the probabilities by `below`; the date's line over the prices
+    of its own answer; a collapsed panel as decided; unit tests of the store;
+  - the payoff's screen: the exact line as decided; the floor's and the estimate's word; the
+    axis' labels at seven figures; Esc with a pinned window; maximised without a ticket; the
+    information box's text;
+  - the ticket: the limit as decided; a price rounded in one place and stepped from what is
+    shown; the stock row's control (the focus, Esc, a typed text that is no whole number); the
+    stock row's mid; Save as decided; a working ticket that is deleted elsewhere;
+  - the tests: `RACE_MS` narrowed to a request that was sent before the edit's answer;
+    `DATED_MS` near 10 s once part 1 is in; 90 s for the accessibility test of the made-up
+    chain; `prf02.spec.ts` asserting what its header says; a browser test with strikes on 5, a
+    wide range and some hundred contracts.
+- *May wait until after R1, each small and none a wrong number on a screen:* the run of the
+  replica keyed by its inputs' signature; `save` evaluating again when the evaluation's revision
+  is not the ticket's; the two loops of the surface and the chain's timer that would end
+  silently on an error; an expiration whose answers state an earlier day, and strikes listed
+  after a sweep (both wait for what the live feed does); the hysteresis of the auto range (to
+  be watched on the live forward at WP-1.9 first); the canvas' identity and the pixel ratio;
+  the small texts and roundings listed in section 8; `BELOW_REFRESH_MS` against `dated_s`;
+  uvicorn's ping written down.
+- *Done when:* `make check`, `make properties` and `make e2e` pass twice in a row, every finding
+  has its test or a line that says why it is carried, and the screens that changed were looked
+  at in the three engines and by the owner.
+
 **WP-1.8 Symbols, watchlists, windows** (S)
 - *Build:* symbol search; watchlists with the `quotes` topic; each screen in its own window
   following the shared symbol and ticket.
@@ -1478,7 +1548,12 @@ and the page. WP-1.7 needs WP-1.3. WP-1.8 is independent. WP-1.9 closes the rele
 WP-1.7S (decided 2026-12-11) comes between the two parts of WP-1.7: it needs part A, and part B
 builds on its stages S2, S3 and S4. Within it S1 and S2 need nothing, S3 and S4 need S2, and S5
 comes last. WP-1.8 changes the same top line as S1: after S1, and not beside a stage (proposed
-2026-12-11).
+2026-12-11). WP-1.7R (proposed 2026-12-14, not decided) needs nothing. Proposed: of its part 1
+the margin's pairing, and of its part 3 the payoff's store and a working ticket that is deleted
+elsewhere, before WP-1.8, which opens more windows onto the one event loop and the same stores;
+the rest of its three parts before WP-1.9, which measures an evaluation, compares the
+breakevens with OptionStrat and looks at the screens on a moving market. Its part 2 comes
+between part 1 and part 3, as the wire half of WP-1.5R did.
 
 ## 5. Later releases
 
@@ -4996,6 +5071,377 @@ Found but not planned into a package yet.
     of the fake broker (a backend change; asked, not answered).
   - **Not verified:** nothing live, no real quotes, no touch; Safari itself; a LAN; a screen
     reader beyond the tests' accessibility checks.
+- From the review of 2026-12-14 (milestone M2; the code since the review of 2026-12-05, `50f4233`
+  to `df01812`: WP-1.5R, WP-1.6, the backend session, WP-1.6Z, the backend fix session, WP-1.7,
+  WP-1.7S, the idle connection; asked for by the owner). Read by five reviewers (the backend's
+  numerics; the backend's concurrency; the page's stores and requests; the ticket, the
+  probabilities and the top line; the payoff), each told what was known, the property tests run
+  and the main findings confirmed by the reviewing session. Nothing was changed in the code.
+  **All of it is a proposal; the fixes are WP-1.7R (section 4).** No fault of the architecture
+  was found. Two findings lie in code older than the range (the margin's pairing, WP-1.3; the
+  short strikes of a held leg that is closed, WP-1.4): the review asked for large tickets and
+  met them.
+  - **How to read it.** "Reproduced", "computed" and "read" say how the reviewer found a thing.
+    "Confirmed" says that the reviewing session ran the reproduction again or read the lines; a
+    finding without it is the reviewer's, not confirmed. Every browser reproduction is of
+    Chromium on the fake broker; every backend one is on made-up inputs, the fake broker or the
+    tests' virtual clock. A time was seen once on a busy machine (load average 1.2 to 9) and is
+    no measurement. The scripts were in the session's scratch directory and are not kept: each
+    finding says enough to write its failing test.
+  - **The suites.** The tree was `df01812`, unchanged, so `make check` and `make e2e` were not
+    run again: the coordinating session ran them on this tree on 2026-12-14 (`make check` 2,225
+    backend tests and 528 of the app, `make properties` twice with 41 tests, `make e2e` 399 of
+    399; its figures, not this session's). **`make properties` three times more, 2026-12-14: 41
+    passed each time,** in 34.8, 34.4 and 35.7 s; the load average was 4.20 before the first,
+    4.86 after it, 6.27 after the second and 10.01 after the third. Not an idle machine; no
+    failure, none that named `too_slow`.
+  - **The backend's numerics** (reviewer A; scripts on made-up inputs, through the application's
+    own functions):
+    - **A ticket of some hundred contracts stalls the whole backend** (`pricing/margin.py`,
+      `pair_group`, lines 470 to 503, and `_min_cost_assignment`, line 298; reached from
+      `analysis/ticket.py`, `_requirement`, in every evaluation, on the event loop:
+      `analysis/tickets.py`, `_evaluate`). The margin pairs one row for each short contract, not
+      for each leg, in pure Python, and the time grows with the cube of the count. Found twice,
+      by the numerics' reviewer and from the page by the ticket's. **Confirmed, computed by the
+      reviewing session** through `group_requirement`, an SPX iron condor of q units (load 1.2 to
+      1.4): 50 units 0.03 s, 100 0.20 s, 200 1.83 s, 300 6.45 s for one evaluation. The
+      reviewers' figures: a put credit spread of 1,000 took 127.4 s; from the page `/api/health`
+      was silent 0.5 s at 100 condors, 2.6 s at 200, 8.3 s at 300; 300 condors with a held leg of
+      1,000 gave no answer for 3.5 minutes and the process had to be killed. Every window
+      freezes, the chain too. A quantity is bounded at 1,000 contracts a leg (`ticket.py`, line
+      101), far above where it stalls. Read, not tried: the working ticket is in the state file,
+      so the backend blocks again after a restart once a page shows the symbol. Random costs are
+      fast; the slow case is the real one, where all rows are equal. Every timing of an
+      evaluation in `docs/measurements.md` is of one contract a leg, and no test has a quantity
+      above a few units. The code is WP-1.3's. Proposed: pair by the legs' quantities, keep the
+      margin off the loop or bound it, and time a large quantity where PRF-01 is taken.
+    - **POP gains a flat piece that lies on a P/L of zero, from 10 index contracts on**
+      (`pricing/implied.py`, lines 129 and 190; `pricing/payoff.py`, `PROFIT_TOL`, line 65, and
+      `_crossings`, lines 301 to 305). Ten put butterflies 5950/6000/6050 typed at a net price of
+      0 say POP 61.68 %; one butterfly says 22.33 %; the breakevens are the same (5950 and 6050),
+      and the probability below 5950 is 39.35 %. The computed P/L at a price of zero is 1.86e-9
+      dollars, above the threshold of 1e-9, so the flat piece from 0 to 5950 reads as a profit.
+      **Confirmed: reproduced again.** Of 2,000 made-up entries each: a put butterfly at 0 is
+      misread 39 times at 10 contracts at 6,000, 440 times at 100; a put debit spread typed at
+      its width and a box 0 times at 10 and about 300 at 100; never at 1 contract, never at a
+      price of 50. It needs a typed price: a market's mids do not make one. This is the item
+      "the profit threshold of a very large ticket" of section 10, found nearer and wider.
+    - **The expected P/L of a ticket with later legs is biased by the scan's step**
+      (`pricing/payoff.py`, lines 62 to 64 and 256 to 270: 600 steps from 0 to three times the
+      price, half a percent of the price each). A long call calendar at the money at 6,000, 7
+      against 14 days, entered at the model's own value on a flat smile of 16 %, says an expected
+      P/L of +8.97 dollars where the sum over the curve itself is 0.00; a short put calendar
+      -7.19; 1 against 2 days +3.59; 30 against 60 +6.10; at 600 a tenth of these. The CVaR at
+      5 % of a calendar that expires in 3 hours is 48.6 dollars too mild. POP does not move.
+      **Confirmed: the computation run again, the same figures.** A few tenths of a percent of
+      the debit, always towards the later legs that are bought: near the model's value the sign
+      of the number is the scan's. The sums are tested against an independent integration for one
+      expiration only.
+    - **A short strike on the highest fitted strike is "beyond the fitted strikes" in one fit of
+      seven** (`analysis/implied.py`, `_prices`, lines 203 to 206, and line 175): the strike read
+      back from the forward and the logarithm is 6599.999999999999. A short 6600 call has
+      `estimated` and "6600 lies above the fitted strikes" on `below` and `touch` in 87 of 600
+      fits, by the fit's forward alone; the mark comes and goes. **Confirmed: reproduced again.**
+      Only a level exactly on the fit's first or last strike.
+    - **The note "the worst outcomes are all the same result" is lost at ordinary sizes**
+      (`pricing/implied.py`, line 129, and lines 241 to 248; `analysis/implied.py`, line 610,
+      the bare 1e-9). A put credit spread 5900/5800 whose maximum loss holds 21 % of the
+      probability: the note is missing in 72 of 500 made-up credits at 3 contracts, 74 at 50, 63
+      at 100; none at 1, 10 or 30. The kink beside the flat piece has a value some floats lower
+      than the piece, and the rule of one level joins the two ends of one piece only. The CVaR
+      then lies above its level by up to 3.4e-7 dollars. **Confirmed: reproduced again.** The
+      value is right to a millionth of a dollar; the note is what is lost. Not the known case of
+      two wings, and not at 9.4 million dollars: 16,000 are enough.
+    - **A held leg that a new leg of the same contract closes still has its "short strike"
+      rows** (`analysis/implied.py`, `_levels`, lines 498 to 502, takes every leg below zero; the
+      assignment flags net a contract first). Two rows too many. Confirmed by reading. WP-1.4's.
+    - **Doubts of the reviewer, not confirmed:** `units_of` gives 100 dollars a point whatever
+      the multiplier (`analysis/ticket.py`, lines 762 to 773), which is wrong for the first
+      contract of another size; no served kind has one today.
+  - **The backend's concurrency** (reviewer B; the whole backend on the fake broker and the
+    virtual clock, through the tests' own rigs):
+    - **A set that is asked beside others waits for the turn of the timer, 30 s, on a moving
+      market** (`analysis/surface.py`, `_judge`, line 1234; `_fitting`, line 1319; the look, line
+      1145). The ask wakes the look, which fits at once, before the new pairs have a value, and
+      writes them into `fit_subs`. When the values come a second later, "a set that only got
+      back the pairs it had at the last fit" makes no fit due, and the core's at-the-money IV,
+      which the wings wait for, comes with the next turn of `refresh_s`. A newly chosen date of
+      the payoff has no probability for 31.75 s (5 of 5 dates on a moving market; 1 of 5 on a
+      still one); a calendar whose leg is moved to another expiration has no market-implied POP
+      for 30.5 s; rows of the expiration list that scroll into view wait 31.5 s for their forward
+      and their own at-the-money IV. The reason said meanwhile: "its wings wait for its
+      at-the-money IV". **Confirmed: the dates and the calendar run again, the same counts;**
+      the rows are the reviewer's. With `fit_subs` holding only the pairs that had a value (a
+      trial in a copy) every date took 1.75 s. On a real process and a real clock the stores'
+      reviewer saw 32.0 to 33.0 s in four runs, and 2 s with the chain open on the expiration.
+      An expiration whose row already has an at-the-money IV is not held up. The rule is of
+      WP-1.5R, part 1. The service tests run on a still market with `refresh_s = 5` and wait up
+      to 90 s; the browser tests allow 45 s. This is the item "the first probability of a newly
+      chosen date" of section 10.
+    - **A queue of sweeps longer than the share of a minute gives a batch up as "not sent"**
+      (`analysis/interest.py`, `SEND_S = 30`, lines 93 and 404, against the share in
+      `broker/limits.py`, lines 262 to 278). Ten batches of 200 use the 4,000 changes of the
+      share in about 30 s; the eleventh waits 30 to 36 s for its share and is given up at 30.
+      With twelve expirations of SPX asked, three read "not collected, asked again" on the way,
+      with 474 or 574 of 674 figures, the stream connected and no rate error. It mends itself
+      when a view states the expiration again; if the view was closed, 200 contracts stay
+      without a figure. **Confirmed: reproduced again.** The share was seen on the virtual clock
+      only (known); this is that run going wrong.
+    - **After a return of the stream "resubscribing" and the fast rate last until a waiting
+      sweep's chunk has gone** (`subs/local.py`, lines 772 to 776 and 846 to 854): every pair of
+      the views was sent 0.5 s after the return, and the status said "Stream resubscribing", with
+      every change at 1,000 a second, for 27 s more. **Confirmed: reproduced again.** The
+      minute's cap holds all the same.
+    - **The reviewer's, not confirmed:** `[interest] change_share` below 0.0125 loads and then
+      every sweep fails with a trace in the log (`config.py`, line 452; reproduced by it). An
+      expiration whose answers state an earlier day after 07:45 reads as one that no view asked
+      (`interest.py`, lines 201 to 207; read, a doubt: the fake cannot say whether the feed does
+      it). Strikes listed after an expiration's sweep are not asked that day (lines 238 to 240;
+      read). uvicorn's own WebSocket ping, 20 s and 20 s by default, closes a client that
+      answers no ping before the channel's own 30 s, and is written nowhere (read).
+    - **Bearing on what was found right:** the fit at a return and the feed's ingest assume
+      that the event loop runs. With the margin's stall they were not tried.
+  - **The page's stores and requests** (reviewer C; the page driven in Chromium against the
+    suite's backend):
+    - **The payoff keeps the answers of a ticket that no longer asks them**
+      (`stores/payoff.svelte.ts`, `drop`, line 378, and `take`, line 388: an answer goes only
+      when another ticket comes or the next of its kind does). After Clear, or with every leg
+      left out, the badge says "No leg counts: the ticket has no payoff" and the graph still
+      draws the condor's lines, the pointer window still says "At expiry $3,000" and "36.0 % /
+      64.0 %", and the Table view keeps its 25 rows, for good. A covered call whose call is left
+      out keeps "At expiry 39.5 % / 60.5 %, Market-implied" of the ticket before, read at the
+      new price, without a date and **not muted**, while the probabilities panel beside it shows
+      dashes. Found by the stores' and the payoff's reviewers. **Confirmed: the lines read, both
+      screenshots seen.** Against the rule that a leg that does not count is in no figure. The
+      browser test checks the badge and that nothing is asked, not what stays drawn; the store
+      has no unit test.
+    - **The close button of a refusal does nothing when two questions are refused** (the same
+      file, `hush`, line 247, takes the key of the last refusal held; `refused`, line 237, shows
+      the first). The known 422 of a smaller `grid_prices` refuses the grid and `below`
+      together. Confirmed by reading; reproduced by the reviewer with made-up refusals.
+    - **"asking…" for ever while nothing is asked, and why is not said** (`lib/payoff/asking.ts`,
+      `blocked`, line 83; `lib/payoff/words.ts`, line 280). A ticket with a leg without values
+      (a strike the chain does not list, typed as a held leg) shows "asking…" and asks nothing;
+      with an older grid drawn the word is "updating" and the old lines stay. Before part A's
+      gate the 503 said the reason. Confirmed by reading; reproduced by the reviewer.
+    - **After a restart of the backend on the fake or a replay the grid is not asked again**
+      until the new time of the data passes the old one (`asking.ts`, line 146: "greater", not
+      "other"): 39.8 s seen, and the old lines are drawn as current. Not on the live broker.
+      Confirmed by reading.
+    - **The reviewer's, not confirmed:** a working ticket deleted in another window stays on the
+      page with its legs and its marks where the selection did not name it
+      (`lib/ticket/working.ts`, line 225; reproduced by it, and seen once by the ticket's
+      reviewer). The auto range has no hysteresis: where a side stands on a step of its ladder
+      the range goes back and forth with the ticks, each change a grid and a `below` at once
+      (`lib/payoff/range.ts`, line 54; computed on a made-up market, 89 to 458 changes in one
+      crossing; not reproduced on the fake, whose forward does not jitter: the size hangs on the
+      real forward). `BELOW_REFRESH_MS` of 10 s is a constant of the page against `[ticket]
+      dated_s`, which may be set down to 1 s (read). A queued edit lands on the ticket that is
+      followed when its turn comes (read; it needs two windows and two tickets of one symbol).
+  - **The screens: the ticket, the probabilities, the top line** (reviewer D; the page driven in
+    Chromium, screenshots read):
+    - **An entered limit outlives its legs and prices the next ones**
+      (`components/ticket/LimitControl.svelte`, line 21: "no new legs" is `units === 0`;
+      `analysis/ticket.py`, `units_of`, line 762, never gives 0; `lib/ticket/step.ts`,
+      `removeLeg`, keeps the limit). A put spread with a limit of 12.50 cr; both legs removed
+      with the bin; one click on the ask of a call at 169.45 db. The ticket then shows the limit
+      "12.50 cr", max loss "$1,250" (positive), BPR "−$1,250", P/L now "$18,195", POP "100.0 %":
+      the bought call is counted as sold for 12.50. On held legs alone, or where no leg counts,
+      the field is enabled, shows nothing of what is typed and keeps it for the first new leg.
+      **Confirmed: the lines read, the screenshot seen.** The limit is outlined as entered, so it
+      can be seen; every figure of the panels and the payoff is wrong until MKT.
+    - **The ticket's mid of a debit is rounded to the bid's side** (`lib/ticket/panel.ts`,
+      `priceOf`, line 186, rounds the signed value; `limitStep`, line 415, steps the unrounded
+      one). A call quoted 1.06 at 1.07: the row says mid "1.07 db", the ticket "1.06 db"; "one
+      cent more" gives 1.08. 100 shares of SPY at 599.61 and 599.62: the ticket's mid is the
+      bid. **Confirmed: computed again.** One cent, on the first step from the mid, on about
+      three of four single legs of a one-cent market and nearly every ticket of stock. The unit
+      tests use mids off the half cent.
+    - **The stock row's quantity control opens without the focus, and Esc in its field sets
+      what was typed** (`components/QuantityControl.svelte`, lines 99 to 100, 111 to 121, 185;
+      `TicketPanel.svelte`, line 802). The keys do nothing until a Tab; +100 shares, 700 typed,
+      Esc: the leg is +700. Esc confirmed by reading; the focus is the reviewer's, reproduced.
+      The browser tests of stock use clicks and `fill`.
+    - **Save under a generated name replaces another saved ticket, without a word.** Two
+      decisions together: a copy of the same name, underlying and source is replaced, and the
+      generated name holds no strikes. Two condors of one expiration: the first is gone. The
+      reviewer's, reproduced; each rule is as decided.
+    - **Smaller, the reviewer's:** the stock row's mid is cut with "…" at 1440 by 900, and from
+      $1,000 its last digit is lost (`TicketPanel.svelte`, lines 1016 and 1126); early
+      assignment is not muted with the rest; the probabilities panel is blank for shares alone
+      or where nothing counts; a level's row says the title of Below on every cell; gamma's
+      title says "in dollars"; "−0.00" on a Greek; a new leg at zero hides the held mark in the
+      chain; the information box is cut 11 px at 1024 by 600; a refusal's raw words
+      ("body.body.legs.4.quantity: Input should be a valid integer"); the replica's POP at
+      exactly 99.5 is "100 %", and below 0.5 "0 %" where `tt` expects "< 0.5%"; "Platform
+      repli…" at 1440 wide.
+  - **The screens: the payoff** (reviewer E; the page's own modules run on made-up tickets, and
+    the page driven in Chromium):
+    - **With strikes on 5 the line at expiry is not the payoff from a range of ±20 %**
+      (`lib/payoff/sizes.ts`, the ladder at line 26 and the fallback at line 72). The prices
+      step by a step of a ladder that divides every strike, 5 then 10 then 25; when no step
+      keeps the count within 400, the grid is 400 evenly spaced prices and the kinks are cut. An
+      SPX butterfly 6000/6005/6010 at a debit of 0.40: the ticket says max profit $460 and max
+      loss −$40; at ±15 % the pointer at the three strikes says −$40, $460, −$40; at ±20 % it
+      says $62, $174, $109, and the drawn peak is about $225. A 5-lot vertical 6005/6030 is $751
+      off at ±20 %; a condor $124; NDX with strikes on 10 already at ±10 %. A step of 5 fits up
+      to ±16.7 % with four legs, ±10.2 % with eight. **Confirmed: the computation run again,
+      the screenshot seen.** The table's cells stay exact, but its rows then stand on prices
+      such as 8,744.3609. The requirements say the line is exact (WP-1.7, part A, D6); the
+      module's header says the cut of adjusted strikes only; the WB-10 test has strikes on 100.
+    - **The floor of the IV shift is reached without a word** (`pricing/payoff.py`, line 154;
+      the grid's answer has no field for it). At an IV near 14 % the shifts −14, −20 and −30
+      give the same values to the cent, and the control, the line's name and the table's legend
+      say "−30 pts". Confirmed by reading; reproduced by the reviewer.
+    - **The line of the date of an older shifted answer is drawn over a newer grid's prices**
+      (`PayoffGraph.svelte`, lines 82 and 137: the prices from the plain grid, the values from
+      `store.dated`). With a shift set and the range changed, the old line is stretched until
+      the shifted grid answers: a frame or two unheld, for as long as that answer is slow or
+      refused. Confirmed by reading.
+    - **Each step of the date and each switch of the model mutes the lines and the table**
+      (`stores/payoff.svelte.ts`, `updating`, line 233, counts the key of `below`). The table
+      holds no probability. One frame on the loopback; for the 32 s above when the date is new.
+      Confirmed by reading.
+    - **The P/L axis loses the minus sign of a loss of seven figures** (`PayoffGraph.svelte`,
+      line 365: a column of 64 px). The reviewer's, reproduced.
+    - **Esc leaves the maximised panel while the window is pinned** (`PayoffPanel.svelte`, lines
+      296 to 300: a manual popover does not count as open). Confirmed by reading.
+    - **The grid's `estimated` is read by nothing on the page** (`api/ticket_routes.py`, line
+      135). Confirmed by a search.
+    - **Smaller, the reviewer's:** maximised without a ticket the panel says to click in the
+      chain, which is hidden, and the range says "±90 %"; the information box describes the
+      table of before the owner's look ("five dates between"); "−0.0 %"; half dollars rounded
+      towards profit; the pointer's price in two decimals on a grid of 0.025; a table of 4 rows
+      where a round step of 800 fits; `prf02.spec.ts` asserts `missed < steps`, so 19 of 20
+      steps may be missed, while its header says each step was seen.
+  - **The verdicts on what the sessions left for the review** (section 10, the list of
+    2026-12-14):
+    - *The profit threshold of a very large ticket typed at a net price of 0:* a fault, nearer
+      than known: from 10 index contracts, and any typed price that puts a flat piece on zero.
+      Rare in use; when it happens POP is wrong by the whole flat piece. Proposed: one tolerance
+      that the line carries, relative to the gross dollars of its terms, read alike by the
+      line's figures, the breakevens and POP (the reviewer's rule misread none of 216,000
+      lines, where 1e-9 misread 3,191). To decide with the payoff's rule, since the comparison
+      with OptionStrat reads the same breakevens.
+    - *The atom of two flat pieces a float apart, and its note:* the value is right. The atom
+      named is that of one wing (12.11 % said, 24.87 % for both); nobody reads it today. The
+      note is lost far below 9.4 million dollars by another cause (above). Small. Proposed:
+      values within `LEVEL` are one level over the whole line, and the note reads `LEVEL`.
+    - *numpy's warnings as errors:* not a fault. With `-W error::RuntimeWarning` 2,147 backend
+      tests passed and none failed (the reviewer's runs, in pieces). Proposed: the suite runs
+      so, one line of the pytest settings. The eight `np.errstate` blocks stay quiet by their
+      decision, and a worker of the real pool does not inherit the filter.
+    - *The replica's simulation asked again at every edit:* no wrong number; P50 and CVaR say
+      "not computed yet" and one run more goes to the pool for inputs that are the same.
+      Small. Proposed: the run is keyed by the signature of its inputs, not by the revision. May
+      wait until after R1.
+    - *Save's snapshot after an evaluation that failed:* reproduced only with an error put in
+      by hand: the body of 2 legs was saved with a snapshot of 4. What a person loads is right;
+      the stored record of the market is not. No error left `evaluate` by itself in 10,000
+      ordinary tickets. Small. Proposed: `save` evaluates again, or refuses, when the
+      evaluation's revision is not the ticket's. May wait until after R1.
+    - *The first probability of a newly chosen date, about 39 s:* a fault of the surface, not
+      the design, and the same rule delays a calendar's POP and the list's rows (above). The
+      backend has the values after about 32 s; the page's 20 tries a second apart end just
+      before and its next question comes 10 s later. In market hours every time.
+    - *The canvas drawn again at every evaluation:* not a fault. 26 draws in 10 s, 0.2 ms of
+      script each (seen); collapsed it paints nothing, hidden it draws nothing, and the table
+      does not follow the evaluations. The steady redraw is what makes the canvas sharp again
+      after a move to another screen: nothing listens for the pixel ratio. Proposed, small:
+      keep the identity of the strikes, the breakevens and the band while their content is the
+      same, then listen for the ratio.
+    - *The panel asking 12 grids and 6 probabilities a minute while collapsed:* waste, and
+      against SUB-05 where a date is chosen. `collapsed` never reaches the store. Each grid's
+      answer was 133 kB. With the date at now no pair more is held; with a date chosen the
+      collapsed panel holds the smiles around it, 422 pairs against 237 (seen once), for as
+      long as it stays collapsed. Proposed: a collapsed panel asks nothing and asks at once
+      when opened. That changes "current when opened", which is as built and not decided.
+    - *The status bar on two lines at 800 wide:* not a fault of the live screen. The mark
+      "SYNTHETIC DATA" takes 129 px and makes the bar 817 px; without it 672 (computed from the
+      measured parts, not seen: nothing is live). Maximised, it costs 22 px of the payoff and
+      cuts nothing. Proposed: leave it.
+    - *Firefox's accessibility test of the made-up chain:* the test's budget, not the page. It
+      runs seven analyses of axe under the default 30 s, where its neighbours set 60 and 90 s.
+      A timed copy in Chromium at a load of 7.4 took 20.6 s, 19.1 s of it in axe and 0.9 s in
+      the page's steps. Firefox itself was not run. Proposed: 90 s for this test.
+    - *Asked beside the list:* the fault of accessibility of more than four legs (From WP-1.6Z)
+      is gone on today's markup, with five and six legs; the area that scrolls is one more stop
+      of the Tab key.
+  - **The owner's questions, across the areas:**
+    - *The legs that count:* no reader on either side tests a quantity to decide whether a leg
+      counts; the readers that test one read its sign or a sum, behind `counted` and `counts`.
+      The rule is broken in its effect in three places: the payoff's kept answers, the limit
+      kept for legs that are gone, and `units` of 1 where no leg counts.
+    - *Two models, and the replica as it is:* held. The replica reads the broker's figures and
+      the mid of a leg without a quote (marked); nothing of the broker's IV reaches
+      `market_implied`; each number names its model on the wire and on the screen, also an older
+      answer after a switch. `pricing/tastytrade_replica.py` is unchanged since `50f4233`; it
+      was not compared with `../tt` by a reviewer (the tests marked `captures` do that).
+    - *GEN-09:* outside `s3t.broker.tastytrade` stand the pacer's defaults (`broker/limits.py`)
+      and the 07:45 of the open interest's day (`analysis/interest.py`), each with its reason
+      written there, and the replica's model name.
+    - *The constants of a rounding.* `CENT` (0.01): `_moves` alone; holds at every size tried.
+      `LEVEL` (1e-6 dollars): the two ends of one piece, not a kink beside it (the lost note),
+      and the atom is gone again near a P/L of 1.5e11 (known). `PROFIT_TOL` (1e-9): four uses
+      that do not agree on a flat piece (POP reads its lower end, the breakevens both ends);
+      stops holding at 10 contracts at 6,000 and 100 at 400. The bare 1e-9 of the note: stops
+      at 3 contracts at 6,000. `1e-12` and the rounding of a breakeven to 9 decimals: hold. The
+      page works out no breakeven and no POP of its own; its constants are relative (`ON_STEP`
+      1e-7, `interpolate.ts` 1e-9 of the top price) or of drawing (`marks.ts` half a cent a
+      step, `scale.ts` one dollar), and its roundings disagree only on the half cent (above).
+      The grid is rounded to the cent, so a flat piece that POP takes for a profit is drawn at
+      0.00.
+    - *What a test allows.* The 45 s of `DATED_MS` hides the surface's wait, and the test passes
+      if the one-second tries do not work at all. The 3 s of `RACE_MS` leaves out any 404, 422
+      or 503 of `grid` or `below` after an edit of the test, whatever its cause; a check for "no
+      refusal" right after an edit passes before one could come. The CVaR's properties allow
+      1e-7 of the line's scale, and draw quantities up to 3 at a price of 412. `errors` leaves
+      out every console error whose text holds "401". The figures on the page are mostly matched
+      by their shape. The clearing after a browser test swallows its own failure. The stores in
+      runes have no unit test.
+    - *While nobody looks.* A hidden page holds: 60 s hidden, no REST call, the pairs to 0, all
+      back when shown (the Status screen asks `health` and `features` every 30 s while hidden;
+      no broker). A collapsed payoff asks as an open one (above). The chain behind the
+      maximised payoff keeps its view: 180 pairs and its rows written; as decided (P5), and
+      against the letter of SUB-05's "shown". Proposed: keep it and say so in SUB-05. The
+      backend has no notion of a hidden page for REST: a `below` at a date keeps the expirations
+      around it asked for 15 s, whoever asks.
+    - *"As built" against the code.* The line exact between two prices (requirements, WP-1.7
+      part A, D6): not without a step of the ladder. The surface's header, "waits for its quotes
+      and not for a timer": not for a set asked beside others. The note of the same result "also
+      where the two ends differ by a rounding": not at the kink beside. The feed's header,
+      "resubscribing until everything granted was sent": until the plan is empty. The
+      interest's header names two causes of an unsent batch; the share is a third.
+      `lib/live.ts`, "no screen has a rule of its own": the chain's cells and the payoff panel
+      each write it once more, with the same meaning. The information box of the payoff's table;
+      the comment of `Workbench.svelte` on which ticket is followed; the comment of the limit
+      control; WP-1.6, detail 5, "as the platform writes them", at 99.5 and below 0.5.
+  - **Read and found clean:** the sums of one expiration against an independent integration (13
+    structures, POP within 0.0015 points), tails on the edge of an atom, `touch` against mpmath,
+    bounds and order on 10,000 ordinary tickets, a level at a price of 0, the three texts on the
+    numbers they belong to, the units and signs of the wire; the fit at a return against the
+    fit by age (seven orders of drops, no fit said live on quotes older than the session), the
+    minute's cap of the pacer, `Demand.own`, the day's rule across a restart, the rule of a
+    `Change`, the 130 s; the connection, the topic stores and the live rule (it reads no clock
+    of the page), the working ticket's queue (it cannot stall; a late answer is dropped), the
+    book; the rows keyed by contract, the typed limit, the Tab order, axe with six legs; with a
+    step of the ladder the pointer, the marks and the table agree with the exact payoff to the
+    cent, and the window and the table agree to the last digit.
+  - **What the tests cannot show:** every quantity of the suites is a few units, so nothing
+    that grows with size is seen (the pairing, the constants, a seven-figure axis); the service
+    tests run on a still market with a short `refresh_s` and long waits, so a wait for the
+    timer passes; the fake's forward does not jitter and its time of data starts again at a
+    restart; the browser tests use SPX with strikes on 100 and one contract; no test samples
+    the frames between a control and its answer; the stock control is tested by clicks, the
+    limit by steps from an entered limit, the mids off the half cent; the payoff's store is
+    held by the browser suite alone.
+  - **Not reviewed:** Firefox and WebKit (every reproduction is Chromium's), the light theme
+    beyond the suite, touch, Safari itself, a screen reader, a LAN; anything live or on real
+    quotes; `analysis/chain.py` beyond its view and its flush, the fake's ticks beyond their
+    diff, the Status screen and the chain's components beyond their diffs, the generated code,
+    the tools, the browser specs in full; the documents' "as built" beyond where a reviewer
+    passed. The WB-10 test's console error in WebKit (From WP-1.7S, S1 and S2): no cause
+    found. The margin's stall on the fit at a return and on the feed's ingest: not tried.
 
 ## 9. Starting a package in a fresh session
 
@@ -5156,3 +5602,8 @@ further; this one takes its place.
   Linux.
 - **The order as proposed now:** the review, with WP-1.4F beside it; the fixes' package; WP-1.8;
   WP-1.9.
+- **The review was held on 2026-12-14** (section 8, "From the review of 2026-12-14"): five
+  reviewers, the property tests three times more, the main findings confirmed. Each item of the
+  list above has its verdict there. The fixes are proposed as WP-1.7R (section 4, with its row
+  in section 2), in three parts by side. Nothing of it is decided, and no requirement was
+  changed. What it puts to the owner is in the package's "Decide in its plan".
