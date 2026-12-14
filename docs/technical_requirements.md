@@ -5117,6 +5117,8 @@ to one turn late after a look that something woke between two turns (seen: 47 s 
 the header says so; proposed: the pause gives what is left of the turn); a return while a batch
 that was sent waits for its answers lets the batch go as unanswered (read, not reproduced); the
 comment of `open_interest_unsent` in `chain.proto` names two of the three causes (for part 2).
+**Decided 2026-12-14 (owner): the first two get a small backend session of their own;** what it
+needs is in the plan, the same block.
 
 **Verified (2026-12-14):** `make check` twice (2,284 backend tests, 2,267 before the part; 528 of
 the app, unchanged); `make properties` twice, 44 tests each, in 35.6 and 35.2 s at a load average

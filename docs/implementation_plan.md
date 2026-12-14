@@ -5738,7 +5738,28 @@ Found but not planned into a package yet.
       gives what is left of the turn.
     - **A return while a batch that was sent waits for its answers** (read, not reproduced: the
       fake answers inside the send). The batch is let go `wait_s` after it was sent, whatever the
-      new session has sent again; its contracts then count as silent for `retry_s`.
+      new session has sent again; its contracts then count as silent for `retry_s`. If other
+      contracts of the expiration answered, it reads as collected for the day, with empty cells.
+    - **Decided 2026-12-14 (owner): these two get a small backend session of their own.** No
+      wire and no page; it belongs to no part of WP-1.7R and blocks none. What it needs:
+      - *Read first:* this block; the headers of `s3t.analysis.surface` ("When it fits") and
+        `s3t.analysis.interest`; `_run`, `_pause`, `_wait` and `_look` of the surface;
+        `_sweep` of the open interest.
+      - *The timer:* a failing test first, on the moving market with the timer at 30 s
+        (`tests/analysis/test_surface_beside.py` has the rig and `between_two_turns`): a watch
+        that lets something go 20 s after a fit, and the next fit comes 30 s after the one
+        before, not 50. Then `_pause` gives what is left of the turn. The sentence in the header
+        that says a turn can come late goes again, and the helper's wait of two turns in that
+        test file goes back to one. What the first half of the backend session built stays:
+        its tests are named above.
+      - *The batch:* first try to reproduce it. The fake has a switch that makes a session send
+        nothing (`silent`, used by `test_surface_return.py`): a batch that is sent while it is
+        on, a drop, and the switch off. Not tried; whether it holds the summaries back is not
+        known. If a test shows the fault: when a batch that was sent is no longer held, the
+        sweep waits for its send again. If it cannot be shown on the fake, nothing is built,
+        and it goes to the forced drop of WP-1.9, where the live feed can show it.
+      - *The close:* as of any package (section 1), with each new test 20 times in a row alone
+        and in its file, since these are tests of timing.
     - **The comment of `open_interest_unsent` in `chain.proto` names two causes** (the stream away,
       the budget's cut). The third, no turn for 90 s, is not there. For part 2; no field.
     - **`make notlive` and the PRF-05 probe were not taken again.** The fill ends sooner now only
