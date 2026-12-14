@@ -22,6 +22,7 @@ holds.
 | `docs/research/reports/` | Two outside research reports (feature landscape, probability methods). Their claims are not all verified |
 | `docs/acceptance/` | The acceptance records of the releases: inputs, results, differences found. `R1.md` is opened by the first comparison with OptionStrat |
 | `docs/mockups/` | Source of the screen mock-ups, with its own readme |
+| `docs/notes/` | Notes for work outside this repository. `margin_pairing_for_backtester.md`: what `backtester` can take of the margin's pairing, and what to check there first |
 
 ## Rules that always hold
 

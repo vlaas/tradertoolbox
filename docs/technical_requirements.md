@@ -4933,9 +4933,14 @@ source"; plan, section 8, "From WP-1.7R, part 1a").
      stock property, which asserts that for both figures, holds again in the source's form; the
      tie of 2026-12-05 (`TIED`) is settled the same way at every size, and its test says so. That
      test was ours, not the source's. The source's own tests pass unchanged.
-   - **For the source** (`backtester` is not changed from here; the owner decides what it gets):
-     its solver's time at large unit counts, and that its requirement hangs on the solver's choice
-     between tied pairings.
+   - **For the source** (`backtester` is not changed from here): its solver's time at large unit
+     counts, that its requirement hangs on the solver's choice between tied pairings, and on the
+     order of its unit rows where the cross-right rules hold verticals equal. **Decided 2026-12-14
+     (owner): what the source gets is a session of its own in `backtester`.** What that session
+     needs is in `docs/notes/margin_pairing_for_backtester.md`: the three findings with how each
+     is known, what there is to take, the pinned positions, and what to check there first.
+     Proposed in the note, not decided: the solver is taken back, so that the source and the port
+     are one code again.
    - Measured, an evaluation of an iron condor (`docs/measurements.md`): 203 ms at 100 units and
      270 s at 1,000 before; 2.3 ms at 1, 100 and 1,000 after.
 2. **A profit is a P/L above the line's own threshold** (`s3t.pricing.payoff`, `Line.zero`,

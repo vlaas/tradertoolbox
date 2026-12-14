@@ -5583,6 +5583,13 @@ Found but not planned into a package yet.
     up to eight legs and quantities up to four. The curve's sums were compared with a sum of
     their own on a flat smile only. The 7 to 8 ms that they cost were measured on the synthetic
     market, once.
+  - **For `backtester`. Decided 2026-12-14 (owner): a session of its own there;** nothing of it
+    is changed from here. Its note is `docs/notes/margin_pairing_for_backtester.md`. On that day
+    `backtester` stood at `0a296d2`, the commit the port names, so the two differ by what this
+    part changed. Its test settings do not fix the drawn examples, so its own stock property
+    can fail there on a drawn tie (read in its `tests/conftest.py`; not seen to fail). After
+    that session, a small one here: the port names the new commit. Not started; it waits for
+    the owner.
   - **For part 1b.** Nothing of the surface, the open interest or the feed was touched. The margin
     no longer holds the event loop, so what the loop does at a return of the stream can be seen.
     Its tests run with numpy's warnings as errors. An evaluation of a ticket with later legs
