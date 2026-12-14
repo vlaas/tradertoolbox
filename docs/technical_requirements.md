@@ -5079,7 +5079,10 @@ gate of the pool. Decision 1 changes only what a set that got its values is comp
 tests are unchanged and pass, with and without the fix; a new one holds the first of them for a
 set that is asked beside others.
 
-**Details as built. Not decided: for the owner.**
+**Details as built. Decided 2026-12-14 (owner), after the part was committed: every one as
+built.** For the first the owner weighed keeping the fast rate for a share's pairs that have room:
+about a second sooner for one batch of open interest, at most once a return, against a rule of
+the fill that hangs on the clock.
 
 1. **A share's pairs that stand behind the last pair of the fill go at the ordinary rate.** The
    fast rate ends with the fill (decision 3). A sweep's batch with room in its share, with
@@ -5097,7 +5100,9 @@ set that is asked beside others.
 6. **The share is counted as the pacer counts it,** the whole number below `change_share` times
    the budget; the chunk is a constant of the configuration (`CHUNK`, 100) that a test holds to
    the pacer's burst.
-7. **The tool asks the date's question every 0.1 s,** where the page asks once a second: its
+7. **The tests of the surface ask 5 s after a fit of the timer, and assert 3 s.** Asked within
+   2 s of a fit, the look that the ask wakes fits nothing and the fault does not show.
+8. **The tool asks the date's question every 0.1 s,** where the page asks once a second: its
    figure is the backend's wait, not the page's.
 
 **Measured** (`docs/measurements.md`, 2026-12-14; the fake broker, the real clock and pool, three
