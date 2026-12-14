@@ -16,10 +16,21 @@ opened ``retry_s`` later or more.
 states its expirations at every look, some seconds apart, so what a sweep leaves behind decides
 whether the next look starts another:
 
-- a batch that the feed did not send within ``SEND_S`` (the stream is away, the budget cuts it)
-  is given up, and its expiration is **not collected**: it waits, and is swept again when it is
-  stated ``SEND_S`` later or more. Until then it was marked collected for the day without a
-  value, against the decision that its contracts are asked again;
+- a batch that the feed could not send is given up, and its expiration is **not collected**: it
+  waits, and is swept again when it is stated ``SEND_S`` later or more. Until then it was marked
+  collected for the day without a value, against the decision that its contracts are asked
+  again. A batch is not sent for one of three causes, and they are not waited for alike
+  (decided 2026-12-14, owner; WP-1.7R, part 1b):
+
+  - the stream is away, or the budget cuts a pair of the batch: given up after ``SEND_S`` (30 s)
+    of that without a break;
+  - the batch could be sent and waits for its turn at the change budget (the sweeps' own share
+    of the minute, the minute itself, a pause after a rate error): waited for, ``TURN_S`` (90 s)
+    in all, and then given up in the same way. Until then this was the same wait of 30 s, and
+    with a queue of sweeps longer than the share of a minute a batch that waited 30 to 36 s for
+    the share was given up: of twelve expirations of SPX asked at once, three read "not
+    collected, asked again" on the way (the review of that day). While it waits, its expiration
+    says what one in the queue says: being collected;
 - an expiration whose sweep ended and whose values are **not the day's** (its contracts state
   an earlier day than the rule's) is not swept again within ``retry_s``. Until then it was
   swept at every look, 5 s apart, for as long as the two days stood side by side: 58 sweeps and
@@ -33,7 +44,9 @@ whether the next look starts another:
 Its consumer of the feed, ``interest``, is in the class of the views and is not held after its
 release, as no sweep is. Its changes take at most ``[interest] change_share`` (half) of the
 change budget in any minute, as a reserve for the views and for a refill after a return
-(decided 2026-12-08, owner); within it they go at the full rate. It is registered when a sweep
+(decided 2026-12-08, owner); within it they go at the full rate. The share holds a batch and its
+removal at the least: the configuration refuses a smaller one at the load (2026-12-14), where
+the feed refused it at every sweep. It is registered when a sweep
 starts and closed when it ends, so it stands behind the consumers of the chain and of the
 surface, which were there before it: a short budget cuts the sweep before a quote. Its pairs do
 not rest: nothing here follows a scroll.
@@ -85,14 +98,20 @@ from s3t.instants import day_of
 from s3t.refdata.calendar import ExchangeCalendar
 from s3t.store.interest import InterestRow, keep_interest, list_interest
 from s3t.store.state import StateStore
-from s3t.subs.feed import Feed, Priority
+from s3t.subs.feed import Demand, Feed, Priority
 
 CONSUMER = "interest"
 POLL_S = 0.25
 """A sweep looks this often whether its batch has answered."""
 SEND_S = 30.0
-"""A batch that the feed has not sent after this long is given up: the budget cuts it, or the
-connection is away. Its contracts are asked again with the next opening."""
+"""A batch that the feed could not send for this long without a break is given up: the stream
+is away, or the budget cuts a pair of it. Its contracts are asked again with the next opening."""
+TURN_S = 90.0
+"""A batch that the feed could send and that waits for its turn at the change budget is waited
+for this long in all, then given up in the same way: the window of the sweeps' share, a minute,
+and half as much again (decided 2026-12-14, owner). A share holds a batch and its removal
+(``s3t.config``), so it keeps no batch waiting for longer than its window; what is left is a
+page that uses every change of the minute for that long, and a feed that the server blocked."""
 
 _NY = ZoneInfo("America/New_York")
 _SUMMARY = EventType.SUMMARY
@@ -395,14 +414,24 @@ class OpenInterest:
                 demand.set(subs)
                 begun = self._now()
                 sent: datetime | None = None
+                away: datetime | None = None
+                """Since when the feed cannot send the batch; None while it can, and the batch
+                waits for its turn."""
                 while any(s not in answers for s in part):
                     now = self._now()
                     if sent is None:
                         held = self._feed.held()
                         if all(sub in held for sub in subs):
                             sent = now
-                        elif (now - begun).total_seconds() >= SEND_S:
-                            break
+                        else:
+                            if not self._kept_away(demand, subs):
+                                away = None
+                            elif away is None:
+                                away = now
+                            elif (now - away).total_seconds() >= SEND_S:
+                                break
+                            if (now - begun).total_seconds() >= TURN_S:
+                                break
                     elif (now - sent).total_seconds() >= config.wait_s:
                         break
                     got.clear()
@@ -447,6 +476,17 @@ class OpenInterest:
         self._unanswered += len(unanswered)
         self._last_s = round((ended - started).total_seconds(), 3)
         await self._keep(list(answers.values()), ended)
+
+    def _kept_away(self, demand: Demand, subs: Sequence[Sub]) -> bool:
+        """Whether the feed cannot send a batch now: the stream is away, or the budget cuts a
+        pair of it. A batch of which neither is true waits for its turn at the change budget:
+        the sweeps' share of the minute, the minute itself, a pause after a rate error. Until
+        2026-12-14 the two were one wait of ``SEND_S``, and a batch behind ten others, which
+        waits 30 to 36 s for the share, was given up as one that was not sent."""
+        if self._feed.status().stream.phase != "connected":
+            return True
+        cut = demand.own().cut
+        return bool(cut) and any(sub in cut for sub in subs)
 
     async def _keep(self, rows: list[InterestRow], at: datetime) -> None:
         """Write a sweep's values, and drop what is no longer the day's, here and in the file."""

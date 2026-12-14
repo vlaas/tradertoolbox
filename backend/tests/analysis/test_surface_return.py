@@ -10,7 +10,6 @@ start, so the wait of the stream before it (1, 3, 7, 15 s after failed attempts)
 """
 
 import asyncio
-import time
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
@@ -18,18 +17,20 @@ from typing import Any
 
 import pytest
 
+from api.conftest import ASOF
 from s3t.analysis import surface_task
 from s3t.analysis.surface import FILL_LOOKS, FILL_S, SurfaceFit, Watch
+from s3t.analysis.ticket import Body, Leg
 from s3t.broker.interface import EventType
 
-from .conftest import QUIET, Slow, SurfaceRig, surfaces
+from .conftest import QUIET, Slow, SurfaceRig, backend_steps, surfaces
+from .test_ticket_needs import number
+from .test_ticket_service import tickets
 
 pytestmark = pytest.mark.anyio
 
 TURN = 30.0
 RETURN = QUIET + f"[surface]\nwing_strikes = 8\nrefresh_s = {TURN}\n"
-BACKEND = "/src/s3t/"
-FAKE = "/src/s3t/broker/fake/"
 QUIET_AT = datetime(2026, 11, 20, 22, 0, tzinfo=UTC)
 """Friday 17:00 New York: the synthetic market does not move, and a new session sends every
 quote again once."""
@@ -246,32 +247,9 @@ async def test_every_underlying_due_at_once_leaves_a_worker_and_the_loop_free(
         fits = {s: rig.status(s).fits for s in symbols}
         pool.frozen, pool.most_fits_in = True, 0
 
-        # The longest step of a task of the backend: one step is what holds the loop. A turn of
-        # the virtual clock wakes many sleepers in one turn of the loop, as no real timer does,
-        # so a turn is not the measure. The fake broker and the test run in the same loop here
-        # and not in the backend's: their steps are left out (the fake sends a minute's worth
-        # of quotes again in one step of 80 ms, seen).
-        longest, what = 0.0, ""
-        measuring = False
-        step = asyncio.events.Handle._run
-
-        def timed(handle: asyncio.events.Handle) -> None:
-            nonlocal longest, what
-            used = time.thread_time()
-            try:
-                step(handle)
-            finally:
-                took = time.thread_time() - used
-                if measuring and took > longest:
-                    task = getattr(handle._callback, "__self__", None)
-                    coro = task.get_coro() if isinstance(task, asyncio.Task) else None
-                    where = getattr(getattr(coro, "cr_code", None), "co_filename", "")
-                    if BACKEND in where and FAKE not in where:
-                        longest, what = took, getattr(coro, "__qualname__", "")
-
-        monkeypatch.setattr(asyncio.events.Handle, "_run", timed)
-        measuring = True
-        try:
+        # The longest step of a task of the backend: one step is what holds the loop
+        # (``backend_steps``).
+        with backend_steps(monkeypatch) as steps:
             before = market.live_since
             fake.drop()
             back = await returned(rig, before)
@@ -279,10 +257,57 @@ async def test_every_underlying_due_at_once_leaves_a_worker_and_the_loop_free(
             other = asyncio.create_task(pool.run(sum, [1, 2]))
             await rig.until(lambda: all(of_session(w, back)() for w in watches), 40)
             await rig.until(other.done, 10)
-        finally:
-            measuring = False
         assert other.result() == 3 and pool.waited == [0.0]
         assert pool.most_fits_in == 1
         assert {s: rig.status(s).fits for s in symbols} == {s: fits[s] + 1 for s in symbols}
         assert market.live_since == back
-        assert what and longest < 0.050, (longest, what)
+        assert steps.what and steps.longest < 0.050, (steps.longest, steps.what)
+
+
+async def test_a_return_with_a_ticket_of_later_legs_shown_leaves_the_loop_free(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """PRF-05, with a ticket shown whose evaluation is the heaviest that the loop makes: a
+    calendar, whose expected P/L and CVaR are summed on points of their own (about 24 ms an
+    evaluation, WP-1.7R, part 1a). The market moves. At a return the surface's fit is due, the
+    chain takes it, the rows are live again and the ticket is evaluated again: no step of a task
+    of the backend holds the loop for 50 ms. Until WP-1.7R, part 1a, the margin's pairing could
+    hold it for seconds, and what the loop does at a return had not been looked at."""
+    pool = Workers(seconds=0.2)
+    async with tickets(tmp_path, ASOF, more=RETURN, pool=pool) as rig:
+        surface, service = rig.surface, rig.service
+        market, fake = surface.api.backend.market, surface.api.fake.dxlink
+        near, (strike,) = await rig.near("SPY", 20, 0)
+        far, _ = await rig.near("SPY", 40, 0)
+        body = Body((Leg(-1, near, strike, "call"), Leg(1, far, strike, "call")))
+        made = await rig.call(service.create("SPY", body))
+        view = await rig.shown(made.id)
+        await rig.until(view, lambda e: number(e).value is not None)
+        watch = surface.service._watched["SPY"]
+
+        def live_again(back: datetime) -> Callable[[], bool]:
+            def done() -> bool:
+                fit, found = watch.latest, view.snapshot()
+                fitted = fit is not None and fit.at >= back and fit.not_live == 0
+                return fitted and found.at >= back and number(found).value is not None
+
+            return done
+
+        # A first return, so that the pool holds the fits of this set: frozen, it computes
+        # nothing in the loop at the one that is measured, as a worker process would not.
+        await surface.api.pass_time(TURN + 1)
+        before = market.live_since
+        fake.drop()
+        await surface.until(live_again(await returned(surface, before)), 40)
+        await surface.api.pass_time(65)  # a steady session: the refill after it goes fast
+        pool.frozen = True
+        evaluations = service.status().evaluations
+        with backend_steps(monkeypatch) as steps:
+            before = market.live_since
+            fake.drop()
+            await surface.until(live_again(await returned(surface, before)), 40)
+            await surface.api.pass_time(5)
+        assert service.status().evaluations > evaluations
+        print(f"the longest step of the backend: {steps.longest * 1000:.1f} ms, {steps.what}")
+        assert steps.what and steps.longest < 0.050, (steps.longest, steps.what)
+        view.close()

@@ -191,6 +191,11 @@ class StreamConfig(_Section):
     which the session is taken for stalled and dropped (BRK-03)."""
 
 
+CHUNK = 100
+"""Subscription changes of one message at most: the feed sends its changes in chunks of this size
+(``s3t.broker.limits.ChangePacer``, ``burst``; a test holds the two together)."""
+
+
 class SubscriptionsConfig(_Section):
     """The subscription budget (SUB-02). Decided 2026-11-23 (owner, WP-0.4 review).
 
@@ -233,8 +238,8 @@ class SubscriptionsConfig(_Section):
             raise ValueError("reserve must be below limit")
         if self.candle_reserve > self.candle_limit:
             raise ValueError("candle_reserve must not exceed candle_limit")
-        if self.changes_per_minute - self.change_reserve < 100:
-            raise ValueError("changes_per_minute less change_reserve must leave at least 100")
+        if self.changes_per_minute - self.change_reserve < CHUNK:
+            raise ValueError(f"changes_per_minute less change_reserve must leave at least {CHUNK}")
         return self
 
     @property
@@ -451,7 +456,8 @@ class InterestConfig(_Section):
     change_share: float = Field(default=0.5, gt=0, le=1)
     """The share of ``[subscriptions] change_budget`` that the sweeps take at most in any minute,
     as a reserve for the views and a refill after a return (decided 2026-12-08, owner). Within it
-    a sweep goes at the full rate."""
+    a sweep goes at the full rate. It holds a batch and its removal at the least, and a chunk
+    (:meth:`Config._share_holds_a_batch`; decided 2026-12-14): 0.05 at the defaults."""
     turn: time = time(7, 45)
     """The New York time of a trading day from which the feed's open interest is that day's
     figure (decided 2026-12-08, owner): measured 06:30 on the live feed (2026-12-07 and 08), with
@@ -543,6 +549,25 @@ class Config(_Section):
     implied: ImpliedConfig = Field(default_factory=ImpliedConfig)
     source: Path
     """The file this configuration was read from."""
+
+    @model_validator(mode="after")
+    def _share_holds_a_batch(self) -> "Config":
+        """The sweeps' share of the change budget holds a batch and its removal in a minute, and
+        a chunk at the least (decided 2026-12-14, owner; WP-1.7R, part 1b). A share below a chunk
+        loaded until then, and the feed refused it at every sweep, with a trace in the log (the
+        review of that day). One that holds a chunk and not a batch would keep a batch waiting
+        for more than the share's minute, and the sweep gives a batch up after a minute and a
+        half (``s3t.analysis.interest``, ``TURN_S``)."""
+        budget = self.subscriptions.change_budget
+        need = max(2 * self.interest.batch, CHUNK)
+        holds = int(self.interest.change_share * budget)  # as the pacer counts a share
+        if holds < need:
+            raise ValueError(
+                "interest.change_share: the sweeps' share of the change budget must hold a "
+                f"batch and its removal, and a chunk at the least: {need:,} changes a minute; "
+                f"it holds {holds:,} of {budget:,}"
+            )
+        return self
 
 
 def find_config(path: str | Path | None = None, environ: Mapping[str, str] | None = None) -> Path:

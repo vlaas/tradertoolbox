@@ -2,6 +2,7 @@
 an opened expiration, what is kept, and when it is collected again. On the fake broker, with the
 whole backend on a virtual clock."""
 
+import asyncio
 import math
 from datetime import UTC, date, datetime, time
 from pathlib import Path
@@ -10,15 +11,16 @@ from typing import cast
 import pytest
 
 from s3t.analysis.chain import Asked, Part, Window
-from s3t.analysis.interest import CONSUMER, OpenInterest
+from s3t.analysis.interest import CONSUMER, TURN_S, OpenInterest
 from s3t.broker.interface import EventType, Sub
 from s3t.config import InterestConfig
 from s3t.refdata.calendar import load_calendar
 from s3t.store.interest import list_interest
-from s3t.subs.feed import Feed
+from s3t.subs.feed import NOTHING, Feed, Priority
 
-from .conftest import NY
+from .conftest import NY, restating
 from .test_chain_service import CHAIN, ChainRig, chains
+from .test_surface_own import others
 
 pytestmark = pytest.mark.anyio
 
@@ -453,4 +455,224 @@ async def test_an_expiration_that_states_an_earlier_day_is_not_swept_without_a_p
         await rig.surface.api.pass_time(70)
         await swept(rig, 2)
         assert interest(rig).day("SPY", key) == FRIDAY
+        view.close()
+
+
+# --- after the review of 2026-12-14 (WP-1.7R, part 1b) --------------------------------------------
+
+
+async def spx_expirations(rig: ChainRig, count: int) -> tuple[list[Window], dict[str, list[str]]]:
+    """The first ``count`` expirations of SPX from five days ahead: a window of five strikes on
+    each, and the contracts of each by its key."""
+    chain = await rig.call(rig.surface.api.backend.instruments.chain("SPX"))
+    today = rig.today()
+    chosen = [e for e in chain.expirations if (e.expiration_date - today).days >= 5][:count]
+    assert len(chosen) == count
+    windows: list[Window] = []
+    streams: dict[str, list[str]] = {}
+    for e in chosen:
+        key = f"{e.root}:{e.expiration_date.isoformat()}"
+        middle = len(e.strikes) // 2
+        windows.append(Window(key, e.strikes[middle], e.strikes[middle + 4]))
+        streams[key] = [s for s in (*e.call_streams, *e.put_streams) if s is not None]
+    return windows, streams
+
+
+async def test_a_batch_that_waits_for_the_sweeps_share_is_not_given_up(tmp_path: Path) -> None:
+    """Twelve expirations of SPX asked at once: ten batches of 200 use the sweeps' share of the
+    minute (4,000 changes, an addition and a removal for each pair) in about 30 s, and the
+    eleventh waits 30 to 36 s for it. It was given up as "not sent" at 30 s: three expirations
+    read "not collected, asked again" on the way, with 474 or 574 of 674 figures, the stream
+    connected and no rate error (the review of 2026-12-14). A batch that waits for its turn at
+    the change budget is waited for."""
+    async with chains(tmp_path) as rig:
+        backend, fake = rig.surface.api.backend, rig.surface.api.fake.dxlink
+        clock = rig.surface.api.clock
+        windows, streams = await spx_expirations(rig, 12)
+        keys = list(streams)
+        assert all(len(of) > 600 for of in streams.values())
+        # Two pages of six windows each: a view holds eight at most.
+        views = [
+            await rig.open("SPX", *windows[first : first + 6], extras=True) for first in (0, 6)
+        ]
+        pacer = backend.feed._pacer  # type: ignore[attr-defined]
+        started, most = clock.monotonic(), 0
+        for _ in range(1200):
+            feed, status = backend.feed.status(), interest(rig).status()
+            assert feed.stream.phase == "connected" and feed.rate_errors == 0
+            given_up = [key for key in keys if interest(rig).unsent("SPX", key)]
+            assert not given_up, (given_up, clock.monotonic() - started, status)
+            most = max(most, pacer.used(CONSUMER))
+            if status.sweeps >= 12 and status.sweeping is None and not status.waiting:
+                break
+            await rig.surface.api.pass_time(0.5)
+        else:
+            raise AssertionError(interest(rig).status())
+        status = interest(rig).status()
+        assert (status.sweeps, status.unanswered) == (12, 0)
+        assert status.asked == sum(len(of) for of in streams.values())
+        # The share held all the while: half of the 8,000 changes of a minute, and no more.
+        assert 3000 < most <= 4000 and fake.rejected_changes == 0
+        for key, of in streams.items():
+            assert interest(rig).day("SPX", key) == FRIDAY
+            assert interest(rig).values(of) == figures(rig, of, FRIDAY)
+        for view in views:
+            view.close()
+
+
+async def test_a_batch_that_the_budget_cuts_is_given_up_and_asked_again(tmp_path: Path) -> None:
+    """The other cause of a batch that is not sent, beside the stream that is away: the
+    subscription budget is short, and the sweep stands behind the quotes. Its batch is given up
+    after 30 s, its expiration says "not collected, asked again", and it is swept when the budget
+    has room again."""
+    more = CHAIN + "[subscriptions]\nlimit = 800\nreserve = 0\n"
+    async with chains(tmp_path, more) as rig:
+        backend = rig.surface.api.backend
+        key, e, streams = await expiration(rig)
+        shown = Window(key, e.strikes[100], e.strikes[104])
+        view = await rig.open("SPY", shown)
+        await rig.surface.api.pass_time(6)
+        # Another page takes all of the budget but 50 pairs: a batch of 200 does not fit.
+        room = 800 - backend.feed.status().granted - 50
+        filler = backend.feed.consumer("filler", Priority.VIEWS)
+        filler.set(others(rig.surface, "SPX", room))
+        await rig.surface.api.pass_time(10)
+        assert backend.feed.status().granted == 750
+        view.change(Asked(windows=(shown,), extras=True))
+        started = rig.surface.api.clock.monotonic()
+        await rig.surface.until(lambda: interest(rig).unsent("SPY", key), 150)
+        # Each of its two batches was waited for 30 s, and no longer.
+        assert 30 <= rig.surface.api.clock.monotonic() - started <= 75
+        assert backend.feed.status().stream.phase == "connected"
+        assert interest(rig).day("SPY", key) is None and interest(rig).status().expirations == 0
+        row = info(view.snapshot(), key)
+        assert row.open_interest_unsent and row.open_interest_sweeping
+        filler.close()
+        await rig.surface.until(
+            lambda: (
+                interest(rig).day("SPY", key) == FRIDAY and not interest(rig).sweeping("SPY", key)
+            ),
+            120,
+        )
+        assert interest(rig).values(streams) == figures(rig, streams, FRIDAY)
+        assert not info(view.snapshot(), key).open_interest_unsent
+        view.close()
+
+
+async def test_a_batch_that_has_no_turn_for_ninety_seconds_is_given_up(tmp_path: Path) -> None:
+    """The bound of the wait for a turn at the change budget (``TURN_S``): a page that scrolls
+    without a pause uses every change of the minute, and its changes go before a sweep's. The
+    batch is waited for 90 s, not 30, and then given up as one that was not sent; when the page
+    rests, the expiration is swept."""
+    async with chains(tmp_path) as rig:
+        backend, clock = rig.surface.api.backend, rig.surface.api.clock
+        key, e, streams = await expiration(rig)
+        shown = Window(key, e.strikes[100], e.strikes[104])
+        view = await rig.open("SPY", shown)
+        await rig.surface.api.pass_time(6)
+        scroll = asyncio.create_task(
+            restating(backend.feed, clock, others(rig.surface, "SPX", 4000), width=200)
+        )
+        await rig.surface.api.pass_time(70)  # the minute is used up by now
+        assert backend.feed.status().changes_last_minute > 7800
+        view.change(Asked(windows=(shown,), extras=True))
+        started = clock.monotonic()
+        await rig.surface.api.pass_time(60)
+        assert not interest(rig).unsent("SPY", key) and interest(rig).sweeping("SPY", key)
+        await rig.surface.until(lambda: interest(rig).unsent("SPY", key), 240)
+        assert clock.monotonic() - started >= TURN_S
+        assert backend.feed.status().stream.phase == "connected"
+        scroll.cancel()
+        await asyncio.gather(scroll, return_exceptions=True)
+        await rig.surface.until(
+            lambda: (
+                interest(rig).day("SPY", key) == FRIDAY and not interest(rig).sweeping("SPY", key)
+            ),
+            240,
+        )
+        assert interest(rig).values(streams) == figures(rig, streams, FRIDAY)
+        view.close()
+
+
+async def test_the_least_share_that_loads_collects_an_expiration(tmp_path: Path) -> None:
+    """``[interest] change_share`` at the least value that the configuration takes: a batch and
+    its removal in a minute. The second batch waits a minute for its share and is waited for.
+    Below 0.0125 the share loaded, and every sweep failed with a trace in the log."""
+    async with chains(tmp_path, CHAIN + "[interest]\nchange_share = 0.05\n") as rig:
+        key, e, streams = await expiration(rig)
+        assert len(streams) > 200
+        view = await rig.open("SPY", Window(key, e.strikes[100], e.strikes[104]), extras=True)
+        for _ in range(600):
+            assert not interest(rig).unsent("SPY", key)
+            status = interest(rig).status()
+            if status.sweeps and status.sweeping is None:
+                break
+            await rig.surface.api.pass_time(0.5)
+        status = interest(rig).status()
+        assert (status.sweeps, status.asked, status.unanswered) == (1, len(streams), 0)
+        assert interest(rig).values(streams) == figures(rig, streams, FRIDAY)
+        view.close()
+
+
+async def test_after_a_return_the_fill_is_over_when_the_views_pairs_are_back(
+    tmp_path: Path,
+) -> None:
+    """The stream drops while sweeps wait for their share of the change budget. The status said
+    "resubscribing" until the waiting batch had gone, 27 s after every pair of the views was
+    back, with every change at 1,000 a second (the review of 2026-12-14). The fill is the views'
+    pairs: it is over within a second or two, the batch waits for its turn as before, and every
+    expiration is collected."""
+    async with chains(tmp_path) as rig:
+        backend, fake = rig.surface.api.backend, rig.surface.api.fake.dxlink
+        feed = backend.feed
+        windows, streams = await spx_expirations(rig, 6)
+        keys = list(streams)
+        view = await rig.open("SPX", *windows)
+        pacer = feed._pacer  # type: ignore[attr-defined]
+        # A steady session; then the sweeps begin, and use the share of the minute in about
+        # half of one. The drop comes when a batch has just begun to wait for it: the share's
+        # first changes are then half a minute from leaving its window.
+        await rig.surface.api.pass_time(62)
+        view.change(Asked(windows=tuple(windows), extras=True))
+        started = rig.surface.api.clock.monotonic()
+        consumers = feed._consumers  # type: ignore[attr-defined]
+
+        def waits() -> bool:
+            sweep = consumers.get(CONSUMER)
+            used_up = pacer.room((CONSUMER, 0.5)) < 100
+            return sweep is not None and used_up and bool(sweep.own().unsent)
+
+        # Twice, a second apart: between two sweeps there is a moment without a batch.
+        for _ in range(120):
+            if waits():
+                await rig.surface.api.pass_time(1)
+                if waits():
+                    break
+            await rig.surface.api.pass_time(0.5)
+        else:
+            raise AssertionError("no batch waited for the share")
+        assert rig.surface.api.clock.monotonic() - started < 40
+        before = backend.market.live_since
+        fake.drop()
+        await rig.surface.until(
+            lambda: backend.market.live_since is not None and backend.market.live_since != before,
+            30,
+        )
+        await rig.surface.api.pass_time(2)
+        status = feed.status()
+        assert all(consumers[name].own() is NOTHING for name in ("chain", "surface"))
+        assert status.pending > 0 and interest(rig).status().sweeping is not None
+        assert not status.resubscribing and not pacer.fast
+        for _ in range(1200):
+            assert not [key for key in keys if interest(rig).unsent("SPX", key)]
+            now = interest(rig).status()
+            if now.sweeps >= 6 and now.sweeping is None and not now.waiting:
+                break
+            await rig.surface.api.pass_time(0.5)
+        else:
+            raise AssertionError(interest(rig).status())
+        assert feed.status().rate_errors == 0 and fake.rejected_changes == 0
+        for key, of in streams.items():
+            assert interest(rig).day("SPX", key) == FRIDAY
+            assert interest(rig).values(of) == figures(rig, of, FRIDAY)
         view.close()

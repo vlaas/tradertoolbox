@@ -86,16 +86,30 @@ in steps, the wings would be asked for later, when the feed may have let them go
 
 **When it fits.** Every ``refresh_s`` seconds, and not when no quote of the set changed since the
 fit before, unless that fit is older than ``max_age_s`` (decided 2026-12-05, WP-1.5R): the time
-to the settlement has moved, and the same quotes then mean another IV. A fit is read with its
-IV kept and the time of now, which is right for seconds; on a closed market no quote changes,
-and Friday's fit read on Sunday gave a short put that expires on Monday a POP of 96.9 where its
-quotes price 85.9. While a set fills it looks every ``FILL_S`` seconds instead, and every ``SOON_S``
-while a smile in use is not whole, so that a number waits for its quotes and not for a timer;
-such a look fits only when a set has got its values. A fit on demand runs at once, whatever
-changed; before the first values are there it waits for them. Whether a quote changed is judged
-by the receipts the last fit took: a flush that brings only quotes the fit took already does
-not count (2026-12-08: after a return the last quotes sent again came after the fit that took
-them, and the turn fitted them again).
+to the settlement has moved, and the same quotes then mean another IV. (A turn can come up to
+one turn late: a look that something woke between two turns, a watch that changed what it needs,
+fits nothing and starts the wait for the turn anew. Found 2026-12-14, not mended.) A fit is read
+with its IV kept and the time of now, which is right for seconds; on a closed market no quote
+changes, and Friday's fit read on Sunday gave a short put that expires on Monday a POP of 96.9
+where its quotes price 85.9. While a set fills it looks every ``FILL_S`` seconds instead, and
+fits at such a look when a quote changed; and it looks every ``SOON_S`` while something that is
+asked waits for its strikes or its values.
+
+A set that has got its values is fitted at once: an expiration is due at the look that finds a
+value of every pair of its set, unless the fit before took a value of each of them. What that
+fit took counts, not what it was begun with: on a market that moves, the look that an ask wakes
+fits before the new pairs have a value, and the expiration is due again when they come. An
+expiration that only got back values the fit before took (a row that a date control passed)
+makes no fit due. So a set that is asked beside others waits for its quotes, as a first one
+does, and not for the timer (decided 2026-12-14, owner; WP-1.7R, part 1b. Until then the fit
+that the ask woke counted the pairs it was begun with, and a newly chosen date, a leg moved to
+another expiration and rows that came into view waited for the turn after it, 30 s: the review
+of that day). A smile that has become whole is fitted at once too.
+
+A fit on demand runs at once, whatever changed; before the first values are there it waits for
+them. Whether a quote changed is judged by the receipts the last fit took: a flush that brings
+only quotes the fit took already does not count (2026-12-08: after a return the last quotes
+sent again came after the fit that took them, and the turn fitted them again).
 
 **At a new session of the stream** (decided 2026-12-08, the backend session): the latest fit
 took quotes that the new session has not confirmed, and a number read from it is not live until
@@ -512,8 +526,11 @@ class _Underlying:
         that found all of its pairs sent and no new value of it."""
         self.looked: dict[str, float] = {}
         """When the last of those looks was, on the service's clock."""
-        self.fit_subs: dict[str, frozenset[Sub]] = {}
-        """The pairs of each expiration at the last fit that was begun."""
+        self.fit_took: dict[str, frozenset[Sub]] = {}
+        """The pairs of each expiration that had a value when the last fit that was begun took
+        its inputs. Not the pairs it was begun with: on a market that moves, the look that an
+        ask wakes fits before the new pairs have a value, and until 2026-12-14 the expiration
+        then counted as fitted and waited for the timer (the review of that day)."""
         self.settled: set[str] = set()
         """The expirations whose set has its values."""
         self.rested: set[str] = set()
@@ -852,7 +869,7 @@ class SurfaceService:
         u.choices, u.rows = {}, None
         u.wanted = u.ended = u.runs
         u.filling, u.quiet, u.looked, u.present = True, {}, {}, {}
-        u.fit_subs = {}
+        u.fit_took = {}
         u.settled, u.short, u.due = set(), {}, False
         u.rested, u.fit_whole, u.once = set(), frozenset(), set()
         u.session, u.returning, u.taken = None, False, None
@@ -1229,9 +1246,9 @@ class SurfaceService:
                 u.looked.pop(key, None)
                 # A set that has got its values is fitted at once: a core or a row, whose fit
                 # gives the forward and the at-the-money IV that the wings wait for. A smile
-                # that became whole is seen by the look. Not a set that only got back the
-                # pairs it had at the last fit (a row that a date control passed).
-                if have >= asked and not u.fit_subs.get(key, frozenset()).issuperset(subs):
+                # that became whole is seen by the look. Not a set that only got back values
+                # that the last fit took (a row that a date control passed).
+                if have >= asked and not u.fit_took.get(key, frozenset()).issuperset(subs):
                     u.due = True
         told = set(short) != set(u.short)
         if short:
@@ -1315,8 +1332,18 @@ class SurfaceService:
         u.taken = self._receipts(u)
         whole = u.fit_whole = frozenset(k for k in u.choices if u.whole(k))
         u.once |= whole
-        assert u.rows is not None
-        u.fit_subs = {key: frozenset(subs) for key, subs in u.rows.by_key.items()}
+        rows = u.rows
+        assert rows is not None
+        # The receipts are those of the calls, then of the puts, then of the underlying.
+        valued = {
+            symbol
+            for symbol, received in zip(rows.calls + rows.puts, u.taken, strict=False)
+            if symbol and received is not None
+        }
+        u.fit_took = {
+            key: frozenset(sub for sub in subs if sub.symbol in valued)
+            for key, subs in rows.by_key.items()
+        }
         families = {
             key: tuple(h for h in helpers if h in whole)
             for key, helpers in u.families.items()
@@ -1549,7 +1576,7 @@ class SurfaceService:
         u.short = {k: v for k, v in u.short.items() if k in choices}
         u.quiet = {k: v for k, v in u.quiet.items() if k in choices}
         u.looked = {k: v for k, v in u.looked.items() if k in choices}
-        u.fit_subs = {k: v for k, v in u.fit_subs.items() if k in choices}
+        u.fit_took = {k: v for k, v in u.fit_took.items() if k in choices}
         if rows is not None:
             # An expiration that got strikes waits for their values again, and counts its
             # quiet looks from nothing.

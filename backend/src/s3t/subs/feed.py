@@ -15,7 +15,8 @@ Everything outside ``s3t.subs`` and ``s3t.broker`` reaches the stream through a
   feed's own items carry a time and no number.
 - **The connection state is in the stream** (BRK-06): the session's :class:`StreamState`
   and :class:`Gap`, and the manager's :class:`FillState`. "Resubscribing" lasts from the
-  opening of a session until everything granted was sent.
+  opening of a session until what was granted then, outside a share of the change budget, was
+  sent (``s3t.subs.local``, "It says where it is").
 - **A consumer is told of a reduction** (SUB-03) by a :class:`Reduction` item, which every
   reader gets, and by :meth:`Feed.status`. ``Demand.set`` returns nothing: the grant is
   computed a moment later, after quick changes have been gathered.
@@ -89,7 +90,8 @@ class FillState:
     phase: Literal["resubscribing", "resubscribed"]
     granted: int
     pending: int
-    """Changes not sent yet."""
+    """Changes not sent yet. Not always 0 when the fill is sent (since 2026-12-14): a chunk that
+    waits for its share of the change budget, and what was asked after the session opened."""
 
 
 @dataclass(frozen=True, slots=True)

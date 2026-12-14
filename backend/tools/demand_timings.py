@@ -25,8 +25,18 @@ from a smile that is not whole. Of each wait, the part after the fit was back fr
 is printed too (WP-1.5R): the review of 2026-12-05 found 1.5 s there on a moving market and
 4.6 s on a closed one, because the chain took a fit at its next flush or timer.
 
-``--closed`` takes the two waits alone, on a synthetic market that does not move: it starts on
-a Friday at 17:00 in New York.
+**The wait of a newly chosen date** (WP-1.7R, part 1b): the same ticket shown and settled, then
+the probability below a price is asked at a date before its expiration, between two expirations
+that nothing uses yet (the selected date of the payoff panel). The question is asked every
+``DATE_STEP_S`` until the date's column has its values; the seconds are counted from the first
+question. It is first asked ``DATE_AFTER_FIT_S`` after a fit of the surface's timer, as a person
+would at any moment between two turns: the review of 2026-12-14 found that the look which the
+question wakes then fitted before the new quotes had come, and that the column waited for the
+turn after that fit, 30 s. (Asked within 2 s of a fit, the look fits nothing and the fault did
+not show: 1.66 s in three runs.)
+
+``--closed`` takes the two waits of the first number alone, on a synthetic market that does not
+move: it starts on a Friday at 17:00 in New York.
 
 Nothing here keeps a price: the output is counts and seconds.
 """
@@ -43,7 +53,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from s3t.analysis.chain import Asked, Window
-from s3t.analysis.ticket import Body, Leg, Ticket
+from s3t.analysis.ticket import BelowRequest, Body, Leg, Ticket
 from s3t.broker.fake.broker import FakeBroker
 from s3t.config import Config
 from s3t.system.backend import Backend, open_backend
@@ -57,8 +67,14 @@ STAND_S = 3.0
 LIMIT_S = 300.0
 STEP_S = 0.1
 IN_USE_FROM_DAYS = 7
-_COUNTS = re.compile(r"\(\d+ of \d+\)")
 """The expirations put in use for the list's cases start this many days ahead."""
+_COUNTS = re.compile(r"\(\d+ of \d+\)")
+DATE_STEP_S = 0.1
+"""The question about a date is asked again this often until its column has its values."""
+DATE_AFTER_FIT_S = 5.0
+"""The first question about a date comes this long after a fit of the surface's timer."""
+DATES, DATE_SHOWN = 5, 2
+"""The date that is asked: the third of five instants from now to the expiration, half way."""
 
 
 @dataclass(frozen=True)
@@ -249,6 +265,41 @@ async def _listed(own: Config | None, symbol: str, in_use: int, case: str) -> Co
         return found
 
 
+async def _new_date(own: Config | None) -> tuple[float, list[str]]:
+    """The wait of a newly chosen date for its first probability, and what its column said until
+    then. The ticket is shown and its demand stands; the first question comes between two turns
+    of the surface's timer."""
+    async with _backend(own) as backend:
+        _, ticket = await _condor(backend)
+        await _first_number(backend, ticket)
+        await stand(backend, time.monotonic())
+        watched = backend.surface.status().watched
+        fits = next(w.fits for w in watched if w.underlying == ticket.underlying)
+        began = time.monotonic()
+        while True:  # the next fit of the timer
+            watched = backend.surface.status().watched
+            if next(w.fits for w in watched if w.underlying == ticket.underlying) > fits:
+                break
+            if time.monotonic() - began > LIMIT_S:
+                raise SystemExit(f"no fit of the surface within {LIMIT_S:.0f} s")
+            await asyncio.sleep(STEP_S)
+        await asyncio.sleep(DATE_AFTER_FIT_S)
+        spot = (await backend.tickets.evaluation(ticket.id)).spot
+        request = BelowRequest(spot * 0.9, spot * 1.1, prices=5, dates=DATES, shown=DATE_SHOWN)
+        said: list[str] = []
+        started = time.monotonic()
+        while True:
+            column = (await backend.tickets.below(ticket.id, request)).columns[DATE_SHOWN]
+            if column.values is not None:
+                return time.monotonic() - started, said
+            reason = _COUNTS.sub("(n of m)", column.reason or "no reason")
+            if reason not in said:
+                said.append(reason)
+            if time.monotonic() - started > LIMIT_S:
+                raise SystemExit(f"no probability at the date within {LIMIT_S:.0f} s: {said}")
+            await asyncio.sleep(DATE_STEP_S)
+
+
 async def _each(runs: int, work: Callable[[], Awaitable[tuple[float, list[str], Count, float]]]):
     waits: list[float] = []
     afters: list[float] = []
@@ -278,6 +329,13 @@ async def demand(own: Config | None, runs: int, show: Show, *, closed: bool = Fa
         counts.append(await _listed(own, "SPY", 1, "the list of SPY"))
         counts.append(await _listed(own, "SPY", 8, "the list of SPY"))
         counts.append(await _listed(own, "SPX", 0, "a closed list of SPX"))
+    dated: list[float] = []
+    said_dated: list[str] = []
+    if not closed:
+        for _ in range(runs):
+            wait, reasons = await _new_date(own)
+            dated.append(wait)
+            said_dated += [reason for reason in reasons if reason not in said_dated]
     for found in counts:
         print(found.line())
     show("first market-implied POP, a window open and settled", with_window, "s")
@@ -287,5 +345,10 @@ async def demand(own: Config | None, runs: int, show: Show, *, closed: bool = Fa
     for case, said in (("a window open", said_with), ("nothing open", said_alone)):
         print(f"until then, {case}, the number had no value and said:")
         for reason in said or ["nothing: it had its value in the first evaluation"]:
+            print(f"  - {reason}")
+    if not closed:
+        show("first probability of a newly chosen date, the ticket shown and settled", dated, "s")
+        print("until then the date's column had no values and said:")
+        for reason in said_dated or ["nothing: it had its values at the first question"]:
             print(f"  - {reason}")
     return 0

@@ -351,8 +351,10 @@ class ExpirationInfo:
     open_interest_sweeping: bool = False
     """Its open interest is being collected, or waits for its sweep."""
     open_interest_unsent: bool = False
-    """A sweep of it could not be sent (the stream was away, the budget cut it): it is asked
-    again when a view states it, 30 s later or more. ``open_interest_sweeping`` is set too."""
+    """A sweep of it could not be sent (the stream was away or the budget cut it for 30 s, or
+    it had no turn at the change budget for 90 s), or no contract answered it: it is asked again
+    when a view states it, 30 s later or more, ``[interest] retry_s`` later after no answer.
+    ``open_interest_sweeping`` is set too."""
     smile_at: datetime | None = None
     """UTC. The time of the fit that its forward, its at-the-money IV and its smile are of;
     None while it has no slice of a fit."""

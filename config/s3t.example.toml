@@ -247,7 +247,8 @@ state_file = "../data/state.sqlite"
 # time in UTC in summer time. A value collected before it is the figure of the trading day before.
 # turn = 07:45:00
 # The share of the change budget (changes_per_minute less change_reserve) that the sweeps take
-# at most in any minute: the rest stays free for the views and a refill after a return.
+# at most in any minute: the rest stays free for the views and a refill after a return. It must
+# hold a batch and its removal, and 100 changes at the least: with the defaults, 0.05 or more.
 # change_share = 0.5
 
 [ticket]

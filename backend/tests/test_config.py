@@ -450,3 +450,40 @@ def test_the_sections_of_the_surface_package_refuse(
 ) -> None:
     with pytest.raises(ConfigError, match=section):
         load_config(write(tmp_path, VALID.format(address="127.0.0.1") + text))
+
+
+def test_the_sweeps_share_holds_a_batch_and_its_removal(tmp_path: Path) -> None:
+    """WP-1.7R, part 1b (the review of 2026-12-14): a share below 0.0125, which holds no chunk
+    of the change budget, loaded, and then every sweep of the open interest failed with a trace
+    in the log. The least share that loads holds a batch and its removal in a minute, and a
+    chunk at the least: a batch that waits for its share then waits a minute at most."""
+    base = VALID.format(address="127.0.0.1")
+
+    def interest(text: str, more: str = "") -> Config:
+        return load_config(write(tmp_path, base + "[interest]\n" + text + more))
+
+    with pytest.raises(ConfigError, match=r"interest\.change_share.*400 changes"):
+        interest("change_share = 0.01\n")  # 80 changes of 8,000: not a chunk
+    with pytest.raises(ConfigError, match=r"interest\.change_share"):
+        interest("change_share = 0.0125\n")  # a chunk, and not a batch of 200 with its removal
+    least = interest("change_share = 0.05\n")
+    assert least.interest.change_share * least.subscriptions.change_budget == 2 * 200
+    # A small batch: a chunk at the least.
+    with pytest.raises(ConfigError, match=r"interest\.change_share.*100 changes"):
+        interest("batch = 10\nchange_share = 0.01\n")
+    assert interest("batch = 10\nchange_share = 0.0125\n").interest.batch == 10
+    # A larger batch, or a smaller change budget, asks for a larger share.
+    with pytest.raises(ConfigError, match=r"interest\.change_share.*4,000 changes"):
+        interest("batch = 2000\nchange_share = 0.4\n")
+    assert interest("batch = 2000\n").interest.change_share == 0.5  # 4,000 of 8,000
+    short = "[subscriptions]\nchanges_per_minute = 2700\n"
+    with pytest.raises(ConfigError, match=r"interest\.change_share.*400 changes"):
+        interest("change_share = 0.5\n", short)  # half of 700
+    assert interest("change_share = 0.6\n", short).subscriptions.change_budget == 700
+
+
+def test_a_chunk_of_the_configuration_is_the_pacers() -> None:
+    from s3t.broker.limits import ChangePacer
+    from s3t.config import CHUNK
+
+    assert ChangePacer().burst == CHUNK

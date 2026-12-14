@@ -75,7 +75,7 @@ names its split point.
 | WP-1.6Z | Legs at zero, and legs left out | S | done 2026-12-10 and closed by the owner the same day, after the owner's look; built 2026-12-09 and 10, on both sides in one session, and looked at by the session in three engines at three sizes. The plan's eight decisions were taken by the owner on 2026-12-09, two of them not as proposed (the feed is asked for such a leg as for any; a ticket in which nothing counts can be saved): requirements, section 3, "WP-1.6Z". Built: a quantity of 0 and the flag `out` in the record, the REST record and the wire (`TicketLeg.out`, one `make gen`); one place on each side where a leg counts (`Leg.counts` with `counted`, and `counts` in `lib/ticket/step.ts`); every figure made from the legs that count, the rows from every leg; the control that leaves a leg out in the quantity pop-up of the ticket and of the chain; the leg kept at zero, removed by the control and by Clear; the stand-in of WP-1.6 gone. Held by a property test of six properties and by the reference market, compared without a tolerance: a ticket with such a leg gives what the ticket without it gives. The 14 details as built were decided by the owner on 2026-12-10, every one as built but the line beneath the legs, which now says the number of legs and the legs out of view at once (built). Found and not repaired: a fault of the accessibility of a ticket with more than four legs (section 8, "From WP-1.6Z"). On the fake broker: not verified live or on real quotes |
 | WP-1.7 | Payoff panel | L | **done 2026-12-13.** Part A (the graph with its lines, band, marks, pointer line and controls) built 2026-12-10, the plan approved with every proposal as proposed and D1 decided after a trial: an own canvas, not ECharts (requirements, section 3, "WP-1.7, part A"). Between the parts, WP-1.7S (the workbench's vertical space, 2026-12-11 to 13). **Part B (the table, the maximised panel, PRF-02, the close) built 2026-12-13** in one session, in the frontend alone, the plan approved by the owner with its proposals P1 to P8 as proposed, a checkpoint before PRF-02 (requirements, section 3, "WP-1.7, part B"; section 8, "From WP-1.7, part B"). PRF-02 measured: every step within 96 ms in the three engines, on the loopback address, on an idle machine (`docs/measurements.md`). `make check` twice, `make properties` twice, `make e2e` in full (399 of 399); looked at by the session in three engines at three sizes, light and dark; committed on the owner's word (84c4f0c). The owner's look the same day: five points, built the same day (section 8, "From WP-1.7, part B"). Sized M in the plan; it took two sessions and WP-1.7S between them. On the fake broker: not verified live or on real quotes, nor on a LAN |
 | WP-1.7S | The workbench's vertical space | L | all five stages built: S1, S2 and S3 2026-12-11, S4 and S5 2026-12-12; S4 and S5 committed on the owner's word the same day; at the owner's look the tabs of S5 were replaced by panels the person collapses (decided and built 2026-12-13; section 8, "From WP-1.7S, S5 changed"), looked at by the owner ("Collapsable windows look good") and committed on the owner's word the same day. Decided as a package on 2026-12-11 (owner): the five stages of the session on vertical space, between the two parts of WP-1.7, in the frontend alone. What is built is decided (product definition 6.3, "Decided 2026-12-11"); the stages are in section 4 and their briefs in section 8, "From the session on vertical space". **S1 (the top line and the chain) and S2 (the payoff's rows) built 2026-12-11** in one session, in the frontend alone, with four decisions of the owner on its plan (product definition 6.3); at 1440 by 900 the plot is 268 px high (204 before; measured); `make check` twice and `make e2e` in full (336 of 336) on the final tree, looked at by the session in three engines at three sizes; committed (706cddf). The owner looked the same day (Safari too): ten points, then one more at a second look, built after it in the same session and committed (section 8, "From WP-1.7S, S1 and S2"); **S3 (the ticket and the probabilities) built 2026-12-11** in a session of its own, in the frontend alone, with three decisions of the owner on its plan (product definition 6.3); at 1440 by 900 the ticket is 293 px high (399 before) and the plot 374 px (268; measured); looked at by the session in three engines at three sizes, then by the owner the same day: the compact row became boxes, built the same day ("otherwise the decisions made are good"); not committed (section 8, "From WP-1.7S, S3"); **S4 (the pointer window) and S5 (tabs on a narrow or short right side) built 2026-12-12** in a session of their own, in the frontend alone, the plan's proposals approved by the owner (product definition 6.3); at 1440 by 900 the plot is 432 px (374; estimated 430), at 1024 by 600 375 px on the Payoff tab (142 below the ticket; estimated 340; measured, the three engines alike); `make check` twice, `make e2e` in full (363 of 363) and `make properties` on the final tree; looked at by the session in three engines, light and dark; committed on the owner's word the same day; the owner looked at the final tree after S5 changed (2026-12-13, "Collapsable windows look good"). Part B of WP-1.7 builds on it (2026-12-13). Held in three sessions, as proposed |
-| WP-1.7R | Fixes from the review of 2026-12-14 | L | part 1a done 2026-12-14 (below). **Decided as a package on 2026-12-14 (owner), in the parts the review and the coordinating session proposed** (section 8, "From the review of 2026-12-14"; section 4): **part 1a (the backend's numbers) done 2026-12-14** in one session, in the backend alone, the plan approved by the owner with its five proposals as proposed (requirements, section 3, "WP-1.7R, part 1a"; section 8, "From WP-1.7R, part 1a"): the margin paired by the legs' quantities (an evaluation of 1,000 condors 2.3 ms where it took 270 s, measured), the threshold of a profit carried by the line, one level over the whole line, a level compared in the logarithm, the short strikes on balance, the sums of a line with later legs on points of their own, no units and no limit without a new leg that counts, numpy's warnings as errors; ten details as built were decided by the owner the same day, every one as built but the oracle's property, which had a gap and was mended (section 8); on made-up inputs and the fake broker: not verified live or on real quotes, no page looked at; part 1b (the backend's concurrency) not started; part 2 (the wire) not started; part 3 (the page) not started. Each part a session of its own, and its open decisions put to the owner in its plan. Proposed, not decided: the whole package before WP-1.8 (the review named the margin's pairing, the payoff's store and a working ticket that is deleted elsewhere as what must come before it); before WP-1.9 all but what its text lets wait until after R1 |
+| WP-1.7R | Fixes from the review of 2026-12-14 | L | parts 1a and 1b done 2026-12-14 (below). **Decided as a package on 2026-12-14 (owner), in the parts the review and the coordinating session proposed** (section 8, "From the review of 2026-12-14"; section 4): **part 1a (the backend's numbers) done 2026-12-14** in one session, in the backend alone, the plan approved by the owner with its five proposals as proposed (requirements, section 3, "WP-1.7R, part 1a"; section 8, "From WP-1.7R, part 1a"): the margin paired by the legs' quantities (an evaluation of 1,000 condors 2.3 ms where it took 270 s, measured), the threshold of a profit carried by the line, one level over the whole line, a level compared in the logarithm, the short strikes on balance, the sums of a line with later legs on points of their own, no units and no limit without a new leg that counts, numpy's warnings as errors; ten details as built were decided by the owner the same day, every one as built but the oracle's property, which had a gap and was mended (section 8); on made-up inputs and the fake broker: not verified live or on real quotes, no page looked at; **part 1b (the backend's concurrency) done 2026-12-14** in one session, in the backend alone, the plan approved by the owner with its five proposals as proposed (requirements, section 3, "WP-1.7R, part 1b"; section 8, "From WP-1.7R, part 1b"): a set of the surface that is asked beside others judged by the values the last fit took (a newly chosen date has its probability after 1.66 s where it took 31.36 s, measured on the fake broker), a batch of a sweep that waits for its turn at the change budget waited for 90 s and not given up at 30, the fill after a return over when what was granted at the session's opening outside a share is sent, the sweeps' share refused at the load when it holds no batch with its removal; eight details as built are for the owner to decide (section 8); on the fake broker and the virtual clock: nothing live, no real quotes, no page looked at; part 2 (the wire) not started; part 3 (the page) not started. Each part a session of its own, and its open decisions put to the owner in its plan. Proposed, not decided: the whole package before WP-1.8 (the review named the margin's pairing, the payoff's store and a working ticket that is deleted elsewhere as what must come before it); before WP-1.9 all but what its text lets wait until after R1 |
 | WP-1.8 | Symbols, watchlists, windows | S | not started; WP-1.4D is done. Proposed 2026-12-11: after stage S1 of WP-1.7S, which changes the same top line, and not beside a stage |
 | WP-1.9 | R1 acceptance | M | not started |
 
@@ -1386,7 +1386,7 @@ part 1 cut in two as the coordinating session proposed)
   | Part | Holds | Side | Needs | Model (suggested) | Status |
   |---|---|---|---|---|---|
   | 1a | The numbers: the margin's pairing, the threshold of a profit, one level over the line, the levels, a line with later legs, the units and the limit, numpy's warnings | backend | nothing | Fable 5.2 | done 2026-12-14 |
-  | 1b | The concurrency: the surface's set, the sweeps' batches, the end of the fill after a return, the share at the load | backend | nothing; after 1a, since the margin's stall hides what the event loop does | Fable 5.2 | not started |
+  | 1b | The concurrency: the surface's set, the sweeps' batches, the end of the fill after a return, the share at the load | backend | nothing; after 1a, since the margin's stall hides what the event loop does | Fable 5.2 | done 2026-12-14 |
   | 2 | The grid's floor and its question for the exact line, the grid's bounds | backend and wire | after 1a and 1b, so that the wire changes once, with any field they find they need | Fable 5.2 | not started |
   | 3 | The payoff's store and screen, the ticket, the tests | page | 1a, 1b and 2 | Opus 5.5 | not started |
 
@@ -5604,6 +5604,176 @@ Found but not planned into a package yet.
     left out as the last one takes the limit with it, and stepping it back does not bring it
     back. `per` is 0 there too: nothing may divide by it. The expected P/L and the CVaR of a
     ticket with later legs changed by some tenths of a percent of the debit; POP did not.
+- From WP-1.7R, part 1b (2026-12-14; the backend's concurrency, in `backend/` alone: no wire, no
+  page). The plan was approved by the owner the same day with its five proposals as proposed; the
+  decisions are in the requirements, section 3, "WP-1.7R, part 1b". Built in one session, in the
+  order A, D, B, C. Each fix began with a test that failed for the reason found; each was taken out
+  again in a run of its own, and its tests failed again.
+  - **Every finding of the part, and its test.**
+    - *A set that is asked beside others waits for the turn of the timer* (A). The fit keeps the
+      pairs that had a value when it took its inputs (`analysis/surface.py`, `fit_took`), and a set
+      that got its values is judged by them. Tests, `tests/analysis/test_surface_beside.py`, on the
+      moving market with the timer at its default of 30 s, each thing asked 5 s after a fit of the
+      timer: `test_a_newly_chosen_date_has_its_probability_without_the_timer` (five dates: 32.0 s
+      each before, 2.0 s each after),
+      `test_a_calendars_leg_moved_to_another_expiration_has_its_pop_without_the_timer` (30.5 s
+      before, 1.0 s after),
+      `test_rows_of_the_list_that_come_into_view_have_their_forward_without_the_timer` (31.0 s, 1.0
+      s), `test_a_smile_asked_beside_another_is_whole_without_the_timer` (the service alone, with a
+      pool whose fit takes time: 31.0 s, 1.0 s). Times of the virtual clock, on a rig that steps by
+      half a second; each asserts 3 s.
+    - *What the first half of the backend session built stays* (instruction of the part). The
+      reviewer's trial is what was built, and it keeps the four. No second fit of the same quotes
+      on a market that does not move: `test_the_turn_that_follows_fits_by_its_own_rule_only`,
+      `test_a_return_that_fails_and_comes_again` (`test_surface_return.py`), and new,
+      `test_on_a_still_market_a_set_asked_beside_another_is_fitted_once_and_not_again` (two or
+      three fits for the new smile, none in the two turns after, the turns skipped). The fit by
+      age: `test_on_a_closed_market_the_fit_is_made_again_by_its_age` (`test_surface_own.py`). The
+      fit at a return: the six tests of `test_surface_return.py`. The gate of the pool:
+      `test_every_underlying_due_at_once_leaves_a_worker_and_the_loop_free`. What the rule of
+      WP-1.5R was for: `test_a_date_that_moves_over_listed_rows_asks_nothing_of_the_broker`. All
+      unchanged, all pass; with the fix taken out the four new tests of A fail and these pass.
+    - *Which existing tests would have passed with the fault.* Found by a probe on the unfixed
+      source (not kept): at every look at which a set got its values while the fit before had been
+      begun with a pair of it that had no value, the time until that set was next fitted. The
+      backend's service tests ran once with it (802 tests). In 44 tests such a look came; in 41 of
+      them the set was fitted within 2.5 s all the same (read: something else of the underlying
+      still filled, and a set that fills is fitted every 2 s). In three a set waited for the timer
+      and the test passed:
+      - `tests/api/test_ticket.py::test_the_route_of_the_probability_below_a_price`: its date
+        waited 30.0 s, on the moving market with the timer at 30. It asked every second, forty
+        times. **Tightened:** five times;
+      -
+        `tests/analysis/test_ticket_needs.py::test_a_question_about_a_date_puts_the_expirations_around_it_in_use`:
+        both of its dates, 5.0 s each (the timer's turn there), on the market that does not move.
+        It waited 4 s and then 10 s. **Tightened:** 3 s for each, and the second date, which was
+        read only 10 s later, is read after 3 s too;
+      -
+        `tests/analysis/test_independence.py::test_a_number_is_the_same_with_and_without_everything_else`:
+        four rows of SPX and AAPL of what it opens beside the ticket, 5.0 to 6.25 s. Nothing in it
+        reads those rows' fit: it waits for the feed's sending. Not changed.
+    - *Each tightened test fails with the fault put back and passes without it.* So the fault
+      showed on a market that does not move too, in the second of them. Read, not traced: the new
+      set's own first values count as a change of a quote, and a look between them fits.
+    - *A batch that waits for the sweeps' own share is given up as "not sent"* (B). The wait of a
+      batch tells a feed that cannot send it from one that will (`analysis/interest.py`,
+      `_kept_away`, `SEND_S`, `TURN_S`). Tests, `tests/analysis/test_interest.py`:
+      `test_a_batch_that_waits_for_the_sweeps_share_is_not_given_up` (twelve expirations of SPX on
+      two pages; before, one read "not collected, asked again" 67 s in, the stream connected and no
+      rate error; after, all twelve collected with every figure, the share never above 4,000 in a
+      minute, nothing refused by the fake server),
+      `test_a_batch_that_has_no_turn_for_ninety_seconds_is_given_up` (a page that scrolls without a
+      pause: waited for 90 s, where it was given up at 30),
+      `test_the_least_share_that_loads_collects_an_expiration` (a share of 0.05: the second batch
+      waits a minute and is collected; before, given up).
+    - *Both causes of a batch that really was not sent keep their tests.* The stream away:
+      `test_a_batch_that_was_never_sent_is_asked_again`, unchanged. The budget's cut had no test of
+      its own: `test_a_batch_that_the_budget_cuts_is_given_up_and_asked_again`, new (it passes
+      before and after the fix, as it must).
+    - *After a return "resubscribing" and the fast rate last until a waiting sweep's chunk has
+      gone* (C). The fill is what was granted when the session opened and counts in no share
+      (`subs/local.py`, `_fill`, `_fill_sent`). Tests, `tests/subs/test_feed_fill_end.py`, on the
+      virtual clock: `test_a_sweeps_chunk_that_waits_for_its_share_holds_no_fill_open` (900 pairs
+      of a view and a sweep that has used its 4,000: the view's pairs at the server and
+      "resubscribed" within a second, a view's change after it at 150 a second, the sweep's 800
+      when its minute frees),
+      `test_a_batch_that_is_stated_after_the_session_opened_is_no_part_of_the_fill`,
+      `test_the_pairs_of_a_share_with_room_go_in_their_place_and_are_not_waited_for`,
+      `test_a_fill_that_waits_for_the_minute_is_not_over_and_a_pair_let_go_is_not_waited_for`
+      (passes before and after: the minute's cap holds the fill open, as it must). Through the
+      whole backend: `test_after_a_return_the_fill_is_over_when_the_views_pairs_are_back`
+      (`test_interest.py`). The tests of the refill, the share and the refused message pass
+      unchanged.
+    - *`[interest] change_share` loads with a value that holds no chunk* (D). Refused at the load
+      (`config.py`, `Config._share_holds_a_batch`). Tests, `tests/test_config.py`:
+      `test_the_sweeps_share_holds_a_batch_and_its_removal`,
+      `test_a_chunk_of_the_configuration_is_the_pacers`.
+    - *What the event loop does at a return with a ticket of later legs shown* (asked of the part:
+      the margin no longer holds the loop). A calendar of SPY shown on the moving market, a return
+      after a steady session, the fits in a pool that computes nothing in the loop:
+      `test_a_return_with_a_ticket_of_later_legs_shown_leaves_the_loop_free`
+      (`test_surface_return.py`). The longest step of a task of the backend is the ticket's
+      evaluation, 19.8 to 21.7 ms in five runs in CPU time, against the 50 ms of PRF-05. The step
+      timer of the PRF-05 test is a helper of the rig now (`tests/analysis/conftest.py`,
+      `backend_steps`).
+  - **Measured** (`docs/measurements.md`, 2026-12-14). The first probability of a newly chosen
+    date, on the fake broker with the real clock and pool, three runs each: 31.36 s before and 1.66
+    s after (medians; the runs of each within 0.01 s). Asked within 2 s of a fit it took 1.66 s
+    before the fix too: the fault needs a look that fits. The first market-implied POP and the
+    counts of the demand did not move: 0.30 s with a window open and settled and 1.91 s with
+    nothing open, before and after; 82, 130, 88, 349, 877 and 382 pairs in the six cases.
+  - **The three headers** say what the code does: `s3t.analysis.surface` ("When it fits"),
+    `s3t.analysis.interest` (three causes of a batch that is not sent, and the least share),
+    `s3t.subs.local` ("It says where it is"), and with it the sentence of `s3t.subs.feed` and the
+    record of `open_interest_unsent` in `s3t.analysis.chain`.
+  - **As built: details for the owner to decide.**
+    1. *A share's pairs that stand behind the last pair of the fill go at the ordinary rate.* The
+       fast rate ends with the fill, as decided. A sweep's batch with room in its share, behind the
+       views' pairs and with nothing of a lower class behind it, went at 1,000 a second and goes at
+       150 now: 200 pairs about a second later than before. With pairs of a lower class behind them
+       they go inside the fill, as before.
+    2. *The `resubscribed` item says how many changes still wait* (`FillState.pending`; it was
+       always 0). A session that opens with nothing granted outside a share says neither word.
+    3. *The fill is read from the plan.* A pair of the fill that a notice of the server took back
+       counts again until it is sent again, as it did while the plan had to be empty.
+    4. *The 30 s of a batch that cannot be sent count without a break.* A stream that comes and
+       goes starts them anew each time it is there; the 90 s end the wait then.
+    5. *The sweep asks the feed's status at each look at a batch that is not held,* four times a
+       second, one sweep at a time.
+    6. *The share is counted as the pacer counts it,* `int(share x budget)`, and the chunk is a
+       constant of the configuration (`CHUNK` = 100) that a test holds to the pacer's burst.
+    7. *The tests of A ask 5 s after a fit of the timer, and assert 3 s.* Asked within 2 s of a
+       fit, the look that the ask wakes fits nothing and the fault does not show (the tool's first
+       form measured 1.66 s on the unfixed source that way).
+    8. *`tools/timings.py demand` asks the date's question every 0.1 s,* where the page asks once a
+       second: its figure is the backend's wait, not the page's.
+  - **Found, not done.**
+    - **A turn of the surface's timer can come up to one turn late.** A look that something woke
+      between two turns (a watch that changed what it needs, here a date that lapsed) fits nothing,
+      and the wait for the turn starts anew with the whole `refresh_s` (`analysis/surface.py`,
+      `_pause`). Seen: 47 s between two fits on a moving market, where 30 were due. Bounded by two
+      turns, which is what `old_after_s` allows. The header says so now. Proposed, small: `_pause`
+      gives what is left of the turn.
+    - **A return while a batch that was sent waits for its answers** (read, not reproduced: the
+      fake answers inside the send). The batch is let go `wait_s` after it was sent, whatever the
+      new session has sent again; its contracts then count as silent for `retry_s`.
+    - **The comment of `open_interest_unsent` in `chain.proto` names two causes** (the stream away,
+      the budget's cut). The third, no turn for 90 s, is not there. For part 2; no field.
+    - **`make notlive` and the PRF-05 probe were not taken again.** The fill ends sooner now only
+      where a share's chunk waited; the surface's fit at a return is not changed.
+  - **The runs of the close (2026-12-14):** `make check` twice, 2,284 backend tests (2,267 before
+    the part) and 528 of the app each time, in 461 and 465 s (load average 1.4 at the start of the
+    first, 1.7 of the second; the second on the final tree with these documents, but for these
+    figures); `make properties` twice, 44 tests each, in 35.6 and 35.2 s at a load average of 2.7
+    and 2.3, not an idle machine: no failing input and none that named `too_slow`; `make e2e` once
+    in full, 399 of 399 in the three engines in 13.0 minutes (2.4 before, 2.6 after): no browser
+    test failed on a changed text or a changed time. Each new test 20 times in a row alone and 20
+    times in its file, four loops at a time (18 tests, 7 files, 500 runs, load average 1.6 to 2.6):
+    no failure. `tools/timings.py demand` before and after.
+  - **Not verified:** nothing live and no real quotes; no page looked at. The refill's live check
+    of 2026-12-09 (2,211 pairs in 2.14 s) was not taken again. This session's view: for the rate it
+    need not be. The rate and the minute's cap are as they were, and the fast rate now ends sooner,
+    never later, so fewer changes go at 1,000 a second than on that day. What the forced drop of WP-1.9
+    can show is the word: "resubscribing" over when the views' pairs are back, while a sweep waits.
+    The times of the tests are of the virtual clock, counts and no measurements; the tool's are
+    measured on the fake broker, whose server answers at once. The share was seen on the virtual
+    clock only, as before.
+  - **For part 2.** No field of the wire is needed by this part. The comment of field 29 of
+    `chain.proto` (above).
+  - **For part 3.** **A newly chosen date has its probability about 2 s after its first question:**
+    1.66 s measured on the fake broker with the real clock, 2.0 s on the virtual clock (five dates
+    of five). It is the rest of its pairs (1 s, `[subscriptions] rest_s`), their sending and two
+    fits. Before: 31 to 32 s. A leg moved to an expiration that nothing uses has its market-implied
+    POP after about 1 s, and rows of the list that come into view their forward after about 1 s
+    (virtual clock). So of the page's tries a second apart the third finds the values, and
+    `DATED_MS` near 10 s, as the package text has it, leaves room; how many tries the page keeps is
+    part 3's to say. On the live broker the broker's own answer comes on top: the fake answers at
+    once (not seen live). What the column says meanwhile is as before: "its wings wait for its
+    at-the-money IV", then "are still coming (n of m)", then "is being fitted". The backend's test
+    of the route asks five times now (`tests/api/test_ticket.py`, `asked_until`). For the rest the
+    page sees three things less often or sooner: "OI not collected, asked again" no longer for a
+    batch that waits its turn; "Stream resubscribing" over when the views' pairs are back; and a
+    configuration with a share below the least does not start.
 
 ## 9. Starting a package in a fresh session
 

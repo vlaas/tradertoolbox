@@ -20,7 +20,7 @@ on 2026-11-23 (requirements, section 3):
 - **The refill after a return goes faster** (decided 2026-12-08, owner): it tells the pacer
   when a session opens and ends, and when its fill is sent; a fill after a session of 60 s or
   more goes at ``[subscriptions] refill_rate`` (1,000 a second), after a shorter one at 150.
-  The minute's budget holds over every session.
+  The minute's budget holds over every session. What the fill is: below, "It says where it is".
 - **A consumer may have a share of the change budget** (the same day; the sweeps of the open
   interest, half): the pairs that only such consumers want count in it, are planned after the
   other pairs of their class, and a chunk of them whose share is used up lets the next chunk
@@ -66,7 +66,16 @@ on 2026-11-23 (requirements, section 3):
 - **It tells a consumer of its own pairs** (``Demand.own``; the same package): the exceptions
   among them, from the last grant and from what the connection holds.
 - **It says where it is** (BRK-06): :class:`FillState` ``resubscribing`` when a session
-  opens and something is granted, ``resubscribed`` when all of it was sent.
+  opens and something is granted, ``resubscribed`` when the fill is sent. The fill is what was
+  granted when the session opened and counts in no share of the change budget. A pair that is
+  asked later is no part of it, and one that left the grant is not waited for. The pairs of a
+  share go in their place of the plan while their share has room; a chunk of them that waits for
+  its share holds no fill open. The fast rate ends with the fill (decided 2026-12-14, owner;
+  WP-1.7R, part 1b. Until then both lasted until the plan was empty: with a sweep's chunk
+  waiting for its share, 27 s after every pair of the views was sent, every change of them at
+  the refill rate: the review of that day). So a share's pairs that stand behind the last pair
+  of the fill go at the ordinary rate, and a session that opens with nothing granted outside a
+  share says neither word.
 - **It reports its use** (SUB-07): :meth:`LocalFeed.status`.
 - **A message that the server refused is not taken as sent** (2026-11-28, WP-1.3R; before,
   only a rate error was acted on). A ``refused`` or ``error`` notice that names an event type
@@ -285,6 +294,10 @@ class LocalFeed:
         # the current connection
         self._connected = False
         self._filling = False
+        self._fill: frozenset[Sub] = frozenset()
+        """The fill of the session: the pairs that were granted when it opened and counted in
+        no share of the change budget. The session is being filled while an addition of the
+        plan outside a share holds one of them (:meth:`_fill_sent`)."""
         self._blocked = False
         self._sent: dict[Sub, int] = {}
         """What the connection holds for certain, each pair with the number of its send."""
@@ -648,15 +661,22 @@ class LocalFeed:
         self._late.clear()
         self._settled.clear()
         self._connected = state.phase == "connected"
-        self._filling = False
+        self._filling, self._fill = False, frozenset()
         if self._connected:
             # A session that has just opened holds nothing: the whole grant is to be sent, at
-            # the refill rate after a steady session (2026-12-08).
+            # the refill rate after a steady session (2026-12-08). The fill is what counts in no
+            # share: a chunk that waits for its share does not hold it open (2026-12-14).
             self._blocked = False
             self._share_of = {s: share for s, share in self._share_of.items() if s in self._granted}
             self._replan()
             fast = self._pacer.opened()
-            if self._plan:
+            self._fill = frozenset(
+                sub
+                for kind, _, subs, share in self._plan
+                if kind == "add" and share is None
+                for sub in subs
+            )
+            if self._fill:
                 self._filling = True
                 pending = sum(len(chunk[2]) for chunk in self._plan)
                 fill = FillState(state.at, "resubscribing", len(self._granted), pending)
@@ -769,11 +789,15 @@ class LocalFeed:
                 self._settled.clear()
                 self._replan()  # the oldest of the released pairs are over their hold
                 continue
+            if self._filling and self._fill_sent():
+                # What was granted when the session opened is sent: the fill is over, and the
+                # fast rate with it, whatever else waits (2026-12-14: a sweep's chunk that
+                # waited for its share kept both for 27 s more).
+                self._filling, self._fill = False, frozenset()
+                self._pacer.filled()
+                pending = sum(len(chunk[2]) for chunk in self._plan)
+                self._publish(FillState(self._now(), "resubscribed", len(self._granted), pending))
             if not self._plan:
-                if self._filling:
-                    self._filling = False
-                    self._pacer.filled()
-                    self._publish(FillState(self._now(), "resubscribed", len(self._granted), 0))
                 if rested is None:
                     self._settled.set()  # a pair that rests is asked for and not sent yet
                 await self._until(min((t for t in (due, rested) if t is not None), default=None))
@@ -835,6 +859,17 @@ class LocalFeed:
                 # A notice about another event type made the plan anew while this chunk was
                 # being sent: it counted, and the plan is made once more with it.
                 self._replan()
+
+    def _fill_sent(self) -> bool:
+        """Whether the fill of the session is sent: no addition of the plan outside a share
+        holds a pair of it. Read from the plan, so a pair that left the grant is not waited
+        for, a pair that a notice of the server took back is, and a pair that was asked after
+        the session opened never counts."""
+        fill = self._fill
+        return not any(
+            kind == "add" and share is None and not fill.isdisjoint(subs)
+            for kind, _, subs, share in self._plan
+        )
 
     async def _until(self, at: float | None) -> None:
         """Wait until the worker is woken, or until a time of its clock when one is given."""

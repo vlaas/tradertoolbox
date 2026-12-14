@@ -402,9 +402,12 @@ async def test_the_grid_route(rig: ApiRig) -> None:
 
 
 async def asked_until(rig: ApiRig, path: str, query: dict[str, Any], column: int) -> dict:
-    """Ask every second until a column has values: each question keeps its date in use."""
+    """Ask every second until a column has values: each question keeps its date in use. Five
+    questions: a date has its values within seconds of the first (seen: at the third). Until
+    2026-12-14 this asked forty times, and the date of this test waited 30 s for the turn of the
+    surface's timer without anybody seeing it (the review of that day; WP-1.7R, part 1b)."""
     said: Any = None
-    for _ in range(40):
+    for _ in range(5):
         answer = await call(rig, rig.http.post(path, json=query))
         assert answer.status_code == 200, answer.text
         said = answer.json()["columns"][column]

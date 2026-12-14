@@ -60,12 +60,13 @@ A timing on a loaded machine is not a measurement: look at the load first.
   ``tools/ingest_timings.py``). No broker, no feed and no network.
 - ``demand``: what some cases ask of the broker now that the demand follows the need (WP-1.4D):
   the pairs and the subscription changes of a chain window, a ticket with and without it, the
-  expiration list with one and eight expirations in use and a closed list, and the wait of a
-  ticket for its first market-implied POP (``tools/demand_timings.py``). On the fake broker with
+  expiration list with one and eight expirations in use and a closed list, the wait of a
+  ticket for its first market-implied POP, and the wait of a newly chosen date for its first
+  probability (WP-1.7R, part 1b; ``tools/demand_timings.py``). On the fake broker with
   the real clock and pool, a backend per case: no broker and no network. With ``--config``, its
   ``[numerics]``, ``[surface]``, ``[chain]``, ``[subscriptions]`` and ``[ticket]``. Of each
-  wait it prints the part after the fit was back from its worker. ``--closed`` takes the two
-  waits alone on a synthetic market that does not move (WP-1.5R).
+  wait of the first POP it prints the part after the fit was back from its worker. ``--closed``
+  takes those two waits alone on a synthetic market that does not move (WP-1.5R).
 - ``grant``: the manager's step for one change of a view, and the grant alone, by the pairs that
   the feed holds, 1,000 to 9,000 (WP-1.5R; ``tools/grant_timings.py``). Made-up pairs: no
   broker, no stream and no network.

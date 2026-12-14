@@ -148,8 +148,9 @@ cd backend && uv run python tools/timings.py simulation
 # (SUB-04): rows made up, no broker
 cd backend && uv run python tools/timings.py ingest
 # what a chain window, a ticket and an expiration list ask of the broker (pairs and subscription
-# changes), and the wait of a ticket for its first market-implied POP (SUB-05): on the fake broker,
-# a backend per case, about two minutes. --closed: the two waits alone, on a market that does not move
+# changes), the wait of a ticket for its first market-implied POP (SUB-05) and of a newly chosen
+# date for its first probability: on the fake broker, a backend per case, about seven minutes.
+# --closed: the two waits of the first POP alone, on a market that does not move
 cd backend && uv run python tools/timings.py demand
 # the feed's step for one change of a view, by the pairs it holds (1,000 to 9,000): made-up pairs
 cd backend && uv run python tools/timings.py grant

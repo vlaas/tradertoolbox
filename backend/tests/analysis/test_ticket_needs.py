@@ -23,6 +23,11 @@ from .test_ticket_service import TicketRig, condor, tickets
 pytestmark = pytest.mark.anyio
 
 Q, G = EventType.QUOTE, EventType.GREEKS
+SOON = 3.0
+"""Seconds within which a date that is newly shown has its values: the rest of its pairs (1 s),
+their sending, and the fits of the two smiles around it. Not the turn of the surface's timer
+(5 s here): until 2026-12-14 the test waited 4 and then 10 s, and both dates of it came with the
+timer's turn (the review of that day; WP-1.7R, part 1b)."""
 
 
 def number(found: Evaluation, kind: str = "pop") -> Probability:
@@ -159,7 +164,7 @@ async def test_a_question_about_a_date_puts_the_expirations_around_it_in_use(
         # They follow a date control: their pairs rest first.
         assert rig.surface.api.backend.feed.status().resting > 0
 
-        await rig.surface.api.pass_time(4)
+        await rig.surface.api.pass_time(SOON)
         again = await rig.call(service.below(ticket.id, request))
         column = again.columns[1]
         assert column.values is not None and column.reason is None and column.interpolated
@@ -173,6 +178,10 @@ async def test_a_question_about_a_date_puts_the_expirations_around_it_in_use(
         assert "are still coming" in (answer.columns[2].reason or "")
         assert rig.surface.status("SPY").smiles == 3
 
+        # It has its values as soon: its smiles wait for their quotes, not for the timer.
+        await rig.surface.api.pass_time(SOON)
+        answer = await rig.call(service.below(ticket.id, moved))
+        assert answer.columns[2].values is not None, answer.columns[2].reason
         # The question comes again within the time: the need stays. Then it does not.
         await rig.surface.api.pass_time(10)
         answer = await rig.call(service.below(ticket.id, moved))

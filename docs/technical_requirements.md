@@ -5017,6 +5017,112 @@ positions of up to eight legs and quantities up to four; the curve's sums on a s
 flat, against a sum of their own (the tests of a smile cover one expiration); the cost of the
 curve's sums on real quotes.
 
+**WP-1.7R, part 1b (2026-12-14): the backend's concurrency.** Built in `backend/` alone: no change
+of the wire, the page or the replica. The findings are in the plan, section 8, "From the review of
+2026-12-14", "The backend's concurrency"; what was built and seen is in section 8, "From WP-1.7R,
+part 1b". **The plan was approved by the owner on 2026-12-14, with its five proposals as
+proposed.** Each fix began with a test that failed for the reason found.
+
+1. **A set that has got its values is fitted at once, judged by what the fit before took**
+   (`s3t.analysis.surface`, `fit_took`, `_judge`, `_fitting`). The words are the header's, "When
+   it fits": an expiration is due at the look that finds a value of every pair of its set, unless
+   the fit before took a value of each of them. What that fit took counts, not what it was begun
+   with: on a market that moves, the look that an ask wakes fits before the new pairs have a
+   value, and the expiration is due again when they come. An expiration that only got back values
+   the fit before took (a row that a date control passed) makes no fit due. So a set that is
+   asked beside others waits for its quotes, as a first one does, and not for the timer. It
+   replaces "the pairs of each expiration at the last fit that was begun" (WP-1.5R, part 1),
+   which counted pairs without a value as fitted. No other rule of the module moved: a change is
+   judged by the receipts the last fit took, the fit by age, the fit at a return and the gate of
+   the pool are as decided on 2026-12-05 and 2026-12-08.
+2. **How long a batch of a sweep is waited for** (`s3t.analysis.interest`, `SEND_S`, `TURN_S`,
+   `_kept_away`). A batch that the feed cannot send, because the stream is away or the budget
+   cuts a pair of it, is given up as "not sent" after 30 s of that without a break, as before. A
+   batch that the connection could take and that waits for its turn at the change budget (the
+   sweeps' share of the minute, the minute itself, a pause after a rate error) is waited for,
+   90 s in all: the share's window of a minute and half as much again. Then it is given up in
+   the same way: what is left by then is a page that uses every change of the minute for that
+   long, and a feed that the server blocked. Meanwhile its expiration says what one in the queue
+   says, "being collected" (`sweeping` true, `unsent` false). No new word and no field of the
+   wire.
+3. **The fill after a return is what was granted when the session opened and counts in no share
+   of the change budget** (`s3t.subs.local`, `_fill`, `_fill_sent`; the header, "It says where it
+   is"). `resubscribing` when a session opens with such pairs, `resubscribed` when they are sent.
+   A pair that is asked later is no part of the fill, and one that left the grant is not waited
+   for. The pairs of a share go in their place of the plan while their share has room; a chunk
+   of them that waits for its share holds no fill open. The fast rate ends with the fill. The
+   package text said "what was granted at the session's start"; the share is left out because a
+   sweep's batch that was granted at that moment, with its share used up, held the fill open the
+   same way. The minute's cap and the sweeps' share are as decided on 2026-12-08.
+4. **The least share that loads holds a batch and its removal, and a chunk** (`s3t.config`,
+   `Config._share_holds_a_batch`, `CHUNK`): `[interest] change_share` times `[subscriptions]
+   change_budget` is at least twice `[interest] batch`, and at least 100. With the defaults 400
+   of 8,000, a share of 0.05. A smaller one is refused at the load, with the field named. A share
+   that holds a chunk and not a batch would keep a batch waiting for more than its window, and
+   decision 2 would give it up. The feed's own refusal of a share without a chunk stays.
+5. **`tools/timings.py demand` takes the wait of a newly chosen date:** the probability below a
+   price at a date between two expirations that nothing uses, for a ticket that is shown and
+   settled, asked 5 s after a fit of the surface's timer and then every 0.1 s, on the moving
+   synthetic market with the real clock and pool.
+
+**Built the same day on those decisions,** each fix from a test that failed for the reason found
+(the names are in the plan, section 8, "From WP-1.7R, part 1b"): the surface's in
+`tests/analysis/test_surface_beside.py`, on the moving synthetic market with the timer at its
+default of 30 s; the open interest's in `tests/analysis/test_interest.py`; the feed's in
+`tests/subs/test_feed_fill_end.py`; the share's in `tests/test_config.py`. Each fix was taken out
+again in a run of its own, and its tests failed again. Each new test ran 20 times in a row alone
+and 20 times in its file, four loops at a time: no failure in 500 runs.
+
+**What the first half of the backend session built stays** (decided 2026-12-08, above): no second
+fit of the same quotes on a market that does not move, the fit by age, the fit at a return, the
+gate of the pool. Decision 1 changes only what a set that got its values is compared with. Their
+tests are unchanged and pass, with and without the fix; a new one holds the first of them for a
+set that is asked beside others.
+
+**Details as built. Not decided: for the owner.**
+
+1. **A share's pairs that stand behind the last pair of the fill go at the ordinary rate.** The
+   fast rate ends with the fill (decision 3). A sweep's batch with room in its share, with
+   nothing of a lower class behind it, went at 1,000 a second and goes at 150 now: 200 pairs
+   about a second later. With pairs of a lower class behind them they go inside the fill, as
+   before.
+2. **The `resubscribed` item says how many changes still wait** (`FillState.pending`; it was
+   always 0). A session that opens with nothing granted outside a share says neither word.
+3. **The fill is read from the plan:** a pair of it that a notice of the server took back counts
+   again until it is sent again.
+4. **The 30 s of a batch that cannot be sent count without a break** (decision 2): a stream that
+   comes and goes starts them anew, and the 90 s end the wait.
+5. **The sweep asks the feed's status at each look at a batch that is not held,** four times a
+   second, one sweep at a time.
+6. **The share is counted as the pacer counts it,** the whole number below `change_share` times
+   the budget; the chunk is a constant of the configuration (`CHUNK`, 100) that a test holds to
+   the pacer's burst.
+7. **The tool asks the date's question every 0.1 s,** where the page asks once a second: its
+   figure is the backend's wait, not the page's.
+
+**Measured** (`docs/measurements.md`, 2026-12-14; the fake broker, the real clock and pool, three
+runs each): the first probability of a newly chosen date 31.36 s before and 1.66 s after
+(medians; the runs within 0.01 s). The first market-implied POP did not move (0.30 s with a
+window open, 1.91 s with nothing open), nor the pairs and changes of the six cases. The longest
+step of a task of the backend at a return with a calendar shown: 19.8 to 21.7 ms of CPU time in
+five runs, the ticket's evaluation, against the 50 ms of PRF-05.
+
+**Found, not done** (plan, section 8, the same block): a turn of the surface's timer can come up
+to one turn late after a look that something woke between two turns (seen: 47 s between two fits;
+the header says so; proposed: the pause gives what is left of the turn); a return while a batch
+that was sent waits for its answers lets the batch go as unanswered (read, not reproduced); the
+comment of `open_interest_unsent` in `chain.proto` names two of the three causes (for part 2).
+
+**Verified (2026-12-14):** `make check` twice (2,284 backend tests, 2,267 before the part; 528 of
+the app, unchanged); `make properties` twice, 44 tests each, in 35.6 and 35.2 s at a load average
+of 2.7 and 2.3, no failing input and none that named `too_slow`; `make e2e` once in full, 399 of
+399 in the three engines: no browser test failed on a changed text or time. Each new test 20 times
+in a row alone and in its file. **Not verified:** nothing live and no real quotes; no page was
+looked at. The times of the tests are of the virtual clock. The refill's live check of 2026-12-09
+was not taken again: the rate and the minute's cap are as they were, and the fast rate ends sooner
+than it did, never later. The share was seen on the virtual clock only, as before. `make notlive`
+was not taken again.
+
 ## 4. Requirements
 
 ### 4.1 General
