@@ -1435,6 +1435,9 @@ part 1 cut in two as the coordinating session proposed)
   that a shift was held at the floor; the grid's question as decided for the exact line; the
   grid's `estimated` is already there. Proposed with it, since it was asked before and is the
   cause of one finding: the grid's bounds on the wire (From WP-1.7, part A, B1).
+  Parts 1a and 1b need no field (2026-12-14). From part 1b, with the same `make gen`: the
+  comment of `open_interest_unsent` in `chain.proto` names two causes of a batch that is not
+  sent, and there are three now (no turn for 90 s).
 - *Part 3, the page:*
   - the payoff's store: an answer is given to the screen only while its question is wanted (no
     leg counts, no option leg counts, Clear); the refusal that is shown is the one that closes;
@@ -5987,3 +5990,30 @@ further; this one takes its place.
     window, and it comes back after a restart while the ticket is in the state file. The order
     after it: part 1b; part 2 (the wire); part 3 (the page); WP-1.8; WP-1.9. WP-1.4F beside any
     of them.
+- **Part 1a of WP-1.7R is done 2026-12-14** (section 8, "From WP-1.7R, part 1a"), and checked by
+  the coordinating session the same day on the final tree (`a6c1712`): `make check` passed
+  (2,267 backend tests, 528 of the app; load average 1.7 at its start), `make properties` passed
+  three times more (44 tests; 1.9 to 1.7), and the margin of an iron condor under the Tastytrade
+  preset takes under a millisecond at 1, 50, 100, 200 and 1,000 units with the requirement in
+  proportion (computed; 1.77 s at 200 units before). `make e2e` was not run again. **The next
+  action: part 1b.** **New and open, the owner's:** a session in `backtester` on the margin's
+  pairing (`docs/notes/margin_pairing_for_backtester.md`), and after it a small one here in which
+  the port names the new commit.
+- **Part 1b of WP-1.7R is done 2026-12-14** (section 8, "From WP-1.7R, part 1b"), and checked by
+  the coordinating session the same day on the final tree (`077ec36`): `make check` passed
+  (2,284 backend tests, 528 of the app; load average 1.1 at its start); the tests of timing of
+  the part (`test_surface_beside.py`, `test_feed_fill_end.py`, `test_surface_return.py`) passed
+  five times of five, 16 tests each time, and the open interest's 26 once (load average 2.0 to
+  1.5). `make properties` and `make e2e` were not run again.
+- **Added to the plan by part 1b, and placed here (2026-12-14):** a small backend session that
+  belongs to no package (decided by the owner the same day; its brief is in section 8, "From
+  WP-1.7R, part 1b", "Found, not done"). Two things: a turn of the surface's timer that can
+  come up to one turn late, to be mended; a return of the stream while a batch of the open
+  interest that was sent waits for its answers, to be reproduced on the fake first, and carried
+  to the forced drop of WP-1.9 if it cannot be. No wire and no page; it blocks no part.
+  Suggested: Fable 5.2. As the backend sessions of 2026-12-08 it has no row in section 2.
+- **The order as proposed now (the coordinating session, 2026-12-14; not decided):** part 2 of
+  WP-1.7R, since part 3 waits for it and holds the faults a person sees (the payoff's kept
+  answers, the limit, the line at expiry); then the small backend session, before part 3, so
+  that the backend stands still while the page's browser tests are changed; part 3; WP-1.8;
+  WP-1.9. WP-1.4F and the owner's session in `backtester` beside any of them.
