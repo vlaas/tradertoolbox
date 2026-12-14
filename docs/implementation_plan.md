@@ -75,7 +75,7 @@ names its split point.
 | WP-1.6Z | Legs at zero, and legs left out | S | done 2026-12-10 and closed by the owner the same day, after the owner's look; built 2026-12-09 and 10, on both sides in one session, and looked at by the session in three engines at three sizes. The plan's eight decisions were taken by the owner on 2026-12-09, two of them not as proposed (the feed is asked for such a leg as for any; a ticket in which nothing counts can be saved): requirements, section 3, "WP-1.6Z". Built: a quantity of 0 and the flag `out` in the record, the REST record and the wire (`TicketLeg.out`, one `make gen`); one place on each side where a leg counts (`Leg.counts` with `counted`, and `counts` in `lib/ticket/step.ts`); every figure made from the legs that count, the rows from every leg; the control that leaves a leg out in the quantity pop-up of the ticket and of the chain; the leg kept at zero, removed by the control and by Clear; the stand-in of WP-1.6 gone. Held by a property test of six properties and by the reference market, compared without a tolerance: a ticket with such a leg gives what the ticket without it gives. The 14 details as built were decided by the owner on 2026-12-10, every one as built but the line beneath the legs, which now says the number of legs and the legs out of view at once (built). Found and not repaired: a fault of the accessibility of a ticket with more than four legs (section 8, "From WP-1.6Z"). On the fake broker: not verified live or on real quotes |
 | WP-1.7 | Payoff panel | L | **done 2026-12-13.** Part A (the graph with its lines, band, marks, pointer line and controls) built 2026-12-10, the plan approved with every proposal as proposed and D1 decided after a trial: an own canvas, not ECharts (requirements, section 3, "WP-1.7, part A"). Between the parts, WP-1.7S (the workbench's vertical space, 2026-12-11 to 13). **Part B (the table, the maximised panel, PRF-02, the close) built 2026-12-13** in one session, in the frontend alone, the plan approved by the owner with its proposals P1 to P8 as proposed, a checkpoint before PRF-02 (requirements, section 3, "WP-1.7, part B"; section 8, "From WP-1.7, part B"). PRF-02 measured: every step within 96 ms in the three engines, on the loopback address, on an idle machine (`docs/measurements.md`). `make check` twice, `make properties` twice, `make e2e` in full (399 of 399); looked at by the session in three engines at three sizes, light and dark; committed on the owner's word (84c4f0c). The owner's look the same day: five points, built the same day (section 8, "From WP-1.7, part B"). Sized M in the plan; it took two sessions and WP-1.7S between them. On the fake broker: not verified live or on real quotes, nor on a LAN |
 | WP-1.7S | The workbench's vertical space | L | all five stages built: S1, S2 and S3 2026-12-11, S4 and S5 2026-12-12; S4 and S5 committed on the owner's word the same day; at the owner's look the tabs of S5 were replaced by panels the person collapses (decided and built 2026-12-13; section 8, "From WP-1.7S, S5 changed"), looked at by the owner ("Collapsable windows look good") and committed on the owner's word the same day. Decided as a package on 2026-12-11 (owner): the five stages of the session on vertical space, between the two parts of WP-1.7, in the frontend alone. What is built is decided (product definition 6.3, "Decided 2026-12-11"); the stages are in section 4 and their briefs in section 8, "From the session on vertical space". **S1 (the top line and the chain) and S2 (the payoff's rows) built 2026-12-11** in one session, in the frontend alone, with four decisions of the owner on its plan (product definition 6.3); at 1440 by 900 the plot is 268 px high (204 before; measured); `make check` twice and `make e2e` in full (336 of 336) on the final tree, looked at by the session in three engines at three sizes; committed (706cddf). The owner looked the same day (Safari too): ten points, then one more at a second look, built after it in the same session and committed (section 8, "From WP-1.7S, S1 and S2"); **S3 (the ticket and the probabilities) built 2026-12-11** in a session of its own, in the frontend alone, with three decisions of the owner on its plan (product definition 6.3); at 1440 by 900 the ticket is 293 px high (399 before) and the plot 374 px (268; measured); looked at by the session in three engines at three sizes, then by the owner the same day: the compact row became boxes, built the same day ("otherwise the decisions made are good"); not committed (section 8, "From WP-1.7S, S3"); **S4 (the pointer window) and S5 (tabs on a narrow or short right side) built 2026-12-12** in a session of their own, in the frontend alone, the plan's proposals approved by the owner (product definition 6.3); at 1440 by 900 the plot is 432 px (374; estimated 430), at 1024 by 600 375 px on the Payoff tab (142 below the ticket; estimated 340; measured, the three engines alike); `make check` twice, `make e2e` in full (363 of 363) and `make properties` on the final tree; looked at by the session in three engines, light and dark; committed on the owner's word the same day; the owner looked at the final tree after S5 changed (2026-12-13, "Collapsable windows look good"). Part B of WP-1.7 builds on it (2026-12-13). Held in three sessions, as proposed |
-| WP-1.7R | Fixes from the review of 2026-12-14 | L | not started. **Proposed 2026-12-14 by the review at M2, not decided** (section 8, "From the review of 2026-12-14"): three parts by side, the backend, the wire, the page. Proposed before WP-1.8: the margin's pairing, the payoff's store and a working ticket that is deleted elsewhere; before WP-1.9: the rest but what its text lets wait until after R1 |
+| WP-1.7R | Fixes from the review of 2026-12-14 | L | not started. **Decided as a package on 2026-12-14 (owner), in the parts the review and the coordinating session proposed** (section 8, "From the review of 2026-12-14"; section 4): part 1a (the backend's numbers) not started; part 1b (the backend's concurrency) not started; part 2 (the wire) not started; part 3 (the page) not started. Each part a session of its own, and its open decisions put to the owner in its plan. Proposed, not decided: the whole package before WP-1.8 (the review named the margin's pairing, the payoff's store and a working ticket that is deleted elsewhere as what must come before it); before WP-1.9 all but what its text lets wait until after R1 |
 | WP-1.8 | Symbols, watchlists, windows | S | not started; WP-1.4D is done. Proposed 2026-12-11: after stage S1 of WP-1.7S, which changes the same top line, and not beside a stage |
 | WP-1.9 | R1 acceptance | M | not started |
 
@@ -1378,15 +1378,29 @@ on 2026-12-11, owner. Frontend only)
   beta-weighted figures and the name of the expected P/L (sessions of their own); the Status
   screen, which keeps its titles; the mock-ups, which are not changed or published.
 
-**WP-1.7R Fixes from the review of 2026-12-14** (L; three parts by side, each a session of its
-own; proposed 2026-12-14, not decided)
+**WP-1.7R Fixes from the review of 2026-12-14** (L; four parts, each a session of its own;
+proposed by the review on 2026-12-14 and decided as a package by the owner the same day, with
+part 1 cut in two as the coordinating session proposed)
+- *The parts:*
+
+  | Part | Holds | Side | Needs | Model (suggested) | Status |
+  |---|---|---|---|---|---|
+  | 1a | The numbers: the margin's pairing, the threshold of a profit, one level over the line, the levels, a line with later legs, the units and the limit, numpy's warnings | backend | nothing | Fable 5.2 | not started |
+  | 1b | The concurrency: the surface's set, the sweeps' batches, the end of the fill after a return, the share at the load | backend | nothing; after 1a, since the margin's stall hides what the event loop does | Fable 5.2 | not started |
+  | 2 | The grid's floor and its question for the exact line, the grid's bounds | backend and wire | after 1a and 1b, so that the wire changes once, with any field they find they need | Fable 5.2 | not started |
+  | 3 | The payoff's store and screen, the ticket, the tests | page | 1a, 1b and 2 | Opus 5.5 | not started |
+
 - *Read first:* section 8, "From the review of 2026-12-14": every finding, where it is and how
   it was established. Each fix begins with a test that fails for the reason found; where the
   test tools hide a fault (a still market, one contract a leg, strikes on 100), the test gets
   what it needs to show it.
 - *Decide in its plan, with the owner:*
   - how the margin is kept from stalling the backend: paired by the legs' quantities, off the
-    event loop, a lower bound of a quantity, or more than one of these;
+    event loop, a lower bound of a quantity, or more than one of these. `pricing/margin.py` is
+    a port of `backtester`'s `margin_model.py` at commit `0a296d2`, "the rules and their code
+    unchanged" (PRC-03): the plan says what it changes against the source, the rules and the
+    source's tests stay, and the owner decides what the source gets (that repository is not
+    changed from here);
   - the threshold of a profit: one tolerance that the line carries, relative to the gross
     dollars of its terms, in place of `PROFIT_TOL`; it is the payoff's rule too, and the
     breakevens of `docs/acceptance/R1.md` are read with it;
@@ -1399,22 +1413,24 @@ own; proposed 2026-12-14, not decided)
     in SUB-05 (the requirement's wording is the owner's);
   - Save under a name that another saved ticket of other legs has: say it, or put the strikes
     into the generated name.
-- *Part 1, the backend:*
+- *Part 1a, the backend's numbers:*
   - the margin's pairing (`pricing/margin.py`), with a timing of an evaluation at a large
     quantity beside PRF-01;
-  - the surface: a set that got its values is judged by the values the last fit took, not by
-    the pairs it was begun with (`analysis/surface.py`); a service test on a moving market
-    with the real `refresh_s`;
   - the market-implied numbers: the threshold of a profit as decided; values within `LEVEL` one
     level over the whole line, and the note reading `LEVEL`; a level on the fit's first or last
     strike compared in the logarithm; the short strikes from what is short on balance; the
     expected P/L and the CVaR of a line with later legs summed on points that lie where the
     probability lies, with a test against the curve's own sum;
   - `units_of` where no new leg counts, with the limit as decided;
-  - the open interest: a batch that waits for the sweeps' own share is not "not sent"; the fill
-    after a return ends when what was granted at the session's start is sent;
-    `[interest] change_share` refused at the load when it holds no chunk;
   - numpy's warnings as errors in the backend's tests.
+- *Part 1b, the backend's concurrency:*
+  - the surface: a set that got its values is judged by the values the last fit took, not by
+    the pairs it was begun with (`analysis/surface.py`); a service test on a moving market
+    with the real `refresh_s`;
+  - the open interest: a batch that waits for the sweeps' own share is not "not sent";
+    `[interest] change_share` refused at the load when it holds no chunk;
+  - the feed: the fill after a return ends when what was granted at the session's start is
+    sent (`subs/local.py`).
 - *Part 2, the wire (one change, one `make gen`), with part 1's fields:* the grid's answer says
   that a shift was held at the floor; the grid's question as decided for the exact line; the
   grid's `estimated` is already there. Proposed with it, since it was asked before and is the
@@ -1548,7 +1564,9 @@ and the page. WP-1.7 needs WP-1.3. WP-1.8 is independent. WP-1.9 closes the rele
 WP-1.7S (decided 2026-12-11) comes between the two parts of WP-1.7: it needs part A, and part B
 builds on its stages S2, S3 and S4. Within it S1 and S2 need nothing, S3 and S4 need S2, and S5
 comes last. WP-1.8 changes the same top line as S1: after S1, and not beside a stage (proposed
-2026-12-11). WP-1.7R (proposed 2026-12-14, not decided) needs nothing. Proposed: of its part 1
+2026-12-11). WP-1.7R (decided 2026-12-14) follows the review at M2: part 1a, then 1b, then part 2,
+which comes after both so that the wire changes once, then part 3, which needs all three. Proposed 2026-12-14, not
+decided: all of it before WP-1.8; before WP-1.9 all but what its text lets wait until after R1. WP-1.7R (proposed 2026-12-14, not decided) needs nothing. Proposed: of its part 1
 the margin's pairing, and of its part 3 the payoff's store and a working ticket that is deleted
 elsewhere, before WP-1.8, which opens more windows onto the one event loop and the same stores;
 the rest of its three parts before WP-1.9, which measures an evaluation, compares the
@@ -5607,3 +5625,28 @@ further; this one takes its place.
   list above has its verdict there. The fixes are proposed as WP-1.7R (section 4, with its row
   in section 2), in three parts by side. Nothing of it is decided, and no requirement was
   changed. What it puts to the owner is in the package's "Decide in its plan".
+- **The review was held on 2026-12-14** (section 8, "From the review of 2026-12-14"; committed
+  as `c997891`): five reviewers, nothing changed in the code, no fault of the architecture. Its
+  fixes are proposed as WP-1.7R (section 4), in three parts by side. **Looked at by the
+  coordinating session the same day:**
+  - **The margin's stall is confirmed a third time** (computed, `group_requirement` on an SPX
+    iron condor under the Tastytrade preset, load average 1.5): 50 units 0.03 s, 100 0.20 s, 200
+    1.77 s. The reviewing session had 0.03, 0.20 and 1.83 s.
+  - **`pricing/margin.py` is a port** of `backtester`'s `margin_model.py` at commit `0a296d2`,
+    "the rules and their code unchanged" (PRC-03), and its header says "unit counts are tiny".
+    A fix of the pairing changes the ported code, and the fault is the source's too. That
+    repository is the owner's and is not changed from here: the plan of the fix says what it
+    changes against the source, and the owner decides what the source gets.
+  - **Decided 2026-12-14 (owner): WP-1.7R is a package, in the parts as suggested,** with part
+    1 in two sessions, since it holds two kinds of work in files that do not overlap (section 4,
+    the table of the parts; section 2). **Part 1a, the numbers:** the margin's pairing with its
+    timing beside PRF-01, the threshold of a profit, one level over the whole line and its
+    note, a level on the fit's first or last strike, the short strikes on balance, the expected
+    P/L and the CVaR of a line with later legs, `units_of` with the limit as decided, numpy's
+    warnings as errors. **Part 1b, the concurrency:** the surface's set judged by the values the
+    last fit took, a batch that waits for the sweeps' share, the end of the fill after a return,
+    `[interest] change_share` refused at the load.
+  - **The next action:** part 1a, on Fable 5.2. The margin's stall is the one finding that takes the whole backend down, for every
+    window, and it comes back after a restart while the ticket is in the state file. The order
+    after it: part 1b; part 2 (the wire); part 3 (the page); WP-1.8; WP-1.9. WP-1.4F beside any
+    of them.
