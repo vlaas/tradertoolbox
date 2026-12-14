@@ -953,11 +953,19 @@ def _pieces(dec) -> tuple:
     return round(dec.static_total, 6), units, dec.n_naked_units
 
 
-def _costs_of_a_right(pos, U, marks, cfg, shares, is_call) -> tuple[float, float] | None:
-    """The cost of the pairing of one right by the quantities and by one row a contract, on
-    the same costs; None without a short of that right. The matrix of the second is the
+Pairing = list[list[int]]
+"""The units of each short series (a row) against each long series, against the stock and left
+naked (the columns)."""
+
+
+def _pairings_of_a_right(
+    pos, U, marks, cfg, shares, is_call
+) -> tuple[tuple[float, Pairing], tuple[float, Pairing]] | None:
+    """The pairing of one right by the quantities and by one row a contract, on the same costs:
+    each with its cost; None without a short of that right. The matrix of the second is the
     source's: a row for each short contract, a column for each long contract, each 100 shares
-    and each "stay naked"."""
+    and each "stay naked". Its assignment is counted by series, so that the two can be
+    compared."""
     ordered = sorted(pos.items(), key=lambda kv: _unit_order(kv[0]))
     shorts = [(s, -q) for s, q in ordered if s.is_call == is_call and q < 0]
     longs = [(s, q) for s, q in ordered if s.is_call == is_call and q > 0]
@@ -966,26 +974,52 @@ def _costs_of_a_right(pos, U, marks, cfg, shares, is_call) -> tuple[float, float
     lots = abs(shares) // 100 if is_call == (shares > 0) else 0
     cost = _pairing_costs([s for s, _ in shorts], [s for s, _ in longs], U, marks, cfg, lots > 0)
     supply = [q for _, q in shorts]
-    sent, _ = _transport(cost, supply, [*(q for _, q in longs), lots, sum(supply)])
-    by_quantity = sum(
-        n * c
-        for units, row in zip(sent, cost, strict=True)
-        for n, c in zip(units, row, strict=True)
-    )
-    rows = [
-        [
-            *(c for c, (_, q) in zip(row, longs, strict=False) for _ in range(q)),
-            *[row[-2]] * lots,
-            *[row[-1]] * sum(supply),
-        ]
-        for row, n in zip(cost, supply, strict=True)
-        for _ in range(n)
-    ]
-    by_contract = sum(rows[i][j] for i, j in enumerate(source._min_cost_assignment(rows)))
-    return by_quantity, by_contract
+    room = [*(q for _, q in longs), lots, sum(supply)]
+    sent, _ = _transport(cost, supply, room)
+
+    def cost_of(units: Pairing) -> float:
+        return sum(
+            n * c for of, row in zip(units, cost, strict=True) for n, c in zip(of, row, strict=True)
+        )
+
+    row_of = [i for i, n in enumerate(supply) for _ in range(n)]
+    column_of = [j for j, n in enumerate(room) for _ in range(n)]
+    rows = [[cost[i][j] for j in column_of] for i in row_of]
+    by_contract = [[0] * len(room) for _ in supply]
+    for unit, column in enumerate(source._min_cost_assignment(rows)):
+        by_contract[row_of[unit]][column_of[column]] += 1
+    return (cost_of(sent), sent), (cost_of(by_contract), by_contract)
 
 
-TIES: tuple[tuple[Case, tuple[float, float], tuple[float, float]], ...] = (
+def _both_pairings(pos, U, marks, cfg, shares) -> tuple[bool, bool]:
+    """Whether the two solvers pair both rights alike, after holding that both are cheapest;
+    and whether that pairing leaves an order open: units of one short series against two long
+    series at one width above zero (one strike in two settlements). Such verticals are equal
+    in the order of the cross-right rules, and the source takes them in the order in which its
+    unit rows met their columns, which is the solver's; the pairing by quantities takes the
+    earlier settlement first."""
+    alike, open_order = True, False
+    for is_call in (False, True):
+        found = _pairings_of_a_right(pos, U, marks, cfg, shares, is_call)
+        if found is None:
+            continue
+        (by_quantity, sent), (by_contract, assigned) = found
+        assert by_quantity == pytest.approx(by_contract, rel=1e-12, abs=1e-9)
+        alike = alike and sent == assigned
+        ordered = sorted(pos.items(), key=lambda kv: _unit_order(kv[0]))
+        shorts = [s for s, q in ordered if s.is_call == is_call and q < 0]
+        longs = [s for s, q in ordered if s.is_call == is_call and q > 0]
+        for short, units in zip(shorts, sent, strict=True):
+            widths = [
+                vertical_unit_req(short, lg) for lg, n in zip(longs, units, strict=False) if n
+            ]
+            open_order = open_order or len({w for w in widths if w > 0}) < sum(
+                w > 0 for w in widths
+            )
+    return alike, open_order
+
+
+TIES: tuple[tuple[Case, str, tuple[float, float], tuple[float, float]], ...] = (
     # Three short calls against 200 shares under the IBKR rules: the 104 and the 106 call save
     # the same when covered. The initial requirement is one; the maintenance is not.
     (
@@ -996,6 +1030,7 @@ TIES: tuple[tuple[Case, tuple[float, float], tuple[float, float]], ...] = (
             200,
             0,
         ),
+        "another pairing",
         (19368.212110872944, 14413.474740581963),
         (19368.212110872944, 10009.474740581962),
     ),
@@ -1015,11 +1050,13 @@ TIES: tuple[tuple[Case, tuple[float, float], tuple[float, float]], ...] = (
             200,
             0,
         ),
+        "another pairing",
         (18713.991156467593, 12773.464345741831),
         (19618.69651861275, 12461.169707886984),
     ),
-    # No shares: short 525 puts and short 550 puts against one long 500 put of their own
-    # settlement and four of a later one.
+    # No shares, and the same pairing by both solvers: short 525 puts against one long 500 put
+    # of their own settlement and three of a later one, verticals of one width. A naked call
+    # becomes a lizard with the first of them, and the two longs have other marks.
     (
         (
             "index",
@@ -1034,31 +1071,34 @@ TIES: tuple[tuple[Case, tuple[float, float], tuple[float, float]], ...] = (
             0,
             0,
         ),
+        "an open order",
         (35869.0, 35869.0),
         (35376.0, 35376.0),
     ),
 )
-"""Drawn positions on which two pairings of a right cost the same and the two solvers take
-different ones, each with the initial and the maintenance requirement of the source's pairing
-and of the pairing by quantities (found on 2026-12-14 by a search with this module's draws:
-26 such positions among 400,000 of up to six legs, 8 of them with another initial
-requirement)."""
+"""Drawn positions on which the source's result hangs on its solver, each with the initial and
+the maintenance requirement of the source's pairing and of the pairing by quantities. Two
+kinds (found on 2026-12-14; among 499,918 drawn positions of up to eight legs, 51 of the first
+kind, 6 of them with another initial requirement, and 5 of the second with other pieces):
+
+- "another pairing": two pairings of a right cost the same, and the solvers take different
+  ones;
+- "an open order": the solvers pair alike, with units of one short series against two long
+  series of one strike in two settlements. Those verticals are equal in the order of the
+  cross-right rules; the source takes them in the order in which its unit rows met their
+  columns, the pairing by quantities takes the earlier settlement first."""
 
 
-@pytest.mark.parametrize("case,by_contract,by_quantity", TIES)
-def test_a_tie_between_two_pairings_is_settled_by_the_order_of_the_series(
-    case: Case, by_contract: tuple[float, float], by_quantity: tuple[float, float]
+@pytest.mark.parametrize("case,kind,by_contract,by_quantity", TIES)
+def test_where_the_source_hangs_on_its_solver_the_order_of_the_series_decides(
+    case: Case, kind: str, by_contract: tuple[float, float], by_quantity: tuple[float, float]
 ) -> None:
-    """Where two pairings of a right cost the same, the source's solver takes one by the order
-    of its unit rows and the pairing by quantities one by the order of the series. Both are
-    cheapest for the right; the cross-right rules and the maintenance price them differently,
-    in either direction. What each gives is pinned, and the pairing by quantities gives the
-    same at twice the size."""
+    """Both pairings are cheapest for the right; the cross-right rules and the maintenance
+    price what the solvers leave open differently, in either direction. What each gives is
+    pinned, and the pairing by quantities gives the same at twice the size."""
     pos, U, marks, shares, cfg = _drawn(case)
-    for is_call in (False, True):
-        costs = _costs_of_a_right(pos, U, marks, cfg, shares, is_call)
-        if costs is not None:
-            assert costs[0] == pytest.approx(costs[1], rel=1e-12, abs=1e-9)
+    alike, open_order = _both_pairings(pos, U, marks, cfg, shares)  # both are cheapest
+    assert (alike, open_order) == ((True, True) if kind == "an open order" else (False, False))
     old = source.pair_group(pos, U, marks, cfg, shares)
     new = pair_group(pos, U, marks, cfg, shares)
     assert _pieces(old) != _pieces(new)
@@ -1078,27 +1118,33 @@ def test_a_tie_between_two_pairings_is_settled_by_the_order_of_the_series(
 @example(TIES[2][0])
 @settings(max_examples=300)
 def test_the_pairing_by_quantities_gives_what_the_pairing_by_contract_gives(case: Case) -> None:
-    """Both pairings are cheapest for each right, always. Where they hold the same pieces, both
-    requirements are the same. Where they do not, that is a tie between two pairings of one
-    cost (``TIES``): the source takes one by the order of its unit rows, the pairing by
-    quantities by the order of the series, and the cross-right rules may price them differently
-    (the header of `s3t.pricing.margin`)."""
+    """Both pairings are cheapest for each right, always. **Where the two solvers pair both
+    rights alike and that pairing leaves no order open, every piece and both requirements are
+    the source's:** the rules after the pairing, which run on counts here and on one list entry
+    a contract in the source, give the same. What is left is where the source hangs on its
+    solver (``TIES``): another pairing of the same cost, or the order of verticals of one short
+    series and one width, which the cross-right rules may price differently (the header of
+    `s3t.pricing.margin`).
+
+    Until the owner's word of 2026-12-14 on the proposals of the part this property took other
+    pieces for a tie and compared nothing more, so a fault of the rules on counts that kept the
+    cost would have passed as one. A search of 499,918 drawn positions with the stronger form
+    found none: 499,249 paired alike without an open order, each with the source's pieces and
+    requirements."""
     pos, U, marks, shares, cfg = _drawn(case)
     if not pos and shares == 0:
         return
+    alike, open_order = _both_pairings(pos, U, marks, cfg, shares)
     old = source.pair_group(pos, U, marks, cfg, shares)
     new = pair_group(pos, U, marks, cfg, shares)
-    for is_call in (False, True):
-        costs = _costs_of_a_right(pos, U, marks, cfg, shares, is_call)
-        if costs is not None:
-            assert costs[0] == pytest.approx(costs[1], rel=1e-12, abs=1e-9)
     assert (new.has_shorts, new.settle_keys, new.positions, new.has_stock) == (
         old.has_shorts,
         old.settle_keys,
         old.positions,
         old.has_stock,
     )
-    if _pieces(new) == _pieces(old):
+    if alike and not open_order:
+        assert _pieces(new) == _pieces(old)
         for price in (price_group, price_group_maint):
             assert price(new, U, marks, cfg) == pytest.approx(
                 price(old, U, marks, cfg), rel=1e-12, abs=PRICE_TOL

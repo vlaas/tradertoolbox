@@ -4892,7 +4892,10 @@ the wire, the page, the replica or the reference tool, and nothing of the surfac
 interest or the feed. The findings are in the plan, section 8, "From the review of 2026-12-14";
 what was built and seen is in section 8, "From WP-1.7R, part 1a". **The plan was approved by the
 owner on 2026-12-14, with its five proposals as proposed.** Each fix began with a test that failed
-for the reason found, but where the plan's section 8 says otherwise.
+for the reason found, but where the plan's section 8 says otherwise. **The ten details as built
+were decided by the owner the same day, after the part was committed: every one as built, but the
+oracle's property, which had a gap and was mended on the owner's word** (item 1, "Against the
+source"; plan, section 8, "From WP-1.7R, part 1a").
 
 1. **The margin is paired by the legs' quantities, and by nothing else** (`s3t.pricing.margin`,
    `_transport`; PRC-11, PRC-03). Not off the event loop and without a lower bound of a quantity:
@@ -4904,14 +4907,28 @@ for the reason found, but where the plan's section 8 says otherwise.
    source's; the module's header says what was changed and why.
    - **Against the source.** The source's pairing is kept, unchanged, as the oracle of a property
      test (`tests/pricing/_margin_oracle.py`). The cost of each right's pairing is always the
-     source's. Where the cheapest pairing of a right is the only one, every piece and both
-     requirements are the source's. **Where two pairings of a right cost the same, the result can
-     differ:** the source takes one by the order of its unit rows, and not the same one at every
-     size; the pairing by quantities takes one by the order of the series, the same at every size.
-     The cross-right rules and the maintenance price two such pairings differently, in either
-     direction. Computed on about 300,000 drawn positions with strikes on a coarse ladder, where
-     ties are common: the initial requirement differed in 6, the maintenance in 13. Three such
-     positions are pinned with what each pairing gives.
+     source's. Where the two solvers pair both rights alike and that pairing leaves no order open,
+     every piece and both requirements are the source's. **The source's result hangs on its solver
+     in two places, and there the result can differ, in either direction:**
+     - two pairings of a right cost the same: the source takes one by the order of its unit rows,
+       and not the same one at every size; the pairing by quantities takes one by the order of
+       the series, the same at every size;
+     - the pairing is the same, with units of one short series against two long series of one
+       strike in two settlements: those verticals are equal in the order of the cross-right
+       rules. The source takes them in the order in which its unit rows met their columns; the
+       pairing by quantities takes the earlier settlement first. A jade lizard takes the first
+       and prices the mark of its long.
+
+     Computed on 499,918 drawn positions of up to eight legs with strikes on a coarse ladder,
+     where ties are common: 499,249 paired alike without an open order, and none of them differed
+     in a piece or a requirement; 51 of the first kind, 6 of them with another initial
+     requirement; 5 of the second kind with other pieces. Three such positions are pinned with
+     what each pairing gives.
+   - **The property as first built had a gap** (found while the proposals were put to the owner,
+     2026-12-14): it took any other pieces for a tie and compared nothing more, so a fault of the
+     rules after the pairing that kept the cost would have passed. It compares the two solvers'
+     pairings themselves now. The second kind above was found by it; until then the header said
+     that only a tie between two pairings could differ.
    - **So the requirement is a function of the position and scales with its size.** The source's
      stock property, which asserts that for both figures, holds again in the source's form; the
      tie of 2026-12-05 (`TIED`) is settled the same way at every size, and its test says so. That
@@ -4959,7 +4976,7 @@ for the reason found, but where the plan's section 8 says otherwise.
    The sum is made on these points and on every second one, and combined as 4/3 of the first less
    1/3 of the second. **POP stays on the line through the payoff's scan and does not move with
    this.** The threshold, the atom and the share outside the fitted strikes are the finer line's.
-   - **As built, two things more than the plan said** (proposals): the points are laid out
+   - **As built, two things more than the plan said** (decided as built): the points are laid out
      between the strikes, an even count of steps on each stretch, so that every strike is a point
      of both sums; and they go on to 24 deviations each way at 4 a deviation, for a smile whose
      wing has more deviation than its money. With one grid and the strikes put into it, 30 against
@@ -4972,7 +4989,7 @@ for the reason found, but where the plan's section 8 says otherwise.
 7. **Without a new leg that counts a ticket has no units, no dollars of a point and no limit**
    (`s3t.analysis.ticket`, `units_of`, `limit_of`). A limit belongs to the new legs that count: a
    body without one has none when it is made ready to store (`check`) and none when it is read
-   (`from_json`; a proposal, for a body stored before). Kept with the field off was weighed: it
+   (`from_json`; decided as built, for a body stored before). Kept with the field off was weighed: it
    comes back to life on legs it was not typed for. **No field of the wire is new:** `units`,
    `limit` and `limit_entered` are there, and the page reads `units === 0` as "no new legs"
    already.

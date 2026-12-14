@@ -76,19 +76,28 @@ legs' quantities.
 - **What it gives against the source.** The source's pairing is kept, unchanged, in
   ``tests/pricing/_margin_oracle.py``, and a property test holds the two together on drawn
   positions of small quantities. The cost of each right's pairing is always the source's: both
-  are cheapest. Wherever the cheapest pairing of a right is the only one, every piece and both
-  requirements are the source's. **Where two pairings of a right cost the same** (one strike
-  short in two expirations, two shorts whose covered add-on is equal), the source takes one by
-  the order of its unit rows, and not the same one at every size (the maintenance of ``TIED`` in
-  the tests, found 2026-12-05); this solver takes one by the order of the series, the same at
-  every size. The cross-right rules can price two such pairings differently, so on a tie the
-  requirement can differ from the source's, in either direction. Computed on 2026-12-14 on about
-  300,000 drawn positions with strikes on a coarse ladder, where ties are common: the initial
-  requirement differed in 6 and the maintenance in 13, each one a tie. The requirement here is a
-  function of the position, and it scales with its size.
+  are cheapest. Wherever the two solvers pair both rights alike and that pairing leaves no
+  order open, every piece and both requirements are the source's (none of 499,249 such
+  positions drawn on 2026-12-14 differed). **The source's result hangs on its solver in two
+  places, and there this one can differ from it, in either direction:**
+
+  - *two pairings of a right cost the same* (one strike short in two expirations, two shorts
+    whose covered add-on is equal). The source takes one by the order of its unit rows, and not
+    the same one at every size (the maintenance of ``TIED`` in the tests, found 2026-12-05);
+    this solver takes one by the order of the series, the same at every size. The cross-right
+    rules can price two such pairings differently;
+  - *the order of verticals that the cross-right rules hold equal:* units of one short series
+    against two long series of one strike in two settlements, at one width. The source takes
+    them in the order in which its unit rows met their columns; here the earlier settlement
+    comes first. A jade lizard takes the first of them, and prices the mark of its long.
+
+  Computed on 2026-12-14 on 499,918 drawn positions of up to eight legs with strikes on a coarse
+  ladder, where ties are common: 51 of the first kind, 6 of them with another initial
+  requirement, and 5 of the second with other pieces. The requirement here is a function of
+  the position, and it scales with its size.
 - **For the source** (the owner decides what it gets; `backtester` is not changed from here): its
   solver's time at large unit counts, and that its requirement hangs on the solver's choice
-  between tied pairings.
+  between tied pairings and on the order of its unit rows.
 """
 
 from collections import Counter
