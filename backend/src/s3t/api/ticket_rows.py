@@ -9,7 +9,7 @@ from datetime import datetime
 
 from s3t.analysis.probability import Assignment, Probability
 from s3t.analysis.ticket import BROKER, OWN, SURFACE, SURFACE_LOOSE, Evaluation, LegMark
-from s3t.analysis.tickets import Selection
+from s3t.analysis.tickets import GridBounds, Selection
 from s3t.api.rows import micros
 from s3t.wire.v1 import ticket_pb2 as wire
 from s3t.wire.v1.chain_pb2 import (
@@ -140,7 +140,8 @@ def assignment_message(flag: Assignment) -> wire.Assignment:
     )
 
 
-def ticket_message(found: Evaluation) -> wire.Ticket:
+def ticket_message(found: Evaluation, bounds: GridBounds) -> wire.Ticket:
+    """The whole ticket. ``bounds``: what the service lets a question about it ask."""
     ticket, totals, figures, margin = found.ticket, found.totals, found.payoff, found.margin
     payoff = None
     if figures is not None:
@@ -203,6 +204,9 @@ def ticket_message(found: Evaluation) -> wire.Ticket:
             for ex, cash, projected in found.dividends
         ],
         spot_received_us=_instant(found.spot_received_at),
+        grid_bounds=wire.TicketGridBounds(
+            prices=bounds.prices, dates=bounds.dates, values=bounds.values
+        ),
     )
 
 

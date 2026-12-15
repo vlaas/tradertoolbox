@@ -33,7 +33,8 @@ spot delta of ``escrowed.py`` or ``carry.py``. From its settlement instant on an
 its intrinsic value at the price of the underlying.
 
 **What-if** (PRB-12): ``shift`` is added to each contract's IV, one number or one per leg. A
-shifted IV is floored at :data:`SIGMA_FLOOR`.
+shifted IV is floored at :data:`SIGMA_FLOOR` (:func:`shifted`), and :func:`held` says of which
+legs: a leg that is held is not valued with the shift that was asked (WP-1.7R, part 2).
 
 **The payoff** (PRC-08) is the P/L at the horizon, the first settlement among the option legs,
 without a shift. With one expiration it is a broken line and every figure is exact. With later
@@ -140,6 +141,27 @@ def _columns(legs: Legs) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     return quantity, multiplier, np.asarray(legs.stock, dtype=bool)
 
 
+def shifted(sigma: np.ndarray, moved: np.ndarray) -> np.ndarray:
+    """An IV with its what-if shift (PRB-12): the two added, and not below :data:`SIGMA_FLOOR`.
+    An IV without a shift is left as it is, also below the floor. **The one place of the
+    floor's rule,** with :func:`held` below it."""
+    return np.where(moved != 0.0, np.maximum(sigma + moved, SIGMA_FLOOR), sigma)
+
+
+def held(legs: Legs, shift: float | np.ndarray = 0.0) -> np.ndarray:
+    """Per leg: whether :func:`shifted` holds its IV at the floor, so that it is valued with
+    another shift than the one asked. An IV that the shift takes to the floor itself is not
+    held. False for stock, and without a shift."""
+    _, _, stock = _columns(legs)
+    n = stock.shape[0]
+    option = ~stock
+    sigma = np.asarray(legs.sigma, dtype=np.float64)[option]
+    moved = np.broadcast_to(np.asarray(shift, dtype=np.float64), (n,))[option]
+    out = np.zeros(n, dtype=bool)
+    out[option] = (moved != 0.0) & (sigma + moved < SIGMA_FLOOR)
+    return out
+
+
 def values(legs: Legs, carry: Carry, times, prices, shift: float | np.ndarray = 0.0) -> np.ndarray:
     """The value per share of every leg at every date and price: legs by dates by prices.
     ``times`` are years from now, ``prices`` those of the underlying. ``shift`` is added to the
@@ -164,7 +186,7 @@ def values(legs: Legs, carry: Carry, times, prices, shift: float | np.ndarray = 
     is_call = np.asarray(legs.is_call, dtype=bool)[opt]
     sigma = np.asarray(legs.sigma, dtype=np.float64)[opt]
     moved = np.broadcast_to(np.asarray(shift, dtype=np.float64), (n,))[opt]
-    sigma = np.where(moved != 0.0, np.maximum(sigma + moved, SIGMA_FLOOR), sigma)
+    sigma = shifted(sigma, moved)
 
     tau = np.asarray(carry.tau, dtype=np.float64)[opt]
     df = np.asarray(carry.df, dtype=np.float64)[opt]

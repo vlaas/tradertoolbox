@@ -22,6 +22,7 @@ import math
 from collections.abc import Callable
 from dataclasses import dataclass, fields, is_dataclass, replace
 from datetime import date, timedelta
+from itertools import pairwise
 from typing import Any
 
 import numpy as np
@@ -39,6 +40,7 @@ from s3t.analysis.ticket import (
     Context,
     Evaluation,
     Expiry,
+    Grid,
     GridRequest,
     Leg,
     NotValued,
@@ -288,14 +290,75 @@ def test_the_snapshot_of_a_saved_copy_has_every_leg_and_the_figures_of_those_tha
 
 
 @settings(max_examples=200)
-@given(cases(), st.sampled_from((0.0, 3.0)))
-def test_the_grid_is_that_of_the_ticket_without_them(c: Case, shift: float) -> None:
+@given(cases(), st.sampled_from((0.0, 3.0, -25.0)), st.booleans())
+def test_the_grid_is_that_of_the_ticket_without_them(c: Case, shift: float, strikes: bool) -> None:
     """A leg that does not count is not in the grid, also where it has no price or no IV: it
-    cannot leave the grid without values."""
-    request = GridRequest(430.0, 570.0, prices=9, dates=3, shift=shift, shifts={LATER: -2.0})
+    cannot leave the grid without values. Its strike is no price of the grid, and it is not
+    among the legs that a shift holds at the floor (WP-1.7R, part 2: the IVs are 20 %, so 25
+    points down reach it)."""
+    request = GridRequest(430.0, 570.0, 9, 3, shift, {LATER: -2.0}, strikes)
     mine = answer(lambda: grid(c.full, c.market, request))
     other = answer(lambda: grid(c.plain, c.plain_market, request))
     assert differs(mine, other, "grid") is None
+
+
+ranges = st.tuples(st.floats(430.0, 505.0), st.floats(0.5, 140.0)).map(
+    lambda r: (round(r[0], 2), round(r[0] + r[1], 2))
+)
+"""A range of prices around the strikes of the drawn tickets, some of them or none inside."""
+
+
+@settings(max_examples=300)
+@given(cases(), ranges, st.integers(2, 40), st.sampled_from((0.0, 3.0, -25.0)))
+def test_the_strikes_of_a_grid_are_added_and_nothing_else_moves(
+    c: Case, span: tuple[float, float], count: int, shift: float
+) -> None:
+    """WP-1.7R, part 2. Asked with ``strikes``, a grid has the strikes of its legs within the
+    range among its prices, each price once and rising, on top of the count that was asked;
+    the values at the evenly spaced prices, the dates and every other word of the answer are
+    those of the grid without them. A question that is refused is refused alike."""
+    low, high = span
+    even = answer(lambda: grid(c.full, c.market, GridRequest(low, high, count, 3, shift)))
+    request = GridRequest(low, high, count, 3, shift, strikes=True)
+    exact = answer(lambda: grid(c.full, c.market, request))
+    if not isinstance(even, Grid):
+        assert exact == even
+        return
+    assert isinstance(exact, Grid)
+    prices = exact.prices
+    assert (prices[0], prices[-1]) == (low, high) and all(a < b for a, b in pairwise(prices))
+    # The legs of the grid: those that count, of an expiration that has not settled.
+    legs = [leg for leg in c.full.body.legs if leg.counts and leg.expiration in LIVE]
+    wanted = {leg.strike for leg in legs if leg.strike is not None and low <= leg.strike <= high}
+    assert wanted <= set(prices) and len(prices) <= count + len(wanted)
+    assert set(prices) <= wanted | set(even.prices)
+    for row, before in zip(exact.values, even.values, strict=True):
+        assert len(row) == len(prices)
+        at = dict(zip(prices, row, strict=True))
+        assert all(at[p] == v for p, v in zip(even.prices, before, strict=True) if p in at)
+    assert differs(replace(exact, prices=even.prices, values=even.values), even, "grid") is None
+
+
+@settings(max_examples=300)
+@given(cases(), ranges, st.integers(2, 40), st.floats(0.0, 1.0))
+def test_the_line_through_a_grid_with_its_strikes_is_the_payoff(
+    c: Case, span: tuple[float, float], count: int, place: float
+) -> None:
+    """The review of 2026-12-14 (WP-1.7R, part 2): the page draws the line at expiry straight
+    between the prices of a grid, and with strikes that no step of its ladder reaches the line
+    cut the kinks: $751 off for a vertical of 5 contracts. With the strikes among the prices a
+    payoff of one expiration is a straight line between any two of them, whatever the range:
+    read at any price, it is the value that the grid gives at that price itself. To the cent,
+    since both are rounded to it."""
+    found = both(c.full, c.market).payoff
+    assume(found is not None and found.exact)
+    low, high = span
+    asked = answer(lambda: grid(c.full, c.market, GridRequest(low, high, count, 3, strikes=True)))
+    assume(isinstance(asked, Grid))
+    price = low + place * (high - low)
+    read = float(np.interp(price, asked.prices, asked.values[-1]))
+    there = grid(c.full, c.market, GridRequest(price, price + 1.0, 2, 3)).values[-1][0]
+    assert abs(read - there) <= 0.0101, (price, read, there)
 
 
 @settings(max_examples=200)

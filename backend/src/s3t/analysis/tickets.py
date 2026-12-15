@@ -174,6 +174,19 @@ class TicketConflict(Exception):
 
 
 @dataclass(frozen=True)
+class GridBounds:
+    """What a question of a P/L grid, and of the probability below a price, may ask at the
+    most (``[ticket]``; PRC-09). They travel with the ticket, so that the page asks within them
+    (WP-1.7R, part 2)."""
+
+    prices: int
+    """The evenly spaced prices of one question."""
+    dates: int
+    values: int
+    """The values of one grid: its legs that count by its prices by its dates."""
+
+
+@dataclass(frozen=True)
 class Saved:
     """A saved copy."""
 
@@ -588,6 +601,12 @@ class TicketService:
         finally:
             view.close()
 
+    @property
+    def grid_bounds(self) -> GridBounds:
+        """The bounds that :meth:`grid` and :meth:`below` check a question against."""
+        config = self._config
+        return GridBounds(config.grid_prices, config.grid_dates, config.grid_values)
+
     async def grid(self, ticket_id: str, request: GridRequest) -> Grid:
         """The P/L over price and date (PRC-09, PRB-12, PRF-01). Raises :class:`TicketUnknown`,
         :class:`TicketInvalid` (the request) and :class:`NotValued`."""
@@ -596,7 +615,8 @@ class TicketService:
         try:
             shown = view._shown
             most = self._config.grid_values
-            # The legs of the grid are those that count.
+            # The legs of the grid are those that count. The prices are the evenly spaced
+            # ones: the strikes that it adds when asked come on top, one a leg at the most.
             if len(shown.ticket.body.counted) * request.prices * request.dates > most:
                 raise TicketInvalid(
                     f"a grid has at most {most:,} values: its legs by its prices by its dates"

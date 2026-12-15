@@ -14,6 +14,8 @@ from s3t.analysis.ticket import (
     Body,
     Context,
     Expiry,
+    Floored,
+    Grid,
     GridRequest,
     Leg,
     NotValued,
@@ -536,6 +538,91 @@ def test_a_shift_for_all_and_one_per_expiration() -> None:
     assert now(shifts={JAN: 2.0}) > now(shift=2.0)  # only the long leg rises
     assert now(shifts={DEC: 2.0}) < base  # only the short leg rises
     assert now(shift=2.0, shifts={DEC: 2.0, JAN: 2.0}) == pytest.approx(now(shift=2.0))
+
+
+def test_a_shift_that_is_held_at_the_floor_is_said() -> None:
+    """The review of 2026-12-14 (WP-1.7R, part 2): at an IV near 14 % the shifts of -14, -20
+    and -30 points give the same values to the cent, and the answer said nothing."""
+    spread = ticket(opt(-1, 100, "put"), opt(1, 95, "put"), shares(100, held=True, cost=99.0))
+    owned = stock_quote(99.99, 100.01)
+    near_14 = context(quote(1.50, 1.54, iv=0.139), quote(0.48, 0.52, iv=0.149), owned)
+
+    def asked(market: Context = near_14, **shifts) -> Grid:
+        return grid(spread, market, GridRequest(80.0, 120.0, 41, 8, **shifts))
+
+    plain = asked()
+    assert plain.floored == ()
+    held = [asked(shift=points) for points in (-14.0, -20.0, -30.0)]
+    assert held[0].values == held[1].values == held[2].values != plain.values
+    for found in held:
+        # The stock is no leg of the expiration: both of its two option legs are held.
+        assert found.floored == (Floored(DEC, held=2, legs=2, floor=1.0),)
+    # A shift that leaves an IV above the floor is the shift that was asked: nothing is said.
+    assert asked(shift=-12.0).floored == ()
+    assert asked(shift=-12.0).values != held[0].values
+    assert asked(shift=5.0).floored == ()
+    # An IV that the shift takes to the floor itself is not held: it is the shift asked.
+    assert asked(shift=-13.0).floored == (Floored(DEC, held=1, legs=2, floor=1.0),)
+    on_it = (quote(1.50, 1.54, iv=0.14), quote(0.48, 0.52, iv=0.15), owned)
+    assert asked(context(*on_it), shift=-13.0).floored == ()
+    # From the first leg that is held: one of two, and the values still move with the shift.
+    apart = (quote(1.50, 1.54, iv=0.135), quote(0.48, 0.52, iv=0.185), owned)
+    some = asked(context(*apart), shift=-14.0)
+    assert some.floored == (Floored(DEC, held=1, legs=2, floor=1.0),)
+    assert asked(context(*apart), shift=-16.0).values != some.values
+
+
+def test_the_floor_is_said_for_each_expiration() -> None:
+    legs = (opt(-1, 100, "call"), opt(1, 100, "call", JAN), opt(1, 105, "call", JAN))
+    quotes = (quote(2.00, 2.04, iv=0.14), quote(3.00, 3.10, iv=0.16), quote(1.20, 1.30, iv=0.21))
+    made, market = ticket(*legs), context(*quotes, kind="index")
+
+    def floored(**shifts) -> tuple[Floored, ...]:
+        return grid(made, market, GridRequest(90.0, 110.0, 5, 3, **shifts)).floored
+
+    assert floored(shift=-14.0) == (Floored(DEC, 1, 1, 1.0),)
+    # In the order of the dates; the later expiration has one leg of two at the floor.
+    assert floored(shift=-18.0) == (Floored(DEC, 1, 1, 1.0), Floored(JAN, 1, 2, 1.0))
+    assert floored(shift=-30.0) == (Floored(DEC, 1, 1, 1.0), Floored(JAN, 2, 2, 1.0))
+    # An expiration's own shift stands in place of the one for all.
+    assert floored(shifts={JAN: -30.0}) == (Floored(JAN, 2, 2, 1.0),)
+    assert floored(shift=-30.0, shifts={JAN: 0.0}) == (Floored(DEC, 1, 1, 1.0),)
+    assert floored(shift=-30.0, shifts={DEC: -5.0, JAN: 2.0}) == ()
+    # A leg that does not count is in no figure: not in this one.
+    out = ticket(legs[0], replace(legs[1], out=True), replace(legs[2], quantity=0))
+    assert grid(out, market, GridRequest(90.0, 110.0, 5, 3, shift=-30.0)).floored == (
+        Floored(DEC, 1, 1, 1.0),
+    )
+
+
+def test_the_strikes_among_the_prices_of_a_grid() -> None:
+    """WP-1.7R, part 2. The route's test has the reviewer's case on the fake's SPX."""
+    made = ticket(*CONDOR, shares(100), opt(0, 97, "call"), opt(1, 103, "call", out=True))
+    market = context(*CONDOR_QUOTES, stock_quote(99.99, 100.01), quote(4.0, 4.1), quote(1.0, 1.1))
+    even = grid(made, market, GridRequest(84.0, 116.0, 9, 4))
+    assert even.prices == [84.0, 88.0, 92.0, 96.0, 100.0, 104.0, 108.0, 112.0, 116.0]
+    found = grid(made, market, GridRequest(84.0, 116.0, 9, 4, strikes=True))
+    # 85, 90, 110 and 115: not 97 and 103, whose legs do not count, and no price for the stock.
+    assert found.prices == sorted({*even.prices, 85.0, 90.0, 110.0, 115.0})
+    assert len(found.values) == 4 and all(len(row) == 13 for row in found.values)
+    # The values at the evenly spaced prices are those of the grid without the strikes.
+    for row, before in zip(found.values, even.values, strict=True):
+        assert [row[found.prices.index(p)] for p in even.prices] == before
+    # Within the range only, the ends among it, and a strike that is a price is there once.
+    inner = grid(made, market, GridRequest(90.0, 110.0, 5, 2, strikes=True))
+    assert inner.prices == [90.0, 95.0, 100.0, 105.0, 110.0]
+    # A leg that has settled is no leg of the grid.
+    later = ticket(opt(-1, 100, "call"), opt(1, 105, "call", JAN))
+    over = expiry(DEC, settled=True, tau=math.nan, df=math.nan, forward=math.nan)
+    settled = context(quote(0.0, 0.0), quote(3.00, 3.10), dec=over)
+    found = grid(later, settled, GridRequest(90.0, 110.0, 3, 2, strikes=True))
+    assert found.prices == [90.0, 100.0, 105.0, 110.0]
+    # A strike a float away from a price takes its place: 0.1 + 0.2 is not 0.3.
+    cheap = ticket(opt(1, 0.3, "call"))
+    found = grid(
+        cheap, context(quote(0.05, 0.07), spot=0.3), GridRequest(0.1, 0.5, 5, 2, strikes=True)
+    )
+    assert found.prices == [0.1, 0.2, 0.3, 0.4, 0.5]
 
 
 def test_a_grid_of_stock_alone_has_one_date() -> None:

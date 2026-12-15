@@ -392,7 +392,9 @@ class TicketTopic:
             await view.ready()
             while True:
                 # Every message is the whole ticket, so each one replaces the one before.
-                await emit(ServerMessage(snapshot=True, ticket=ticket_message(view.snapshot())))
+                # With the bounds of the questions that are asked about it over REST.
+                found = ticket_message(view.snapshot(), self._backend.tickets.grid_bounds)
+                await emit(ServerMessage(snapshot=True, ticket=found))
                 await view.next()
         except TicketUnknown as e:
             raise TopicRefused(REFUSAL_KIND_INVALID, str(e)) from None

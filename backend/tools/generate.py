@@ -662,6 +662,7 @@ TICKET_FULL_VALUES: dict[str, Any] = {
         ],
         "dividend": [{"ex_date": "2026-12-11", "cash": 1.82, "projected": True}],
         "spot_received_us": 1795186799500000.0,
+        "grid_bounds": {"prices": 400, "dates": 100, "values": 120000},
     },
 }
 FULL_BUT: dict[str, set[str]] = {

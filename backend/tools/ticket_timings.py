@@ -13,6 +13,10 @@ call leaves the machine. It measures:
 - **the largest grid a request may ask:** the most legs of the configuration, with as many
   prices and dates as its bound on the values of a grid lets them have, against the 50 ms of
   PRF-05.
+- **the strikes among the prices** (WP-1.7R, part 2): the grid of PRF-01 asked with them, and
+  the grid that gains the most by them: the most legs, each on a strike of its own, over the 61
+  dates that the page asks, with as many prices as the bound lets them have, without the
+  strikes and with them. They come on top of the bound, one price a leg at the most.
 - **the evaluation** that is made again when a quote of a leg changes, while the synthetic market
   moves: of the condor (one expiration: a broken line) and of a calendar (two expirations: the
   payoff is scanned), with the lag of a 10 ms timer beside it.
@@ -141,6 +145,20 @@ async def _largest(backend: Backend, most: int) -> Ticket:
     return await backend.tickets.create("SPY", Body(tuple(legs[:most])))
 
 
+async def _apart(backend: Backend, most: int) -> Ticket:
+    """As many legs as a ticket may have, each on a strike of its own, in one expiration of
+    SPY: the ticket whose grid gains the most prices by its strikes."""
+    half = most // 2
+    steps = [o for o in range(-half, half + 1) if o][:most]
+    key, strikes = await _near(backend, "SPY", 20, "SPY", *steps)
+    assert len(set(strikes)) == len(steps), "the synthetic chain has too few strikes"
+    legs = [
+        Leg(1 if i % 2 else -1, key, strike, "put" if step < 0 else "call")
+        for i, (step, strike) in enumerate(zip(steps, strikes, strict=True))
+    ]
+    return await backend.tickets.create("SPY", Body(tuple(legs)))
+
+
 async def _service(backend: Backend, ticket: Ticket, request: GridRequest, runs: int, show: Show):
     """The service's own call, repeated: what PRF-01 asks."""
     tickets = backend.tickets
@@ -153,6 +171,12 @@ async def _service(backend: Backend, ticket: Ticket, request: GridRequest, runs:
     cpu = [c * 1000 for _, _, c in tickets.grid_timings]
     legs = len(ticket.body.legs)
     what = f"{legs} legs, {request.prices} prices, {request.dates} dates ({cells:,} values)"
+    if request.strikes:
+        added = cells // (legs * request.dates) - request.prices
+        what = (
+            f"{legs} legs, {request.prices} prices and {added} strikes among them, "
+            f"{request.dates} dates ({cells:,} values)"
+        )
     show(f"the grid by the service, {what}, wall", wall, "ms")
     show("  its CPU", cpu, "ms")
 
@@ -299,6 +323,8 @@ async def grid(own: Config | None, runs: int, seconds: float, show: Show) -> int
                 await _core(backend, view, request, runs, show)
                 await _route(backend, condor, request, runs, show)
             show("the lag of a 10 ms timer while the grids ran", lag.ms, "ms")
+            # The same grid with its strikes among the prices (WP-1.7R, part 2).
+            await _service(backend, condor, replace(request, strikes=True), runs, show)
             async with Lag() as lag:
                 await _numbers(backend, view, "an iron condor", runs, show)
                 await _below(backend, condor, request, runs, show)
@@ -316,6 +342,17 @@ async def grid(own: Config | None, runs: int, seconds: float, show: Show) -> int
             await _numbers(backend, wide, f"the largest ticket ({legs} legs)", runs, show)
 
             wide.close()
+
+            # The grid that gains the most by its strikes: as the page asks it, 61 dates.
+            apart = await _apart(backend, limits.most_legs)
+            spread = await tickets.open(apart.id)
+            await _valued(spread, "the ticket with a strike a leg")
+            legs = len(apart.body.legs)
+            prices = min(limits.grid_prices, limits.grid_values // (legs * 61))
+            asked = GridRequest(request.low, request.high, prices, 61)
+            await _service(backend, apart, asked, max(runs // 5, 5), show)
+            await _service(backend, apart, replace(asked, strikes=True), max(runs // 5, 5), show)
+            spread.close()
 
             # The evaluation, made again as the market moves: one ticket shown at a time.
             await _evaluations(backend, "an iron condor", seconds / 2, show)

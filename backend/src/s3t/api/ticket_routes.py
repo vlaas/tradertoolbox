@@ -121,6 +121,27 @@ class GridQuery(_Request):
     """Volatility points added to every contract's IV (PRB-12)."""
     shifts: dict[str, float] = Field(default_factory=dict[str, float])
     """By the key of an expiration: its own shift, in place of ``shift``."""
+    strikes: bool | None = None
+    """True: the strikes of the option legs that count and have not settled, those within
+    ``low`` and ``high``, are among the answer's prices, so that a kink of the line at expiry
+    lies on one of them. ``prices`` stays the count of the evenly spaced ones and the bounds
+    are of those; the answer has one price more per such strike at the most. Not given: the
+    evenly spaced prices alone (WP-1.7R, part 2). It is ``None`` and not ``False`` by default
+    so that the generated type of the page leaves it optional."""
+
+
+class GridFloor(BaseModel):
+    """An expiration of a grid in which a shifted IV was held at the floor (PRB-12)."""
+
+    expiration: str
+    """The key of the expiration."""
+    held: int
+    """How many of its option legs in the grid were valued at the floor."""
+    legs: int
+    """How many option legs of it the grid has. With ``held`` equal to it, a larger shift
+    downward changes nothing more."""
+    floor: float
+    """Volatility points: the IV that a shifted leg is valued at at the least."""
 
 
 class GridRecord(BaseModel):
@@ -135,6 +156,10 @@ class GridRecord(BaseModel):
     estimated: bool = False
     """A leg has no usable mid and is valued by the model at the smile's IV: the values
     contain an estimate."""
+    floored: list[GridFloor] = Field(default_factory=list[GridFloor])
+    """The expirations with a leg whose shifted IV was held at the floor, in the order of
+    their dates: the values of those legs are not of the shift that was asked. Empty where no
+    shift reached the floor, and without a shift (WP-1.7R, part 2)."""
 
 
 class BelowQuery(_Request):
@@ -372,7 +397,9 @@ async def load(ticket_id: str, body: LoadRequest, backend: BackendDep) -> Ticket
 async def grid(ticket_id: str, body: GridQuery, backend: BackendDep) -> GridRecord:
     """The P/L of the ticket over price and date in one call (PRC-09), with the what-if shifts
     of volatility (PRB-12). It changes nothing: it is a POST for its body."""
-    request = GridRequest(body.low, body.high, body.prices, body.dates, body.shift, body.shifts)
+    request = GridRequest(
+        body.low, body.high, body.prices, body.dates, body.shift, body.shifts, bool(body.strikes)
+    )
     try:
         found = await backend.tickets.grid(ticket_id, request)
     except _ERRORS as e:
@@ -385,6 +412,10 @@ async def grid(ticket_id: str, body: GridQuery, backend: BackendDep) -> GridReco
         instants=found.instants,
         values=found.values,
         estimated=found.estimated,
+        floored=[
+            GridFloor(expiration=f.expiration, held=f.held, legs=f.legs, floor=f.floor)
+            for f in found.floored
+        ],
     )
 
 

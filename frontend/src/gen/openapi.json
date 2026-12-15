@@ -794,6 +794,35 @@
         "title": "Gap",
         "type": "object"
       },
+      "GridFloor": {
+        "description": "An expiration of a grid in which a shifted IV was held at the floor (PRB-12).",
+        "properties": {
+          "expiration": {
+            "title": "Expiration",
+            "type": "string"
+          },
+          "floor": {
+            "title": "Floor",
+            "type": "number"
+          },
+          "held": {
+            "title": "Held",
+            "type": "integer"
+          },
+          "legs": {
+            "title": "Legs",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "expiration",
+          "held",
+          "legs",
+          "floor"
+        ],
+        "title": "GridFloor",
+        "type": "object"
+      },
       "GridQuery": {
         "additionalProperties": false,
         "properties": {
@@ -826,6 +855,17 @@
             },
             "title": "Shifts",
             "type": "object"
+          },
+          "strikes": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Strikes"
           }
         },
         "required": [
@@ -846,6 +886,13 @@
             "default": false,
             "title": "Estimated",
             "type": "boolean"
+          },
+          "floored": {
+            "items": {
+              "$ref": "#/components/schemas/GridFloor"
+            },
+            "title": "Floored",
+            "type": "array"
           },
           "horizon": {
             "anyOf": [

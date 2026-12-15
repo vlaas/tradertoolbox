@@ -644,6 +644,20 @@ export interface components {
              */
             until: string;
         };
+        /**
+         * GridFloor
+         * @description An expiration of a grid in which a shifted IV was held at the floor (PRB-12).
+         */
+        GridFloor: {
+            /** Expiration */
+            expiration: string;
+            /** Floor */
+            floor: number;
+            /** Held */
+            held: number;
+            /** Legs */
+            legs: number;
+        };
         /** GridQuery */
         GridQuery: {
             /**
@@ -669,6 +683,8 @@ export interface components {
             shifts?: {
                 [key: string]: number;
             };
+            /** Strikes */
+            strikes?: boolean | null;
         };
         /** GridRecord */
         GridRecord: {
@@ -682,6 +698,8 @@ export interface components {
              * @default false
              */
             estimated: boolean;
+            /** Floored */
+            floored?: components["schemas"]["GridFloor"][];
             /** Horizon */
             horizon: string | null;
             /** Instants */

@@ -6,15 +6,18 @@ import asyncio
 import math
 from collections.abc import Callable
 from datetime import datetime
+from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pytest
 
+from s3t.broker.fake.clock import VirtualClock
 from s3t.wire.v1 import channel_pb2 as pb
 from s3t.wire.v1 import ticket_pb2 as wire
 from s3t.wire.v1.chain_pb2 import GREEKS_SOURCE_OWN, GREEKS_SOURCE_SURFACE
 
-from .conftest import ASOF, ApiRig, Socket
+from .conftest import ASOF, FAKE, ApiRig, Socket, make_config, running
 
 pytestmark = pytest.mark.anyio
 
@@ -361,6 +364,9 @@ async def test_the_grid_route(rig: ApiRig) -> None:
     found = await last(
         rig, socket, number, lambda t: valued(t) and all(m.HasField("iv") for m in t.leg)
     )
+    # The bounds of its questions, the defaults here (WP-1.7R, part 2).
+    bounds = found.grid_bounds
+    assert (bounds.prices, bounds.dates, bounds.values) == (400, 100, 120_000)
     path = f"/api/tickets/{ticket['id']}/grid"
     spot = found.spot
     query = {"low": round(spot * 0.8, 2), "high": round(spot * 1.2, 2), "prices": 200, "dates": 60}
@@ -396,6 +402,184 @@ async def test_the_grid_route(rig: ApiRig) -> None:
     answer = await call(rig, rig.http.post(f"/api/tickets/{stale['id']}/grid", json=query))
     assert (answer.status_code, answer.json()["code"]) == (503, "not_valued")
     assert "no open expiration SPY:2020-01-17" in answer.json()["message"]
+
+
+async def spx_ticket(
+    rig: ApiRig, socket: Socket, legs: Callable[[str], list[dict[str, Any]]], limit: float
+) -> tuple[str, float]:
+    """A ticket of the fake's SPX at an expiration three weeks ahead or more, once every leg
+    has its IV: its id and the price of the underlying. The fake lists the strikes of SPX on 5
+    around 6,000."""
+    chain = await call(rig, rig.backend.instruments.chain("SPX"))
+    e = next(e for e in chain.expirations if (e.expiration_date - NY_DAY).days >= 20)
+    assert {6000.0, 6005.0, 6010.0, 6015.0, 6020.0, 6030.0} <= set(e.strikes)
+    key = f"{e.root}:{e.expiration_date.isoformat()}"
+    ticket = await create(rig, "SPX", legs(key), limit=limit)
+    number = socket.subscribe(ticket={"id": ticket["id"]})
+    found = await last(
+        rig, socket, number, lambda t: valued(t) and all(m.HasField("iv") for m in t.leg)
+    )
+    return ticket["id"], found.spot
+
+
+async def test_the_grid_puts_the_strikes_that_count_among_its_prices(rig: ApiRig) -> None:
+    """The review of 2026-12-14 (WP-1.7R, part 2): with strikes on 5 and a range of ±20 % no
+    step of the page's ladder keeps 400 prices, the grid is 400 evenly spaced prices, and the
+    line at expiry through them cuts the kinks: a butterfly 6000/6005/6010 at a debit of 0.40
+    read $62, $174 and $109 at its strikes, where it pays -$40, $460 and -$40. Asked with
+    ``strikes``, the answer has the strikes among its prices."""
+    await rig.log_in()
+    socket = await rig.socket()
+
+    def butterfly(key: str) -> list[dict[str, Any]]:
+        return [
+            leg(1, key, 6000.0, "call"),
+            leg(-2, key, 6005.0, "call"),
+            leg(1, key, 6010.0, "call"),
+            # The legs are those that count: neither of these two adds a price.
+            leg(0, key, 6020.0, "call"),
+            leg(1, key, 6015.0, "call", out=True),
+        ]
+
+    ticket, spot = await spx_ticket(rig, socket, butterfly, -0.40)
+    path = f"/api/tickets/{ticket}/grid"
+    query = {"low": round(spot * 0.8, 2), "high": round(spot * 1.2, 2), "prices": 400, "dates": 61}
+    plain = (await call(rig, rig.http.post(path, json=query))).json()
+    # Not asked for: the evenly spaced prices alone, as before.
+    assert plain["prices"] == np.linspace(query["low"], query["high"], 400).tolist()
+    assert not {6000.0, 6005.0, 6010.0} & set(plain["prices"])
+
+    answer = await call(rig, rig.http.post(path, json={**query, "strikes": True}))
+    assert answer.status_code == 200, answer.text
+    exact = answer.json()
+    prices, at_expiry = exact["prices"], exact["values"][-1]
+    assert [at_expiry[prices.index(k)] for k in (6000.0, 6005.0, 6010.0)] == [-40.0, 460.0, -40.0]
+    assert 6015.0 not in prices and 6020.0 not in prices
+    # On top of the count that was asked, each price once, rising; the rest is what it was.
+    assert len(prices) == 403 and all(a < b for a, b in zip(prices, prices[1:], strict=False))
+    assert [p for p in prices if p not in (6000.0, 6005.0, 6010.0)] == plain["prices"]
+    assert len(exact["values"]) == 61 and all(len(row) == 403 for row in exact["values"])
+    assert (max(at_expiry), min(at_expiry)) == (460.0, -40.0)
+
+    # A strike outside the range adds no price, and one that is a price already is not there
+    # twice.
+    narrow = {"low": 6002.0, "high": 6008.0, "prices": 5, "dates": 2, "strikes": True}
+    inside = (await call(rig, rig.http.post(path, json=narrow))).json()
+    assert inside["prices"] == [6002.0, 6003.5, 6005.0, 6006.5, 6008.0]
+    assert inside["values"][-1][2] == 460.0
+
+    # A vertical of 5 contracts at a debit of 10.00: -$5,000 at its long strike, $7,500 at
+    # its short one. It was $751 off at ±20 %.
+    def vertical(key: str) -> list[dict[str, Any]]:
+        return [leg(5, key, 6005.0, "call"), leg(-5, key, 6030.0, "call")]
+
+    ticket, spot = await spx_ticket(rig, socket, vertical, -10.00)
+    answer = await call(
+        rig, rig.http.post(f"/api/tickets/{ticket}/grid", json={**query, "strikes": True})
+    )
+    assert answer.status_code == 200, answer.text
+    prices, at_expiry = answer.json()["prices"], answer.json()["values"][-1]
+    assert [at_expiry[prices.index(k)] for k in (6005.0, 6030.0)] == [-5000.0, 7500.0]
+    assert len(prices) == 402
+    await socket.close()
+
+
+async def test_a_grid_of_the_cheap_stock(rig: ApiRig) -> None:
+    """The fake's stock at 25 (WP-1.7R, part 2): a ticket of it is valued, and its strikes on
+    0.5 are among the prices of its grid."""
+    await rig.log_in()
+    socket = await rig.socket()
+    key, (low, middle, high) = await near(rig, "T", 20, -1, 0, 1)
+    assert (middle - low, high - middle) == (0.5, 0.5) and 22.5 <= low and high <= 27.5
+    legs = [leg(1, key, low, "call"), leg(-2, key, middle, "call"), leg(1, key, high, "call")]
+    ticket = await create(rig, "T", legs, limit=-0.10)
+    number = socket.subscribe(ticket={"id": ticket["id"]})
+    found = await last(
+        rig, socket, number, lambda t: valued(t) and all(m.HasField("iv") for m in t.leg)
+    )
+    assert 20.0 < found.spot < 30.0 and found.payoff.max_profit == pytest.approx(40.0)
+    query = {"low": 20.03, "high": 29.97, "prices": 400, "dates": 61, "strikes": True}
+    answer = await call(rig, rig.http.post(f"/api/tickets/{ticket['id']}/grid", json=query))
+    assert answer.status_code == 200, answer.text
+    prices, at_expiry = answer.json()["prices"], answer.json()["values"][-1]
+    assert [at_expiry[prices.index(k)] for k in (low, middle, high)] == [-10.0, 40.0, -10.0]
+    assert len(prices) == 403
+    await socket.close()
+
+
+async def test_the_grid_says_where_a_shift_was_held_at_the_floor(rig: ApiRig) -> None:
+    """The review of 2026-12-14 (WP-1.7R, part 2): a shifted IV is floored at one volatility
+    point, and the answer had no word for it. It names each expiration with a leg that was
+    held. The values to the cent are in ``tests/analysis/test_ticket.py``."""
+    await rig.log_in()
+    socket = await rig.socket()
+    near_key, (strike,) = await near(rig, "SPY", 14, 0)
+    far_key, _ = await near(rig, "SPY", 40, 0)
+    assert near_key != far_key
+    legs = [leg(-1, near_key, strike, "call"), leg(1, far_key, strike, "call")]
+    ticket = await create(rig, "SPY", legs)
+    number = socket.subscribe(ticket={"id": ticket["id"]})
+    found = await last(
+        rig, socket, number, lambda t: valued(t) and all(m.HasField("iv") for m in t.leg)
+    )
+    assert all(0.05 < m.iv < 0.60 for m in found.leg)  # far from the floor, below 99 points
+    path = f"/api/tickets/{ticket['id']}/grid"
+    query = {"low": strike * 0.9, "high": strike * 1.1, "prices": 5, "dates": 3}
+
+    async def floored(**shifts: Any) -> list[dict[str, Any]]:
+        answer = await call(rig, rig.http.post(path, json={**query, **shifts}))
+        assert answer.status_code == 200, answer.text
+        return answer.json()["floored"]
+
+    assert await floored() == []
+    assert await floored(shift=3) == []
+    one = {"held": 1, "legs": 1, "floor": 1.0}
+    assert await floored(shift=-99) == [
+        {"expiration": near_key, **one},
+        {"expiration": far_key, **one},
+    ]
+    # With a shift per expiration, the answer says which.
+    assert await floored(shifts={far_key: -99}) == [{"expiration": far_key, **one}]
+    assert await floored(shift=-99, shifts={far_key: 0}) == [{"expiration": near_key, **one}]
+    await socket.close()
+
+
+async def test_a_ticket_says_the_bounds_of_its_questions(
+    tmp_path: Path, clock: VirtualClock
+) -> None:
+    """WP-1.7R, part 2 (from WP-1.7, part A, B1): the page held the bounds of a grid as
+    constants, the backend's defaults, and a smaller bound configured was a 422 on its panel.
+    They are in every message of the ticket (the defaults: ``test_the_grid_route``)."""
+    small = FAKE + "[ticket]\ngrid_prices = 50\ngrid_dates = 20\ngrid_values = 3000\n"
+    async with running(make_config(tmp_path, small), clock) as rig:
+        await rig.up()
+        await rig.log_in()
+        _, legs = await condor(rig)
+        ticket = await create(rig, "SPY", legs)
+        socket = await rig.socket()
+        number = socket.subscribe(ticket={"id": ticket["id"]})
+        first = await last(rig, socket, number, lambda t: True)
+        bounds = first.grid_bounds
+        assert (bounds.prices, bounds.dates, bounds.values) == (50, 20, 3000)
+        found = await last(
+            rig, socket, number, lambda t: valued(t) and all(m.HasField("iv") for m in t.leg)
+        )
+        assert found.grid_bounds == bounds
+        # They are the bounds that the routes refuse by: four legs by 50 prices by 15 dates.
+        path = f"/api/tickets/{ticket['id']}"
+        query = {"low": 500.0, "high": 700.0, "prices": 50, "dates": 15}
+        answer = await call(rig, rig.http.post(f"{path}/grid", json=query))
+        assert answer.status_code == 200, answer.text
+        for more, why in (({"prices": 51}, "2 to 50 prices"), ({"dates": 16}, "3,000 values")):
+            refused = await rig.http.post(f"{path}/grid", json={**query, **more})
+            assert refused.status_code == 422 and why in refused.json()["message"], refused.text
+        refused = await rig.http.post(f"{path}/below", json={**query, "prices": 51})
+        assert refused.status_code == 422 and "2 to 50 prices" in refused.json()["message"]
+        # The strikes come on top: this grid has 3,000 values at its evenly spaced prices.
+        exact = await call(rig, rig.http.post(f"{path}/grid", json={**query, "strikes": True}))
+        assert exact.status_code == 200, exact.text
+        assert len(exact.json()["prices"]) == 54
+        await socket.close()
 
 
 # ---------------------------------------------------------------------- below a price (PRB-15)

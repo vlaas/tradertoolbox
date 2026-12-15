@@ -91,8 +91,9 @@ from s3t.instants import to_micros
 from s3t.pricing.black76 import black_price
 from s3t.pricing.chain import contract_greeks
 from s3t.pricing.margin import MarginConfig, Series, group_requirement
-from s3t.pricing.payoff import Carry, Legs, Line, pnl_grid
+from s3t.pricing.payoff import SIGMA_FLOOR, Carry, Legs, Line, pnl_grid
 from s3t.pricing.payoff import figures as payoff_figures
+from s3t.pricing.payoff import held as held_at_the_floor
 from s3t.pricing.payoff import line as payoff_line
 from s3t.pricing.surface import Slice
 
@@ -583,6 +584,28 @@ class GridRequest:
     """Volatility points added to every contract's IV."""
     shifts: Mapping[str, float] = field(default_factory=dict)
     """By the key of an expiration: its own shift, in place of ``shift``."""
+    strikes: bool = False
+    """The strikes of the grid's option legs are put among the prices (WP-1.7R, part 2; decided
+    2026-12-14): those within ``low`` and ``high``, of the legs that count and have not
+    settled. ``prices`` stays the count of the evenly spaced ones, and the bounds are of
+    those: the strikes come on top, one per option leg at the most. A kink of the line at
+    expiry then lies on a price of the answer, whatever the range."""
+
+
+@dataclass(frozen=True)
+class Floored:
+    """An expiration of a grid in which a shifted IV was held at the floor (PRB-12; WP-1.7R,
+    part 2): the shift that was asked is not the shift its legs were valued with."""
+
+    expiration: str
+    """The key of the expiration."""
+    held: int
+    """How many of its option legs in the grid were valued at the floor."""
+    legs: int
+    """How many option legs of it the grid has. With ``held`` equal to it, a larger shift
+    downward changes nothing more."""
+    floor: float
+    """Volatility points: the IV that a shifted leg is valued at at the least."""
 
 
 @dataclass(frozen=True)
@@ -597,6 +620,9 @@ class Grid:
     """Dollars of P/L to the cent: a row per instant, a value per price."""
     estimated: bool = False
     """A leg of the grid is valued by the model at the smile's IV, its entry included."""
+    floored: tuple[Floored, ...] = ()
+    """The expirations with a leg whose shifted IV was held at the floor, in the order of
+    their dates; empty where no shift reached it."""
 
 
 # ---------------------------------------------------------------------- the evaluation
@@ -1410,6 +1436,51 @@ def check_grid(request: GridRequest, most_prices: int, most_dates: int) -> None:
             raise TicketInvalid(f"a shift is at most {MOST_SHIFT:g} volatility points")
 
 
+ON_PRICE = 1e-9
+"""How near to an evenly spaced price a strike must lie to take its place, as a share of the
+strike (of 1 below a strike of 1): ``linspace`` puts a price that is meant to be a strike about
+1e-13 of it off."""
+
+
+def with_strikes(prices: np.ndarray, strikes: np.ndarray) -> np.ndarray:
+    """Evenly spaced prices with the strikes among them that lie from the first price to the
+    last (``GridRequest.strikes``): rising, each price once. A strike within :data:`ON_PRICE`
+    of a price between the two ends takes its place, so that the price is the strike itself;
+    the two ends stay the numbers that were asked."""
+    out = np.array(prices, dtype=np.float64)
+    more: list[float] = []
+    for strike in np.unique(strikes).tolist():
+        if not out[0] <= strike <= out[-1]:
+            continue
+        nearest = int(np.argmin(np.abs(out - strike)))
+        if abs(float(out[nearest]) - strike) > ON_PRICE * max(1.0, abs(strike)):
+            more.append(strike)
+        elif 0 < nearest < out.size - 1:
+            out[nearest] = strike
+    return np.sort(np.concatenate((out, more))) if more else out
+
+
+def _floored(
+    marks: Sequence[LegMark], kept: Sequence[int], legs: Legs, shift: np.ndarray
+) -> tuple[Floored, ...]:
+    """The expirations of a grid with a leg whose shifted IV is held at the floor, in the
+    order of their dates, each with how many of its option legs are."""
+    found: dict[str, list[int]] = {}
+    for mark, is_held in zip(
+        (marks[i] for i in kept), held_at_the_floor(legs, shift).tolist(), strict=True
+    ):
+        if mark.leg.expiration is None:
+            continue
+        counts = found.setdefault(mark.leg.expiration, [0, 0])
+        counts[0] += bool(is_held)
+        counts[1] += 1
+    return tuple(
+        Floored(key, found[key][0], found[key][1], SIGMA_FLOOR / POINT)
+        for key in sorted(found, key=expiration_date)
+        if found[key][0]
+    )
+
+
 def grid(ticket: Ticket, context: Context, request: GridRequest) -> Grid:
     """The P/L of the ticket over price and date in one call (PRC-09), with the what-if shifts
     (PRB-12): of its legs that count (:func:`counted`). Raises :class:`NotValued`."""
@@ -1420,6 +1491,9 @@ def grid(ticket: Ticket, context: Context, request: GridRequest) -> Grid:
     first = _first(marks, kept, context)
     times = np.zeros(1) if first is None else np.linspace(0.0, first.tau, request.dates)
     prices = np.linspace(request.low, request.high, request.prices)
+    if request.strikes:
+        # Of the legs of the grid: those that count and have not settled.
+        prices = with_strikes(prices, np.asarray(legs.strike, dtype=np.float64)[~legs.stock])
     shift = np.array(
         [request.shifts.get(marks[i].leg.expiration or "", request.shift) * POINT for i in kept]
     )
@@ -1434,6 +1508,7 @@ def grid(ticket: Ticket, context: Context, request: GridRequest) -> Grid:
         instants=[context.at + float(t) * YEAR for t in times],
         values=np.round(values, 2).tolist(),
         estimated=any(marks[i].estimated for i in kept),
+        floored=_floored(marks, kept, legs, shift),
     )
 
 

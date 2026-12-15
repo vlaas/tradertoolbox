@@ -282,6 +282,19 @@ message TicketDividend {
   bool projected = 3;
 }
 
+// What a question of the ticket's P/L grid, and of the probability below a price, may ask at
+// the most: settings of the backend (`[ticket] grid_prices`, `grid_dates`, `grid_values`), which
+// refuses a larger question with 422 (WP-1.7R, part 2; decided 2026-12-14). The prices are the
+// evenly spaced ones: the strikes that a grid adds when asked (`GridQuery.strikes`) come on top.
+message TicketGridBounds {
+  // The prices of one question.
+  uint32 prices = 1;
+  // The dates of one question.
+  uint32 dates = 2;
+  // The values of one grid: the legs that count by its prices by its dates.
+  uint32 values = 3;
+}
+
 message Ticket {
   string id = 1;
   string underlying = 2;
@@ -326,6 +339,10 @@ message Ticket {
   repeated TicketDividend dividend = 23;
   // When the backend received the event that `spot` is of (`ChainHead.spot_received_us`).
   optional double spot_received_us = 24;
+  // The bounds of the questions that are asked over REST about this ticket. In every message,
+  // as `ChainHead.margin_views` is: a setting of the backend. Unset from a backend of before
+  // 2026-12-14, whose defaults were 400 prices, 100 dates and 120,000 values.
+  TicketGridBounds grid_bounds = 25;
 }
 
 // What the windows follow (API-07). An empty text is none.

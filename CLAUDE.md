@@ -136,8 +136,9 @@ cd backend && uv run python tools/timings.py surface
 # its pace (the recording from <data_dir>/recordings; the state file is a temporary one)
 cd backend && uv run python tools/timings.py chain
 cd backend && uv run python tools/timings.py chain NAME --config ../config/s3t.toml --speeds 1,10
-# a ticket's P/L grid (PRF-01), its evaluation, what the market-implied numbers add to it and the
-# probability below a price over the grid (PRB-15), on the fake broker
+# a ticket's P/L grid (PRF-01), also with its strikes among the prices, its evaluation, what the
+# market-implied numbers add to it and the probability below a price over the grid (PRB-15), on
+# the fake broker
 cd backend && uv run python tools/timings.py grid
 # one evaluation of a ticket by its size: an iron condor at 1, 100 and 1,000 units, and at 300 with
 # a held leg of 1,000, each call under a cap of time, on the fake broker
@@ -169,7 +170,7 @@ cd backend && uv run python tools/capture.py NAME --fake --minutes 1 --config ..
 # record the surface set of some underlyings with wings for every expiration, as a process of its
 # own beside a running backend: its own port and data directory (DIR/recordings/NAME). On the live
 # broker it is a stated check for the owner to run: one more session, some thousand subscriptions,
-# given up above --most-pairs. --fake tries it on the synthetic market (SPY, SPX, AAPL).
+# given up above --most-pairs. --fake tries it on the synthetic market (SPY, SPX, AAPL, T).
 # --max-dte N (1100 unless given) is the tool's own: wings up to N days ahead, five strikes of
 # every later expiration. The application itself asks by need and has no such setting
 cd backend && uv run python tools/surface_record.py NAME --symbols SPY,AMD --minutes 30 --port N --data-dir DIR --config ../config/s3t.toml

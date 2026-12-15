@@ -35,6 +35,7 @@ from s3t.analysis.ticket import (
     Ticket,
     Totals,
 )
+from s3t.analysis.tickets import GridBounds
 from s3t.api.chain_rows import arrow_stream, chain_message
 from s3t.api.ticket_rows import ticket_message
 from s3t.pricing.forward import Dividend
@@ -388,10 +389,12 @@ EVALUATION = Evaluation(
 )
 TICKET_MESSAGE: dict[str, Any] = TICKET_FULL_VALUES["ticket"]
 """The fixture `ticket_full` of the generator: what the builder must make of the evaluation."""
+BOUNDS = GridBounds(prices=400, dates=100, values=120_000)
+"""The bounds of the service that shows the ticket: they travel in its message (WP-1.7R, part 2)."""
 
 
 def test_every_field_of_a_ticket_message_carries_its_value() -> None:
-    message = ticket_message(EVALUATION)
+    message = ticket_message(EVALUATION, BOUNDS)
     assert as_dict(message) == TICKET_MESSAGE
     # Each field of a leg has its value in one leg at least: a stock leg has no strike, an
     # option leg no zero Greek. What is unlimited is a flag and no number (PRC-08): the two
@@ -415,7 +418,7 @@ def test_a_number_that_is_not_shown_has_its_reason_and_no_value() -> None:
         paths=None,
         seed=None,
     )
-    sent = ticket_message(replace(EVALUATION, probabilities=(waiting,))).probability[0]
+    sent = ticket_message(replace(EVALUATION, probabilities=(waiting,)), BOUNDS).probability[0]
     assert sent.kind == ticket_pb2.PROBABILITY_KIND_P50 and not sent.HasField("value")
     assert sent.reason == "the platform shows no P50 and no CVaR for an index option"
     assert not sent.HasField("iv_time_us") and not sent.HasField("paths")
@@ -423,14 +426,14 @@ def test_a_number_that_is_not_shown_has_its_reason_and_no_value() -> None:
     # A value that is no number is unset too.
     odd = replace(EVALUATION.probabilities[0], value=math.nan)
     assert (
-        not ticket_message(replace(EVALUATION, probabilities=(odd,)))
+        not ticket_message(replace(EVALUATION, probabilities=(odd,)), BOUNDS)
         .probability[0]
         .HasField("value")
     )
-    assert ticket_message(replace(EVALUATION, probabilities=())).probability == []
+    assert ticket_message(replace(EVALUATION, probabilities=()), BOUNDS).probability == []
     # A number that is about no price and no date has neither on the wire.
     plain = replace(EVALUATION.probabilities[0], level=None, level_of=None, horizon=None)
-    sent = ticket_message(replace(EVALUATION, probabilities=(plain,))).probability[0]
+    sent = ticket_message(replace(EVALUATION, probabilities=(plain,)), BOUNDS).probability[0]
     assert not sent.HasField("level") and not sent.HasField("horizon_us")
     assert sent.level_of == ticket_pb2.PROBABILITY_LEVEL_UNSPECIFIED
 
@@ -451,7 +454,7 @@ def test_a_flag_that_cannot_be_said_has_its_reason_and_no_state() -> None:
     unknown = replace(
         EVALUATION.assignments[0], state=None, dollars=None, extrinsic=None, ex_date=None
     )
-    sent = ticket_message(replace(EVALUATION, assignments=(unknown,))).assignment[0]
+    sent = ticket_message(replace(EVALUATION, assignments=(unknown,)), BOUNDS).assignment[0]
     assert sent.state == ticket_pb2.ASSIGNMENT_STATE_UNSPECIFIED and sent.reason
     assert not sent.HasField("dollars") and not sent.HasField("extrinsic") and sent.ex_date == ""
     fields = {f.name for f in ticket_pb2.Assignment.DESCRIPTOR.fields}
@@ -474,7 +477,7 @@ def test_what_a_ticket_does_not_have_is_unset_and_a_flag_says_unlimited() -> Non
         figures,
         Margin(nan, nan, "Reg-T estimate", None), False, (),
     )  # fmt: skip
-    message = ticket_message(found)
+    message = ticket_message(found, BOUNDS)
     for name in ("name", "limit", "spot"):
         assert not message.HasField(name), name
     (leg,) = message.leg
@@ -507,6 +510,7 @@ def test_what_a_ticket_does_not_have_is_unset_and_a_flag_says_unlimited() -> Non
             Margin(nan, nan, "Reg-T estimate", None),
             False,
             (),
-        )  # fmt: skip
+        ),  # fmt: skip
+        BOUNDS,
     )
     assert not message.HasField("payoff")

@@ -278,8 +278,18 @@ class TicketDividend(_message.Message):
     projected: bool
     def __init__(self, ex_date: _Optional[str] = ..., cash: _Optional[float] = ..., projected: _Optional[bool] = ...) -> None: ...
 
+class TicketGridBounds(_message.Message):
+    __slots__ = ("prices", "dates", "values")
+    PRICES_FIELD_NUMBER: _ClassVar[int]
+    DATES_FIELD_NUMBER: _ClassVar[int]
+    VALUES_FIELD_NUMBER: _ClassVar[int]
+    prices: int
+    dates: int
+    values: int
+    def __init__(self, prices: _Optional[int] = ..., dates: _Optional[int] = ..., values: _Optional[int] = ...) -> None: ...
+
 class Ticket(_message.Message):
-    __slots__ = ("id", "underlying", "revision", "name", "generated_name", "strategy", "limit", "basis", "created_us", "updated_us", "data_time_us", "spot", "spot_source", "leg", "totals", "payoff", "margin", "european_formula", "note", "estimated", "probability", "assignment", "dividend", "spot_received_us")
+    __slots__ = ("id", "underlying", "revision", "name", "generated_name", "strategy", "limit", "basis", "created_us", "updated_us", "data_time_us", "spot", "spot_source", "leg", "totals", "payoff", "margin", "european_formula", "note", "estimated", "probability", "assignment", "dividend", "spot_received_us", "grid_bounds")
     ID_FIELD_NUMBER: _ClassVar[int]
     UNDERLYING_FIELD_NUMBER: _ClassVar[int]
     REVISION_FIELD_NUMBER: _ClassVar[int]
@@ -304,6 +314,7 @@ class Ticket(_message.Message):
     ASSIGNMENT_FIELD_NUMBER: _ClassVar[int]
     DIVIDEND_FIELD_NUMBER: _ClassVar[int]
     SPOT_RECEIVED_US_FIELD_NUMBER: _ClassVar[int]
+    GRID_BOUNDS_FIELD_NUMBER: _ClassVar[int]
     id: str
     underlying: str
     revision: int
@@ -328,7 +339,8 @@ class Ticket(_message.Message):
     assignment: _containers.RepeatedCompositeFieldContainer[Assignment]
     dividend: _containers.RepeatedCompositeFieldContainer[TicketDividend]
     spot_received_us: float
-    def __init__(self, id: _Optional[str] = ..., underlying: _Optional[str] = ..., revision: _Optional[int] = ..., name: _Optional[str] = ..., generated_name: _Optional[str] = ..., strategy: _Optional[str] = ..., limit: _Optional[float] = ..., basis: _Optional[_Union[TicketBasis, str]] = ..., created_us: _Optional[float] = ..., updated_us: _Optional[float] = ..., data_time_us: _Optional[float] = ..., spot: _Optional[float] = ..., spot_source: _Optional[str] = ..., leg: _Optional[_Iterable[_Union[TicketLeg, _Mapping]]] = ..., totals: _Optional[_Union[TicketTotals, _Mapping]] = ..., payoff: _Optional[_Union[TicketPayoff, _Mapping]] = ..., margin: _Optional[_Union[TicketMargin, _Mapping]] = ..., european_formula: _Optional[bool] = ..., note: _Optional[_Iterable[str]] = ..., estimated: _Optional[bool] = ..., probability: _Optional[_Iterable[_Union[Probability, _Mapping]]] = ..., assignment: _Optional[_Iterable[_Union[Assignment, _Mapping]]] = ..., dividend: _Optional[_Iterable[_Union[TicketDividend, _Mapping]]] = ..., spot_received_us: _Optional[float] = ...) -> None: ...
+    grid_bounds: TicketGridBounds
+    def __init__(self, id: _Optional[str] = ..., underlying: _Optional[str] = ..., revision: _Optional[int] = ..., name: _Optional[str] = ..., generated_name: _Optional[str] = ..., strategy: _Optional[str] = ..., limit: _Optional[float] = ..., basis: _Optional[_Union[TicketBasis, str]] = ..., created_us: _Optional[float] = ..., updated_us: _Optional[float] = ..., data_time_us: _Optional[float] = ..., spot: _Optional[float] = ..., spot_source: _Optional[str] = ..., leg: _Optional[_Iterable[_Union[TicketLeg, _Mapping]]] = ..., totals: _Optional[_Union[TicketTotals, _Mapping]] = ..., payoff: _Optional[_Union[TicketPayoff, _Mapping]] = ..., margin: _Optional[_Union[TicketMargin, _Mapping]] = ..., european_formula: _Optional[bool] = ..., note: _Optional[_Iterable[str]] = ..., estimated: _Optional[bool] = ..., probability: _Optional[_Iterable[_Union[Probability, _Mapping]]] = ..., assignment: _Optional[_Iterable[_Union[Assignment, _Mapping]]] = ..., dividend: _Optional[_Iterable[_Union[TicketDividend, _Mapping]]] = ..., spot_received_us: _Optional[float] = ..., grid_bounds: _Optional[_Union[TicketGridBounds, _Mapping]] = ...) -> None: ...
 
 class Selection(_message.Message):
     __slots__ = ("symbol", "ticket")

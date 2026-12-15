@@ -16,7 +16,16 @@ from hypothesis import strategies as st
 from s3t.pricing.black76 import black_price
 from s3t.pricing.carry import implied_pv, proportional_greeks
 from s3t.pricing.escrowed import escrowed_greeks
-from s3t.pricing.payoff import SIGMA_FLOOR, Carry, Legs, in_profit, payoff, pnl_grid, values
+from s3t.pricing.payoff import (
+    SIGMA_FLOOR,
+    Carry,
+    Legs,
+    held,
+    in_profit,
+    payoff,
+    pnl_grid,
+    values,
+)
 from s3t.pricing.payoff import figures as figures_of
 from s3t.pricing.payoff import line as line_of
 
@@ -515,6 +524,32 @@ def test_a_shifted_iv_has_a_floor() -> None:
     tau, df, forward = carry.tau[0], carry.df[0], carry.forward[0]
     low = values(made, carry, [0.0], [100.0], shift=-0.20)[0, 0, 0]
     assert low == pytest.approx(float(black_price(forward, 100, tau, df, SIGMA_FLOOR, True)))
+
+
+def test_the_legs_that_a_shift_holds_at_the_floor_are_named() -> None:
+    """WP-1.7R, part 2: ``held`` says of which legs the floor changed the shift, by the rule
+    that ``values`` prices them with. A leg that is held has the value of the floor's IV, one
+    that is not has the value of its own IV with the shift."""
+    options = ((100, 0.05, True), (95, 0.12, False))
+    legs = [call(1, 100, 0.0, sigma=0.05), put(1, 95, 0.0, sigma=0.12), stock(100, 99.0)]
+    made, carry = build([*legs, call(1, 105, 0.0)], index=True)
+    assert held(made).tolist() == held(made, 0.0).tolist() == [False] * 4
+    assert held(made, 0.03).tolist() == held(made, -0.03).tolist() == [False] * 4
+    assert held(made, -0.10).tolist() == [True, False, False, False]
+    assert held(made, -0.20).tolist() == [True, True, False, True]
+    # One shift per leg; the stock has no IV to hold.
+    assert held(made, np.array([-0.10, 0.0, -0.50, -0.05])).tolist() == [True, False, False, False]
+    tau, df, forward = carry.tau[0], carry.df[0], carry.forward[0]
+    for shift in (-0.03, -0.10, -0.20):
+        got = values(made, carry, [0.0], [100.0], shift=shift)[:, 0, 0]
+        named = held(made, shift).tolist()
+        for row, (strike, sigma, is_call) in enumerate(options):
+            used = SIGMA_FLOOR if named[row] else sigma + shift
+            want = float(black_price(forward, strike, tau, df, used, is_call))
+            assert got[row] == pytest.approx(want, abs=1e-12)
+    # An IV below the floor stays as it is without a shift, and is raised to it with one.
+    thin, _ = build([call(1, 100, 0.0, sigma=0.004)], index=True)
+    assert held(thin).tolist() == [False] and held(thin, 0.001).tolist() == [True]
 
 
 def test_the_payoff_does_not_move_with_a_shift() -> None:

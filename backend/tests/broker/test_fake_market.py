@@ -72,6 +72,33 @@ def test_stock_has_no_dailies(market: SyntheticMarket) -> None:
     assert [d for d in got if d.weekday() != 4] == moved
 
 
+def test_the_cheap_stock(market: SyntheticMarket) -> None:
+    """WP-1.7R, part 2: a stock at 25 with strikes on 0.5 and on 1, for what a low price does
+    to a screen. It is the last of the list: the ids of the others are what they were."""
+    assert [market.equity(symbol)["id"] for symbol in ("AAPL", "SPX", "SPY", "T")] == [  # type: ignore[index]
+        1000,
+        1001,
+        1002,
+        1003,
+    ]
+    cheap = UNDERLYINGS["T"]
+    assert (cheap.kind, cheap.spot, cheap.dividend, cheap.earnings_in_days) == (
+        "stock",
+        25.0,
+        0.0,
+        None,
+    )
+    got = dates(market, "T", "T")
+    assert all(d.weekday() == 4 or d in (date(2026, 12, 24), date(2026, 12, 31)) for d in got[:8])
+    strikes = market.strikes(cheap, got[3])
+    assert strikes[0] == 17.0 and strikes[-1] == 32.0
+    near = [k for k in strikes if 22.5 <= k <= 27.5]
+    assert near == [22.5 + 0.5 * i for i in range(11)]
+    assert [k for k in strikes if k < 22.5] == [17.0, 18.0, 19.0, 20.0, 21.0, 22.0]
+    assert market.last_dividend(cheap) is None
+    assert market.equity_option(occ_symbol("T", got[3], "C", 25.5)) is not None
+
+
 def test_symbol_formats() -> None:
     exp = date(2026, 11, 20)
     assert occ_symbol("SPY", exp, "C", 588.5) == "SPY   261120C00588500"

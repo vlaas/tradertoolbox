@@ -36,7 +36,7 @@ of each contract), which doubles the pairs.
 day, into a data directory of its own.
 
 ``--fake`` records the synthetic market instead, to try the tool: it starts on a weekday at 10:00
-New York, knows SPY, SPX and AAPL, and has no bound on the pairs. No price is printed.
+New York, knows SPY, SPX, AAPL and T, and has no bound on the pairs. No price is printed.
 """
 
 import argparse

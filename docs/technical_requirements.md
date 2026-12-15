@@ -1177,6 +1177,8 @@ items 2, 3, 4, 11 (the bound), 14 and 19. The others were accepted together.
     one and the start of a process. The bound was set under load and is cautious.
 12. **What-if** (PRB-12): a shift in volatility points added to each contract's IV, one for all
     legs, and optionally one per expiration key in its place. A shifted IV is floored at 1 point.
+    **Since WP-1.7R, part 2 (2026-12-14)** the grid's answer names each expiration with a leg
+    that was held there (`floored`; section 3, "WP-1.7R, part 2").
 13. **Buying power** (PRC-11): the Reg-T requirement of all legs by the model taken from
     `backtester` (commit 0a296d2, with its tests), with the rules of `[ticket] margin =
     "tastytrade"`, and the effect of the new legs: the requirement of all, less that of the held
@@ -4737,7 +4739,10 @@ table, the maximised panel, PRF-02) is not built. On the fake broker: nothing li
 9. **D13:** each question a quiet job of the working ticket's one queue (`Working.ask`), dropped
    when the store moved on or the record's id or revision changed.
 10. **B1:** the grid's bounds are the backend's defaults, kept as constants in `lib/payoff/sizes.ts`
-    (not on the wire). **B2:** the right edge of a bounded line has no number.
+    (not on the wire). **B2:** the right edge of a bounded line has no number. **Changed by
+    WP-1.7R, part 2** (decided 2026-12-14): the bounds are on the ticket's topic
+    (`Ticket.grid_bounds`), and a grid asked with `strikes` has its strikes among its prices, so
+    the ladder of D6 no longer has to divide them. The page uses both from part 3 on.
 
 **Changed while building** (each from a fault seen, each held by a test):
 
@@ -5130,6 +5135,106 @@ was not taken again: the rate and the minute's cap are as they were, and the fas
 than it did, never later. The share was seen on the virtual clock only, as before. `make notlive`
 was not taken again.
 
+**WP-1.7R, part 2 (2026-12-14): the wire.** Built in `backend/`, the `.proto` files and the
+generated trees: no file of the page is changed, and the page works as it did (the browser suite
+passes unchanged). The findings are in the plan, section 8, "From the review of 2026-12-14", "The
+screens: the payoff", and "From WP-1.7, part A" (B1); what was built and seen is in section 8,
+"From WP-1.7R, part 2", with the list of what part 3 must change on the page. **The plan was
+approved by the owner on 2026-12-14, with its five proposals as proposed.** Each fix began with a
+test that failed for the reason found. One change of the wire, one `make gen`.
+
+1. **The exact line: the backend puts the strikes among the answer's prices** (`GridQuery.strikes`,
+   `s3t.analysis.ticket.with_strikes`). Asked with `strikes: true`, the prices of a grid's answer
+   are the evenly spaced ones and the strikes of the option legs of the grid, those that count
+   and have not settled (`counted`, `_arrays`), within `low` and `high`: rising, each once. So a
+   kink of the line at expiry lies on a price of the answer at any range, and the line that the
+   page draws straight between the answer's points is the payoff of one expiration. Not given, the
+   answer is as before. It replaces, for part 3, the ladder's duty of D6 ("the prices step by the
+   least step of a ladder that divides every strike that counts"): the ladder is left to make
+   round prices. Not taken: prices listed by the question (the page would say which legs count,
+   a second place for that rule), and a word on the panel in place of the line.
+2. **The added prices are on top of the bounds.** `prices` of the question stays the count of the
+   evenly spaced prices and is checked as before, against `grid_prices` and, with the legs that
+   count and the dates, against `grid_values`. The answer has one price more for each strike in
+   the range, one for each option leg at the most (16 at `most_legs`). So the count the page
+   asked is the count it gets of even prices, and a leg that is added makes no question a 422.
+   The cost: 13 % more values at the worst (16 legs, 122 prices, 61 dates), 14.3 ms at most
+   against 50 ms (measured, `docs/measurements.md`).
+3. **`below` is not asked with strikes.** A probability below a price has no kink at a strike, and
+   the page reads it over the prices of its own answer. `BelowQuery` is unchanged. D6's "`below`
+   with the same range, prices and dates" reads, from part 3 on: the same range, the same count of
+   evenly spaced prices, the same dates.
+4. **The floor is said for each expiration, from its first leg that is held**
+   (`GridRecord.floored`, `s3t.pricing.payoff.held`). A shifted IV is floored at one volatility
+   point (item 12 of "The ticket package"); the answer now names each expiration with an option
+   leg that was valued at the floor: its key, how many of its option legs were (`held`), how many
+   it has in the grid (`legs`), and the floor in points (`floor`, 1.0). In the order of the dates;
+   empty without a shift and where no shift reached the floor. With `held` equal to `legs` a
+   larger shift downward changes nothing more for that expiration; with fewer the values still
+   move, by less than the shift that is shown. A leg is held when its shift is not 0 and its IV
+   with the shift is below the floor: the rule that `values` prices it with, in one place
+   (`shifted`, `held`). Not taken: one flag for the whole grid, which would not say which of two
+   shifted expirations.
+5. **The grid's bounds travel on the ticket's topic** (`Ticket.grid_bounds`, field 25:
+   `TicketGridBounds` with `prices`, `dates`, `values`), as `margin_views` travels on the chain's
+   head: `[ticket] grid_prices`, `grid_dates` and `grid_values`, in every message. The page has
+   the ticket's message before it asks a grid, so there is no request more and no race. It
+   changes B1 of WP-1.7, part A ("kept as constants ... not on the wire"): from part 3 on the
+   page's constants are what it falls back to when the field is unset. Not on the wire:
+   `most_legs`, the bound of a shift (100 points).
+6. **The fake broker has a cheap stock,** `T` at 25.00 (synthetic, as every value of the fake):
+   strikes on 0.5 from 22.5 to 27.5 and on 1 from 17 to 32, weeklies and monthlies, an IV of 24 %,
+   no dividend, no earnings date. Asked at the owner's look of WP-1.7, part B, for the browser
+   tests of part 3. It is the last of the fake's list, so no instrument id of the fake moved.
+   Strikes on 5 on an index near 6,000 were there already: the fake's SPX lists every 5 from 5,400
+   to 6,600 (the route's test of decision 1 runs on them). The browser test of WB-10 had chosen
+   strikes on 100.
+7. **The comment of `open_interest_unsent`** (`chain.proto`, field 29) names the three causes of a
+   batch that is not sent: the stream away, the budget's cut, and no turn at the change budget
+   for 90 s (WP-1.7R, part 1b, decision 2). No field.
+
+**How a new field is shaped so that the page compiles unchanged** (found while planning, held by
+`make check`): the generated type of the page makes a field with a plain default required, and
+the page writes `GridQuery` and `GridRecord` by hand (`lib/payoff/asking.ts`, a unit test). So a
+new field of a REST record is `X | None = None` or a list with a default factory, which come out
+optional: `strikes` is `bool | None`, `floored` a list. A new field of the `Ticket` message has
+its value in the generator's full fixture (`TICKET_FULL_VALUES`), which the page's test of the
+fixture reads.
+
+**Details as built. Decided 2026-12-15 (owner), each put as a question with its context and what
+the other answer would change: every one as built.**
+
+1. **A strike within 1e-9 of an evenly spaced price takes its place** (relative to the strike; of
+   1 below a strike of 1), so that the price is the strike itself and no price is there twice:
+   `linspace` puts a price that is meant to be a strike about 1e-13 off. The two ends stay the
+   numbers that were asked; a strike that near an end adds no price.
+2. **The strikes are those of every option leg of the grid,** the legs of a later expiration
+   among them. A later leg's strike is no kink of the line at the first expiry; the page marks it.
+3. **`floor` is in each entry of `floored`,** not a field of the answer: 1.0 today, the constant
+   `SIGMA_FLOOR` of `s3t.pricing.payoff`.
+4. **An IV that the shift takes to the floor itself is not held.** An IV below the floor stays as
+   it is without a shift, and counts as held with any shift that leaves it below (it is raised to
+   the floor), as `values` has priced it since WP-1.3.
+5. **The bounds are an argument of the message's builder** (`ticket_message(found, bounds)`), from
+   `TicketService.grid_bounds`: the evaluation does not hold them.
+6. **The timing tool has three rows more** (`tools/timings.py grid`): the grid of PRF-01 with its
+   strikes, and a ticket with a strike for each of its 16 legs without and with them.
+
+**Measured** (`docs/measurements.md`, 2026-12-14; the fake broker, one run before and one after,
+load average 1.0 to 1.7): the grid of PRF-01 by the service 3.6 ms at the median before and 3.7 ms
+after, 6.1 and 5.8 ms at most; with its four strikes 3.8 ms, 7.2 ms at most. The grid that gains
+the most by its strikes, 16 legs on 16 strikes: 8.6 ms without them and 9.3 ms with them at the
+median, 12.3 and 14.3 ms at most. Against 50 ms (PRF-01, PRF-05).
+
+**Verified (2026-12-14):** `make check` twice (2,295 backend tests, 2,284 before the part; 528 of
+the app, unchanged, with the type check of the unchanged page and the stale check of the
+generated trees); `make properties` twice, 46 tests each (44 before), in 42.4 and 44.2 s at a load
+average of 1.9 and 1.8, no failing input and none that named `too_slow`; `make e2e` once in full,
+399 of 399 in the three engines, no file of the page or of its tests changed. The two properties
+of the strikes fail when the strikes are not added (run once so). **Not verified:** nothing live
+and no real quotes; no page was looked at, and nothing on the page reads a new field. The timings
+are one run each, on the fake broker.
+
 ## 4. Requirements
 
 ### 4.1 General
@@ -5391,6 +5496,10 @@ The numbers and their stages are those of the product definition, section 6.4.
 
 State after WP-1.3 (2026-11-28): PRB-12 is closed for the backend by tests: one shift for all
 contracts, or one per expiration. Its side-by-side check (S) is WP-1.9's.
+
+State after WP-1.7R, part 2 (2026-12-14; section 3, "WP-1.7R, part 2"): the floor of a shifted IV
+is said by the grid's answer, for each expiration with a leg that is held there (by tests). The
+page does not read it yet: part 3.
 
 State after WP-1.4 (2026-12-01): PRB-02 and PRB-03 were closed by part 1 (the port against the
 captures). Part 2 closes for the backend, by tests: PRB-01 (two models in one list, the

@@ -18,6 +18,10 @@ app marks every screen as synthetic when it runs on this market (GEN-11):
   and SPXO AM-settled weeklies (one expiration here, two live on 2026-11-23), all European.
 - AAPL: a stock with an earnings date and a dividend. Its numbers are synthetic, like
   everything here.
+- T: a cheap stock, at 25 with strikes on 0.5 and on 1, weeklies and monthlies, no dividend and
+  no earnings date (2026-12-14, WP-1.7R, part 2; asked at the owner's look of WP-1.7, part B):
+  for what a price of 15 to 50 does to a screen, the rows of the payoff's table first. It is the
+  last of the list, so that the ids of the instruments before it stay what they were.
 - /ES: three quarterly futures with standard (AM) and weekly (PM) options.
 
 Expiration rules: every trading day up to 14 days ahead, every Friday up to 63 days, the third
@@ -144,6 +148,17 @@ UNDERLYINGS: dict[str, Underlying] = {
             dividend=1.04,
             dividend_days_ago=80,  # the next one in 11 days: inside the nearest expirations
             earnings_in_days=9,
+        ),
+        Underlying(
+            "T",
+            "stock",
+            "AT&T INC (synthetic)",
+            25.0,
+            (Root("T", "PM", dailies=False, weeklies=True),),
+            near_step=0.5,
+            far_step=1.0,
+            atm_vol=0.24,
+            tick_sizes=({"threshold": "3.0", "value": "0.01"}, {"value": "0.05"}),
         ),
     )
 }
