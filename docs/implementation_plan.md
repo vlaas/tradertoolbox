@@ -6170,3 +6170,23 @@ further; this one takes its place.
   answers, the limit, the line at expiry); then the small backend session, before part 3, so
   that the backend stands still while the page's browser tests are changed; part 3; WP-1.8;
   WP-1.9. WP-1.4F and the owner's session in `backtester` beside any of them.
+- **Part 2 of WP-1.7R is done 2026-12-14, its details decided on 2026-12-15** (section 8, "From
+  WP-1.7R, part 2"), and checked by the coordinating session on 2026-12-15 on the final tree
+  (`2a57ca3`): `make check` passed (2,295 backend tests, 528 of the app; load average 1.9 at its
+  start), `make properties` passed twice (46 tests; 1.4 to 2.4), and `make e2e` passed in full,
+  399 of 399 in the three engines in 12.9 minutes (2.4 at its start, 3.4 at its end), with no
+  file of the page changed but the generated ones. Not an idle machine.
+- **Proposed 2026-12-15 by the coordinating session, not decided: part 3 of WP-1.7R in two
+  sessions,** since it holds two screens whose files do not overlap, and each has its own look
+  by the owner. **Part 3a, the payoff:** its store (an answer only while its question is wanted,
+  the refusal that closes, what blocks the asking, a new snapshot, what mutes what, the date's
+  line over its own prices, the collapsed panel as decided, unit tests of the store), the new
+  fields of part 2 (`strikes`, `floored`, `gridBounds`, `estimated`), the axis at seven figures,
+  Esc with a pinned window, maximised without a ticket, the information box, and the payoff's
+  tests (`DATED_MS`, `RACE_MS`, `prf02.spec.ts`, the browser test with strikes on 5). **Part 3b,
+  the ticket:** the limit, the price rounded in one place, the stock row's control and its mid,
+  Save, a working ticket that is deleted elsewhere, and the 90 s of the accessibility test.
+- **The order as proposed now (2026-12-15; not decided):** the small backend session (the timer's
+  turn, a batch at a return), so that the backend stands still while the page's browser tests
+  are changed; part 3a; part 3b; WP-1.8; WP-1.9. WP-1.4F and the owner's session in `backtester`
+  beside any of them.
