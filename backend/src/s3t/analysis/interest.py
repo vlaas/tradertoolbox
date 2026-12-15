@@ -12,6 +12,15 @@ current summary (note B). A batch is let go when each of its contracts has answe
 asked. A contract that gave no answer has no value, and is asked again when its expiration is
 opened ``retry_s`` later or more.
 
+A batch that was sent and is no longer held waits for its send again: the session that had it
+was lost, or the server's notice took a pair of it back. It is then a batch that is not sent
+yet, and waits as one: ``SEND_S`` while the stream is away or the budget cuts a pair of it,
+``TURN_S`` in all for its turn, both counted from the loss. Its ``wait_s`` count from the send
+that the connection holds. What answered before stays. (Decided 2026-12-15, owner. Until then
+the batch was let go ``wait_s`` after its first send, whatever the new session had sent again:
+its contracts counted as silent for ``retry_s``, and an expiration of which others had answered
+read as collected for the day, with empty cells: 200 of 338 for ten minutes, on the fake.)
+
 **When an expiration is swept again** (2026-12-05, WP-1.5R; the review of that day). A view
 states its expirations at every look, some seconds apart, so what a sweep leaves behind decides
 whether the next look starts another:
@@ -414,24 +423,31 @@ class OpenInterest:
                 demand.set(subs)
                 begun = self._now()
                 sent: datetime | None = None
+                sends: tuple[int | None, ...] = ()
+                """The number of the send that holds each pair of the batch, as it was when
+                ``sent`` was noted (:meth:`~s3t.subs.feed.Feed.held`)."""
                 away: datetime | None = None
                 """Since when the feed cannot send the batch; None while it can, and the batch
                 waits for its turn."""
                 while any(s not in answers for s in part):
                     now = self._now()
-                    if sent is None:
-                        held = self._feed.held()
-                        if all(sub in held for sub in subs):
-                            sent = now
-                        else:
-                            if not self._kept_away(demand, subs):
-                                away = None
-                            elif away is None:
-                                away = now
-                            elif (now - away).total_seconds() >= SEND_S:
-                                break
-                            if (now - begun).total_seconds() >= TURN_S:
-                                break
+                    held = self._feed.held()
+                    holding = tuple(held.get(sub) for sub in subs)
+                    if None in holding:
+                        if sent is not None:
+                            # It was sent and is no longer held: it waits for its send again,
+                            # as a batch that is newly stated (the module's header).
+                            sent, begun, away = None, now, None
+                        if not self._kept_away(demand, subs):
+                            away = None
+                        elif away is None:
+                            away = now
+                        elif (now - away).total_seconds() >= SEND_S:
+                            break
+                        if (now - begun).total_seconds() >= TURN_S:
+                            break
+                    elif sent is None or holding != sends:
+                        sent, sends = now, holding  # sent, or sent again between two looks
                     elif (now - sent).total_seconds() >= config.wait_s:
                         break
                     got.clear()

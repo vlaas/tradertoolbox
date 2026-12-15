@@ -86,14 +86,15 @@ in steps, the wings would be asked for later, when the feed may have let them go
 
 **When it fits.** Every ``refresh_s`` seconds, and not when no quote of the set changed since the
 fit before, unless that fit is older than ``max_age_s`` (decided 2026-12-05, WP-1.5R): the time
-to the settlement has moved, and the same quotes then mean another IV. (A turn can come up to
-one turn late: a look that something woke between two turns, a watch that changed what it needs,
-fits nothing and starts the wait for the turn anew. Found 2026-12-14, not mended.) A fit is read
-with its IV kept and the time of now, which is right for seconds; on a closed market no quote
-changes, and Friday's fit read on Sunday gave a short put that expires on Monday a POP of 96.9
-where its quotes price 85.9. While a set fills it looks every ``FILL_S`` seconds instead, and
-fits at such a look when a quote changed; and it looks every ``SOON_S`` while something that is
-asked waits for its strikes or its values.
+to the settlement has moved, and the same quotes then mean another IV. A turn begins when a fit
+begins, or when a turn is skipped: a look that something woke between two turns, a watch that
+changed what it needs, fits nothing and leaves the turn where it was (2026-12-15; until then the
+wait began anew with the whole turn at every such look, and a turn came up to one turn late). A
+fit is read with its IV kept and the time of now, which is right for seconds; on a closed market
+no quote changes, and Friday's fit read on Sunday gave a short put that expires on Monday a POP
+of 96.9 where its quotes price 85.9. While a set fills it looks every ``FILL_S`` seconds
+instead, and fits at such a look when a quote changed; and it looks every ``SOON_S`` while
+something that is asked waits for its strikes or its values.
 
 A set that has got its values is fitted at once: an expiration is due at the look that finds a
 value of every pair of its set, unless the fit before took a value of each of them. What that
@@ -1012,11 +1013,20 @@ class SurfaceService:
     def _pause(self, u: _Underlying) -> float:
         """How long until the next look: short while something that is asked waits for its
         strikes or its values, so that a row or a number waits for its quotes and not for a
-        timer."""
+        timer. Between two turns of the timer: what is left of the turn, which began when the
+        last fit began or the last turn was skipped. A look that something woke in between, a
+        watch that changed what it needs, leaves the turn where it was (until 2026-12-15 the
+        whole turn was waited for after every look: 47 s between two fits where 30 were due).
+        A whole turn when nothing is left of it: the fit took longer than a turn, or a look
+        failed before it counted one."""
         if u.session is not None and self._market.live_since is not None:
             return SOON_S  # a new session is to confirm the quotes of the set
         if not u.filling:
-            return self._config.refresh_s
+            turn = self._config.refresh_s
+            if u.fitted_at is None:
+                return turn
+            left = turn - (self._clock() - u.fitted_at)
+            return left if left > 0 else turn
         if u.due or (u.rows is None and (u.want_rows or u.want_smiles)):
             return SOON_S
         waiting = any(

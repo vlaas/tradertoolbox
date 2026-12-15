@@ -50,12 +50,10 @@ on the look that an ask wakes fits when a quote has changed."""
 
 async def between_two_turns(rig: SurfaceRig, symbol: str) -> None:
     """Until the timer of the surface has fitted a set that had filled, and five seconds more:
-    any moment at which a person asks for something. The turn can come a turn late: a look that
-    something woke between two turns starts the wait for the turn anew (found 2026-12-14 with
-    these tests, where a date that lapses wakes the look; not mended)."""
+    any moment at which a person asks for something."""
     await rig.until(lambda: not rig.status(symbol).filling)
     fits = rig.status(symbol).fits
-    await rig.until(lambda: rig.status(symbol).fits > fits, 2 * TURN + 10)
+    await rig.until(lambda: rig.status(symbol).fits > fits, TURN + 10)
     await rig.api.pass_time(BETWEEN)
     assert not rig.status(symbol).filling
 
@@ -191,4 +189,33 @@ async def test_on_a_still_market_a_set_asked_beside_another_is_fitted_once_and_n
         await rig.api.pass_time(2 * TURN + 1)
         assert watch.latest is latest and rig.status("SPY").fits == fits + brought
         assert rig.status("SPY").skipped >= skipped + 2
+        watch.release()
+
+
+async def test_a_look_between_two_turns_leaves_the_turn_where_it_was(tmp_path: Path) -> None:
+    """A watch lets a smile go 20 s after a fit of the timer. The look that this wakes fits
+    nothing, as it should, and the next fit comes 30 s after the one before. It came after 50:
+    the wait for the turn began anew with the whole turn at every such look (found 2026-12-14
+    with the tests above, where a date that lapses woke the look: 47 s between two fits)."""
+    async with surfaces(tmp_path, MOVING) as rig:
+        watch = rig.service.watch("SPY")
+        keys = await rig.keys("SPY")
+        first, second = keys[6], keys[12]
+        watch.ask(smiles=[first, second])
+        await rig.until(lambda: watch.why(first) is None and watch.why(second) is None)
+        await rig.until(lambda: not rig.status("SPY").filling)
+        fits = rig.status("SPY").fits
+        await rig.until(lambda: rig.status("SPY").fits > fits, TURN + 10)
+        before = watch.latest
+        assert before is not None
+        await rig.api.pass_time(20)
+        # Nothing but the timer is at work: the look that the watch wakes is a short one.
+        assert watch.latest is before and not rig.status("SPY").filling
+        watch.ask(smiles=[first])
+        await rig.api.clock.settle()
+        assert watch.latest is before and not rig.status("SPY").filling
+        await rig.until(lambda: watch.latest is not before, 2 * TURN + 10)
+        after = watch.latest
+        assert after is not None and after.number == before.number + 1
+        assert (after.at - before.at).total_seconds() == pytest.approx(TURN, abs=0.25)
         watch.release()

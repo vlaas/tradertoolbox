@@ -890,7 +890,10 @@ async def test_a_smile_that_comes_back_within_the_hold_has_its_strikes_at_once(
         # if it has one, else the core first.
         watch.ask(rows=[row])
         await rig.api.pass_time(16)
-        assert rig.service._watched["SPY"].kept == {}
+        # What was kept is dropped where the set is chosen: at an ask, and at a look, of which
+        # the next is a turn of the timer away at most. (Until 2026-12-15 the ask began the
+        # turn anew, so a look came at the very end of the hold.)
+        await rig.until(lambda: rig.service._watched["SPY"].kept == {}, REFRESH)
         watch.release()
 
 

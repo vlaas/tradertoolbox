@@ -10,7 +10,7 @@ from typing import cast
 
 import pytest
 
-from s3t.analysis.chain import Asked, Part, Window
+from s3t.analysis.chain import Asked, ChainView, Part, Window
 from s3t.analysis.interest import CONSUMER, TURN_S, OpenInterest
 from s3t.broker.interface import EventType, Sub
 from s3t.config import InterestConfig
@@ -675,4 +675,126 @@ async def test_after_a_return_the_fill_is_over_when_the_views_pairs_are_back(
         for key, of in streams.items():
             assert interest(rig).day("SPX", key) == FRIDAY
             assert interest(rig).values(of) == figures(rig, of, FRIDAY)
+        view.close()
+
+
+# --- the small backend session of 2026-12-15: a batch at a return ---------------------------------
+
+
+async def sent_to_a_silent_session(rig: ChainRig, pairs: int) -> float:
+    """Until so many summaries of options are at the server, which answers none of them: the
+    moment, on the virtual clock. The feed counts a pair as held when it was sent."""
+    clock = rig.surface.api.clock
+    for _ in range(400):
+        if summaries_at_the_broker(rig) >= pairs:
+            return clock.monotonic()
+        await rig.surface.api.pass_time(0.05)
+    raise AssertionError(f"{summaries_at_the_broker(rig)} of {pairs} pairs were sent")
+
+
+async def lost_while_it_waits(rig: ChainRig, key: str, shown: Window, pairs: int) -> ChainView:
+    """A view whose expiration is swept by a session that answers nothing; four seconds after
+    so many pairs of its batch were sent, a second before the batch would be let go, the session
+    is to be lost: the caller drops the stream. The fake answers again from here on."""
+    fake = rig.surface.api.fake.dxlink
+    view = await rig.open("SPY", shown)
+    await rig.surface.api.pass_time(6)
+    fake.silent = True
+    view.change(Asked(windows=(shown,), extras=True))
+    await sent_to_a_silent_session(rig, pairs)
+    await rig.surface.api.pass_time(4)
+    assert interest(rig).status().sweeps == 0 and summaries_at_the_broker(rig) == pairs
+    assert interest(rig).sweeping("SPY", key) and not interest(rig).unsent("SPY", key)
+    fake.silent = False
+    return view
+
+
+async def test_a_batch_whose_session_is_lost_waits_for_its_send_again(tmp_path: Path) -> None:
+    """The first batch of an expiration goes to a session that answers nothing, and the stream
+    drops before the batch's five seconds are over. The new session has the batch three seconds
+    later and answers it. The sweep let the batch go five seconds after the first send, with the
+    stream away: its 200 contracts counted as silent for ten minutes, and the expiration, whose
+    other 138 contracts answered, read as collected for the day with those cells empty."""
+    async with chains(tmp_path) as rig:
+        fake, clock = rig.surface.api.fake.dxlink, rig.surface.api.clock
+        backend = rig.surface.api.backend
+        key, e, streams = await expiration(rig)
+        assert len(streams) > 200
+        view = await lost_while_it_waits(rig, key, Window(key, e.strikes[100], e.strikes[104]), 200)
+        before = backend.market.live_since
+        fake.drop(down=3)
+        dropped = clock.monotonic()
+        await rig.surface.until(
+            lambda: backend.market.live_since is not None and backend.market.live_since != before,
+            30,
+        )
+        await swept(rig)
+        status = interest(rig).status()
+        assert (status.sweeps, status.asked, status.unanswered) == (1, len(streams), 0)
+        assert clock.monotonic() - dropped < 20
+        assert interest(rig).day("SPY", key) == FRIDAY
+        assert interest(rig).values(streams) == figures(rig, streams, FRIDAY)
+        row = info(view.snapshot(), key)
+        assert not row.open_interest_unsent and row.open_interest_day == FRIDAY
+        view.close()
+
+
+async def test_an_expiration_whose_only_batch_lost_its_session_is_collected_at_the_return(
+    tmp_path: Path,
+) -> None:
+    """The same with the whole expiration in one batch. No contract had answered when the batch
+    was let go, so the expiration read "not collected, asked again" for ten minutes (`retry_s`),
+    with the stream back after three seconds."""
+    async with chains(tmp_path, CHAIN + "[interest]\nbatch = 400\n") as rig:
+        fake, clock = rig.surface.api.fake.dxlink, rig.surface.api.clock
+        key, e, streams = await expiration(rig)
+        assert 200 < len(streams) <= 400
+        shown = Window(key, e.strikes[100], e.strikes[104])
+        view = await lost_while_it_waits(rig, key, shown, len(streams))
+        fake.drop(down=3)
+        dropped = clock.monotonic()
+        await swept(rig)
+        status = interest(rig).status()
+        assert (status.sweeps, status.asked, status.unanswered) == (1, len(streams), 0)
+        assert clock.monotonic() - dropped < 20
+        assert not interest(rig).unsent("SPY", key) and interest(rig).day("SPY", key) == FRIDAY
+        assert interest(rig).values(streams) == figures(rig, streams, FRIDAY)
+        view.close()
+
+
+async def test_a_batch_whose_session_is_lost_for_long_is_given_up_as_not_sent(
+    tmp_path: Path,
+) -> None:
+    """The stream stays away after the loss. The batch is one that is not sent, and is given up
+    as one: 30 s after the loss, and the batch after it 30 s later. The expiration says "not
+    collected, asked again", no contract counts as silent, and it is swept when the stream is
+    back. With the fault the first batch was let go a second after the drop as one that nobody
+    answered, and the sweep at the return left its 200 contracts out for ten minutes."""
+    async with chains(tmp_path) as rig:
+        fake, clock = rig.surface.api.fake.dxlink, rig.surface.api.clock
+        key, e, streams = await expiration(rig)
+        assert 200 < len(streams) <= 400
+        view = await lost_while_it_waits(rig, key, Window(key, e.strikes[100], e.strikes[104]), 200)
+        fake.refuse_connects = 10_000
+        fake.drop()
+        dropped = clock.monotonic()
+        await rig.surface.api.pass_time(25)
+        assert interest(rig).status().sweeps == 0 and not interest(rig).unsent("SPY", key)
+        await rig.surface.until(lambda: interest(rig).unsent("SPY", key), 150)
+        assert 55 <= clock.monotonic() - dropped <= 75  # two batches, 30 s each
+        status = interest(rig).status()
+        assert (status.sweeps, status.asked, status.unanswered) == (1, len(streams), 0)
+        assert interest(rig).day("SPY", key) is None
+        row = info(view.snapshot(), key)
+        assert row.open_interest_unsent and row.open_interest_sweeping
+
+        fake.refuse_connects = 0  # the stream comes back
+        await rig.surface.until(
+            lambda: (
+                interest(rig).day("SPY", key) == FRIDAY and not interest(rig).sweeping("SPY", key)
+            ),
+            120,
+        )
+        assert interest(rig).status().unanswered == 0
+        assert interest(rig).values(streams) == figures(rig, streams, FRIDAY)
         view.close()

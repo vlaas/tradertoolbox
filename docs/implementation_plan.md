@@ -5742,11 +5742,13 @@ Found but not planned into a package yet.
       and the wait for the turn starts anew with the whole `refresh_s` (`analysis/surface.py`,
       `_pause`). Seen: 47 s between two fits on a moving market, where 30 were due. Bounded by two
       turns, which is what `old_after_s` allows. The header says so now. Proposed, small: `_pause`
-      gives what is left of the turn.
+      gives what is left of the turn. **Mended 2026-12-15** ("From the small backend session",
+      below).
     - **A return while a batch that was sent waits for its answers** (read, not reproduced: the
       fake answers inside the send). The batch is let go `wait_s` after it was sent, whatever the
       new session has sent again; its contracts then count as silent for `retry_s`. If other
       contracts of the expiration answered, it reads as collected for the day, with empty cells.
+      **Reproduced on the fake and mended 2026-12-15** (the same block below).
     - **Decided 2026-12-14 (owner): these two get a small backend session of their own.** No
       wire and no page; it belongs to no part of WP-1.7R and blocks none. What it needs:
       - *Read first:* this block; the headers of `s3t.analysis.surface` ("When it fits") and
@@ -5953,6 +5955,144 @@ Found but not planned into a package yet.
       comment alone.
     - **The fake broker for the browser tests:** SPX with strikes on 5 around 6,000 (there
       before), and `T` at 25 with strikes on 0.5 and 1. `tools/e2e_backend.py` serves both.
+- From the small backend session (the timer's turn, a batch at a return) (2026-12-15; in
+  `backend/` alone: no wire, no page; it belongs to no package and has no row in section 2). Its
+  brief is in "From WP-1.7R, part 1b", "Found, not done". The plan was approved by the owner the
+  same day with its eight proposals as proposed; the decisions are in the requirements, section
+  3, "The small backend session". Each fix began with a test that failed for the reason found;
+  each was taken out again in a run of its own, and its tests failed again.
+  - **A. The turn of the surface's timer.**
+    - *The fault.* The wait between two looks was the whole `refresh_s` whenever the set did not
+      fill (`analysis/surface.py`, `_pause`). A look that something woke between two turns fits
+      nothing, and the whole turn was then waited for again.
+    - *The test,* `tests/analysis/test_surface_beside.py`,
+      `test_a_look_between_two_turns_leaves_the_turn_where_it_was`: the moving market, the timer
+      at 30 s, a watch with two smiles that lets one go 20 s after a fit of the timer. Before:
+      50.35 s between the two fits. After: 30.0 s. Times of the virtual clock, read from the two
+      fits.
+    - *The fix,* in `_pause` alone: what is left of the turn, counted from `fitted_at` (when the
+      last fit began, or the last turn was skipped). `_look`, `_wait` and `_run` are unchanged.
+    - *The header* ("When it fits") says when a turn begins; the sentence about the late turn is
+      gone. *The helper* `between_two_turns` waits one turn again (`TURN + 10`). With the fix
+      taken out and the helper at one turn,
+      `test_a_newly_chosen_date_has_its_probability_without_the_timer` fails too: its dates that
+      lapse are the case that was seen.
+    - *What the first half of the backend session built stays.* Unchanged and passing, with the
+      fix and with it taken out: the six tests of `test_surface_return.py` (among them
+      `test_the_turn_that_follows_fits_by_its_own_rule_only` and
+      `test_a_return_that_fails_and_comes_again`),
+      `test_on_a_still_market_a_set_asked_beside_another_is_fitted_once_and_not_again`,
+      `test_on_a_closed_market_the_fit_is_made_again_by_its_age`,
+      `test_every_underlying_due_at_once_leaves_a_worker_and_the_loop_free`,
+      `test_a_date_that_moves_over_listed_rows_asks_nothing_of_the_broker`. The four tests of
+      part 1b's A pass with the fix; without it one fails, as said above.
+    - *One existing test was changed.*
+      `tests/analysis/test_surface_service.py::test_a_smile_that_comes_back_within_the_hold_has_its_strikes_at_once`
+      read the kept strikes as gone 16 s after they were let go, with a hold of 15 s and a timer
+      of 5 s. They are dropped where the set is chosen: at an ask and at a look. Until now the
+      ask began the turn anew, so a look came at the very end of the hold. Now the next look is
+      up to a turn later, and the test waits for it, a turn at most. Nothing reads the kept
+      strikes in between without dropping the old ones first (`_select`; read). It is the only
+      test of the backend's 2,295 that failed on the changed time.
+    - *`old_after_s` stays at two turns* (proposal A4, decided). It no longer needs the second
+      turn for the timer: a fit by age begins one turn after `max_age_s` at the latest (reasoned
+      from `_look`; the test of the fit by age holds two turns and was not tightened). The second
+      turn covers the fit's own duration, the gate of the pool at a return, and a fit that took
+      longer than a turn. Changing it would change when a number is marked as old.
+  - **B. A return while a batch that was sent waits for its answers.**
+    - *Reproduced on the fake as it is.* The switch `silent` holds the summaries back: the answer
+      to a subscription goes through the same `push` as a tick (`broker/fake/stream.py`). The
+      fake was not changed. A view of an expiration of SPY with 338 contracts, the session
+      silent, the first batch of 200 at the server, the stream dropped 4 s later and away for
+      3 s. **Seen with the fault:** the batch was let go 5 s after its first send, with the
+      stream away; the sweep ended with 200 of 338 unanswered; the expiration read as collected
+      for the day (2026-11-20) with 200 cells empty, "not collected" nowhere; it was still so
+      590 s later, and swept again by 620 s (`retry_s`, 600 s). With the whole expiration in one
+      batch all 338 were unanswered (seen), with the stream back after 3 s; such an expiration
+      says "not collected, asked again" for `retry_s` (read).
+    - *The rule* (decided with the plan, B1 to B4; the header of `s3t.analysis.interest`, "The
+      sweep"). A batch that was sent and is no longer held waits for its send again: the session
+      that had it was lost, or the server's notice took a pair of it back. It is then a batch
+      that is not sent yet, and waits as one: `SEND_S` (30 s) while the stream is away or the
+      budget cuts a pair of it, `TURN_S` (90 s) in all for its turn, both counted from the loss.
+      Its `wait_s` count from the send that the connection holds. What answered before stays.
+    - *The build,* in the loop of `_sweep` alone: at each look, four times a second, the sweep
+      reads what the connection holds (`Feed.held()`) with the number of each pair's send. A pair
+      that is not held: the send is taken back and the two waits begin anew. Every pair held
+      under another number than the one noted: sent again, and `wait_s` count from that look.
+      `SEND_S`, `TURN_S`, `_kept_away` and what a sweep leaves behind are unchanged. The demand
+      of the batch is not stated again.
+    - *Tests,* `tests/analysis/test_interest.py`, on the virtual clock:
+      `test_a_batch_whose_session_is_lost_waits_for_its_send_again` (the case above: one sweep,
+      338 asked, none unanswered, every figure, within 20 s of the drop; before: 200 unanswered),
+      `test_an_expiration_whose_only_batch_lost_its_session_is_collected_at_the_return`
+      (`batch = 400`; before: 338 unanswered and "not collected, asked again"),
+      `test_a_batch_whose_session_is_lost_for_long_is_given_up_as_not_sent` (the stream stays
+      away: nothing given up 25 s after the drop, "not collected, asked again" after 55 to 75 s,
+      two batches of 30 s each, no contract unanswered, and every figure when the stream is
+      back; before: "not collected" 31.5 s after the drop, the first batch let go as unanswered).
+    - *The three causes of a batch that is not sent keep their tests,* unchanged and passing:
+      `test_a_batch_that_was_never_sent_is_asked_again`,
+      `test_a_batch_that_the_budget_cuts_is_given_up_and_asked_again`,
+      `test_a_batch_that_has_no_turn_for_ninety_seconds_is_given_up`; and with them
+      `test_a_batch_that_waits_for_the_sweeps_share_is_not_given_up` and
+      `test_after_a_return_the_fill_is_over_when_the_views_pairs_are_back`.
+  - **As built: four details, to be decided.**
+    1. *What was kept for the hold is dropped up to a turn of the timer later* (A; the changed
+       test above). It is data: no demand, no pair at the feed.
+    2. *The sweep reads what the connection holds at every look of a batch,* also while the batch
+       waits for its answers: one lookup for each pair, four times a second, one sweep at a time.
+       Detail 5 of part 1b (the feed's status, for a batch that is not held) stands.
+    3. *A batch that is lost counts its 30 s and its 90 s from the look that sees the loss,* a
+       quarter second after it at most.
+    4. *The tests drop the stream 4 s after the batch is at the server and hold it away for 3 s,*
+       so that the 5 s of the first send end while the stream is away. A stream that is back
+       sooner sends the batch again within the 5 s on the fake, which answers inside the send,
+       and the fault then shows for a part of the batch or not at all.
+  - **Found, not done.**
+    - **The looks of a set that fills have the same shape at 2 s** (`FILL_S`; proposal A3,
+      decided: not changed here). A look that something woke starts the 2 s anew. Bounded by 4 s.
+      Many tests count those seconds.
+    - **A batch sent to a session that has stalled** (read, not reproduced). The session is
+      given up after `[stream] stall_after` (60 s), the batch after `wait_s` (5 s): its contracts
+      count as silent for `retry_s`, and an expiration that no contract answered says "not
+      collected, asked again" for ten minutes. The rule of B does not reach it: that session
+      still holds the batch. For the forced drop of WP-1.9 to look at, or a rule of its own.
+    - **Two halves of B3 have no test** (read): a pair that the feed took back after a notice of
+      the server, and a batch that was sent again between two looks of the sweep. The fake
+      answers inside the send, so the second cannot be shown on it.
+  - **No measurement.** The times above are of the virtual clock: counts, no measurements, and
+    `docs/measurements.md` has no new row. Not measured: with the real pool two fits of the timer
+    are now `refresh_s` apart from beginning to beginning, where the fit's own duration came on
+    top (proposal A1). `make notlive`, `make prf08` and `tools/timings.py` were not taken again.
+  - **The runs of the close (2026-12-15):** `make check` twice, 2,299 backend tests (2,295 before
+    the session) and 528 of the app each time, in 518 and 516 s (load average 1.4 at the start of
+    the first, 2.5 of the second; the second on the final tree with these documents, but for
+    these figures). `make properties` twice, 46 tests each, in 42.9 and 45.3 s at a load average
+    of 1.9 and 1.7, not an idle machine: no failing input and none that named `too_slow`. `make
+    e2e` once in full, 399 of 399 in the three engines in 12.9 minutes (1.9 before, 2.6 after):
+    no browser test failed on a changed text or a changed time. Each new test 20 times in a row
+    alone and 20 times in its file, and the changed test 20 times alone, four loops at a time (4
+    new tests, 2 files, 140 runs, load average 1.4 to 3.8): no failure.
+  - **Not verified:** nothing live and no real quotes; no page looked at. On the live feed a
+    summary comes a moment after its subscription and not inside the send (note B; not seen
+    here).
+  - **A text for people:** none was changed. What a person can see change: "OI not collected,
+    asked again" now also after a drop that lasts 30 s or more while an expiration is swept,
+    where the row read a day with empty cells; and after a shorter drop the day with every
+    figure. A market-implied number is made again 30 s after the fit before it also when a date
+    or a leg was changed in between.
+  - **For part 3.** Nothing of the wire and no text. The page's tries for a newly chosen date
+    (`DATED_MS`) are not touched: a set that is asked is fitted without the timer, as since part
+    1b.
+  - **For WP-1.9, at the forced drop.** Open an expiration with more than 200 contracts with the
+    OI column shown, so that its sweep runs when the drop comes. Its row should say "being
+    collected" through the return, then the day with every cell filled, and the Status screen
+    one sweep more with no contract unanswered. Away for 30 s or more: "OI not collected, asked
+    again", and it is swept again when its view states it 30 s after that or later, with the
+    stream back. Not good: a day with empty cells, or "not collected" for ten minutes while the
+    Status screen says the stream is connected. The stalled session above is the case that can
+    still give the second.
 
 ## 9. Starting a package in a fresh session
 

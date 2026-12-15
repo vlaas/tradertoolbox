@@ -5235,6 +5235,67 @@ of the strikes fail when the strikes are not added (run once so). **Not verified
 and no real quotes; no page was looked at, and nothing on the page reads a new field. The timings
 are one run each, on the fake broker.
 
+**The small backend session (2026-12-15): the timer's turn, a batch at a return.** Built in
+`backend/` alone: no change of the wire or the page. It belongs to no package (decided 2026-12-14,
+owner; its brief is in the plan, section 8, "From WP-1.7R, part 1b", "Found, not done"). What was
+built and seen is in section 8, "From the small backend session". **The plan was approved by the
+owner on 2026-12-15, with its eight proposals as proposed.** Each fix began with a test that
+failed for the reason found.
+
+1. **A turn of the surface's timer begins when a fit begins, or when a turn is skipped**
+   (`s3t.analysis.surface`, `_pause`; the header, "When it fits"). A look that something woke
+   between two turns, a watch that changed what it needs, fits nothing and leaves the turn where
+   it was: the wait after it is what is left of the turn. Until then the wait began anew with
+   the whole `refresh_s` at every such look, and a turn came up to one turn late (seen: 47 s and
+   50 s between two fits where 30 were due).
+2. **Two fits of the timer are `refresh_s` apart from beginning to beginning.** The fit's own
+   duration came on top until now, since the wait began when the fit had ended.
+3. **When nothing is left of the turn, the wait is a whole turn,** as before: a fit that took
+   longer than a turn, and a look that failed before it counted one. No look follows another
+   without a wait.
+4. **The looks of a set that fills are not changed.** They have the same shape at 2 s (`FILL_S`):
+   a woken look starts the 2 s anew. Written in the plan as found, not done.
+5. **The bound for the mark of an old fit stays `max_age_s` and two turns** (`old_after_s`, 360 s
+   by default). The timer no longer needs the second turn: a fit by age begins one turn after
+   `max_age_s` at the latest. The second covers the fit's own duration, the gate of the pool at
+   a return and decision 3.
+6. **A batch of a sweep that was sent and is no longer held waits for its send again**
+   (`s3t.analysis.interest`, `_sweep`; the words are the header's, "The sweep"): the session that
+   had it was lost, or the server's notice took a pair of it back. It is then a batch that is
+   not sent yet, and waits as one: `SEND_S` (30 s) while the stream is away or the budget cuts a
+   pair of it, `TURN_S` (90 s) in all for its turn. Its `wait_s` count from the send that the
+   connection holds. Until then the batch was let go `wait_s` after its first send, whatever the
+   new session had sent again: its contracts counted as silent for `retry_s`, and an expiration
+   of which others had answered read as collected for the day, with empty cells (reproduced on
+   the fake broker: 200 of 338 for ten minutes). The three causes of a batch that is not sent,
+   the 30 s and the 90 s are as decided on 2026-12-14.
+7. **The 30 s and the 90 s count anew from the loss,** as for a batch that is newly stated, and
+   not from the batch's first statement. A stream that takes the batch and drops within `wait_s`,
+   again and again, holds the sweep and the queue behind it for as long as it does.
+8. **"No longer held" is any loss of the holding,** read from what the connection holds and the
+   number of each pair's send (`Feed.held()`): a lost session, and a pair that the feed took back
+   after a notice of the server, which now waits for its turn as the header says of a pause
+   after a rate error. A batch that was sent again between two looks of the sweep counts its
+   `wait_s` from the look that sees it. The demand of the batch is not stated again, and the
+   answers that came before the loss are kept.
+
+**Details as built, to be decided** (the plan, section 8, the same block): what was kept for the
+hold is dropped up to a turn of the timer later, and the one test that read it at the end of the
+hold waits for the next look; the sweep reads what the connection holds at every look of a batch;
+a lost batch counts its waits from the look that sees the loss; the tests hold the stream away
+for 3 s so that the 5 s of the first send end without a session.
+
+**Verified (2026-12-15):** `make check` twice (2,299 backend tests, 2,295 before the session; 528
+of the app, unchanged); `make properties` twice, 46 tests each, in 42.9 and 45.3 s at a load
+average of 1.9 and 1.7, no failing input and none that named `too_slow`; `make e2e` once in full,
+399 of 399 in the three engines: no browser test failed on a changed text or time. Each fix was
+taken out again in a run of its own, and its tests failed again. Each new test 20 times in a row
+alone and in its file, 140 runs without a failure. **Not verified:** nothing live and no real quotes; no page was
+looked at. The times of the tests are of the virtual clock, and nothing was measured: with the
+real pool the effect of decision 2 was not timed. Two halves of decision 8 have no test (read): a
+pair taken back after a notice of the server, and a batch sent again between two looks. `make
+notlive` was not taken again.
+
 ## 4. Requirements
 
 ### 4.1 General
