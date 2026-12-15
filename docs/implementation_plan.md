@@ -6037,18 +6037,27 @@ Found but not planned into a package yet.
       `test_a_batch_that_has_no_turn_for_ninety_seconds_is_given_up`; and with them
       `test_a_batch_that_waits_for_the_sweeps_share_is_not_given_up` and
       `test_after_a_return_the_fill_is_over_when_the_views_pairs_are_back`.
-  - **As built: four details, to be decided.**
+  - **As built: four details, decided by the owner on 2026-12-15 after the session was
+    committed (`dd8f4fb`), each put as a question with its context and what the other answer
+    would change: every one as built** (requirements, section 3, "The small backend session").
     1. *What was kept for the hold is dropped up to a turn of the timer later* (A; the changed
-       test above). It is data: no demand, no pair at the feed.
+       test above). It is data: no demand, no pair at the feed. The other answer: a look at the
+       hold's end, by a pause that the earliest end of a hold bounds.
     2. *The sweep reads what the connection holds at every look of a batch,* also while the batch
        waits for its answers: one lookup for each pair, four times a second, one sweep at a time.
-       Detail 5 of part 1b (the feed's status, for a batch that is not held) stands.
+       Detail 5 of part 1b (the feed's status, for a batch that is not held) stands. The other
+       answer: the loss read from the stream's state items, which does not see a pair taken back
+       after a notice of the server.
     3. *A batch that is lost counts its 30 s and its 90 s from the look that sees the loss,* a
-       quarter second after it at most.
+       quarter second after it at most. The other answer: from the time of the stream's change
+       of state.
     4. *The tests drop the stream 4 s after the batch is at the server and hold it away for 3 s,*
        so that the 5 s of the first send end while the stream is away. A stream that is back
        sooner sends the batch again within the 5 s on the fake, which answers inside the send,
-       and the fault then shows for a part of the batch or not at all.
+       and the fault then shows for a part of the batch or not at all. The other answer: a
+       switch of the fake that sends a summary some time after its subscription, with a test of
+       a return at once and of a batch sent again between two looks. Not built: the fake stays
+       as it is, and the two halves of B3 stay read, not tested (below).
   - **Found, not done.**
     - **The looks of a set that fills have the same shape at 2 s** (`FILL_S`; proposal A3,
       decided: not changed here). A look that something woke starts the 2 s anew. Bounded by 4 s.

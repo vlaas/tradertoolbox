@@ -5279,11 +5279,24 @@ failed for the reason found.
    `wait_s` from the look that sees it. The demand of the batch is not stated again, and the
    answers that came before the loss are kept.
 
-**Details as built, to be decided** (the plan, section 8, the same block): what was kept for the
-hold is dropped up to a turn of the timer later, and the one test that read it at the end of the
-hold waits for the next look; the sweep reads what the connection holds at every look of a batch;
-a lost batch counts its waits from the look that sees the loss; the tests hold the stream away
-for 3 s so that the 5 s of the first send end without a session.
+**Details as built. Decided 2026-12-15 (owner), after the session was committed, each put as a
+question with its context and what the other answer would change: every one as built.**
+
+1. **What was kept for the hold is dropped at the next ask or look,** up to a turn of the timer
+   after the hold ends. Until the fix an ask began the turn anew, and a look fell on the hold's
+   end. It is data: no demand and no pair at the feed, and an ask drops what is too old before it
+   reads. The one test that read it at the end of the hold waits for the next look. Not taken: a
+   pause bounded by the earliest end of a hold.
+2. **The sweep reads what the connection holds at every look of a batch** (`Feed.held()` with the
+   number of each pair's send), four times a second, also while the batch waits for its answers.
+   Not taken: the loss read from the stream's state, which would not see a pair taken back after
+   a notice of the server (decision 8).
+3. **A lost batch counts its 30 s and its 90 s from the look that sees the loss,** a quarter
+   second after it at most. Not taken: from the time of the stream's change of state.
+4. **The tests hold the stream away for 3 s,** so that the 5 s of the first send end without a
+   session: the fake answers a summary inside the send, and with a return at once the fault
+   shows in part or not at all. Not taken: a switch of the fake that delays its summaries, with
+   a test of a return at once and of a batch sent again between two looks.
 
 **Verified (2026-12-15):** `make check` twice (2,299 backend tests, 2,295 before the session; 528
 of the app, unchanged); `make properties` twice, 46 tests each, in 42.9 and 45.3 s at a load
