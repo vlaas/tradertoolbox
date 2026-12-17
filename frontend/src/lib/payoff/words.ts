@@ -1,7 +1,10 @@
 /** The words of the payoff panel (WP-1.7): the names of its three lines, the labels of its
  * controls, and what the panel says of its state (decisions D2, D4, D5, D10). */
+import { type Ticket, TicketRight } from '../../gen/s3t/wire/v1/ticket_pb'
 import { dayOf, decimal, hm, hmZoned, MISSING } from '../format'
-import { dollars } from '../ticket/panel'
+import { dollars, legWords } from '../ticket/panel'
+import { counts } from '../ticket/step'
+import type { Block } from './asking'
 import type { Readout } from './interpolate'
 
 /** The name of the line at expiry: "At expiry", or "At the first expiry, 2026-12-18" where the
@@ -26,6 +29,40 @@ export function shiftLabel(shift: number): string {
  * "−3 pts". That it is unchanged is said by the control's style and by `shiftLabel`. */
 export function shiftShort(shift: number): string {
   return shift === 0 ? '0 pts' : shiftLabel(shift)
+}
+
+/** An expiration of a grid in which a shifted IV was held at the floor, as the backend says it
+ * (`GridRecord.floored`). */
+export interface Floor {
+  expiration: string
+  /** How many of its option legs were valued at the floor, and how many it has. */
+  held: number
+  legs: number
+  /** The floor, in volatility points. */
+  floor: number
+}
+
+/** What the panel says of a shift that the floor holds (decided 2026-12-16; the word is "floor"):
+ * "held at the floor of 1 % for 2 of 4 legs", of the `options` option legs that count. Null where
+ * no leg is held. */
+export function floorWords(floored: readonly Floor[], options: number): string | null {
+  if (floored.length === 0) return null
+  const held = floored.reduce((sum, one) => sum + one.held, 0)
+  return `held at the floor of ${floored[0].floor} % for ${held} of ${options} ${legsWord(options)}`
+}
+
+/** The same beside the shift in the table's legend: "2 of 4 legs at the floor". */
+export function floorShort(floored: readonly Floor[], options: number): string | null {
+  if (floored.length === 0) return null
+  const held = floored.reduce((sum, one) => sum + one.held, 0)
+  return `${held} of ${options} ${legsWord(options)} at the floor`
+}
+
+const legsWord = (count: number) => (count === 1 ? 'leg' : 'legs')
+
+/** A shift without its unit: "−30", "0". */
+function signedPoints(shift: number): string {
+  return shift === 0 ? '0' : `${shift > 0 ? '+' : '−'}${Math.abs(shift)}`
 }
 
 /** Days, with one decimal: "4.9 d". */
@@ -93,19 +130,42 @@ export function graphSummary(f: SummaryFacts): string {
 }
 
 /** The name of the line of the selected date: "Now, IV unchanged", "On 2026-12-15 14:20 ET, IV
- * +3 pts", "At expiry, IV +3 pts". */
+ * +3 pts", "At expiry, IV +3 pts"; with `floor` (`floorWords`) after the shift. */
 export function dateLineName(
   index: number,
   last: number,
   instantUs: number | null,
   shift: number,
   zone: string,
+  floor: string | null = null,
 ): string {
-  const iv = `IV ${shiftLabel(shift)}`
+  const iv = `IV ${shiftLabel(shift)}${floor === null ? '' : `, ${floor}`}`
   if (index <= 0) return `Now, ${iv}`
   if (index >= last) return `At expiry, ${iv}`
   if (instantUs === null) return iv
   return `On ${dayOf(instantUs, zone)} ${hmZoned(instantUs, zone)}, ${iv}`
+}
+
+/** The labels of the P/L axis at `ticks`: whole dollars; from a million on all in millions, with
+ * the one count of decimals that writes them all ("−$2.0M", "$0"), so that they fit the column of
+ * the labels, whose width does not change (WP-1.7R, part 3a: at seven figures the minus sign was
+ * cut). */
+export function axisTexts(ticks: readonly number[]): string[] {
+  if (!ticks.some((v) => Math.abs(v) >= 1e6)) return ticks.map((v) => dollars(v))
+  const exact = (d: number) =>
+    ticks.every((v) => Math.abs((v / 1e6) * 10 ** d - Math.round((v / 1e6) * 10 ** d)) < 1e-6)
+  const decimals = [1, 2].find(exact) ?? 3
+  return ticks.map((v) =>
+    v === 0 ? '$0' : `${v < 0 ? '−' : ''}$${decimal(Math.abs(v) / 1e6, decimals)}M`,
+  )
+}
+
+/** A move in percent with one decimal and its sign: "+2.5 %"; "0.0 %" where it rounds to nothing,
+ * from either side. */
+export function moveWords(move: number): string {
+  const rounded = Math.round(move * 10) / 10
+  if (rounded === 0) return '0.0 %'
+  return `${rounded > 0 ? '+' : '−'}${decimal(Math.abs(rounded), 1)} %`
 }
 
 /** A percent with one decimal: "48.2 %". */
@@ -117,6 +177,8 @@ function percent(x: number): string {
 export interface ReadoutFacts {
   underlying: string
   readout: Readout | null
+  /** The decimals of the price: those of the step of the prices, two at the least. */
+  decimals: number
   /** The index of the selected date, and the last index: the expiry. */
   index: number
   last: number
@@ -125,6 +187,8 @@ export interface ReadoutFacts {
   /** The date of the expiration that `below` was asked at: "2026-12-31". */
   expiryText: string
   shift: number
+  /** What the floor of the IV holds of the shift (`floorWords`); null for nothing. */
+  floor: string | null
   /** The model of the probabilities, in words. */
   model: string
   /** The model has no rule before the expiration (the replica). */
@@ -139,21 +203,25 @@ export function readoutLines(f: ReadoutFacts): [string, string] {
   const r = f.readout
   // The hint on pointing is behind the panel's icon (WP-1.7S, S2).
   if (r === null) return ['', '']
-  const move =
-    r.move === null ? '' : ` (${r.move >= 0 ? '+' : '−'}${decimal(Math.abs(r.move), 1)} %)`
-  const parts = [`${f.underlying} ${decimal(r.price, 2)}${move}`, `at expiry ${dollars(r.expiry)}`]
-  const iv = `IV ${shiftLabel(f.shift)}`
+  const move = r.move === null ? '' : ` (${moveWords(r.move)})`
+  const parts = [
+    `${f.underlying} ${decimal(r.price, f.decimals)}${move}`,
+    `at expiry ${dollars(r.expiry)}`,
+  ]
+  const iv = `IV ${shiftLabel(f.shift)}${f.floor === null ? '' : `, ${f.floor}`}`
   if (f.index > 0 && f.index < f.last) parts.push(`on ${f.dateText}, ${iv} ${dollars(r.date)}`)
   else if (f.shift !== 0)
     parts.push(`${f.index <= 0 ? 'now' : 'at expiry'}, ${iv} ${dollars(r.date)}`)
   parts.push(`now ${dollars(r.now)}`)
 
+  // Stock alone has no expiration to name.
+  const expiry = f.expiryText === '' ? 'at expiry' : `at expiry ${f.expiryText}`
   const odds = (below: number) => `below ${percent(below)} · above ${percent(100 - below)}`
   const second: string[] = []
   second.push(
     r.belowExpiry === null
-      ? `at expiry ${f.expiryText}: ${f.expiryReason ?? 'no probability'}`
-      : `at expiry ${f.expiryText}: ${odds(r.belowExpiry)}`,
+      ? `${expiry}: ${f.expiryReason ?? 'no probability'}`
+      : `${expiry}: ${odds(r.belowExpiry)}`,
   )
   if (f.index > 0 && f.index < f.last) {
     if (f.expiryOnly)
@@ -229,13 +297,17 @@ export function windowRows(f: WindowFacts): WindowRows | null {
         ? (f.dateReason ?? 'no probability')
         : null
   return {
-    price: `${f.underlying} ${decimal(r.price, 2)}`,
-    move: r.move === null ? '' : `${r.move >= 0 ? '+' : '−'}${decimal(Math.abs(r.move), 1)} %`,
+    price: `${f.underlying} ${decimal(r.price, f.decimals)}`,
+    move: r.move === null ? '' : moveWords(r.move),
     lines: [
       { key: 'expiry', name: f.expiryLine, title: f.expiryLine, value: dollars(r.expiry) },
       {
         key: 'date',
-        name: `Selected date, IV ${shiftLabel(f.shift)}`,
+        // Short at the floor, so that it stays whole in its place: how many legs is in the title.
+        name:
+          f.floor === null
+            ? `Selected date, IV ${shiftLabel(f.shift)}`
+            : `Selected date, IV ${signedPoints(f.shift)} (floor)`,
         title: f.dateLine,
         value: dollars(r.date),
       },
@@ -244,7 +316,7 @@ export function windowRows(f: WindowFacts): WindowRows | null {
     odds: [
       odds(
         'expiry',
-        `At expiry ${f.expiryText}`,
+        f.expiryText === '' ? 'At expiry' : `At expiry ${f.expiryText}`,
         r.belowExpiry,
         r.belowExpiry === null ? (f.expiryReason ?? 'no probability') : null,
       ),
@@ -254,32 +326,96 @@ export function windowRows(f: WindowFacts): WindowRows | null {
   }
 }
 
-/** What the panel's header says of its state (decision D10); empty for nothing. The order is the
- * order of what matters: no ticket, nothing that counts, a refusal, not live, no answer yet,
- * an answer under way. */
+/** What the grid of an evaluated ticket would be refused for (`s3t.analysis.ticket._arrays` with
+ * `model`), in words: the underlying has no price, or an option leg that counts and has not settled
+ * has no IV. Null for nothing. */
+export function missingOf(t: Ticket): string | null {
+  if (!(t.spot !== undefined && Number.isFinite(t.spot) && t.spot > 0))
+    return 'the underlying has no price'
+  const without = t.leg.filter(
+    (leg) =>
+      !leg.stock &&
+      counts(leg) &&
+      !(leg.settlesAtUs !== undefined && leg.settlesAtUs <= t.dataTimeUs) &&
+      !(leg.iv !== undefined && Number.isFinite(leg.iv)),
+  )
+  if (without.length === 0) return null
+  const { held, expiration, strike, right } = without[0]
+  const words = legWords({
+    held,
+    contract: {
+      expiration,
+      strike: strike ?? Number.NaN,
+      right: right === TicketRight.CALL ? 'call' : 'put',
+    },
+  })
+  const more = without.length - 1
+  return `no IV for ${words}${more > 0 ? ` and ${more} more` : ''}`
+}
+
+/** What the panel waits for, where that can last: why nothing is asked. Null where the state says
+ * it (not live), where it is over with the next message, and where nobody looks. */
+export function waitWords(block: Block | null, missing: string | null): string | null {
+  switch (block) {
+    case 'not priced':
+      return `The payoff waits: ${missing ?? 'a leg has no IV'}`
+    case 'no payoff':
+      return 'The payoff waits: the ticket has no payoff yet'
+    case 'no range':
+      return 'The payoff waits: the underlying has no price'
+    default:
+      return null
+  }
+}
+
+/** How the answers that are drawn stand to what is asked: none wanted; nothing can be asked now;
+ * the question was refused; no answer yet; an answer of an older question; the answer itself. */
+export type Answered = 'none' | 'blocked' | 'refused' | 'asking' | 'updating' | 'current'
+
+/** What the panel's badge says of its state (decision D10); empty for nothing. The order is the
+ * order of what matters: no ticket, nothing that counts, a refusal, not live, what blocks the
+ * asking, no answer yet, a refusal that was closed, an answer under way; last, what lasts and
+ * mutes nothing: the lines hold an estimate (decided 2026-12-16; `ESTIMATED` is its title). */
 export interface StateFacts {
   /** There is a working ticket. */
   ticket: boolean
+  /** The panel is maximised: the chain is hidden, so no click in it is asked for. */
+  maximised: boolean
   /** How many legs count. */
   counted: number
   /** Words of a refusal or of a ticket that cannot be valued; null for none. */
   refused: string | null
   /** Why the ticket's figures are not live; null when they are. */
   notLive: string | null
+  /** What the asking waits for (`waitWords`); null for nothing that lasts. */
+  waits: string | null
   /** An answer is drawn. */
   drawn: boolean
-  /** A question whose answer is not drawn yet: a newer revision, range, shift or model. */
-  updating: boolean
+  /** How the lines stand to what is asked. The probabilities have their own state, in the pointer
+   * window. */
+  grids: Answered
+  /** The drawn grid holds an estimate. */
+  estimated: boolean
 }
 
+/** What "estimated" means, as the ticket's own mark says it. */
+export const ESTIMATED =
+  "A leg is estimated: the lines and the table contain the model's value of it"
+
 export function stateWords(facts: StateFacts): string {
-  if (!facts.ticket) return 'No ticket: a click on a bid or an ask in the chain makes one'
+  if (!facts.ticket)
+    return facts.maximised
+      ? 'No ticket: one is made in the chain (Esc shows it)'
+      : 'No ticket: a click on a bid or an ask in the chain makes one'
   if (facts.counted === 0) return 'No leg counts: the ticket has no payoff'
   if (facts.refused !== null) return facts.refused
   if (facts.notLive !== null) return facts.notLive
-  if (!facts.drawn) return 'asking…'
-  if (facts.updating) return 'updating'
-  return ''
+  if (facts.waits !== null) return facts.waits
+  if (facts.grids === 'refused') return 'not updated'
+  if (!facts.drawn)
+    return facts.grids === 'blocked' ? "waiting for the ticket's figures" : 'asking…'
+  if (facts.grids !== 'current') return 'updating'
+  return facts.estimated ? 'estimated' : ''
 }
 
 /** A text to try in a place of a fixed width, at a size of type in px. */

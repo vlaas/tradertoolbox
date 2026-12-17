@@ -8,24 +8,25 @@
   //   that is pointed at for long. The pointer line is an element moved by a transform, so a move
   //   of the pointer draws nothing on the canvas.
   // - **The keys reach the pointer** (decision D11): the plot is a slider. The arrows move it by
-  //   one price of the grid, PageUp and PageDown by ten, Home and End go to the ends, Esc takes it
-  //   away. A screen reader hears the readout as the slider's value. The canvas says nothing to
+  //   one stop, which are the evenly spaced prices and the strikes among them (decided 2026-12-16),
+  //   PageUp and PageDown by ten even prices, Home and End go to the ends, Esc takes it away. A screen reader hears the readout as the slider's value. The canvas says nothing to
   //   it; the graph has a summary in words, and the Table view stands for the whole graph.
   // - **The pointer window is pinned here** (WP-1.7S, S4; `PointerWindow`): a click on the plot
   //   pins it and focuses the plot, a second click unpins it, and so do Enter and Esc. Pinned, the
   //   price stays where it was clicked while the mouse moves or leaves, and the keys move it;
   //   unpinned, the focus leaving the plot takes the pointer away.
-  // - **What is drawn of the legs is of the legs that count** (the store's `strikes`).
+  // - **What is drawn of the legs is of the legs that count** (the store's `strikes`, `figured`), and
+  //   each line is drawn over the prices of the answer it is read from (`store.lines`).
   // - **The panel's state stands in a badge at the plot's top left corner** (WP-1.7S, S2; decided
   //   2026-12-11): beside the plot, not inside it, since the slider's children are not its own
   //   controls. The pointer passes through it, except at its close.
   import type { Snippet } from 'svelte'
   import { decimal } from '../../lib/format'
-  import { type Colours, coloursAt, draw, type Picture } from '../../lib/payoff/draw'
-  import { rowIndex } from '../../lib/payoff/interpolate'
-  import { edgeMarks, stagger, strikeMarks, strikeText } from '../../lib/payoff/marks'
+  import { type Colours, coloursAt, draw, type Line, type Picture } from '../../lib/payoff/draw'
+  import { edgeMarks, edgeVars, stagger, strikeMarks, strikeText } from '../../lib/payoff/marks'
+  import { nearestStop, stopsOf } from '../../lib/payoff/sizes'
   import { priceAtX, ticks, valueAxis, xOf, yOf } from '../../lib/payoff/scale'
-  import { dollars } from '../../lib/ticket/panel'
+  import { axisTexts } from '../../lib/payoff/words'
   import type { PayoffStore } from '../../stores/payoff.svelte'
 
   let {
@@ -72,27 +73,23 @@
   /** The price axis: the prices the questions are asked over. */
   const low = $derived(store.prices?.low ?? 0)
   const high = $derived(store.prices?.high ?? 0)
-  const plain = $derived(store.plain?.answer ?? null)
-  const dated = $derived(store.dated)
-  const evaluated = $derived(store.evaluated)
-  const payoff = $derived(evaluated?.payoff)
-
-  const expiry = $derived(plain === null ? null : plain.values[plain.values.length - 1])
-  const now = $derived(plain === null ? null : plain.values[0])
-  const date = $derived(dated === null ? null : dated.values[rowIndex(dated, store.shown)])
+  const payoff = $derived(store.figured?.payoff)
+  const lines = $derived(store.lines)
 
   /** The values of the lines at expiry and now within the axis: the P/L axis (scale.ts). */
   const axis = $derived.by(() => {
-    if (plain === null) return valueAxis([])
-    const inside = (row: number[] | null) =>
-      row === null ? null : row.filter((_, i) => plain.prices[i] >= low && plain.prices[i] <= high)
-    return valueAxis([inside(expiry), inside(now)])
+    const inside = (line: Line | null) =>
+      line === null
+        ? null
+        : line.values.filter((_, i) => line.prices[i] >= low && line.prices[i] <= high)
+    return valueAxis([inside(lines.expiry), inside(lines.now)])
   })
   const yTicks = $derived(ticks(axis.bottom, axis.top, Math.max(3, Math.round(height / 60))))
+  const yTexts = $derived(axisTexts(yTicks))
   const xTicks = $derived(high > low ? ticks(low, high, Math.max(3, Math.round(width / 90))) : [])
 
   const breakevens = $derived((payoff?.breakeven ?? []).filter((b) => b > 0))
-  const strikes = $derived(strikeMarks(evaluated?.leg ?? []))
+  const strikes = $derived(strikeMarks(store.figured?.leg ?? []))
   const inside = (price: number) => price >= low && price <= high
 
   /** About 6.6 px a character of the 11 px type, and the padding. */
@@ -113,11 +110,11 @@
   })
   const spot = $derived(store.spot)
   const edges = $derived(
-    plain === null || expiry === null || payoff === undefined
+    lines.expiry === null || payoff === undefined
       ? []
       : edgeMarks({
-          prices: plain.prices,
-          expiry,
+          prices: lines.expiry.prices,
+          expiry: lines.expiry.values,
           profitUnlimited: payoff.profitUnlimited,
           lossUnlimited: payoff.lossUnlimited,
           atZero: payoff.atZero,
@@ -134,10 +131,7 @@
     low,
     high,
     axis,
-    prices: plain?.prices ?? [],
-    expiry,
-    date,
-    now,
+    ...lines,
     band: store.band,
     strikes: store.strikes,
     breakevens,
@@ -208,10 +202,12 @@
 
   // ------------------------------------------------------------------ the pointer
 
-  /** The step of the keys: one price of the grid. */
+  /** The step of the evenly spaced prices: ten of them are a page. */
   const step = $derived(
     store.prices === null ? 1 : (store.prices.high - store.prices.low) / (store.prices.count - 1),
   )
+  /** Where the arrows stop. */
+  const stops = $derived(store.prices === null ? [] : stopsOf(store.prices, store.strikes))
 
   function moved(event: MouseEvent): void {
     if (!plot || !(high > low)) return
@@ -220,21 +216,20 @@
     pointer = priceAtX(x, low, high, box.width)
   }
 
-  /** The price of the grid nearest a price. */
-  function snapped(price: number): number {
-    if (store.prices === null) return price
-    const i = Math.round((price - low) / step)
-    return Math.max(low, Math.min(high, low + i * step))
+  /** The stop nearest a price, or the one `by` stops after it. */
+  function stopAt(price: number, by = 0): number {
+    const i = nearestStop(stops, price)
+    return i < 0 ? price : stops[Math.max(0, Math.min(stops.length - 1, i + by))]
   }
 
   function keyed(event: KeyboardEvent): void {
     if (!(high > low)) return
-    const from = pointer === null ? snapped(spot ?? (low + high) / 2) : snapped(pointer)
+    const from = stopAt(pointer ?? spot ?? (low + high) / 2)
     let to: number | null = from
-    if (event.key === 'ArrowRight' || event.key === 'ArrowUp') to = from + step
-    else if (event.key === 'ArrowLeft' || event.key === 'ArrowDown') to = from - step
-    else if (event.key === 'PageUp') to = from + 10 * step
-    else if (event.key === 'PageDown') to = from - 10 * step
+    if (event.key === 'ArrowRight' || event.key === 'ArrowUp') to = stopAt(from, 1)
+    else if (event.key === 'ArrowLeft' || event.key === 'ArrowDown') to = stopAt(from, -1)
+    else if (event.key === 'PageUp') to = stopAt(from + 10 * step)
+    else if (event.key === 'PageDown') to = stopAt(from - 10 * step)
     else if (event.key === 'Home') to = low
     else if (event.key === 'End') to = high
     else if (event.key === 'Escape' && pointer !== null) to = null
@@ -277,8 +272,8 @@
 >
   <p id="payoff-summary-{id}" class="sr-only">{summary}</p>
   <div class="ylabels" aria-hidden="true">
-    {#each yTicks as v (v)}
-      <span style:top="{yOf(v, axis, height)}px">{dollars(v)}</span>
+    {#each yTicks as v, i (v)}
+      <span style:top="{yOf(v, axis, height)}px" data-value={v}>{yTexts[i]}</span>
     {/each}
   </div>
   <div
@@ -310,7 +305,8 @@
     <div class="marks" aria-hidden="true">
       {#each strikeChips as chip (chip.strike)}
         <span
-          class="chip-mark strike {chip.kind}"
+          class="chip-mark strike strike-edge"
+          style={edgeVars(chip)}
           style:left="{chip.left}px"
           style:top="{4 + chip.row * 18}px"
           data-testid="payoff-strike">{chip.label}</span
@@ -438,21 +434,15 @@
     font-size: 11px;
     line-height: 16px;
     color: var(--fg);
-    background: var(--bg);
+    background-color: var(--bg);
     border: 1px solid var(--border);
     border-radius: 3px;
     transform: translateX(-50%);
     white-space: nowrap;
   }
-  .strike.call {
-    border-left: 3px solid var(--call);
-  }
-  .strike.put {
-    border-left: 3px solid var(--put);
-  }
-  .strike.both {
-    border-left: 3px solid var(--call);
-    border-right: 3px solid var(--put);
+  /* Room for its edges (`.strike-edge`, app.css). */
+  .strike {
+    padding: 0 7px;
   }
   .be {
     border-color: var(--selection);

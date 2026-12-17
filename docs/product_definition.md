@@ -454,7 +454,8 @@ Workbench:
     at 800 by 420); it is not a live region: the slider's value text, the
     readout's two lines as before, is what a screen reader hears; a click on the payoff's own
     controls is a click elsewhere and unpins it, while Tab to them keeps it; the payoff keeps
-    asking while it is collapsed, so it is current when opened. As built with the collapse, not
+    asking while it is collapsed, so it is current when opened (**replaced 2026-12-16:** collapsed it
+    asks nothing; below). As built with the collapse, not
     decided: the control is a chevron, "▾" open and "▸" collapsed, named "Collapse the ticket"
     and "Expand the ticket" for a screen reader, with what stays in its title; the payoff no longer
     needs its least height of 300 px (its controls and the graph's 160 hold it); where the areas
@@ -516,6 +517,24 @@ Workbench:
   - **The range and the IV shift take more room where there is room,** their sliders growing up to
     360 px and shrinking to 96 where the panel is narrow. Wished, for a session of its own: a finer
     step of each (the range's ladder, the shift's point), which a longer slider makes usable.
+- Decided by the owner on 2026-12-16, with the plan of WP-1.7R part 3a (the plan approved, each
+  proposal as proposed; technical requirements, section 3, "WP-1.7R, part 3a"), and built the same
+  day:
+  - **A collapsed payoff asks nothing,** and asks at once when it is opened; until the answer comes
+    its last lines are muted.
+  - **The chain behind the maximised payoff keeps its view,** so that it comes back as it was.
+  - **"floor"** is the word where a volatility shift is held at the least IV of 1 %: at the control,
+    in the pointer window, the table's legend and the pop-up per expiration. **"estimated"** is the
+    word, in the payoff's badge, where a leg is valued by the model for want of a usable mid.
+  - **Each strike has a row of its own in the table,** marked as on the graph, and the arrow keys of
+    the graph stop on it.
+  - As built, not decided: the labels of the P/L axis in millions from a million on; the badge says
+    what the payoff waits for ("no IV for the 5800 put of 2026-12-31"); Esc takes a pinned window
+    away wherever the focus is; the table's legend begins with the shift.
+  - **Decided at the look (2026-12-17, "All behaves right"): long and short strikes are told
+    apart,** on the graph's marks and the table's rows. Blue and purple stay the colours of calls
+    and puts; a long leg's is lighter, a short one's darker, so that the two are not read as long
+    and short.
 
 Chart:
 

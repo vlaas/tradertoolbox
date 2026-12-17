@@ -1,9 +1,10 @@
 /** What the payoff panel reads between the prices of an answer (WB-10, WB-16; decision D9).
  *
  * Interpolation is in price only, and straight: a value between two prices of an answer lies on
- * the line between their values. The grid's prices hold every strike that counts where a step
- * allows it (`sizes.ts`), so the line at expiry of one expiration is exact there. Nothing is
- * read in time between two dates, in volatility between two shifts, or beyond the prices of an
+ * the line between their values. The grid's prices hold every strike that counts (`sizes.ts`), so
+ * the line at expiry of one expiration is exact there. The probability below a price is asked over
+ * the evenly spaced prices alone: at any price, a strike's too, it is read between the two prices
+ * of its own answer around it. No index is shared between two answers. Nothing is read in time between two dates, in volatility between two shifts, or beyond the prices of an
  * answer. Every value here is one of the backend's answers, or between two of them. */
 import type { BelowRecord, GridRecord } from '../api'
 

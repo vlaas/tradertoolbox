@@ -28,5 +28,31 @@ export default defineConfig({
         },
       }
     : undefined,
-  test: { include: ['src/**/*.test.ts', 'tools/**/*.test.ts'], environment: 'node' },
+  // Two projects: the modules without runes as vitest runs them in node, compiled for the server;
+  // and the stores in runes (`*.svelte.test.ts`), compiled as the browser gets them, so that their
+  // effects run (`src/stores/runes.environment.ts`).
+  test: {
+    projects: [
+      {
+        extends: true,
+        test: {
+          name: 'node',
+          include: ['src/**/*.test.ts', 'tools/**/*.test.ts'],
+          exclude: ['src/**/*.svelte.test.ts'],
+          environment: 'node',
+        },
+      },
+      {
+        extends: true,
+        resolve: { conditions: ['browser'] },
+        test: {
+          name: 'runes',
+          include: ['src/**/*.svelte.test.ts'],
+          environment: './src/stores/runes.environment.ts',
+          // One svelte, the browser's: left to node, `svelte` is the server's beside it.
+          server: { deps: { inline: ['svelte'] } },
+        },
+      },
+    ],
+  },
 })

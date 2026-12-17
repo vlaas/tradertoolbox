@@ -4,8 +4,9 @@
   // the selected date (`store.dated`: with the shift while a shift is asked). The Table view of the
   // panel: it stands for the whole graph.
   //
-  // - **Rows** are prices of the answer on round multiples of its step, high to low; 25 in the
-  //   panel, 50 maximised. **Columns** are dates evenly spaced from now to the expiry, as many as
+  // - **Rows** are prices of the answer on multiples of a round step, high to low, and each strike
+  //   that counts (decided 2026-12-16), with the edge of its mark on the graph; 25 in the panel, 50
+  //   maximised. **Columns** are dates evenly spaced from now to the expiry, as many as
   //   the region's width holds; the selected date is one of them or takes the place of the nearest
   //   date between, so its column stands in the order of the dates and no column moves as it
   //   changes (the owner's look of part B, 2026-12-13; `lib/payoff/table.ts`). The price and the
@@ -22,6 +23,7 @@
   // - A profit or a loss is the sign and a tint, the text always `--fg` (UI-06).
   import type { Snippet } from 'svelte'
   import { dayOf, hm, hmZoned, micros } from '../../lib/format'
+  import { edgeVars, strikeMarks } from '../../lib/payoff/marks'
   import { scrollable } from '../../lib/scrollable'
   import {
     CELL_PAD_PX,
@@ -63,8 +65,12 @@
   const dated = $derived(store.dated)
   const last = $derived(dated === null ? 0 : Math.max(0, dated.values.length - 1))
   const indices = $derived(
-    dated === null ? [] : rowIndices(dated.prices, maximised ? ROWS_MAXIMISED : ROWS),
+    dated === null
+      ? []
+      : rowIndices(dated.prices, maximised ? ROWS_MAXIMISED : ROWS, store.strikes),
   )
+  /** The legs of each strike, as on the graph. */
+  const marks = $derived(strikeMarks(store.figured?.leg ?? []))
 
   /** The region's inner width: the dates it holds are counted by it. */
   let region = $state<HTMLDivElement>()
@@ -96,7 +102,7 @@
     dated === null ? 0 : columnCount(width - fixed.price - fixed.move, chars, last),
   )
   const columns = $derived(columnsOf(last, store.shown, count))
-  const table = $derived(dated === null ? null : tableOf(dated, indices, columns))
+  const table = $derived(dated === null ? null : tableOf(dated, indices, columns, marks))
   /** The least width of the table: below it, it scrolls sideways rather than cut its figures. */
   const least = $derived(
     fixed.price + fixed.move + columns.length * Math.max(LEAST_CELL_PX, columnPx(chars)),
@@ -116,23 +122,26 @@
     return { top: day, bottom: hm(us, zone), title: `${of}${whole}` }
   }
   const legend = $derived(
-    `Profit; loss; the row nearest the price; the selected date; ${ivWords}; dollars, whole ticket`,
+    `${ivWords}; profit; loss; the row nearest the price; the rows of the strikes, call or put by the colour, long lighter and short darker; the selected date; dollars, whole ticket`,
   )
 </script>
 
 <div class="table" data-testid="payoff-table-view">
   <div class="line">
     {#if badge}<div class="badge">{@render badge()}</div>{/if}
-    <!-- The legend of the table (UI-11). -->
+    <!-- The legend of the table (UI-11): the shift first, since a narrow panel cuts its end (at 1024
+         by 600 the word of the floor was cut, seen 2026-12-16). -->
     <span class="legend" title={legend} data-testid="payoff-legend">
+      <span class="item">{ivWords}</span>
       <span class="item"><span class="swatch p3" aria-hidden="true"></span>profit</span>
       <span class="item"><span class="swatch l3" aria-hidden="true"></span>loss</span>
       <span class="item"
         ><span class="swatch nearest" aria-hidden="true"></span>nearest the price</span
       >
+      <span class="item"><span class="swatch long" aria-hidden="true"></span>long strike</span>
+      <span class="item"><span class="swatch short" aria-hidden="true"></span>short strike</span>
       <span class="item"><span class="swatch selected" aria-hidden="true"></span>selected date</span
       >
-      <span class="item">{ivWords}</span>
       <span class="item">dollars, whole ticket</span>
     </span>
   </div>
@@ -172,7 +181,16 @@
         <tbody>
           {#each table.rows as row (row.price)}
             <tr class:nearest={row.nearest} data-testid="payoff-row">
-              <th scope="row" class="price">{row.priceText}</th>
+              <th
+                scope="row"
+                class="price"
+                class:strike-edge={row.strike !== null}
+                style={row.strike === null ? undefined : edgeVars(row.strike)}
+                title={row.strike?.label}
+                >{row.priceText}{#if row.strike}<span class="sr-only">
+                    strike {row.strike.label}</span
+                  >{/if}</th
+              >
               <td class="move">{row.move}</td>
               {#each table.columns as c, j (c.key)}
                 <td class="cell {row.cells[j].tint}" class:selected={c.selected}
@@ -238,6 +256,12 @@
     border-color: var(--atm);
     border-width: 2px 1px;
   }
+  .swatch.long {
+    background: linear-gradient(90deg, var(--call-long) 50%, var(--put-long) 50%);
+  }
+  .swatch.short {
+    background: linear-gradient(90deg, var(--call-short) 50%, var(--put-short) 50%);
+  }
   .swatch.selected {
     border-color: var(--accent);
     border-width: 1px 2px;
@@ -296,7 +320,7 @@
   .price {
     position: sticky;
     left: 0;
-    background: var(--panel);
+    background-color: var(--panel);
     border-right-color: var(--grid);
   }
   thead .price {

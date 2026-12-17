@@ -1,5 +1,5 @@
 import type { Locator, Page } from '@playwright/test'
-import { Api, expect, hide, type Leg, logIn, test } from './app.ts'
+import { Api, expect, hide, type Leg, logIn, streamSymbol, test } from './app.ts'
 
 // The payoff panel (WP-1.7; WB-07, WB-10, WB-16, WB-17): on the fake broker, against the suite's
 // real backend. The panel asks the grid and the probability below a price over REST, through the
@@ -26,8 +26,10 @@ const CONDOR = [
   option(1, 6200, 'call'),
 ]
 
-/** How long the first probability of a newly selected date may take: its smiles are fitted first. */
-const DATED_MS = 45_000
+/** How long the first probability of a newly selected date may take: its quotes are asked and its
+ * smiles fitted first. The backend has it after about 2 s since WP-1.7R, part 1b (45 s were allowed
+ * until part 3a, which hid that it took 32). */
+const DATED_MS = 10_000
 
 const payoff = (page: Page): Locator => page.getByTestId('payoff')
 const graph = (page: Page): Locator => page.getByTestId('payoff-graph')
@@ -70,21 +72,45 @@ function watch(page: Page): Asked[] {
   return seen
 }
 
-/** The workbench of SPX, from no ticket; with `legs`, a working ticket of them, with the limit
+/** The auto range has come to rest. While a page opens it moves twice: from the strikes alone, before the
+ * expected move has come, then with the first values of that (seen 2026-12-17: −5/+4 %, ±12 %, ±10 %).
+ * A pointer set or a table read in between is of another range. */
+async function rested(page: Page): Promise<void> {
+  await expect(levels(page)).toHaveText(/EM ±/)
+  const low = () => graph(page).getAttribute('data-low')
+  await expect
+    .poll(async () => {
+      const before = await low()
+      await page.waitForTimeout(300)
+      return (await low()) === before
+    })
+    .toBe(true)
+}
+
+/** The workbench of a symbol, from no ticket; with `legs`, a working ticket of them, with the limit
  * given, made and selected first, and its first grid waited for. */
-async function open(page: Page, baseURL: string | undefined, legs?: Leg[], limit?: number) {
+async function open(
+  page: Page,
+  baseURL: string | undefined,
+  legs?: Leg[],
+  limit?: number,
+  symbol = 'SPX',
+) {
   await logIn(page)
   const api = new Api(page, baseURL ?? '')
   await api.clear()
   let id: string | null = null
   if (legs !== undefined) {
-    id = (await api.create('SPX', legs, limit === undefined ? {} : { limit })).id
+    id = (await api.create(symbol, legs, limit === undefined ? {} : { limit })).id
     await api.select(id)
   }
-  await page.goto('/#/workbench?symbol=SPX')
+  await page.goto(`/#/workbench?symbol=${symbol}`)
   // Attached: at 1024 by 600 it begins below the fold, and the person may have collapsed it.
   await expect(payoff(page)).toBeAttached()
-  if (legs !== undefined) await expect(graph(page)).toHaveAttribute('data-revision', '1')
+  if (legs !== undefined) {
+    await expect(graph(page)).toHaveAttribute('data-revision', '1')
+    await rested(page)
+  }
   return { api, id }
 }
 
@@ -108,6 +134,82 @@ async function values(page: Page): Promise<Values> {
 async function pointAt(page: Page, part: number): Promise<void> {
   const box = (await plot(page).boundingBox())!
   await page.mouse.move(box.x + box.width * part, box.y + box.height / 2)
+}
+
+/** The range set to ±`percent`, by the keys of its slider. */
+async function setRange(page: Page, percent: number): Promise<void> {
+  const range = page.getByTestId('payoff-range')
+  await range.focus()
+  await page.keyboard.press('Home')
+  for (let i = 0; i < 20; i++) {
+    if ((await range.getAttribute('aria-valuetext')) === `±${percent} %`) break
+    await page.keyboard.press('ArrowRight')
+  }
+  await expect(range).toHaveAttribute('aria-valuetext', `±${percent} %`)
+  await expect(chip(page)).toHaveCount(0)
+}
+
+/** The pointer moved by the arrow keys to a price on which they stop; what the window says there. */
+async function keysTo(page: Page, to: number): Promise<Values> {
+  await plot(page).focus()
+  await page.keyboard.press('ArrowRight')
+  for (let i = 0; i < 60; i++) {
+    const now = await values(page)
+    if (Math.abs(now.price - to) < 1e-9) return now
+    await page.keyboard.press(now.price < to ? 'ArrowRight' : 'ArrowLeft')
+  }
+  throw new Error(`the keys do not stop at ${to}`)
+}
+
+/** The highest value of the line at expiry as it is drawn: its topmost pixel about `price`, read
+ * against the labels of the P/L axis; and what one pixel is in dollars. */
+async function drawnPeak(page: Page, price: number): Promise<{ value: number; pixel: number }> {
+  return graph(page).evaluate((graph, price) => {
+    const labels = Array.from(graph.querySelectorAll<HTMLElement>('.ylabels span')).map((one) => ({
+      top: parseFloat(one.style.top),
+      value: Number(one.dataset.value),
+    }))
+    const [a, b] = [labels[0], labels[labels.length - 1]]
+    const pixel = (b.value - a.value) / (a.top - b.top)
+    const canvas = graph.querySelector('canvas')!
+    const ratio = canvas.width / canvas.clientWidth
+    const [low, high] = [Number(graph.dataset.low), Number(graph.dataset.high)]
+    const x = Math.round(((price - low) / (high - low)) * canvas.width)
+    const probe = document.createElement('span')
+    probe.style.color = getComputedStyle(canvas).getPropertyValue('--fg')
+    graph.append(probe)
+    const fg = getComputedStyle(probe).color.match(/\d+/g)!.map(Number)
+    probe.remove()
+    const { data, width } = canvas.getContext('2d')!.getImageData(x - 3, 0, 7, canvas.height)
+    for (let i = 0; i < data.length; i += 4) {
+      const near = fg.every((c, k) => Math.abs(data[i + k] - c) < 40)
+      if (!near || data[i + 3] < 200) continue
+      const y = Math.floor(i / 4 / width) / ratio
+      return { value: a.value + (a.top - y) * pixel, pixel }
+    }
+    throw new Error('no pixel of the line at expiry')
+  }, price)
+}
+
+/** Nothing of a ticket is drawn: no mark of a leg, no level, no value at the pointer, no cell of
+ * the table. The rule is CLAUDE.md's: a leg that does not count is in no figure. */
+async function nothingDrawn(page: Page): Promise<void> {
+  await expect(chip(page)).toHaveText('No leg counts: the ticket has no payoff')
+  await expect(page.getByTestId('payoff-strike')).toHaveCount(0)
+  await expect(page.getByTestId('payoff-breakeven')).toHaveCount(0)
+  await expect(page.getByTestId('payoff-edge-left')).toHaveCount(0)
+  await expect(page.getByTestId('payoff-edge-right')).toHaveCount(0)
+  await expect(levels(page)).toHaveText('')
+  await expect(pointerWindow(page)).toBeHidden()
+  await pointAt(page, 0.5)
+  await expect(page.getByTestId('payoff-pointer')).toBeVisible()
+  await expect(pointerWindow(page)).toBeHidden()
+  await expect(plot(page)).toHaveAttribute('aria-valuetext', 'No price pointed at')
+  await expect(graph(page).locator('p.sr-only')).toHaveText('The payoff graph has no answer yet.')
+  await viewButton(page, 'table').click()
+  await expect(tableRegion(page)).toContainText('The payoff table has no answer yet.')
+  await expect(page.getByTestId('payoff-row')).toHaveCount(0)
+  await viewButton(page, 'graph').click()
 }
 
 test.afterEach(async ({ page, baseURL }) => {
@@ -207,20 +309,360 @@ test('a leg left out takes its strike away, and a ticket in which nothing counts
   await expect(page.getByTestId('payoff-strike')).toHaveText(['5800 +1P', '5900 −1P', '6100 −1C'])
   // A short call is left above: the loss has no bound.
   await expect(page.getByTestId('payoff-edge-right')).toHaveText('Loss unlimited ▸')
-  // A question in flight when the ticket was changed from outside may be refused (the race of part
-  // A, mended in the tests with part B: `raced` in app.ts); once the page knows the new revision,
-  // no refusal stays said.
+  // A question under way when the ticket was changed from outside may be refused (`raced` in
+  // app.ts). The graph has the answer of the new revision here, so a refusal would have come: none
+  // stays said.
   await expect(refusal(page)).toHaveCount(0)
-  // Every leg out: no payoff, nothing asked.
+  // Every leg out: no payoff, nothing asked, and nothing of the three legs stays drawn, the
+  // window that was pinned on them neither.
+  await plot(page).click()
+  await expect(pointerWindow(page)).toHaveAttribute('data-pinned', 'true')
   ticket = await api.replace(
     ticket,
     CONDOR.map((leg) => ({ ...leg, out: true })),
   )
-  await expect(chip(page)).toHaveText('No leg counts: the ticket has no payoff')
+  await nothingDrawn(page)
   const before = asked.length
   await page.waitForTimeout(2000)
   expect(asked.length).toBe(before)
   await expect(refusal(page)).toHaveCount(0)
+  expect(errors).toEqual([])
+})
+
+// The tests' `errors` leave out a refusal of the panel's question that was sent before the page was told
+// of an edit from outside (`race.ts`), and no other: this one is sent after it.
+test('a refusal of a question asked after the page was told of an edit is an error', async ({
+  page,
+  baseURL,
+  errors,
+  browserName,
+}) => {
+  test.skip(browserName === 'firefox', 'Firefox writes no refusal to its console')
+  const { api, id } = await open(page, baseURL, CONDOR, 30)
+  const ticket = await api.replace(
+    await api.ticket(id!),
+    CONDOR.map((leg) => ({ ...leg, quantity: 2 * leg.quantity })),
+  )
+  await expect(graph(page)).toHaveAttribute('data-revision', String(ticket.revision))
+  expect(errors).toEqual([])
+  await page.route('**/api/tickets/*/grid', (route) =>
+    route.fulfill({ status: 422, json: { code: 'invalid', message: 'made up by the test' } }),
+  )
+  await page.getByTestId('payoff-range').focus()
+  await page.keyboard.press('ArrowRight')
+  await expect(chip(page)).toHaveText('The payoff was refused: made up by the test')
+  await expect.poll(() => errors.length).toBeGreaterThan(0)
+  for (const error of errors) expect(error).toMatch(/status of 422/)
+  // Its close takes the words away; the lines stay those of before, and say so.
+  await payoff(page).getByRole('button', { name: 'Close the message' }).click()
+  await expect(chip(page)).toHaveText('not updated')
+  await expect(plot(page)).toHaveClass(/old/)
+})
+
+test('after Clear nothing of the ticket stays drawn', async ({ page, baseURL, errors }) => {
+  await open(page, baseURL, CONDOR, 30)
+  await page.getByTestId('ticket').getByRole('button', { name: 'Clear' }).click()
+  await nothingDrawn(page)
+  expect(errors).toEqual([])
+})
+
+test('a covered call whose call is left out has a line, and no probability', async ({
+  page,
+  baseURL,
+  errors,
+}) => {
+  const call: Leg = { ...option(-1, 610, 'call', 'SPY:2026-12-18'), held: false }
+  const stock: Leg = { quantity: 100, held: false }
+  const { api, id } = await open(page, baseURL, [stock, call], undefined, 'SPY')
+  await pointAt(page, 0.5)
+  const atExpiry = page.getByTestId('payoff-odds-expiry')
+  await expect(atExpiry.locator('td').first()).toHaveText(/^\d+\.\d %$/)
+  const ticket = await api.replace(await api.ticket(id!), [stock, { ...call, out: true }])
+  await expect(graph(page)).toHaveAttribute('data-revision', String(ticket.revision))
+  await pointAt(page, 0.51)
+  await expect(atExpiry.locator('td')).toHaveText(['—', '—'])
+  await expect(atExpiry).toHaveAttribute('title', 'At expiry: no option leg counts')
+  expect((await values(page)).belowExpiry).toBeNull()
+  expect((await values(page)).expiry).not.toBeNull()
+  expect(errors).toEqual([])
+})
+
+test('a leg that has no IV is named as what the payoff waits for', async ({
+  page,
+  baseURL,
+  errors,
+}) => {
+  const asked = watch(page)
+  const { api, id } = await open(page, baseURL, CONDOR, 30)
+  // A held put on a strike that the chain does not list.
+  const ticket = await api.replace(await api.ticket(id!), [
+    ...CONDOR,
+    { ...option(1, 5802.5, 'put'), held: true, cost: 10 },
+  ])
+  await expect(page.getByTestId('ticket').getByTestId('ticket-quantity')).toHaveCount(5)
+  await expect(chip(page)).toHaveText(
+    'The payoff waits: no IV for the held 5802.5 put of 2026-12-31',
+  )
+  await expect(plot(page)).toHaveClass(/old/)
+  const before = asked.length
+  await page.waitForTimeout(2000)
+  expect(asked.length).toBe(before)
+  // Left out it is in the way of nothing.
+  const without = await api.replace(
+    ticket,
+    ticket.body.legs.map((leg) => (leg.strike === 5802.5 ? { ...leg, out: true } : leg)),
+  )
+  await expect(graph(page)).toHaveAttribute('data-revision', String(without.revision))
+  await expect(chip(page)).toHaveCount(0)
+  expect(errors).toEqual([])
+})
+
+test('a collapsed payoff asks nothing, and asks at once when it is opened', async ({
+  page,
+  baseURL,
+  errors,
+}) => {
+  test.setTimeout(60_000)
+  const asked = watch(page)
+  await open(page, baseURL, CONDOR, 30)
+  await payoff(page).getByTestId('collapse').click()
+  await page.waitForTimeout(500) // a question under way may still come back
+  const collapsed = asked.length
+  await page.waitForTimeout(11_000) // past the refresh of the grid (5 s) and of below (10 s)
+  expect(asked.length).toBe(collapsed)
+  const opened = Date.now()
+  await payoff(page).getByTestId('collapse').click()
+  await expect.poll(() => asked.length).toBeGreaterThanOrEqual(collapsed + 2)
+  expect(asked[collapsed].at - opened).toBeLessThan(1000)
+  expect(asked.slice(collapsed, collapsed + 2).map((a) => a.path)).toEqual(['grid', 'below'])
+
+  // A page that opens with the payoff collapsed has asked nothing, and its date's row says a date.
+  await payoff(page).getByTestId('collapse').click()
+  await page.waitForTimeout(500)
+  const before = asked.length
+  await page.reload()
+  const date = page.getByTestId('payoff-date')
+  await expect(page.getByTestId('ticket').getByTestId('ticket-quantity')).toHaveCount(4)
+  await date.focus()
+  await page.keyboard.press('ArrowRight')
+  await expect(date).toHaveAttribute(
+    'aria-valuetext',
+    /^\d{4}-\d\d-\d\d \d\d:\d\d \w+ · \d+\.\d d$/,
+  )
+  await page.keyboard.press('End')
+  await expect(date).toHaveAttribute('aria-valuetext', /^Expiry 2026-12-31 16:00/)
+  expect(asked.length).toBe(before)
+  expect(errors).toEqual([])
+})
+
+// The exact line (WP-1.7R, parts 2 and 3a). The fake's SPX lists every 5 about 6,000. Over ±20 % no
+// step of the prices fits the kinks of this butterfly: before its strikes were among the prices the
+// pointer said $58, $178 and $109 at them, and the drawn peak was about a third of the maximum.
+for (const n of [1, 300]) {
+  test(`with strikes on 5 the line at expiry is the payoff over ±20 %: ${n} a leg`, async ({
+    page,
+    baseURL,
+    errors,
+  }) => {
+    const fly = [option(n, 6000, 'call'), option(-2 * n, 6005, 'call'), option(n, 6010, 'call')]
+    await open(page, baseURL, fly, -0.4)
+    await setRange(page, 20)
+    const said = []
+    for (const strike of [6000, 6005, 6010]) said.push((await keysTo(page, strike)).expiry)
+    expect(said).toEqual([-40 * n, 460 * n, -40 * n])
+    // The ticket's own figure, and the line as it is drawn.
+    const dollars = (460 * n).toLocaleString('en-US')
+    await expect(page.getByTestId('ticket-totals')).toContainText(`$${dollars}`)
+    await page.keyboard.press('Escape')
+    const peak = await drawnPeak(page, 6005)
+    expect(Math.abs(peak.value - 460 * n)).toBeLessThan(4 * peak.pixel)
+    // The table has a row for each strike, with its figures.
+    await viewButton(page, 'table').click()
+    const drawn = (await drawnTable(page))!
+    expect(drawn.rows.length).toBeLessThanOrEqual(25)
+    const marked = drawn.rows.filter((row) => row.strike)
+    expect(marked.map((row) => row.price)).toEqual(['6,010', '6,005', '6,000'])
+    expect(marked.map((row) => row.cells.at(-1)!.text)).toEqual(
+      [-40 * n, 460 * n, -40 * n].map(dollarsText),
+    )
+    // Long and short are told apart on the rows, and as on the graph (the owner, 2026-12-17).
+    const edges = (marks: Locator) =>
+      marks.evaluateAll((all) =>
+        all.map(
+          (one) => /rgba?\([^)]+\)|color\([^)]+\)/.exec(getComputedStyle(one).backgroundImage)?.[0],
+        ),
+      )
+    const rows = await edges(tableRegion(page).locator('tbody th.strike-edge'))
+    expect(rows).toHaveLength(3)
+    expect(rows[0]).toBe(rows[2])
+    expect(rows[0]).not.toBe(rows[1])
+    await viewButton(page, 'graph').click()
+    expect(await edges(page.getByTestId('payoff-strike'))).toEqual([...rows].reverse())
+    expect(errors).toEqual([])
+  })
+}
+
+test('the labels of the P/L axis are whole at seven figures', async ({ page, baseURL, errors }) => {
+  // 300 condors of 100 points at a credit of 30: from −$2,100,000 to $900,000.
+  const legs = CONDOR.map((leg) => ({ ...leg, quantity: 300 * leg.quantity }))
+  await open(page, baseURL, legs, 30)
+  await expect(page.getByTestId('ticket-totals')).toContainText('−$2,100,000')
+  const labels = await graph(page).evaluate((graph) => {
+    const edge = graph.getBoundingClientRect().left
+    return Array.from(graph.querySelectorAll('.ylabels span')).map((one) => ({
+      text: one.textContent ?? '',
+      room: one.getBoundingClientRect().left - edge,
+    }))
+  })
+  expect(labels.length).toBeGreaterThanOrEqual(3)
+  for (const label of labels) expect(label.room, label.text).toBeGreaterThanOrEqual(0)
+  expect(labels.map((label) => label.text)).toContain('−$2.0M')
+  for (const { text } of labels) expect(text).toMatch(/^(\$0|−?\$\d+\.\dM)$/)
+  expect(errors).toEqual([])
+})
+
+test("the price at the pointer has the decimals of the grid's step", async ({
+  page,
+  baseURL,
+  errors,
+}) => {
+  await open(page, baseURL, [option(1, 25, 'call', 'T:2026-12-18')], undefined, 'T')
+  await setRange(page, 12) // 22 to 28: a step of 0.025
+  await keysTo(page, 25)
+  await page.keyboard.press('ArrowRight')
+  await expect(price(page)).toHaveText('T 25.025')
+  await page.keyboard.press('Escape')
+  expect(errors).toEqual([])
+})
+
+test('the information box describes the table as it is', async ({ page, baseURL, errors }) => {
+  await open(page, baseURL)
+  await payoff(page).getByRole('button', { name: 'About Payoff' }).click()
+  const box = page.getByRole('region', { name: 'About Payoff' })
+  await expect(box).toContainText('as many dates from now to the expiry as its width holds')
+  await expect(box).toContainText('each strike')
+  await expect(box).toContainText('floor')
+  await expect(box).toContainText('estimated')
+  await expect(box).not.toContainText('five dates')
+  await expect(box).not.toContainText('a column of its own')
+  await page.keyboard.press('Escape')
+  expect(errors).toEqual([])
+})
+
+test('a shift that the floor holds says so where the shift is shown', async ({
+  page,
+  baseURL,
+  errors,
+}) => {
+  await open(page, baseURL, CONDOR, 30)
+  const shift = page.getByTestId('payoff-shift')
+  const value = page.getByTestId('payoff-shift-value')
+  const before = await value.boundingBox()
+  await shift.focus()
+  await page.keyboard.press('ArrowRight')
+  await expect(shift).toHaveAttribute('aria-valuetext', '+1 pts')
+  await page.keyboard.press('Home')
+  await expect(value).toHaveText('−30 pts')
+  await expect(shift).toHaveAttribute(
+    'aria-valuetext',
+    '−30 pts, held at the floor of 1 % for 4 of 4 legs',
+  )
+  await expect(value).toHaveClass(/floor/)
+  expect(await value.boundingBox()).toEqual(before)
+  // The line's name in the pointer window, whole; the count of the legs in its title.
+  await pointAt(page, 0.5)
+  const line = windowLines(page).nth(1)
+  await expect(line.locator('.name')).toHaveText('Selected date, IV −30 (floor)')
+  expect(await line.locator('.name').evaluate((one) => one.scrollWidth <= one.clientWidth)).toBe(
+    true,
+  )
+  await expect(line).toHaveAttribute('title', /held at the floor of 1 % for 4 of 4 legs$/)
+  await viewButton(page, 'table').click()
+  await expect(page.getByTestId('payoff-legend')).toContainText(
+    'IV −30 pts, 4 of 4 legs at the floor',
+  )
+  // Back to none: no word of it.
+  await shift.dblclick()
+  await expect(shift).toHaveAttribute('aria-valuetext', 'unchanged')
+  await expect(value).not.toHaveClass(/floor/)
+  await expect(page.getByTestId('payoff-legend')).not.toContainText('floor')
+  expect(errors).toEqual([])
+})
+
+test('the floor is said for the expiration that it holds', async ({ page, baseURL, errors }) => {
+  await open(page, baseURL, [option(-1, 6000, 'call', EARLIER), option(1, 6000, 'call')], -40)
+  await page.getByTestId('payoff-shifts').click()
+  await page.getByTestId(`payoff-shift-${EARLIER}`).focus()
+  await page.keyboard.press('Home')
+  await expect(page.getByTestId(`payoff-floor-${EARLIER}`)).toHaveText('floor')
+  await expect(page.getByTestId(`payoff-floor-${EARLIER}`)).toHaveAttribute(
+    'title',
+    'held at the floor of 1 % for 1 of 1 leg',
+  )
+  await expect(page.getByTestId(`payoff-floor-${FIRST}`)).toHaveText('')
+  await expect(page.getByTestId('payoff-shift')).toHaveAttribute(
+    'aria-valuetext',
+    'unchanged, held at the floor of 1 % for 1 of 2 legs',
+  )
+  expect(errors).toEqual([])
+})
+
+test('a grid that holds an estimate says so', async ({ page, baseURL, control, errors }) => {
+  const put = streamSymbol(FIRST, 'P', 5800)
+  await control.quote(put, 0, 1.5)
+  try {
+    // The payoff collapsed until the ticket has its estimate: collapsed it asks nothing. The backend may
+    // hold the quote of before from another test, and when its bid goes the leg has no price for a moment,
+    // until the smile gives one: a question in that moment is refused (503, seen once, 2026-12-17).
+    const { api } = await open(page, baseURL)
+    await payoff(page).getByTestId('collapse').click()
+    await api.select((await api.create('SPX', CONDOR, { limit: 30 })).id)
+    const ticket = page.getByTestId('ticket')
+    await expect(ticket.getByTestId('ticket-quantity')).toHaveCount(4)
+    await expect(ticket.locator('.price abbr', { hasText: /^e$/ })).toBeVisible()
+    await payoff(page).getByTestId('collapse').click()
+    await expect(chip(page)).toHaveText('estimated')
+    await expect(chip(page)).toHaveAttribute('title', /^A leg is estimated: /)
+    // It is no fault of the lines: they are not muted.
+    await expect(plot(page)).not.toHaveClass(/old/)
+    await viewButton(page, 'table').click()
+    await expect(page.getByTestId('payoff-table-view').getByTestId('payoff-state')).toHaveText(
+      'estimated',
+    )
+  } finally {
+    await control.release(put)
+  }
+  await expect(chip(page)).toHaveCount(0, { timeout: 15_000 })
+  expect(errors).toEqual([])
+})
+
+// A cheap underlying (asked at the owner's look of part B, 2026-12-13): the fake's T at 25, its
+// strikes on 0.5.
+test('the table of a cheap stock has its strikes, and no price rounded', async ({
+  page,
+  baseURL,
+  errors,
+}) => {
+  const key = 'T:2026-12-18'
+  const fly = [
+    option(1, 24.5, 'call', key),
+    option(-2, 25, 'call', key),
+    option(1, 25.5, 'call', key),
+  ]
+  await open(page, baseURL, fly, -0.1, 'T')
+  await viewButton(page, 'table').click()
+  await expect(page.getByTestId('payoff-row').first()).toBeVisible()
+  const drawn = (await drawnTable(page))!
+  expect(drawn.rows.length).toBeGreaterThanOrEqual(15)
+  expect(drawn.rows.length).toBeLessThanOrEqual(25)
+  const marked = drawn.rows.filter((row) => row.strike)
+  expect(marked.map((row) => Number(row.price))).toEqual([25.5, 25, 24.5])
+  expect(marked.map((row) => row.cells.at(-1)!.text)).toEqual(['−10', '40', '−10'])
+  // Every price is written with the same decimals, two or more, and no two are the same.
+  const decimals = new Set(drawn.rows.map((row) => row.price.split('.')[1]?.length))
+  expect(decimals.size).toBe(1)
+  expect([...decimals][0]).toBeGreaterThanOrEqual(2)
+  expect(new Set(drawn.rows.map((row) => row.price)).size).toBe(drawn.rows.length)
   expect(errors).toEqual([])
 })
 
@@ -394,22 +836,34 @@ test('a date asks below with its index, again while its column has no values, un
   baseURL,
   errors,
 }) => {
-  test.setTimeout(90_000)
   const asked = watch(page)
+  /** Whether each answer for the date had its values, in their order. */
+  const had: boolean[] = []
+  page.on('response', async (response) => {
+    if (!/\/below$/.test(new URL(response.url()).pathname) || !response.ok()) return
+    if ((response.request().postDataJSON() as { shown?: number }).shown !== 30) return
+    const body = (await response.json()) as { columns: { values: number[] | null }[] }
+    had.push(body.columns[30].values !== null)
+  })
   await open(page, baseURL, CONDOR, 30)
-  const date = page.getByTestId('payoff-date')
-  await date.focus()
-  for (let i = 0; i < 30; i++) await page.keyboard.press('ArrowRight')
+  // At once, not through the dates before it: they would put its expirations in use first.
+  await page.getByTestId('payoff-date').fill('30')
   await expect
     .poll(() => asked.filter((a) => a.path === 'below' && a.body.shown === 30).length)
     .toBeGreaterThan(0)
   const first = asked.find((a) => a.path === 'below' && a.body.shown === 30)!
   expect(first.body).toMatchObject({ dates: 61, expiration: FIRST, model: 'market_implied' })
-  // The date's own probability comes: asked again until its quotes are there. With three
-  // engines and their backends at once (load 3.4) the first fit of the smiles around a date took
-  // more than 20 s once in WebKit, 2026-12-10; alone it took a few seconds.
+  // The date's own probability comes: asked again until its quotes are there.
   await pointAt(page, 0.5)
   await datedShown(page)
+  // By the tries a second apart: the first answer had no values, and each question until the one
+  // that had them came soon after the one before. The refresh of 10 s alone would bring them too,
+  // within the time allowed above.
+  const tries = asked.filter((a) => a.path === 'below' && a.body.shown === 30)
+  const until = had.indexOf(true)
+  expect(had[0]).toBe(false)
+  expect(until).toBeGreaterThan(0)
+  for (let i = 1; i <= until; i++) expect(tries[i].at - tries[i - 1].at).toBeLessThan(3000)
   // Without a shift the date's line asks no grid with a shift.
   expect(asked.filter((a) => a.path === 'grid' && a.body.shift !== 0)).toEqual([])
   expect(errors).toEqual([])
@@ -620,10 +1074,16 @@ for (const [name, legs, limit] of [
           }),
         ])
         expect(other.ok()).toBe(true)
-        fresh = await other.json()
+        // Of the same moment: both were valued at the same price of the underlying, which moves with
+        // every tick of the fake. Else a tick came between them, and the next question is taken
+        // (under load the line of now of the calendar was $2.41 off in Firefox, 2026-12-16).
+        const [shown, beside] = (await Promise.all([answer.json(), other.json()])) as {
+          spot: number
+        }[]
+        if (shown.spot === beside.spot) fresh = beside
         await held.fulfill({ response: answer })
       })
-      await expect.poll(() => fresh !== null, { timeout: 15_000 }).toBe(true)
+      await expect.poll(() => fresh !== null, { timeout: 25_000 }).toBe(true)
       await page.unroute(pattern)
       await page.waitForTimeout(300) // the page reads its answer in the next frame
       return { shown: await values(page), fresh }
@@ -877,7 +1337,7 @@ interface DrawnTable {
   dates: number[]
   /** px the table is wider than its region: it scrolls sideways. */
   sideways: number
-  rows: { price: string; nearest: boolean; cells: DrawnCell[] }[]
+  rows: { price: string; nearest: boolean; strike: boolean; cells: DrawnCell[] }[]
 }
 
 /** The table as it is drawn. */
@@ -894,8 +1354,10 @@ async function drawnTable(page: Page): Promise<DrawnTable | null> {
       ),
       sideways: region.scrollWidth - region.clientWidth,
       rows: Array.from(table.querySelectorAll('tbody tr')).map((tr) => ({
-        price: tr.querySelector('th')?.textContent ?? '',
+        // Its own text, without the words of a strike for a screen reader.
+        price: tr.querySelector('th')?.firstChild?.textContent?.trim() ?? '',
         nearest: tr.classList.contains('nearest'),
+        strike: tr.querySelector('th')?.classList.contains('strike-edge') ?? false,
         cells: Array.from(tr.querySelectorAll('td.cell')).map((td) => ({
           text: td.textContent ?? '',
           tint: Array.from(td.classList).find((c) => /^[pl][1-5]$/.test(c)) ?? '',
@@ -949,20 +1411,28 @@ test('the Table view lists the payoff by price and date from the answer, and is 
   await expect(graph(page).locator('p.sr-only')).toContainText(
     'The Table view lists the profit and loss by price and date.',
   )
+  // A range of its own: auto changes twice while a page opens, as the expected move comes (within
+  // 0.2 s, seen 2026-12-17), and a table read in between had other rows.
+  await setRange(page, 10)
   await viewButton(page, 'table').click()
   await expect(viewButton(page, 'table')).toHaveAttribute('aria-pressed', 'true')
   await expect(viewButton(page, 'graph')).toHaveAttribute('aria-pressed', 'false')
   await expect(graph(page)).toHaveCount(0)
   await expect(page.getByTestId('payoff-row').first()).toBeVisible()
   const drawn = (await drawnTable(page))!
-  // Rows: 19 to 25, high to low, one step apart, on multiples of it (a round step of the grid's).
+  // Rows: 19 to 25, high to low: one round step apart, on multiples of it, and the four strikes
+  // among them with the edge of their marks.
   expect(drawn.rows.length).toBeGreaterThanOrEqual(19)
   expect(drawn.rows.length).toBeLessThanOrEqual(25)
-  const prices = drawn.rows.map((r) => Number(r.price.replaceAll(',', '')))
-  const step = prices[0] - prices[1]
+  const priceOf = (r: { price: string }) => Number(r.price.replaceAll(',', ''))
+  expect(drawn.rows.filter((r) => r.strike).map(priceOf)).toEqual([6200, 6100, 5900, 5800])
+  const all = drawn.rows.map(priceOf)
+  expect([...all].sort((a, b) => b - a)).toEqual(all)
+  const step = all[0] - all[1]
+  const prices = all.filter((p) => Math.abs(p / step - Math.round(p / step)) < 1e-9)
+  expect(all.length - prices.length).toBeLessThanOrEqual(4)
   expect([10, 12.5, 15, 20, 25, 30, 40, 50]).toContain(step)
   for (let i = 1; i < prices.length; i++) expect(prices[i - 1] - prices[i]).toBeCloseTo(step, 6)
-  for (const p of prices) expect(Math.abs(p / step - Math.round(p / step))).toBeLessThan(1e-9)
   expect(drawn.rows.filter((r) => r.nearest)).toHaveLength(1)
   // Columns: the price, the move, then as many dates as the width holds (the owner's look of part
   // B), evenly spaced from now to the expiry, without a scroll sideways; the price and the move
@@ -998,6 +1468,7 @@ test('the Table view lists the payoff by price and date from the answer, and is 
   const legend = page.getByTestId('payoff-legend')
   await expect(legend).toContainText('profit')
   await expect(legend).toContainText('nearest the price')
+  await expect(legend).toContainText('strike')
   await expect(legend).toContainText('IV unchanged')
   await expect(legend).toContainText('dollars, whole ticket')
   // As the date moves it takes the place of the nearest date between, in their order, and no
@@ -1274,6 +1745,58 @@ test('maximised, the switch of the models is in the strip, the window inside the
   ).toHaveAttribute('aria-pressed', 'true')
   // Back to the market-implied model, as the tests after this one expect it.
   await page.getByTestId('model-market_implied').click()
+  expect(errors).toEqual([])
+})
+
+test('Esc takes the pinned window away wherever the focus is, and only then leaves the maximised panel', async ({
+  page,
+  baseURL,
+  errors,
+}) => {
+  await open(page, baseURL, CONDOR, 30)
+  const date = page.getByTestId('payoff-date')
+  const pin = async () => {
+    await pointAt(page, 0.5)
+    await plot(page).click()
+    await expect(pointerWindow(page)).toHaveAttribute('data-pinned', 'true')
+    // Off the plot, so that no pointer shows a window of its own; the focus on another control.
+    await page.mouse.move(0, 0)
+    await date.focus()
+    await expect(pointerWindow(page)).toBeVisible()
+  }
+  await pin()
+  await page.keyboard.press('Escape')
+  await expect(pointerWindow(page)).toBeHidden()
+  await expect(date).toBeFocused()
+  await maximiseButton(page).click()
+  await expect(maximiseButton(page)).toHaveAttribute('aria-pressed', 'true')
+  await pin()
+  await page.keyboard.press('Escape')
+  await expect(pointerWindow(page)).toBeHidden()
+  await expect(maximiseButton(page)).toHaveAttribute('aria-pressed', 'true')
+  await page.keyboard.press('Escape')
+  await expect(maximiseButton(page)).toHaveAttribute('aria-pressed', 'false')
+  expect(errors).toEqual([])
+})
+
+test('maximised without a ticket it names no hidden chain to click in, and no range', async ({
+  page,
+  baseURL,
+  errors,
+}) => {
+  await open(page, baseURL)
+  await page.goto('/#/workbench?symbol=SPX&payoff=max')
+  await page.reload()
+  await expect(maximiseButton(page)).toHaveAttribute('aria-pressed', 'true')
+  await expect(chip(page)).toHaveText('No ticket: one is made in the chain (Esc shows it)')
+  const range = page.getByTestId('payoff-range')
+  await expect(range).toHaveAttribute('aria-valuetext', 'auto, —')
+  await expect(page.getByTestId('payoff-range-value')).toHaveText('—')
+  await page.keyboard.press('Escape')
+  await expect(page.getByTestId('chain-grid')).toBeVisible()
+  await expect(chip(page)).toHaveText(
+    'No ticket: a click on a bid or an ask in the chain makes one',
+  )
   expect(errors).toEqual([])
 })
 

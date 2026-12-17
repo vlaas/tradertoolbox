@@ -29,7 +29,7 @@
   //   the person moved it with its button (the owner, 2026-12-13). The ticket's word
   //   to the user is said in the badge, as the tabs of S5 had it (a949e55). It is never collapsed
   //   then, and the person's collapse holds again after. Esc leaves it, when nothing else took
-  //   the key and no pop-up was open.
+  //   the key, no pop-up was open and no window is pinned.
   // - **The date's row at a narrow panel** (the plan of part B, 2026-12-13): Graph, Table and
   //   maximise are icons with their words as names; below 560 px Reset is "↺" and the date's value
   //   is short, its whole text in its title and in the slider's value text.
@@ -42,8 +42,11 @@
     dateLabel,
     dateLineName,
     dateShort,
+    ESTIMATED,
     expiryName,
     fittingIn,
+    floorShort,
+    floorWords,
     graphSummary,
     levelsCandidates,
     levelsTitle,
@@ -68,7 +71,7 @@
   import PayoffStrip from './PayoffStrip.svelte'
   import PayoffTable from './PayoffTable.svelte'
   import PointerWindow from './PointerWindow.svelte'
-  import type { View } from '../../lib/payoff/table'
+  import { priceDecimals, type View } from '../../lib/payoff/table'
   import type { Corner } from '../../lib/payoff/window'
 
   let {
@@ -99,16 +102,23 @@
   } = $props()
   const id = $props.id()
   // svelte-ignore state_referenced_locally
-  const store = new PayoffStore(ticket, chain, () => model)
+  const store = new PayoffStore(
+    ticket,
+    chain,
+    () => model,
+    () => collapsed && !maximised,
+  )
   onDestroy(() => store.close())
 
   const zone = $derived(shownZone())
   const evaluated = $derived(store.evaluated)
-  const payoff = $derived(evaluated?.payoff)
+  /** Of the legs that count; none from the moment the record has none. */
+  const payoff = $derived(store.figured?.payoff)
   const plain = $derived(store.plain?.answer ?? null)
   const below = $derived(store.below?.answer ?? null)
-  const instants = $derived(plain?.instants ?? [])
-  const instantUs = (i: number) => micros(instants[Math.max(0, Math.min(instants.length - 1, i))])
+  const instants = $derived(store.instants)
+  const instantUs = (i: number) =>
+    instants.length === 0 ? null : instants[Math.max(0, Math.min(instants.length - 1, i))]
   const last = $derived(store.lastDate)
 
   /** The expirations of the option legs that count, in their order: for the shifts per expiration. */
@@ -121,9 +131,13 @@
 
   // ------------------------------------------------------------------ the names and the words
   const expiryLine = $derived(expiryName(payoff?.horizonUs, several, payoff?.exact ?? true, zone))
+  /** What the floor of the IV holds of the shift that is drawn (decided 2026-12-16): the word goes
+   * with the line, so it is of the answer and not of the control. */
+  const floor = $derived(floorWords(store.floored, store.optionLegs))
   const dateLine = $derived(
-    dateLineName(store.shown, last, instantUs(store.shown), store.shift, zone),
+    dateLineName(store.shown, last, instantUs(store.shown), store.shift, zone, floor),
   )
+  const shiftText = $derived(shiftLabel(store.shift) + (floor === null ? '' : `, ${floor}`))
   const dateText = $derived(
     dateLabel(store.shown, last, instantUs(store.shown), instantUs(0), zone),
   )
@@ -148,16 +162,20 @@
   const chip = $derived(
     stateWords({
       ticket: ticket.record !== null,
+      maximised,
       counted: store.counted.length,
       refused: store.refused,
       notLive,
+      waits: store.waits,
       drawn: plain !== null,
-      updating: store.updating,
+      grids: store.gridState,
+      estimated: store.estimated,
     }),
   )
+  const chipTitle = $derived(chip === 'estimated' ? ESTIMATED : chip)
+  /** The P/L is of an older answer, or not live: by the grids alone (WP-1.7R, part 3a). */
   const muted = $derived(
-    store.updating ||
-      store.refused !== null ||
+    !(store.gridState === 'current' || store.gridState === 'none') ||
       ticket.reason !== null ||
       ticket.totals.state === 'stale' ||
       ticket.behind,
@@ -196,7 +214,9 @@
     )
     return state === 'live'
   }
-  const oddsLive = $derived(columnLive(expiryColumn) && columnLive(dateColumn))
+  /** The probabilities are those of the question as it is now: by `below` alone. */
+  const oddsCurrent = $derived(store.oddsState === 'current' || store.oddsState === 'none')
+  const oddsLive = $derived(oddsCurrent && columnLive(expiryColumn) && columnLive(dateColumn))
   /** The marks of the columns at the pointer: outside the prices of the fit, unreliable. */
   const oddsMarks = $derived.by(() => {
     if (readout === null || below === null) return ''
@@ -213,7 +233,8 @@
   })
   const oddsTitle = $derived.by(() => {
     const lines: string[] = []
-    if (!oddsLive) lines.push(notLive ?? 'The fit of the smile is not live')
+    if (!oddsCurrent) lines.push('The probabilities of the question before this one')
+    else if (!oddsLive) lines.push(notLive ?? 'The fit of the smile is not live')
     for (const column of [expiryColumn, dateColumn]) {
       if (column === null) continue
       lines.push(...column.assumptions, ...column.notes)
@@ -223,14 +244,23 @@
   const facts = $derived({
     underlying: ticket.underlying,
     readout,
+    decimals: Math.max(2, priceDecimals([store.prices?.step ?? 1])),
     index: store.shown,
     last,
     dateText: shortDate,
     expiryText: payoff?.horizonUs === undefined ? '' : dayOf(payoff.horizonUs, zone),
     shift: store.shift,
+    floor,
     model: modelName(below?.model ?? model),
     expiryOnly: model !== MARKET_IMPLIED,
-    expiryReason: expiryColumn?.values === null ? expiryColumn.reason : null,
+    expiryReason:
+      below === null
+        ? store.oddsState === 'none'
+          ? 'no option leg counts'
+          : 'no answer yet'
+        : expiryColumn?.values === null
+          ? expiryColumn.reason
+          : null,
     dateReason: dateColumn?.values === null ? dateColumn.reason : null,
   })
   const lines = $derived(readoutLines(facts))
@@ -249,6 +279,13 @@
   // The graph hidden (collapsed, or the Table view): a pinned window goes with it.
   $effect(() => {
     if (graphShown) return
+    pinned = false
+    pointer = null
+  })
+
+  // The lines are gone (nothing counts any more): the window that was pinned on them goes too.
+  $effect(() => {
+    if (plain !== null || !pinned) return
     pinned = false
     pointer = null
   })
@@ -295,26 +332,40 @@
     if (event.key !== 'Escape') return
     popupAtEscape = document.querySelector('[popover="auto"]:popover-open, dialog[open]') !== null
   }
-  /** Esc leaves the maximised panel when nothing else took it: the pointer, the pinned window and
-   * a pop-up have it first. */
+  /** Esc, when nothing else took it: a control and a pop-up have it first. It takes the pinned window
+   * away, wherever the focus is (the window is no pop-up that the browser closes), and only then
+   * leaves the maximised panel. */
   function escapeUp(event: KeyboardEvent): void {
-    if (!maximised || event.key !== 'Escape' || event.defaultPrevented || popupAtEscape) return
+    if (event.key !== 'Escape' || event.defaultPrevented || popupAtEscape) return
+    if (pinned) {
+      event.preventDefault()
+      pinned = false
+      pointer = null
+      return
+    }
+    if (!maximised) return
     event.preventDefault()
     onmaximise?.(false)
     void tick().then(() => maximiseButton?.focus({ preventScroll: true }))
   }
   /** The shift in words, for the table's legend line. */
   const ivWords = $derived(
-    Object.keys(store.shifts).length > 0
-      ? `IV ${shiftLabel(store.shift)}, per expiration too`
-      : `IV ${shiftLabel(store.shift)}`,
+    [
+      `IV ${shiftLabel(store.shift)}`,
+      Object.keys(store.shifts).length > 0 ? 'per expiration too' : null,
+      floorShort(store.floored, store.optionLegs),
+    ]
+      .filter((part) => part !== null)
+      .join(', '),
   )
 
   // ------------------------------------------------------------------ the controls
   const rangeIndex = $derived(
     store.choice.kind === 'set'
       ? ladderIndex(store.choice.percent)
-      : ladderIndex(Math.max(store.spread.below, store.spread.above)),
+      : store.spread === null
+        ? 0
+        : ladderIndex(Math.max(store.spread.below, store.spread.above)),
   )
   let shiftsBox = $state<HTMLDivElement>()
   let shiftsButton = $state<HTMLButtonElement>()
@@ -456,21 +507,25 @@
       <p>
         Point at the graph, or focus it and use the arrow keys, for the price, the probability that
         the underlying ends below or above it at expiry and on the selected date, and the P/L of
-        each line there. PageUp and PageDown move ten steps, Esc takes the pointer away.
+        each line there. The arrows stop on the prices of the graph and on each strike, PageUp and
+        PageDown move ten steps, Esc takes the pointer away.
       </p>
       <p>
         Date steps from now to the first expiry. IV shift adds volatility points to every contract's
-        IV, or by expiration (⋯); the line at expiry and the line of now are without it. Range sets
-        how far the price axis reaches; a mark at an edge says where the line at expiry goes on. A
-        double click or Delete takes the range back to auto and the shift to none; Reset takes all
-        three back.
+        IV, or by expiration (⋯); the line at expiry and the line of now are without it. An IV is
+        never shifted below 1 %: "floor" says that the shift is held there, and its title for how
+        many legs, since a larger shift changes nothing more for those. Range sets how far the price
+        axis reaches; a mark at an edge says where the line at expiry goes on. A double click or
+        Delete takes the range back to auto and the shift to none; Reset takes all three back.
       </p>
       <p>
         BE are the breakevens at the first expiry and EM its expected move about the money: point at
-        them for the whole list. Dashed verticals are strikes, dotted ones breakevens, the solid one
-        the price now; the band is the expected move. The probabilities are of the model chosen in
-        the probabilities panel. Between two prices of an answer the values are read straight
-        across.
+        them for the whole list. Dashed verticals are strikes, their marks in the colour of calls or
+        puts, lighter for long and darker for short; dotted ones breakevens, the solid one the price
+        now; the band is the expected move. The probabilities are of the model chosen in the
+        probabilities panel. Between two prices of an answer the values are read straight across;
+        each strike is one of its prices, so the line at expiry keeps its corners. "estimated" says
+        that a leg has no usable mid and is valued by the model.
       </p>
       <p>
         The values at the pointer stand in a window beside the graph. A click on the graph pins it
@@ -478,13 +533,15 @@
       </p>
       <p>
         Table lists the profit and loss of the whole ticket in dollars, by price and date: the line
-        of the selected date at the prices of the graph, now, five dates between and the expiry,
-        with the selected date as a column of its own. The tints say profit and loss by their size;
-        the row nearest the price has an edge.
+        of the selected date at prices of the graph, on a round step and at each strike, for as many
+        dates from now to the expiry as its width holds. The selected date is one of them, marked by
+        its edges. The tints say profit and loss by their size; the row nearest the price and the
+        rows of the strikes have an edge.
       </p>
       <p>
         Maximise gives the payoff the whole area, with the ticket's figures and the switch of the
-        models above it; the values at the pointer then stand inside the graph. Esc returns.
+        models above it; the values at the pointer then stand inside the graph, on the left. Pinned,
+        a button (→) moves them to the other side. Esc takes a pinned window away, then returns.
       </p>
       <!-- The legend of the lines (UI-11): here and in the pointer window. -->
       <ul class="legend" aria-label="Legend">
@@ -553,8 +610,10 @@
         aria-valuetext={rangeWords}
         data-testid="payoff-range"
       />
-      <span class="value range" class:default={store.choice.kind === 'auto'}
-        >{rangeShort(store.choice, store.spread)}</span
+      <span
+        class="value range"
+        class:default={store.choice.kind === 'auto'}
+        data-testid="payoff-range-value">{rangeShort(store.choice, store.spread)}</span
       >
     </label>
     <span
@@ -578,14 +637,19 @@
           oninput={(e) => store.setShift(Number(e.currentTarget.value))}
           ondblclick={() => store.setShift(0)}
           onkeydown={(e) => deleted(e, () => store.setShift(0))}
-          title="Volatility points added to every contract's IV: {shiftLabel(
-            store.shift,
-          )}. A double click or Delete: none"
+          title="Volatility points added to every contract's IV: {shiftText}. A double click or Delete: none"
           aria-label="IV shift"
-          aria-valuetext={shiftLabel(store.shift)}
+          aria-valuetext={shiftText}
           data-testid="payoff-shift"
         />
-        <span class="value shift" class:default={store.shift === 0}>{shiftShort(store.shift)}</span>
+        <!-- At the floor: a tinted edge, the words in the title and the slider's value (UI-06). -->
+        <span
+          class="value shift"
+          class:default={store.shift === 0}
+          class:floor={floor !== null}
+          title={shiftText}
+          data-testid="payoff-shift-value">{shiftShort(store.shift)}</span
+        >
       </label>
       <!-- Accented while an expiration has a shift of its own: there is more behind it. -->
       <button
@@ -620,7 +684,7 @@
         onclick={() => ticket.hush()}>×</button
       >
     {:else}
-      <span class="state" title={chip} data-testid="payoff-state">{chip}</span>
+      <span class="state" title={chipTitle} data-testid="payoff-state">{chip}</span>
     {/if}
     {#if said === null && store.refused !== null}
       <button
@@ -691,6 +755,11 @@
 >
   {#each expirations as key (key)}
     {@const own = store.shifts[key]}
+    {@const held = floorWords(
+      store.floored.filter((one) => one.expiration === key),
+      store.floored.find((one) => one.expiration === key)?.legs ?? 0,
+    )}
+    {@const points = own === undefined ? `as all, ${shiftLabel(store.shift)}` : shiftLabel(own)}
     <label class="control">
       <span class="muted key">{key.split(':')[1] ?? key}</span>
       <input
@@ -704,11 +773,15 @@
         ondblclick={() => store.setShiftOf(key, null)}
         onkeydown={(e) => deleted(e, () => store.setShiftOf(key, null))}
         title="A double click or Delete: as all"
-        aria-valuetext={own === undefined ? `as all, ${shiftLabel(store.shift)}` : shiftLabel(own)}
+        aria-valuetext={held === null ? points : `${points}, ${held}`}
         data-testid="payoff-shift-{key}"
       />
       <span class="value shift" class:default={own === undefined}
         >{own === undefined ? 'as all' : shiftLabel(own)}</span
+      >
+      <!-- A place of its own, so that the word moves nothing. -->
+      <span class="held" title={held ?? undefined} data-testid="payoff-floor-{key}"
+        >{#if held !== null}<span class="floor">floor</span>{/if}</span
       >
     </label>
   {/each}
@@ -874,6 +947,22 @@
   }
   .value.range {
     width: 64px;
+  }
+  /* A shift that the floor of the IV holds (decided 2026-12-16): a tint and an edge, the text in
+     the text's colour (UI-06). */
+  .floor {
+    background: color-mix(in srgb, var(--warn) 14%, transparent);
+    border-radius: 3px;
+    box-shadow: inset 0 0 0 1px var(--warn);
+  }
+  .value.shift.floor {
+    text-align: center;
+  }
+  .held {
+    width: 40px;
+  }
+  .held .floor {
+    padding: 1px 6px;
   }
   .small {
     flex: none;

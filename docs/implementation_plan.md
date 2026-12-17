@@ -75,7 +75,7 @@ names its split point.
 | WP-1.6Z | Legs at zero, and legs left out | S | done 2026-12-10 and closed by the owner the same day, after the owner's look; built 2026-12-09 and 10, on both sides in one session, and looked at by the session in three engines at three sizes. The plan's eight decisions were taken by the owner on 2026-12-09, two of them not as proposed (the feed is asked for such a leg as for any; a ticket in which nothing counts can be saved): requirements, section 3, "WP-1.6Z". Built: a quantity of 0 and the flag `out` in the record, the REST record and the wire (`TicketLeg.out`, one `make gen`); one place on each side where a leg counts (`Leg.counts` with `counted`, and `counts` in `lib/ticket/step.ts`); every figure made from the legs that count, the rows from every leg; the control that leaves a leg out in the quantity pop-up of the ticket and of the chain; the leg kept at zero, removed by the control and by Clear; the stand-in of WP-1.6 gone. Held by a property test of six properties and by the reference market, compared without a tolerance: a ticket with such a leg gives what the ticket without it gives. The 14 details as built were decided by the owner on 2026-12-10, every one as built but the line beneath the legs, which now says the number of legs and the legs out of view at once (built). Found and not repaired: a fault of the accessibility of a ticket with more than four legs (section 8, "From WP-1.6Z"). On the fake broker: not verified live or on real quotes |
 | WP-1.7 | Payoff panel | L | **done 2026-12-13.** Part A (the graph with its lines, band, marks, pointer line and controls) built 2026-12-10, the plan approved with every proposal as proposed and D1 decided after a trial: an own canvas, not ECharts (requirements, section 3, "WP-1.7, part A"). Between the parts, WP-1.7S (the workbench's vertical space, 2026-12-11 to 13). **Part B (the table, the maximised panel, PRF-02, the close) built 2026-12-13** in one session, in the frontend alone, the plan approved by the owner with its proposals P1 to P8 as proposed, a checkpoint before PRF-02 (requirements, section 3, "WP-1.7, part B"; section 8, "From WP-1.7, part B"). PRF-02 measured: every step within 96 ms in the three engines, on the loopback address, on an idle machine (`docs/measurements.md`). `make check` twice, `make properties` twice, `make e2e` in full (399 of 399); looked at by the session in three engines at three sizes, light and dark; committed on the owner's word (84c4f0c). The owner's look the same day: five points, built the same day (section 8, "From WP-1.7, part B"). Sized M in the plan; it took two sessions and WP-1.7S between them. On the fake broker: not verified live or on real quotes, nor on a LAN |
 | WP-1.7S | The workbench's vertical space | L | all five stages built: S1, S2 and S3 2026-12-11, S4 and S5 2026-12-12; S4 and S5 committed on the owner's word the same day; at the owner's look the tabs of S5 were replaced by panels the person collapses (decided and built 2026-12-13; section 8, "From WP-1.7S, S5 changed"), looked at by the owner ("Collapsable windows look good") and committed on the owner's word the same day. Decided as a package on 2026-12-11 (owner): the five stages of the session on vertical space, between the two parts of WP-1.7, in the frontend alone. What is built is decided (product definition 6.3, "Decided 2026-12-11"); the stages are in section 4 and their briefs in section 8, "From the session on vertical space". **S1 (the top line and the chain) and S2 (the payoff's rows) built 2026-12-11** in one session, in the frontend alone, with four decisions of the owner on its plan (product definition 6.3); at 1440 by 900 the plot is 268 px high (204 before; measured); `make check` twice and `make e2e` in full (336 of 336) on the final tree, looked at by the session in three engines at three sizes; committed (706cddf). The owner looked the same day (Safari too): ten points, then one more at a second look, built after it in the same session and committed (section 8, "From WP-1.7S, S1 and S2"); **S3 (the ticket and the probabilities) built 2026-12-11** in a session of its own, in the frontend alone, with three decisions of the owner on its plan (product definition 6.3); at 1440 by 900 the ticket is 293 px high (399 before) and the plot 374 px (268; measured); looked at by the session in three engines at three sizes, then by the owner the same day: the compact row became boxes, built the same day ("otherwise the decisions made are good"); not committed (section 8, "From WP-1.7S, S3"); **S4 (the pointer window) and S5 (tabs on a narrow or short right side) built 2026-12-12** in a session of their own, in the frontend alone, the plan's proposals approved by the owner (product definition 6.3); at 1440 by 900 the plot is 432 px (374; estimated 430), at 1024 by 600 375 px on the Payoff tab (142 below the ticket; estimated 340; measured, the three engines alike); `make check` twice, `make e2e` in full (363 of 363) and `make properties` on the final tree; looked at by the session in three engines, light and dark; committed on the owner's word the same day; the owner looked at the final tree after S5 changed (2026-12-13, "Collapsable windows look good"). Part B of WP-1.7 builds on it (2026-12-13). Held in three sessions, as proposed |
-| WP-1.7R | Fixes from the review of 2026-12-14 | L | parts 1a, 1b and 2 done 2026-12-14 (below). **Decided as a package on 2026-12-14 (owner), in the parts the review and the coordinating session proposed** (section 8, "From the review of 2026-12-14"; section 4): **part 1a (the backend's numbers) done 2026-12-14** in one session, in the backend alone, the plan approved by the owner with its five proposals as proposed (requirements, section 3, "WP-1.7R, part 1a"; section 8, "From WP-1.7R, part 1a"): the margin paired by the legs' quantities (an evaluation of 1,000 condors 2.3 ms where it took 270 s, measured), the threshold of a profit carried by the line, one level over the whole line, a level compared in the logarithm, the short strikes on balance, the sums of a line with later legs on points of their own, no units and no limit without a new leg that counts, numpy's warnings as errors; ten details as built were decided by the owner the same day, every one as built but the oracle's property, which had a gap and was mended (section 8); on made-up inputs and the fake broker: not verified live or on real quotes, no page looked at; **part 1b (the backend's concurrency) done 2026-12-14** in one session, in the backend alone, the plan approved by the owner with its five proposals as proposed (requirements, section 3, "WP-1.7R, part 1b"; section 8, "From WP-1.7R, part 1b"): a set of the surface that is asked beside others judged by the values the last fit took (a newly chosen date has its probability after 1.66 s where it took 31.36 s, measured on the fake broker), a batch of a sweep that waits for its turn at the change budget waited for 90 s and not given up at 30, the fill after a return over when what was granted at the session's opening outside a share is sent, the sweeps' share refused at the load when it holds no batch with its removal; eight details as built were decided by the owner the same day, every one as built (section 8); on the fake broker and the virtual clock: nothing live, no real quotes, no page looked at; **part 2 (the wire) done 2026-12-14** in one session, in the backend, the `.proto` files and the generated trees, the plan approved by the owner with its five proposals as proposed (requirements, section 3, "WP-1.7R, part 2"; section 8, "From WP-1.7R, part 2"): a grid asked with `strikes` has the strikes of its legs among its prices, on top of the bounds (the reviewer's SPX butterfly reads −$40, $460, −$40 at its strikes at ±20 %, through the route), the grid's answer names each expiration with a leg whose shifted IV was held at the floor, the grid's bounds travel on the ticket's topic, the comment of `open_interest_unsent` names its three causes, and the fake broker has a cheap stock; every field an addition with a default that keeps the answer of before, the page unchanged and its browser suite passing as it was; six details as built were decided by the owner on 2026-12-15, every one as built (section 8); on the fake broker and made-up inputs: nothing live, no real quotes, no page looked at; part 3 (the page) not started, in two sessions (decided 2026-12-15, owner): 3a the payoff, 3b the ticket. Each part a session of its own, and its open decisions put to the owner in its plan. Proposed, not decided: the whole package before WP-1.8 (the review named the margin's pairing, the payoff's store and a working ticket that is deleted elsewhere as what must come before it); before WP-1.9 all but what its text lets wait until after R1 |
+| WP-1.7R | Fixes from the review of 2026-12-14 | L | parts 1a, 1b and 2 done 2026-12-14, part 3a done 2026-12-17 (below). **Decided as a package on 2026-12-14 (owner), in the parts the review and the coordinating session proposed** (section 8, "From the review of 2026-12-14"; section 4): **part 1a (the backend's numbers) done 2026-12-14** in one session, in the backend alone, the plan approved by the owner with its five proposals as proposed (requirements, section 3, "WP-1.7R, part 1a"; section 8, "From WP-1.7R, part 1a"): the margin paired by the legs' quantities (an evaluation of 1,000 condors 2.3 ms where it took 270 s, measured), the threshold of a profit carried by the line, one level over the whole line, a level compared in the logarithm, the short strikes on balance, the sums of a line with later legs on points of their own, no units and no limit without a new leg that counts, numpy's warnings as errors; ten details as built were decided by the owner the same day, every one as built but the oracle's property, which had a gap and was mended (section 8); on made-up inputs and the fake broker: not verified live or on real quotes, no page looked at; **part 1b (the backend's concurrency) done 2026-12-14** in one session, in the backend alone, the plan approved by the owner with its five proposals as proposed (requirements, section 3, "WP-1.7R, part 1b"; section 8, "From WP-1.7R, part 1b"): a set of the surface that is asked beside others judged by the values the last fit took (a newly chosen date has its probability after 1.66 s where it took 31.36 s, measured on the fake broker), a batch of a sweep that waits for its turn at the change budget waited for 90 s and not given up at 30, the fill after a return over when what was granted at the session's opening outside a share is sent, the sweeps' share refused at the load when it holds no batch with its removal; eight details as built were decided by the owner the same day, every one as built (section 8); on the fake broker and the virtual clock: nothing live, no real quotes, no page looked at; **part 2 (the wire) done 2026-12-14** in one session, in the backend, the `.proto` files and the generated trees, the plan approved by the owner with its five proposals as proposed (requirements, section 3, "WP-1.7R, part 2"; section 8, "From WP-1.7R, part 2"): a grid asked with `strikes` has the strikes of its legs among its prices, on top of the bounds (the reviewer's SPX butterfly reads −$40, $460, −$40 at its strikes at ±20 %, through the route), the grid's answer names each expiration with a leg whose shifted IV was held at the floor, the grid's bounds travel on the ticket's topic, the comment of `open_interest_unsent` names its three causes, and the fake broker has a cheap stock; every field an addition with a default that keeps the answer of before, the page unchanged and its browser suite passing as it was; six details as built were decided by the owner on 2026-12-15, every one as built (section 8); on the fake broker and made-up inputs: nothing live, no real quotes, no page looked at; part 3 (the page) in two sessions (decided 2026-12-15, owner): 3a the payoff, 3b the ticket; **part 3a (the payoff) done 2026-12-17** in one session, in `frontend/` alone, the plan approved by the owner with its seven proposals as proposed (requirements, section 3, "WP-1.7R, part 3a"; section 8, "From WP-1.7R, part 3a"): nothing of a ticket that is gone stays drawn, a collapsed payoff asks nothing, the badge says what the asking waits for, the line at expiry exact at any range (the reviewer's butterfly reads −$40, $460, −$40 at its strikes at ±20 %, with 1 and with 300 contracts a leg), a row of the table and a stop of the keys for each strike, the words "floor" and "estimated", the P/L axis whole at seven figures, the payoff's store under unit tests, a new date's probability within 10 s in the browser tests; on the fake broker: nothing live, no real quotes; PRF-02 taken again on 2026-12-17, every step within 63 ms; looked at by the owner on 2026-12-17 ("All behaves right"), with one change asked and built: long and short strikes told apart; 3b not started. Each part a session of its own, and its open decisions put to the owner in its plan. Proposed, not decided: the whole package before WP-1.8 (the review named the margin's pairing, the payoff's store and a working ticket that is deleted elsewhere as what must come before it); before WP-1.9 all but what its text lets wait until after R1 |
 | WP-1.8 | Symbols, watchlists, windows | S | not started; WP-1.4D is done. Proposed 2026-12-11: after stage S1 of WP-1.7S, which changes the same top line, and not beside a stage |
 | WP-1.9 | R1 acceptance | M | not started |
 
@@ -1388,7 +1388,7 @@ part 1 cut in two as the coordinating session proposed)
   | 1a | The numbers: the margin's pairing, the threshold of a profit, one level over the line, the levels, a line with later legs, the units and the limit, numpy's warnings | backend | nothing | Fable 5.2 | done 2026-12-14 |
   | 1b | The concurrency: the surface's set, the sweeps' batches, the end of the fill after a return, the share at the load | backend | nothing; after 1a, since the margin's stall hides what the event loop does | Fable 5.2 | done 2026-12-14 |
   | 2 | The grid's floor and its question for the exact line, the grid's bounds | backend and wire | after 1a and 1b, so that the wire changes once, with any field they find they need | Fable 5.2 | done 2026-12-14 |
-  | 3a | The payoff: its store, the new fields of part 2, its screen, its tests | page | 1a, 1b and 2 | Opus 5.5 | not started |
+  | 3a | The payoff: its store, the new fields of part 2, its screen, its tests | page | 1a, 1b and 2 | Opus 5.5 | done 2026-12-17 |
   | 3b | The ticket: the limit, the rounding of a price, the stock row, Save, a working ticket deleted elsewhere; the 90 s of the accessibility test | page | 1a; after 3a, one screen a session | Opus 5.5 | not started |
 
 - *Read first:* section 8, "From the review of 2026-12-14": every finding, where it is and how
@@ -1443,7 +1443,8 @@ part 1 cut in two as the coordinating session proposed)
   part 2"): `GridQuery.strikes`, `GridRecord.floored`, `Ticket.grid_bounds`, the comment, and a
   cheap stock of the fake broker. The page is not changed and reads none of them: the list of
   what part 3 changes for each is in section 8.
-- *Part 3, the page:*
+- *Part 3, the page* (3a, the payoff's store and screen and their tests, built 2026-12-16: section 8,
+  "From WP-1.7R, part 3a"; the ticket and the 90 s are 3b's):
   - the payoff's store: an answer is given to the screen only while its question is wanted (no
     leg counts, no option leg counts, Clear); the refusal that is shown is the one that closes;
     the badge says what blocks the asking; a new snapshot of the ticket counts as moved; the
@@ -5094,7 +5095,8 @@ Found but not planned into a package yet.
     further here: the owner brings it to that session.
   - **Open:** PRF-02's Table view maximised, measured with 7 date columns, now has 12 to 21; to be
     measured again on the owner's word. A browser test on a cheap underlying needs a cheap symbol
-    of the fake broker (a backend change; asked, not answered).
+    of the fake broker (a backend change; asked, not answered). **Both closed by WP-1.7R, parts 2 and
+    3a** (2026-12-14 to 17).
   - **Not verified:** nothing live, no real quotes, no touch; Safari itself; a LAN; a screen
     reader beyond the tests' accessibility checks.
 - From the review of 2026-12-14 (milestone M2; the code since the review of 2026-12-05, `50f4233`
@@ -6103,6 +6105,173 @@ Found but not planned into a package yet.
     stream back. Not good: a day with empty cells, or "not collected" for ten minutes while the
     Status screen says the stream is connected. The stalled session above is the case that can
     still give the second.
+
+- From WP-1.7R, part 3a (the payoff, on the page) (2026-12-16; in `frontend/` alone: no `.proto`
+  file, no route and nothing under `backend/` is changed). The plan was approved by the owner the
+  same day with its seven proposals as proposed; the decisions are in the requirements, section 3,
+  "WP-1.7R, part 3a". Built in one session, in the order: the store's test environment, A, B, the
+  split (`make check`; the owner asked to go on), C, D.
+  - **Every finding of the part, and its test.** "Store" is `src/stores/payoff.svelte.test.ts`,
+    "browser" is `e2e/payoff.spec.ts`. The first 20 tests of the store were run against the code of
+    before under the new names: 18 failed, each on its finding.
+    - **The payoff keeps the answers of a ticket that no longer asks them.** An answer is given to
+      the screen only while its question is wanted (`wanted`, `lib/payoff/asking.ts`), and dropped
+      with its attempt when it is not. Store: after Clear, at once and when its evaluation comes;
+      every leg left out; a covered call whose call is left out; an answer that comes late; a shift
+      taken back and set again; Clear while a question is under way. Browser: after Clear and with
+      every leg left out no mark, no level, no value at the pointer (a pinned window goes too) and
+      no cell of the table; the covered call has its line and dashes for the probability.
+    - **The close button of a refusal does nothing when two questions are refused.** Each kind has
+      its own close. Store: two refusals, closed one after the other.
+    - **"asking…" for ever while nothing is asked.** The badge says "The payoff waits: no IV for the
+      held 5802.5 put of 2026-12-31" (`missingOf`, `waitWords`, `lib/payoff/words.ts`). Store and
+      browser (a held put on a strike that the chain does not list).
+    - **After a restart of the backend on the fake the grid is not asked again.** A new snapshot of
+      the ticket makes every question due at once (`epoch`). Store: the time of the data goes back,
+      and stays the same. Not run in a browser with a restart.
+    - **The panel asks while collapsed** (the verdicts). Decided: it asks nothing, and at once when
+      opened. Store and browser (11 s collapsed, no question; a page opened collapsed has its date).
+    - **With strikes on 5 the line at expiry is not the payoff from a range of ±20 %.** The grid is
+      asked with `strikes`. Store: the butterfly 6000/6005/6010 at 1 and at 300 a leg; it read 110,
+      194 and 42 before. Browser, at 1 and at 300 a leg: −$40, $460 and −$40 by the keys, the
+      highest pixel of the drawn line within 4 px of the ticket's maximum profit, and a row of the
+      table for each strike. The page of before said $58, $178 and $109 (seen in Chromium).
+    - **The floor of the IV shift is reached without a word.** The word "floor" at the control, in
+      the pointer window, the table's legend and the pop-up per expiration. Store; browser at −30
+      for one expiration and for one of two.
+    - **The line of the date of an older shifted answer is drawn over a newer grid's prices.** The
+      store gives each line with the prices of its own answer (`PayoffStore.lines`), and `draw.ts`
+      takes only such lines. Store: two revisions with different prices.
+    - **Each step of the date and each switch of the model mutes the lines and the table.** Two
+      states, `gridState` and `oddsState`. Store.
+    - **The P/L axis loses the minus sign at seven figures.** In millions from a million on
+      (`axisTexts`). Unit; browser with 300 condors. It stuck out 10 px before.
+    - **Esc leaves the maximised panel while the window is pinned.** Browser, with the focus on the
+      date, maximised and not.
+    - **The grid's `estimated` is read by nothing.** "estimated" in the badge. Store; browser with a
+      quote without a bid.
+    - **The grid's bounds are the page's constants** (From WP-1.7, part A, B1). Read from the
+      ticket. Store: 50 prices, 20 dates, 3,000 values.
+    - **Smaller:** maximised without a ticket, and the range without a price; the information box;
+      "−0.0 %"; the pointer's price on a step of 0.025 (each in a browser or a unit test); a table
+      of 4 rows (a unit test over 231 ranges: never fewer than 15 rows where there are 15 prices).
+      **Half dollars rounded towards profit: carried to part 3b.** `dollars` is the ticket's too,
+      and both change together.
+    - **The tests** (the owner's question "What a test allows"). `DATED_MS` is 10 s, and the test
+      asserts that the first answer had no values and that the next questions came within 3 s of
+      each other; with the tries set to 10 s it fails, and so does the store's. `RACE_MS` is gone: a
+      refusal is left out only where its question was sent before the page was told of the edit
+      (below); a browser test holds that a later one is an error (it was hidden before).
+      `prf02.spec.ts` asserts that no step is missed and that the collapsed panel asks nothing. The
+      store has its unit tests.
+  - **Carried, not built.** As the package text has it, after R1: the hysteresis of the auto range,
+    the canvas' identity and the pixel ratio, `BELOW_REFRESH_MS` against `[ticket] dated_s`. Not of
+    this part: a queued edit that lands on the ticket that is followed when its turn comes (read by
+    the review; it needs two windows: WP-1.8); `errors` of the browser tests still leaves out every
+    console error whose text holds "401"; the payoff panel's own writing of the live rule.
+  - **Found.**
+    - **The first grid of a new ticket often holds an estimate** for 5 s: it is asked before the
+      quote of every leg has come, and the ticket beside it has them (7 of 8 openings on the fake
+      broker; nothing said it until `estimated` was read). Mended: such a grid is asked again after
+      a second once the ticket has no estimate (about 1.35 s after the opening, where it was 5.3 s;
+      seen, no measurement). Store and unit.
+    - **A closed refusal of 422 left "updating" for ever.** The badge says "not updated". Store and
+      browser.
+    - **An answer of before a new snapshot, or of before the panel was collapsed, was drawn as
+      current until the new one came.** It is muted as one under way. Store.
+    - **Three strikes close together: the mark of the first is hidden behind the third** on the
+      graph (two rows of marks, `stagger`). As before this part; for the session on the payoff's UX.
+    - **With shifts per expiration alone the pointer window names the date's line "IV unchanged"**
+      (read; "IV 0 (floor)" where one is held). The table's legend says "per expiration too". As
+      before this part; for the same session.
+    - **Vitest 5 reads no environment from a test file.** The stores in runes have a test project of
+      their own in `vite.config.ts` (`*.svelte.test.ts`, `src/stores/runes.environment.ts`),
+      compiled as for the browser; in node's they compile for the server, where no effect runs. No
+      new dependency.
+    - **The test of WB-10 failed once in Firefox under load** (11 to 13), the calendar's line of now
+      $2.41 off where $2.14 is allowed; then 6 of 6 alone and in every run since. Not proven: a tick
+      of the fake between its two answers. The test now takes only two answers at the same price of
+      the underlying; its tolerance is unchanged.
+  - **Found at the last full run, and decided by the owner on 2026-12-17: a question sent between
+    the answer of an edit from outside and the topic's word of it.** "A leg left out takes its
+    strike away" failed in Chromium on a 503 in the console: the test's edit was answered at 16.744
+    s, the page sent a grid question at 16.745, which a page that knew of it would not send, since
+    no leg counted any more. 2 of 15 repeats in Chromium. The page is right: it drops the refusal
+    and asks again. The rule of the tests is now that a refusal is left out where its question was
+    **sent before the page was told of the edit**, by the message of the ticket's topic with the new
+    revision, and answered after the edit began: an event bounds it, and no time (`e2e/race.ts`,
+    with its unit tests in `src/race.test.ts`, whose messages are encoded with the page's own
+    schema; `app.ts` reads the page's WebSocket). It replaces the rule of 2026-12-16, which ended at
+    the edit's own answer. A deletion makes no revision, and its answer bounds it. Repeated 30 times
+    each in Chromium and WebKit, the three tests with such an edit and the one that holds that a
+    later refusal is an error: 240 of 240.
+  - **As built, not decided:** the list in the requirements, "Details as built".
+  - **The looks.** By the session in the three engines at 1440 by 900, 1024 by 600 and 800 by 560,
+    light and dark, after B and after C: pictures of fourteen cases at every size, of each case one
+    size read closely in the three engines and both themes. Seen and mended: at 1024 by 600 the
+    table's legend cut the word of the floor.
+  - **The owner's look (2026-12-17):** "All behaves right." One change asked, and built the same
+    day: the strikes of long and short legs are told apart, since purple and blue, the colours of
+    puts and calls, could be read as short and long. The colour stays the right's; its lightness is
+    the side's, lighter for long and darker for short, on the marks of the graph and the rows of the
+    table (`edgeVars`, `lib/payoff/marks.ts`; `.strike-edge`, `app.css`; tokens `--call-long`,
+    `--call-short`, `--put-long`, `--put-short`). Long and short legs of one right on one strike, as
+    of a calendar, split the edge. The table's legend has "long strike" and "short strike". A mark
+    names its calls before its puts now, so that each edge stands beside its legs. Unit tests, and a
+    browser test that the edges of long and short differ and are the same on the graph and in the
+    table. Looked at by the session close up in the three engines, light and dark; not in the
+    palette for the colour-blind.
+  - **Found in the full runs after the look, each read in its trace.**
+    - **The auto range moves twice while a page opens,** within 0.3 s (0.9 s at a first opening):
+      from the strikes alone (−5/+4 %) before the expected move has come, then with its first values
+      (±12 %), then ±10 %. Two tests met it: the Table view's rows, and a pointer set at the low end
+      of the first range. Every payoff test starts now from a page whose range has come to rest
+      (`rested`, `e2e/payoff.spec.ts`). For the hysteresis of the auto range (after R1) to have in
+      view.
+    - **A pointer kept in place while the range narrows past it** stays there, and its window shows
+      dashes until it is moved. As before this part (read in its code); for the session on the
+      payoff's UX.
+    - **A leg whose bid goes has no price for about 0.2 s,** until the smile gives an estimate, and
+      a grid asked in that moment is refused: 503, "no price for the 5800 put", asked again at the
+      next evaluation. The page is right. The test of "estimated", which takes a bid away, opens the
+      payoff once the ticket has its estimate.
+  - **PRF-02, measured again** on the owner's word (2026-12-17, `docs/measurements.md`; load average
+    1.1 to 2.3, the owner's job not running): every step of the date, the shift, the range, the
+    model and a leg step within 63 ms in the three engines (96 on 2026-12-13), none missed; the
+    Table view maximised, whose columns had changed since, within 53 ms. It closes what part B of
+    WP-1.7 left open. A newly chosen date has its probability after about 2.05 s, none missed (39 s
+    before for 3 of 5); the collapsed panel asks nothing in a minute.
+  - **The runs of the close** (before the owner's look): `make check` twice, 2,299 backend tests and
+    587 of the app (528 before) each time, in 594 and 783 s (load average 1.6 at the start of the
+    first; 8.9 of the second, about 18 while it ran: the owner's data job). `make e2e` in full, 446
+    of 446 in the three engines in 12.8 minutes (2.0 before, 2.1 after, 2026-12-17); one test is
+    skipped in Firefox, which writes no refusal to its console. The run before it, beside the data
+    job (load average up to 24), had 437 passed and 9 failed, every one a time limit of
+    `a11y.spec.ts` and none of a payoff test; Chromium alone ran into the same limits while the job
+    ran, and the tests passed when it had ended. `make properties` was not run: nothing of the
+    backend changed. **On the final tree** (2026-12-17, after the owner's look and the rule of the
+    race): `make e2e` in full, 446 of 446 in the three engines in 13.3 minutes, one test skipped in
+    Firefox (load average 2.5 before, 2.9 after); then `make check`, 2,299 backend tests and 598 of
+    the app in 532 s (2.8 after). Two full runs before it had one failure each, in tests of this
+    part; each was read in its trace and mended in the test ("Found", plan, section 8, "From
+    WP-1.7R, part 3a").
+  - **Not verified:** nothing live and no real quotes; no touch, no LAN, Safari itself, a screen
+    reader beyond the accessibility tests; a restart of the backend in a browser; a backend with
+    smaller bounds in a browser.
+  - **For part 3b.** The half dollars (above). `TicketStore.snapshots` is new (`TopicStore` counts
+    them): a page that must know of a new snapshot reads it. `T` is among the symbols that
+    `Api.clear` empties. The browser tests' `errors` are stricter: an edit made through `Api` hides
+    only the refusal of a question that the page sent before it was told of the edit. The 90 s for
+    the accessibility test of the made-up chain are not the only limit that a busy machine reaches:
+    the test of the ordinary chain (30 s) and the one of the ticket's states (90 s) ran out at a
+    load average of about 20; on a quiet machine they pass.
+  - **For WP-1.8.** Each window has a payoff store of its own: a hidden window asks nothing, nor
+    does one whose payoff is collapsed. The chain behind a maximised payoff keeps its view in each
+    window (SUB-05).
+  - **For WP-1.9, on the live broker.** How many of the ten tries a newly chosen date needs (the
+    fake has its values at the third). How long "estimated" stands after a click, and whether a wide
+    quote makes it last. Whether the IVs of real legs reach the floor at ordinary shifts. The auto
+    range on a forward that jitters, as before.
 
 ## 9. Starting a package in a fresh session
 

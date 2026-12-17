@@ -3,11 +3,13 @@
  * of the selected date (`PayoffStore.dated`: the grid with the shift while a shift is asked).
  *
  * - **Rows** are prices of the grid, high to low, at a round step (`ROUND` times a power of ten)
- *   that is a multiple of the grid's: the least that keeps them within their count (`ROWS`,
- *   `ROWS_MAXIMISED`), on multiples of that step. The round steps lie at most a third apart, so a
- *   range gives about 19 to 25 rows in the panel. Where the grid's prices have no step of the
- *   ladder the rows are evenly spaced indices. Nothing is interpolated: every row is a price of
- *   the answer.
+ *   whose multiples are all prices of it: the least that keeps them within their count (`ROWS`,
+ *   `ROWS_MAXIMISED`). The round steps lie at most a third apart, so a range gives about 19 to 25
+ *   rows in the panel. Where the grid's prices have no round step the rows are evenly spaced
+ *   indices. Nothing is interpolated: every row is a price of the answer.
+ * - **Each strike that counts has a row of its own** (decided 2026-12-16), within the same count and
+ *   marked as on the graph: a butterfly of 5 points over ±20 % has its whole profit between two
+ *   rows of a round step. A strike that the drawn answer has no price for has no row.
  * - **Columns** are dates of the grid, evenly spaced from now to the expiry, as many as the
  *   table's width holds (the owner's look of part B, 2026-12-13: a narrower chain or the maximised
  *   panel gives more of them), at least now, one between and the expiry. **The selected date takes
@@ -20,7 +22,9 @@
  *   size against the largest size in the table (a side is told by the sign too: UI-06).
  * - The row nearest the price of the answer is marked. */
 import { decimal } from '../format'
+import type { StrikeMark } from './marks'
 import { onStep } from './sizes'
+import { moveWords } from './words'
 
 /** The views of the panel: the graph, or this table (the choice is kept in the browser). */
 export type View = 'graph' | 'table'
@@ -43,46 +47,72 @@ export const TINTS = 5
  * before, so that the count of rows stays near its most. */
 const ROUND = [1, 1.25, 1.5, 2, 2.5, 3, 4, 5, 6, 7.5, 8] as const
 
-/** The round steps that are whole multiples of `step`, as such multiples, rising. */
-function roundMultiples(step: number): number[] {
+/** How near to a price of the answer a value must lie to be that price, as a share of it: the
+ * backend rounds no price, and `linspace` is about 1e-13 off. */
+const ON_PRICE = 1e-9
+
+/** The index of the price `value` among rising `prices`; -1 where it is none of them. */
+function indexOf(prices: readonly number[], value: number): number {
+  let lo = 0
+  let hi = prices.length - 1
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1
+    if (prices[mid] < value) lo = mid + 1
+    else hi = mid
+  }
+  const tiny = ON_PRICE * Math.max(1, Math.abs(value))
+  for (const i of [lo - 1, lo]) {
+    if (i >= 0 && i < prices.length && Math.abs(prices[i] - value) <= tiny) return i
+  }
+  return -1
+}
+
+/** The indices of the prices that are the whole multiples of `step` from the first price to the
+ * last, when every one of them is a price, and they are 2 to `most`; else null. */
+function multiples(prices: readonly number[], step: number, most: number): number[] | null {
+  const first = Math.ceil(prices[0] / step - ON_PRICE * Math.max(1, prices[0] / step))
+  const end = prices[prices.length - 1] / step
+  const last = Math.floor(end + ON_PRICE * Math.max(1, end))
+  const count = last - first + 1
+  if (count < 2 || count > most) return null
   const out: number[] = []
-  for (let power = Math.floor(Math.log10(step)) - 1; out.length < 40 && power < 12; power++) {
-    for (const m of ROUND) {
-      const rowStep = m * 10 ** power
-      if (rowStep < step * (1 - 1e-9) || !onStep(rowStep, step)) continue
-      const k = Math.round(rowStep / step)
-      if (out.at(-1) !== k) out.push(k)
-    }
+  for (let n = first; n <= last; n++) {
+    const i = indexOf(prices, n * step)
+    if (i < 0) return null
+    out.push(i)
   }
   return out
 }
 
-/** The indices of the prices of an answer that are rows, rising; at most `most` of them. The prices are evenly spaced (the backend's `linspace`); where they lie on multiples
- * of their step (`pricesOf` rounds the range to it), the rows lie on multiples of a round step. */
-export function rowIndices(prices: readonly number[], most: number): number[] {
+/** The indices of the prices of an answer that are rows, rising; at most `most` of them. They are
+ * chosen by the prices themselves, since an answer has the strikes among its evenly spaced prices
+ * (WP-1.7R, part 3a): the prices on the least round step that keeps the rows within their most, and
+ * each of `strikes` that is a price of the answer. */
+export function rowIndices(
+  prices: readonly number[],
+  most: number,
+  strikes: readonly number[] = [],
+): number[] {
   const count = prices.length
   if (count === 0) return []
-  if (count === 1) return [0]
   const limit = Math.max(2, most)
-  const step = (prices[count - 1] - prices[0]) / (count - 1)
-  if (step > 0 && onStep(prices[0], step)) {
-    const first = Math.round(prices[0] / step)
-    for (const k of roundMultiples(step)) {
-      // The indices whose price is a multiple of k × step.
-      const offset = ((-first % k) + k) % k
-      const n = offset >= count ? 0 : Math.floor((count - 1 - offset) / k) + 1
-      if (n < 2) break
-      if (n <= limit) return Array.from({ length: n }, (_, i) => offset + i * k)
+  const own = [...new Set(strikes.map((k) => indexOf(prices, k)).filter((i) => i >= 0))]
+  const joined = (rows: readonly number[]) => [...new Set([...rows, ...own])].sort((a, b) => a - b)
+  if (count <= limit) return prices.map((_, i) => i)
+  const span = prices[count - 1] - prices[0]
+  const least = Math.floor(Math.log10(span / limit))
+  for (let power = least; 10 ** power <= span; power++) {
+    for (const m of ROUND) {
+      const rows = multiples(prices, m * 10 ** power, limit)
+      if (rows === null) continue
+      const all = joined(rows)
+      if (all.length <= limit) return all
     }
   }
-  // No step, or none that keeps two rows: evenly spaced indices, the ends among them.
-  const n = Math.min(count, limit)
-  const out: number[] = []
-  for (let i = 0; i < n; i++) {
-    const at = Math.round((i * (count - 1)) / (n - 1))
-    if (out.at(-1) !== at) out.push(at)
-  }
-  return out
+  // No round step: evenly spaced indices, the ends among them.
+  const n = Math.max(2, limit - own.length)
+  const even = Array.from({ length: n }, (_, i) => Math.round((i * (count - 1)) / (n - 1)))
+  return joined(even)
 }
 
 /** A column of the table: an index of the grid's dates. */
@@ -168,10 +198,7 @@ export function tintOf(value: number | null | undefined, largest: number): strin
 /** The move of a price from the price of the answer, in percent with one decimal: "+2.5 %". */
 export function moveText(price: number, spot: number): string {
   if (!(spot > 0)) return '—'
-  const move = (price / spot - 1) * 100
-  const rounded = Math.round(move * 10) / 10
-  if (rounded === 0) return '0.0 %'
-  return `${rounded > 0 ? '+' : '−'}${decimal(Math.abs(rounded), 1)} %`
+  return moveWords((price / spot - 1) * 100)
 }
 
 export interface Cell {
@@ -185,6 +212,8 @@ export interface Row {
   move: string
   /** The row nearest the price of the answer. */
   nearest: boolean
+  /** The legs whose strike this price is; null for none. */
+  strike: StrikeMark | null
   cells: Cell[]
 }
 
@@ -211,8 +240,14 @@ export function priceDecimals(prices: readonly number[]): number {
   return 4
 }
 
-/** The table of an answer: rows at `indices` of its prices (`rowIndices`), columns `columns`. */
-export function tableOf(answer: Answer, indices: readonly number[], columns: Column[]): Table {
+/** The table of an answer: rows at `indices` of its prices (`rowIndices`), columns `columns`;
+ * `strikes` marks the rows that are strikes. */
+export function tableOf(
+  answer: Answer,
+  indices: readonly number[],
+  columns: Column[],
+  strikes: readonly StrikeMark[] = [],
+): Table {
   const at = indices.filter((i) => i >= 0 && i < answer.prices.length)
   let largest = 0
   for (const c of columns) {
@@ -242,6 +277,10 @@ export function tableOf(answer: Answer, indices: readonly number[], columns: Col
       priceText: decimal(price, decimals),
       move: moveText(price, answer.spot),
       nearest: i === nearest,
+      strike:
+        strikes.find(
+          (mark) => Math.abs(mark.strike - price) <= ON_PRICE * Math.max(1, mark.strike),
+        ) ?? null,
       cells: columns.map((c) => {
         const v = answer.values[c.index]?.[i]
         return { text: cellText(v), tint: tintOf(v, largest) }

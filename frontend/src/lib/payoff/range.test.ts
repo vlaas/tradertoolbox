@@ -104,4 +104,11 @@ describe('the words of the control', () => {
     expect(rangeShort(AUTO, { below: 10, above: 10 })).toBe('±10 %')
     expect(rangeShort({ kind: 'set', percent: 90 }, { below: 90, above: 90 })).toBe('±90 %')
   })
+
+  it('say no percent of auto without a price to count from', () => {
+    expect(rangeLabel(AUTO, null)).toBe('auto, —')
+    expect(rangeShort(AUTO, null)).toBe('—')
+    expect(rangeLabel({ kind: 'set', percent: 10 }, null)).toBe('±10 %')
+    expect(rangeShort({ kind: 'set', percent: 10 }, null)).toBe('±10 %')
+  })
 })

@@ -25,12 +25,17 @@ export class TopicStore<V> {
   state = $state<SubscriptionState>('waiting')
   /** What the backend said when it ended the subscription (GEN-04 when the data is absent). */
   refused = $state.raw<Refused | null>(null)
+  /** How many snapshots the subscription has had. A new one comes after a new connection, and after
+   * the page was hidden: for a reader that must know of it whatever the value says (the payoff's
+   * questions: a backend that was started again can be at an earlier time). */
+  snapshots = $state(0)
   private readonly feed: TopicFeed<V>
 
   constructor(topic: Topic, reader: Reader<V>, told?: (value: V) => void) {
     this.value = reader.empty
     this.feed = new TopicFeed(subscribe, topic, reader, (view) => {
       this.value = view.value
+      if (view.state === 'current' && this.state !== 'current') this.snapshots += 1
       this.state = view.state
       this.refused = view.refused
       this.told(view.value)

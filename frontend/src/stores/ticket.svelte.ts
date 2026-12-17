@@ -139,6 +139,11 @@ export class TicketStore {
     return this.feed?.state ?? 'waiting'
   }
 
+  /** How many snapshots of the ticket its topic has sent: 0 while there is no ticket. */
+  get snapshots(): number {
+    return this.feed?.snapshots ?? 0
+  }
+
   /** Why nothing of the evaluated ticket is live; null when its parts are judged one by one,
    * and while there is no ticket. */
   get reason(): Reason | null {

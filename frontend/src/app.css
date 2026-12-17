@@ -23,6 +23,12 @@
   --loss: #ef5350;
   --call: #4dabf7;
   --put: #da77f2;
+  /* A strike of the payoff (the owner, 2026-12-17): the right by its colour, the side by its
+     lightness, long lighter and short darker. */
+  --call-long: color-mix(in srgb, var(--call) 70%, white);
+  --call-short: color-mix(in srgb, var(--call) 62%, black);
+  --put-long: color-mix(in srgb, var(--put) 70%, white);
+  --put-short: color-mix(in srgb, var(--put) 62%, black);
   --share: #69db7c;
   --stale: rgb(139 145 156 / 25%);
   --indicative: #f59f00;
@@ -170,6 +176,17 @@ h3 {
 }
 .spacer {
   flex: 1;
+}
+/* The edge of a strike, on the graph's mark and in the table's row (`edgeVars`, lib/payoff/marks.ts):
+   4 px at the left, and at the right for a put beside a call, each in two halves for long and
+   short. It is a picture, so an element that has it states its ground as `background-color`. */
+.strike-edge {
+  background-image:
+    linear-gradient(var(--left-top, transparent) 50%, var(--left-bottom, transparent) 50%),
+    linear-gradient(var(--right-top, transparent) 50%, var(--right-bottom, transparent) 50%);
+  background-repeat: no-repeat;
+  background-position: left, right;
+  background-size: 4px 100%;
 }
 .sr-only {
   position: absolute;

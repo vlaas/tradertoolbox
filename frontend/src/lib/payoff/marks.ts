@@ -21,10 +21,35 @@ const FLAT = 0.005
 /** One strike that legs that count lie on. */
 export interface StrikeMark {
   strike: number
-  /** "6000 −1C −1P". */
+  /** "6000 −1C −1P": the calls first, as their edge stands on the left (`edgeVars`). */
   label: string
-  /** Which rights lie on it: for the edge of its chip. */
-  kind: 'call' | 'put' | 'both'
+  /** The side of its calls and of its puts, for the edge of its mark; null for none. */
+  call: Side | null
+  put: Side | null
+}
+
+/** The side of the legs of one right on a strike; `mixed` with long and short ones, as of a
+ * calendar. */
+export type Side = 'long' | 'short' | 'mixed'
+
+function sideWith(side: Side | null, quantity: number): Side {
+  const own = quantity > 0 ? 'long' : 'short'
+  return side === null || side === own ? own : 'mixed'
+}
+
+/** The edge of a strike's mark on the graph and of its row in the table (the owner, 2026-12-17): the
+ * colour says the right, call or put, and its lightness the side, lighter for long and darker for
+ * short, so that blue and purple are not read as long and short. With both rights the call is on the
+ * left and the put on the right; long and short legs of one right split its edge, long above. The
+ * custom properties are drawn by `.strike-edge` (`app.css`). */
+export function edgeVars(mark: StrikeMark): string {
+  const one = (place: 'left' | 'right', right: 'call' | 'put', side: Side) =>
+    `--${place}-top: var(--${right}-${side === 'short' ? 'short' : 'long'}); ` +
+    `--${place}-bottom: var(--${right}-${side === 'long' ? 'long' : 'short'})`
+  const parts: string[] = []
+  if (mark.call !== null) parts.push(one('left', 'call', mark.call))
+  if (mark.put !== null) parts.push(one(mark.call === null ? 'left' : 'right', 'put', mark.put))
+  return parts.join('; ')
 }
 
 /** A strike written as the chain writes it: no trailing zeros. */
@@ -34,22 +59,30 @@ export function strikeText(strike: number): string {
 
 /** The strikes of the option legs that count, rising, each with the legs on it. */
 export function strikeMarks(legs: readonly TicketLeg[]): StrikeMark[] {
-  const by = new Map<number, { parts: string[]; calls: boolean; puts: boolean }>()
+  const by = new Map<
+    number,
+    { calls: string[]; puts: string[]; call: Side | null; put: Side | null }
+  >()
   for (const leg of legs) {
     if (leg.stock || leg.strike === undefined || !counts(leg)) continue
     const call = leg.right === TicketRight.CALL
-    const one = by.get(leg.strike) ?? { parts: [], calls: false, puts: false }
-    one.parts.push(`${signed(leg.quantity)}${call ? 'C' : 'P'}`)
-    if (call) one.calls = true
-    else one.puts = true
+    const one = by.get(leg.strike) ?? { calls: [], puts: [], call: null, put: null }
+    if (call) {
+      one.calls.push(`${signed(leg.quantity)}C`)
+      one.call = sideWith(one.call, leg.quantity)
+    } else {
+      one.puts.push(`${signed(leg.quantity)}P`)
+      one.put = sideWith(one.put, leg.quantity)
+    }
     by.set(leg.strike, one)
   }
   return [...by.entries()]
     .sort(([a], [b]) => a - b)
     .map(([strike, one]) => ({
       strike,
-      label: `${strikeText(strike)} ${one.parts.join(' ')}`,
-      kind: one.calls && one.puts ? 'both' : one.calls ? 'call' : 'put',
+      label: `${strikeText(strike)} ${[...one.calls, ...one.puts].join(' ')}`,
+      call: one.call,
+      put: one.put,
     }))
 }
 

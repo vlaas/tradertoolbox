@@ -4717,16 +4717,21 @@ table, the maximised panel, PRF-02) is not built. On the fake broker: nothing li
    20, 25, 30, 40, 50, 60, 75 or 90 %; the centre is the price when it was set, moved when the
    price leaves a quarter of the half-width; never zero; Reset takes it back to auto.
 4. **D4, the date:** a slider over the grid's 61 instants, now to the first expiry; no
-   interpolation in time; `below`'s column is the one of the same index, seconds apart.
+   interpolation in time; `below`'s column is the one of the same index, seconds apart. **Changed
+   2026-12-16** (WP-1.7R, part 3a): 61, or `[ticket] grid_dates` where that is less.
 5. **D5, the shift:** −30 to +30 points; per expiration in a pop-up, each "as all" until moved.
-6. **D6, the grid:** the prices step by the least step of a ladder that divides every strike that
-   counts, so the line at expiry of one expiration is exact between two prices; 61 dates and at
+6. **D6, the grid** (**changed 2026-12-16**, WP-1.7R, part 3a: the strikes are among the prices of the
+   answer, and the ladder makes round prices alone): the prices step by the least step of a ladder
+   that
+   divides every strike that counts, so the line at expiry of one expiration is exact between two
+   prices; 61 dates and at
    most min(400, 120,000 / (legs × 61)) prices; `below` with the same range, prices and dates,
    `expiration` the payoff's horizon and `shown` always sent; the replica at the expiration alone.
 7. **D9, when asked:** a control at once, behind what is in flight; a new revision once its
    evaluation has come with a payoff; the grids again at most every 5 s while the evaluation
-   moves, `below` every 10 s, a date without values every second up to 20 tries; nothing while
-   the page is hidden or before its ticket's topic speaks again; nothing known to be refused.
+   moves, `below` every 10 s, a date without values every second up to 20 tries (10 since 2026-12-16,
+   WP-1.7R, part 3a); nothing while the page is hidden or before its ticket's topic speaks again;
+   nothing known to be refused.
    Interpolated in price only.
 8. **D10 to D12:** the panel's words in its header's chip; the readout a strip of two lines of a
    fixed height; the plot a slider for the keys; the edge marks read from the grid's line and the
@@ -5235,6 +5240,82 @@ of the strikes fail when the strikes are not added (run once so). **Not verified
 and no real quotes; no page was looked at, and nothing on the page reads a new field. The timings
 are one run each, on the fake broker.
 
+**WP-1.7R, part 3a (2026-12-16): the payoff, on the page.** Built in `frontend/` alone. The findings
+are in the plan, section 8, "From the review of 2026-12-14"; what was built and its tests are in
+"From WP-1.7R, part 3a". **The plan was approved by the owner on 2026-12-16, with its seven
+proposals as proposed:**
+
+1. **A collapsed payoff asks nothing, and at once when it is opened.** Until that answer comes the
+   last one is drawn muted. Maximised counts as open. Its date's row says the date from the ticket's
+   time and its first expiry, evenly spaced, since it has no answer to read it from. It replaces
+   "current when opened" (as built with WP-1.7S, S5).
+2. **The chain behind the maximised payoff keeps its view.** SUB-05 says so now.
+3. **The word for a shift held at the floor is "floor".** The control's value gets a tint and an
+   edge, its title and its spoken value say "held at the floor of 1 % for 2 of 4 legs"; the pointer
+   window names the line "Selected date, IV −30 (floor)"; the table's legend says "2 of 4 legs at
+   the floor"; the pop-up per expiration has the word beside the value. It is read from the drawn
+   grid, so it goes with the line.
+4. **The word for a grid that holds an estimate is "estimated",** in the badge after every other
+   word. It mutes nothing.
+5. **Each strike that counts has a row of its own in the table,** with the edge of its mark on the
+   graph, within the 25 (50) rows; the others stay on a round step. **The arrow keys stop on each
+   evenly spaced price and on each strike;** PageUp and PageDown move ten even prices. It completes
+   P7 of WP-1.7, part B.
+6. **A newly chosen date has ten tries a second apart** (20 before), then one every 10 s. Changes
+   D9.
+7. **The page asks as many dates as `[ticket] grid_dates` allows, 61 at the most and 2 at the
+   least.** Changes D4. With `grid_dates = 1` the backend refuses, and the badge says so.
+
+**The rules of the store** (`stores/payoff.svelte.ts`, `lib/payoff/asking.ts`). An answer is given
+to the screen only while its question is wanted: a grid with a leg that counts, the shifted grid
+with a shift, the probability with an option leg that counts. It is dropped otherwise, with its
+attempt. The grids mute the lines and the table, `below` the probabilities. Each line is drawn over
+the prices of its own answer. A new snapshot of the ticket, and an opening of the collapsed panel,
+make every question due at once. A grid is asked with `strikes`, `below` is not: at a price that
+only the grid has, the pointer reads the probability straight between the two even prices of
+`below`'s own answer around it. The bounds are those of the ticket (`grid_bounds`); the page's
+constants are the fallback.
+
+**Details as built** (the owner's look of 2026-12-17 asked no change of them):
+
+1. A step of the date does not mute the probabilities: `below`'s answer holds every date.
+2. The badge's words: "The payoff waits: no IV for the 5800 put of 2026-12-31" (or "the ticket has
+   no payoff yet", "the underlying has no price"), "waiting for the ticket's figures", and "not
+   updated" where a refusal was closed.
+3. The answers of before a new snapshot are muted until the new ones come, and those are asked at
+   once, not within the 5 s of the refresh.
+4. A grid with an estimate that the ticket no longer has is asked again after one second.
+5. From a million on the labels of the P/L axis are in millions, all with one count of decimals
+   ("−$2.0M"); the pointer window and the table keep whole dollars.
+6. Esc takes a pinned window away wherever the focus is, maximised or not; the focus stays.
+7. The table's legend begins with the shift, since a narrow panel cuts its end.
+8. Maximised without a ticket: "No ticket: one is made in the chain (Esc shows it)"; the range
+   without a price says "auto, —".
+
+**Decided 2026-12-17 (owner, at the look: "All behaves right"), and built the same day:** the
+strikes of long and short legs are told apart on the marks of the graph and the rows of the table.
+The colour stays that of the right, call or put; its lightness is the side's, lighter for long and
+darker for short. The sign stands in the mark's text and, in the table, in the row's title and its
+words for a screen reader.
+
+**Verified (before the look):** `make check` twice, 2,299 backend tests and 587 of the app (528
+before) each time, in 594 and 783 s (load average 1.6 at the start of the first; 8.9 of the second,
+about 18 while it ran: the owner's data job). `make e2e` in full, 446 of 446 in the three engines in
+12.8 minutes (2.0 before, 2.1 after, 2026-12-17); one test is skipped in Firefox, which writes no
+refusal to its console. The run before it, beside the data job (load average up to 24), had 437
+passed and 9 failed, every one a time limit of `a11y.spec.ts` and none of a payoff test; Chromium
+alone ran into the same limits while the job ran, and the tests passed when it had ended. Looked at
+by the session in the three engines at the three sizes, light and dark. **Measured**
+(`docs/measurements.md`, 2026-12-17, the fake broker on the loopback address): PRF-02 again, every
+step of every control within 63 ms in the three engines, on the graph and on the Table view
+maximised; a newly chosen date has its probability after about 2.05 s. **On the final tree
+(2026-12-17):** `make e2e` in full, 446 of 446 in the three engines in 13.3 minutes, one test
+skipped in Firefox (load average 2.5 before, 2.9 after); then `make check`, 2,299 backend tests and
+598 of the app in 532 s (2.8 after). Two full runs before it had one failure each, in tests of this
+part; each was read in its trace and mended in the test ("Found", plan, section 8, "From WP-1.7R,
+part 3a"). **Not verified:** nothing live, no real quotes, no touch, no LAN; the edges of the
+strikes in the palette for the colour-blind.
+
 **The small backend session (2026-12-15): the timer's turn, a batch at a return.** Built in
 `backend/` alone: no change of the wire or the page. It belongs to no package (decided 2026-12-14,
 owner; its brief is in the plan, section 8, "From WP-1.7R, part 1b", "Found, not done"). What was
@@ -5349,7 +5430,7 @@ notlive` was not taken again.
 | SUB-02 | The subscription manager is the only caller of subscribe and unsubscribe. It keeps the session inside the configured subscription limit (10,000 granted and a hard cap of 11,000 by default, decided 2026-11-23; 25,000 are published), 100 candle subscriptions and the change-rate limit, with a configured reserve. | R0 | T |
 | SUB-03 | Demand has priority classes, the most important first: open positions and alerts, visible views, the recorder, background work. When the budget is short the classes give way from the end: background work is delayed first; then the recorder is reduced; then the views; open positions and alerts last. The consumer is told. Background work is not delayed without end: a piece of it that has waited for its time (15 minutes by default) is granted ahead of the recorder, and of the recorder alone. A day on which the recorder was reduced says so in its metadata: every time span in which it had fewer pairs than it asked for, with the pairs asked and granted. Its data can be bought again, as long as the gap is known. Whether the views come before the positions and alerts is a setting; they do not by default. Two kinds of pair are in no class and nobody is reduced for them: pairs that the feed holds after a release (SUB-04), which give way first, and pairs that rest. A pair rests when its consumer marked it as following a control that moves (a scroll, a date) and it has stood in the demand for less than a configured time (1 s by default); it is granted at once when the connection holds it already. A number whose quotes the budget cuts has no value and says so. Reworded 2026-12-04 (owner): the order of the classes, which was recorder, positions and alerts, views, background; the rest; the bound of the delay; the recorder's mark; the setting. | R0; the bound of the delay with R3, the setting with R5, the recorder's mark with the Recorder release | T |
 | SUB-04 | A pair that left every demand stays subscribed for a hold (15 s by default) when its consumer asked for that at its registration, so that a view, a ticket or a list that comes back costs no subscription change and has its values without a wait for the broker. The feed holds such pairs for every consumer, at most a configured number (1,000 by default), the oldest going first, and never beyond the budget. A page that stays hidden for a configured time (10 s by default) gives up what it shows: its quotes, chain and ticket subscriptions end, their pairs go into the hold, and they are asked again when the page is shown. Reworded 2026-12-04 (WP-1.4D; owner): the hidden page added. | R1 | T |
-| SUB-05 | A pair is subscribed when something shown or computed now needs it, and released when the need is over. A chain view asks the quotes of the rows in view of its open expirations; five strikes of each expiration whose row of the list is in view; open interest and volume of the rows while those columns are shown; the broker's Greeks of a row only where the own inversion fails. It states this again when it changes, on the same subscription. A ticket asks its own contracts, and the smile (a core of 12 strikes and the wings) of each expiration that a leg is in and of the two expirations around a date that is shown. Nothing is asked of an expiration that nothing shows or uses, and never a whole chain of a large root. A number is the same whatever else is open. The figures here and the times of SUB-03 and SUB-04 are where the work starts: they are settings, to be tuned when the screens are used. Reworded 2026-12-04 (WP-1.4D; owner); it was "a chain view subscribes by expiration and strike window, never a whole chain of a large root". | R1 | T |
+| SUB-05 | A pair is subscribed when something shown or computed now needs it, and released when the need is over. A chain view asks the quotes of the rows in view of its open expirations; five strikes of each expiration whose row of the list is in view; open interest and volume of the rows while those columns are shown; the broker's Greeks of a row only where the own inversion fails. It states this again when it changes, on the same subscription. A ticket asks its own contracts, and the smile (a core of 12 strikes and the wings) of each expiration that a leg is in and of the two expirations around a date that is shown. Nothing is asked of an expiration that nothing shows or uses, and never a whole chain of a large root. The chain that the maximised payoff hides counts as shown: it keeps the view it stated, so that it comes back as it was (2026-12-16, owner; WP-1.7R, part 3a). A number is the same whatever else is open. The figures here and the times of SUB-03 and SUB-04 are where the work starts: they are settings, to be tuned when the screens are used. Reworded 2026-12-04 (WP-1.4D; owner); it was "a chain view subscribes by expiration and strike window, never a whole chain of a large root". | R1 | T |
 | SUB-06 | Open interest is one figure a trading day: the feed publishes it once, before the session (06:30 New York, measured), and it stands still until the next day's. So it is collected once a day and kept: a value collected after the figure's turn (07:45 New York by default, a setting) serves every view until the next trading day's turn and is shown as the figure of that day; a value collected before it is the figure of the trading day before. It is never held as a standing subscription. It is collected for an expiration when that expiration is opened for the first time that day in a view that shows open interest, by a quick sweep of its contracts or together with other data that is read then. For the underlyings that are marked for it in a watchlist, the open interest of every expiration is collected by background work that sweeps at a bounded rate. A function that is known to ask many pairs (such a sweep, the view of a whole surface, the daily snapshot) runs with a time limit or in bounded batches and leaves nothing subscribed. Reworded 2026-12-04 (owner); it was "open interest is collected by a daily sweep and not held as a standing subscription". Reworded 2026-12-08 (owner): the day of a figure; it was "Open interest does not change during a day, so it is collected once a day and kept: a value that was collected serves every view for the rest of that day, and is never held as a standing subscription". | R1 for an opened expiration; R3 for the marked underlyings and the other functions | T |
 | SUB-07 | The manager reports its use (per class and in total) to the app, and the pairs it holds after a release beside it. The health record has the same per consumer, with the consumer's hold, why released pairs went, and the pairs that rest. Reworded 2026-12-04 (WP-1.4D; owner): the health record's part added. | R0 | T |
 
@@ -5573,7 +5654,7 @@ contracts, or one per expiration. Its side-by-side check (S) is WP-1.9's.
 
 State after WP-1.7R, part 2 (2026-12-14; section 3, "WP-1.7R, part 2"): the floor of a shifted IV
 is said by the grid's answer, for each expiration with a leg that is held there (by tests). The
-page does not read it yet: part 3.
+page says it since part 3a (2026-12-16).
 
 State after WP-1.4 (2026-12-01): PRB-02 and PRB-03 were closed by part 1 (the port against the
 captures). Part 2 closes for the backend, by tests: PRB-01 (two models in one list, the
@@ -5799,6 +5880,15 @@ Each of the four with part A's.
 - WB-17 is met: the range reaches the table's rows too.
 - UI-11: the table keeps its legend line; tested in both themes for accessibility.
 
+State after WP-1.7R, part 3a (2026-12-16; section 3, "WP-1.7R, part 3a"): on the fake broker, in
+three browsers, looked at by the session and by the owner (2026-12-17).
+- WB-07: the table has a row for each strike, and nothing of a ticket in which nothing counts.
+- WB-10: the line at expiry of one expiration is exact between two prices at any range (strikes on 5
+  over ±20 %, 1 and 300 contracts a leg); tested. Its M, PRF-02, was taken again (4.18).
+- WB-16: the keys reach each strike; a probability is shown only with an option leg that counts;
+  tested.
+- PRB-12 on the page: a shift held at the floor says so.
+
 ### 4.14 Chart
 
 Requirements are those of the product definition, section 6.1; the time model is that of the
@@ -5874,7 +5964,7 @@ Targets unless marked measured. Each is measured in the release named and record
 | ID | Requirement | Release | Verify |
 |---|---|---|---|
 | PRF-01 | A P/L grid for a four-leg ticket (200 prices, 60 dates) is computed in under 50 ms of server time. Server time is read as the service's call, the gathering of the legs' marks included; the route with its JSON answer is timed beside it. Measured at WP-1.3 (2026-11-28) on the synthetic market, on an idle machine: median 3.7, p95 5.0, max 5.7 ms by the service (200 runs); by the route 22.8 ms at most (`docs/measurements.md`). | R1 | M |
-| PRF-02 | From a changed control to the redrawn payoff panel: under 200 ms on the LAN. Measured at WP-1.7 part B (2026-12-13) on the fake broker, on the loopback address and an idle machine, 20 steps of each control in Chromium, Firefox and WebKit: every step of the date, the shift, the range, the model and a leg step within 96 ms, the medians 1.8 to 63 ms, on the graph and on the Table view maximised (`docs/measurements.md`; `make prf02`). Proposed: met for the loopback address, to be taken again on a LAN and in Safari with WP-1.9. | R1 | M |
+| PRF-02 | From a changed control to the redrawn payoff panel: under 200 ms on the LAN. Measured at WP-1.7 part B (2026-12-13) on the fake broker, on the loopback address and an idle machine, 20 steps of each control in Chromium, Firefox and WebKit: every step of the date, the shift, the range, the model and a leg step within 96 ms, the medians 1.8 to 63 ms, on the graph and on the Table view maximised (`docs/measurements.md`; `make prf02`). Taken again on 2026-12-17 (WP-1.7R, part 3a), with the strikes among the grid's prices and the maximised table's date columns by its width: every step within 63 ms, the medians 1.4 to 47 ms, none missed. Proposed: met for the loopback address, to be taken again on a LAN and in Safari with WP-1.9. | R1 | M |
 | PRF-03 | A flush that recomputes IV and Greeks for 1,000 changed contracts takes under 100 ms and never delays the stream reader. Measured at WP-1.2 (2026-11-28), on the synthetic market and a local recording: a flush of 900 to 1,725 contracts took 15.8 ms at most, no batch was lost, and the longest step of the chain on the event loop was 18.0 ms (PRF-05). | R1 | M |
 | PRF-04 | A path simulation with 20,000 paths, 45 daily steps and four legs finishes in under 1 s. | R1b | M |
 | PRF-05 | A surface fit for one underlying runs in the process pool; the event loop is never blocked for more than 50 ms by numerics. Measured at WP-1.1 on the synthetic market (2026-11-28): the fit runs in a worker, and the longest block of the event loop was 5.6 ms. | R1 | M |

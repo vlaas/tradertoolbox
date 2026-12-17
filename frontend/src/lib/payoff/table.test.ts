@@ -1,6 +1,6 @@
 // The payoff table (WP-1.7, part B; decision D7): its rows, columns, texts and tints.
 import { describe, expect, it } from 'vitest'
-import { pricesOf } from './sizes'
+import { type Prices, pricesOf } from './sizes'
 import {
   cellText,
   columnCount,
@@ -20,10 +20,19 @@ function linspace(low: number, high: number, count: number): number[] {
   return Array.from({ length: count }, (_, i) => low + ((high - low) * i) / (count - 1))
 }
 
+/** The prices of a grid's answer: the even ones, and the strikes among them (`with_strikes`). */
+function answered(p: Prices, strikes: readonly number[]): number[] {
+  const even = linspace(p.low, p.high, p.count)
+  const more = strikes.filter(
+    (k) => k >= p.low && k <= p.high && !even.some((price) => Math.abs(price - k) < 1e-9 * k),
+  )
+  return [...even, ...more].sort((a, b) => a - b)
+}
+
 describe('the rows of the table', () => {
   it('step by a multiple of the grid step, on round prices, within their most', () => {
     // SPX ±5 % about 6,000: a step of 2.5, 241 prices from 5,700 to 6,300.
-    const p = pricesOf(5700, 6300, [5800, 5900, 6100, 6200], 400)
+    const p = pricesOf(5700, 6300, 400)
     expect(p).toEqual({ low: 5700, high: 6300, count: 241, step: 2.5 })
     const prices = linspace(p.low, p.high, p.count)
     const rows = rowIndices(prices, ROWS)
@@ -63,6 +72,55 @@ describe('the rows of the table', () => {
     expect(rows.length).toBe(ROWS)
     expect(rows[0]).toBe(0)
     expect(rows.at(-1)).toBe(299)
+  })
+
+  it('have one for each strike, among the rows of the round step (decided 2026-12-16)', () => {
+    // The butterfly over ±20 %: its whole profit lies between two rows of the round step.
+    const strikes = [6000, 6005, 6010]
+    const prices = answered(pricesOf(4800, 7200, 400), strikes)
+    for (const [most, step] of [
+      [ROWS, 150],
+      [ROWS_MAXIMISED, 60],
+    ]) {
+      const rows = rowIndices(prices, most, strikes).map((i) => prices[i])
+      expect(rows.length).toBeLessThanOrEqual(most)
+      expect(rows).toEqual(expect.arrayContaining(strikes))
+      const round = rows.filter((price) => !strikes.includes(price) || price % step === 0)
+      for (let i = 1; i < round.length; i++) expect(round[i] - round[i - 1]).toBeCloseTo(step, 9)
+    }
+  })
+
+  it('have none for a strike that the answer has no price for', () => {
+    // The answer of a revision before: 6003 is not among its prices.
+    const prices = answered(pricesOf(5700, 6300, 400), [5900])
+    const rows = rowIndices(prices, ROWS, [5900, 6003]).map((i) => prices[i])
+    expect(rows).toContain(5900)
+    expect(rows.every((price) => price !== 6003)).toBe(true)
+  })
+
+  it('stay within their most with a strike for each of sixteen legs', () => {
+    const strikes = Array.from({ length: 16 }, (_, i) => 5705 + 35 * i)
+    const prices = answered(pricesOf(5700, 6300, 122), strikes)
+    for (const most of [ROWS, ROWS_MAXIMISED]) {
+      const rows = rowIndices(prices, most, strikes).map((i) => prices[i])
+      expect(rows.length).toBeLessThanOrEqual(most)
+      expect(rows).toEqual(expect.arrayContaining(strikes))
+    }
+  })
+
+  it('are many at any range, price and count of legs: never a table of four', () => {
+    for (const spot of [15, 25, 50, 412.37, 600, 6000, 21_000]) {
+      for (const percent of [1, 2, 3, 5, 8, 12, 20, 30, 50, 75, 90]) {
+        for (const asked of [122, 245, 400]) {
+          const p = pricesOf(spot * (1 - percent / 100), spot * (1 + percent / 100), asked)
+          const prices = answered(p, [])
+          const rows = rowIndices(prices, ROWS)
+          const what = `${spot} ±${percent} % at ${asked}: ${rows.length} rows of ${p.count}`
+          expect(rows.length, what).toBeLessThanOrEqual(ROWS)
+          expect(rows.length, what).toBeGreaterThanOrEqual(Math.min(p.count, 15))
+        }
+      }
+    }
   })
 
   it('are every price where there are few, and one for one', () => {
@@ -172,6 +230,18 @@ describe('the table of an answer', () => {
     expect(table.rows.find((r) => r.nearest)?.move).toBe('−1.2 %')
   })
 
+  it('marks the rows that are strikes with their legs', () => {
+    const marks = [{ strike: 100, label: '100 +1C', call: 'long' as const, put: null }]
+    const table = tableOf(answer, [0, 5, 10, 15, 20], columnsOf(2, 0), marks)
+    expect(table.rows.map((r) => r.strike?.label ?? null)).toEqual([
+      null,
+      null,
+      '100 +1C',
+      null,
+      null,
+    ])
+  })
+
   it('gives decimals to the prices only where a row needs them', () => {
     const table = tableOf(answer, [0, 1, 2], columnsOf(2, 0))
     expect(table.rows.map((r) => r.priceText)).toEqual(['92', '91', '90'])
@@ -185,9 +255,9 @@ describe('the table of an answer', () => {
 describe('the rows of a cheap underlying', () => {
   /** The rows of a grid asked from `low` to `high` with these strikes, as the panel asks it. */
   function rowsOf(low: number, high: number, strikes: number[], most = ROWS, asked = 400) {
-    const p = pricesOf(low, high, strikes, asked)
-    const prices = linspace(p.low, p.high, p.count)
-    const at = rowIndices(prices, most)
+    const p = pricesOf(low, high, asked)
+    const prices = answered(p, strikes)
+    const at = rowIndices(prices, most, strikes)
     const answer = { prices, values: [prices.map(() => 0)], spot: (low + high) / 2 }
     const table = tableOf(answer, at, columnsOf(0, 0))
     return {

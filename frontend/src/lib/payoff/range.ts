@@ -8,6 +8,7 @@
  *   price has gone more than a quarter of the half-width from it, so that a tick asks no new grid.
  * - **Never zero:** the ladder ends at 90 %. The grid's prices round outward and start one step
  *   above zero at the least (`sizes.ts`). */
+import { MISSING } from '../format'
 
 /** Percent of the price on each side. */
 export const LADDER = [1, 2, 3, 4, 5, 6, 8, 10, 12, 15, 20, 25, 30, 40, 50, 60, 75, 90] as const
@@ -84,17 +85,20 @@ export function recentre(centre: number | null, price: number, bounds: Bounds | 
   return Math.abs(price - centre) > quarter ? price : centre
 }
 
-/** The control's words: "auto, −6 % / +9 %" or "±10 %". */
-export function rangeLabel(choice: Choice, spread: Spread): string {
+/** The control's words: "auto, −6 % / +9 %" or "±10 %"; "auto, —" without a price to count from
+ * (no ticket), where auto reaches nowhere. */
+export function rangeLabel(choice: Choice, spread: Spread | null): string {
   if (choice.kind === 'set') return `±${choice.percent} %`
+  if (spread === null) return `auto, ${MISSING}`
   return `auto, −${spread.below} % / +${spread.above} %`
 }
 
 /** The control's value as it stands beside it (the owner, 2026-12-11): the percent alone, "±10 %",
  * or "−6/+9 %" where auto is asymmetric. That the range is auto is said by the control's style and
  * by `rangeLabel`, its words for a screen reader and its title. */
-export function rangeShort(choice: Choice, spread: Spread): string {
+export function rangeShort(choice: Choice, spread: Spread | null): string {
   if (choice.kind === 'set') return `±${choice.percent} %`
+  if (spread === null) return MISSING
   if (spread.below === spread.above) return `±${spread.below} %`
   return `−${spread.below}/+${spread.above} %`
 }

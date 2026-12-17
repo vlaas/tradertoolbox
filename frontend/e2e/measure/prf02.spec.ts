@@ -30,18 +30,18 @@ import { Api, expect, type Leg, logIn, test } from '../app.ts'
 // **Lines of their own:** the first probability of a newly chosen date, which waits for its quotes
 // by the backend's rule (proposed with the plan of part A, approved); the draws of the canvas a
 // second while nothing is changed (part A: every evaluation redraws); the questions of the panel a
-// minute, open and collapsed (S4 and S5: it asks while collapsed).
+// minute, open and collapsed (none since WP-1.7R, part 3a; it asked while collapsed before).
 //
-// It runs on the loopback address, not on a LAN. The test asserts that each step was seen, and
-// nothing of the times: it prints them with the load average and writes them to
+// It runs on the loopback address, not on a LAN. The test asserts that every step was seen, none
+// missed, and that the collapsed panel asks nothing; nothing of the times: it prints them with the load average and writes them to
 // `test-results/prf02-<engine>.json`. Run it on an idle machine, and write the figures into
 // `docs/measurements.md`. S3T_PRF02_N sets the steps of each control (20); a trial takes 3.
 
 const N = Number(process.env.S3T_PRF02_N ?? 20)
 /** How long a step may take before it is counted as missed. */
 const STEP_MS = 15_000
-/** How long the first probability of a new date may take: its quotes are asked first (the
- * browser tests allow 45 s). */
+/** How long the first probability of a new date is waited for, so that a slow one is measured and
+ * not lost: no allowance (the browser test allows 10 s). */
 const DATED_MS = 60_000
 /** The quiet after a step, before the next. */
 const QUIET_MS = 500
@@ -562,7 +562,7 @@ test('the graph at 1440 by 900: the date, the shift, the range, the model, a leg
   await page.keyboard.press('Escape')
 
   for (const r of rows.filter((one) => one.engine === engine && one.case === name)) {
-    expect(r.missed, `${r.control}: steps not seen`).toBeLessThan(r.steps)
+    expect(r.missed, `${r.control}: steps not seen`).toBe(0)
   }
 })
 
@@ -631,7 +631,7 @@ test('the Table view maximised, 50 rows: the date, the shift, the range', async 
   row(engine, name, 'range', steps, before, 'all answers')
 
   for (const r of rows.filter((one) => one.engine === engine && one.case === name)) {
-    expect(r.missed, `${r.control}: steps not seen`).toBeLessThan(r.steps)
+    expect(r.missed, `${r.control}: steps not seen`).toBe(0)
   }
 })
 
@@ -734,8 +734,9 @@ test('lines of their own: a new date, the draws while nothing changes, the quest
     }
     lines.push(JSON.stringify(asked))
     console.log(JSON.stringify(asked))
+    if (collapsed) expect([asked.grid, asked.below]).toEqual([0, 0])
   }
-  expect(waits.length).toBeGreaterThan(0)
+  expect(missed, 'new dates without a probability').toBe(0)
 })
 
 test.afterAll(async ({ browser }, info) => {

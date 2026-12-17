@@ -1,18 +1,26 @@
 // The words of the payoff panel (WP-1.7; decisions D2, D4, D5, D10).
+import { create } from '@bufbuild/protobuf'
 import { describe, expect, it } from 'vitest'
+import { TicketRight, TicketSchema } from '../../gen/s3t/wire/v1/ticket_pb'
 import {
+  axisTexts,
   dateLabel,
   dateLineName,
   dateShort,
   graphSummary,
   expiryName,
+  floorShort,
+  floorWords,
   fittingIn,
   levelsCandidates,
   levelsTitle,
+  missingOf,
+  moveWords,
   readoutLines,
   shiftLabel,
   shiftShort,
   stateWords,
+  waitWords,
   windowRows,
 } from './words'
 
@@ -60,14 +68,53 @@ describe('the labels of the controls', () => {
   })
 })
 
+describe('the labels of the P/L axis', () => {
+  it('are whole dollars below a million', () => {
+    expect(axisTexts([-600_000, 0, 200_000])).toEqual(['−$600,000', '$0', '$200,000'])
+  })
+
+  it('are all in millions from a million on, with one count of decimals', () => {
+    expect(axisTexts([-2_000_000, -1_000_000, 0, 1_000_000])).toEqual([
+      '−$2.0M',
+      '−$1.0M',
+      '$0',
+      '$1.0M',
+    ])
+    expect(axisTexts([-1_250_000, -1_000_000, -750_000, -500_000])).toEqual([
+      '−$1.25M',
+      '−$1.00M',
+      '−$0.75M',
+      '−$0.50M',
+    ])
+    // At most nine characters: they fit the column.
+    for (const text of axisTexts([-250_000_000, -200_000_000])) {
+      expect(text.length).toBeLessThanOrEqual(9)
+    }
+    expect(axisTexts([])).toEqual([])
+  })
+})
+
+describe('a move in percent', () => {
+  it('has a sign, and none where it rounds to nothing', () => {
+    expect(moveWords(2.54)).toBe('+2.5 %')
+    expect(moveWords(-2.54)).toBe('−2.5 %')
+    expect(moveWords(-0.04)).toBe('0.0 %')
+    expect(moveWords(0.04)).toBe('0.0 %')
+    expect(moveWords(0)).toBe('0.0 %')
+  })
+})
+
 describe('the state', () => {
   const ok = {
     ticket: true,
+    maximised: false,
     counted: 4,
     refused: null,
     notLive: null,
+    waits: null,
     drawn: true,
-    updating: false,
+    grids: 'current' as const,
+    estimated: false,
   }
 
   it('says nothing when all is drawn and live', () => {
@@ -75,7 +122,13 @@ describe('the state', () => {
   })
 
   it('says what matters most first', () => {
-    expect(stateWords({ ...ok, ticket: false, counted: 0 })).toMatch(/^No ticket/)
+    expect(stateWords({ ...ok, ticket: false, counted: 0 })).toBe(
+      'No ticket: a click on a bid or an ask in the chain makes one',
+    )
+    // Maximised the chain is hidden: no click to ask for.
+    expect(stateWords({ ...ok, ticket: false, counted: 0, maximised: true })).toBe(
+      'No ticket: one is made in the chain (Esc shows it)',
+    )
     expect(stateWords({ ...ok, counted: 0, refused: 'x' })).toBe(
       'No leg counts: the ticket has no payoff',
     )
@@ -85,14 +138,111 @@ describe('the state', () => {
     expect(stateWords({ ...ok, notLive: 'Not live: no stream', drawn: false })).toBe(
       'Not live: no stream',
     )
-    expect(stateWords({ ...ok, drawn: false, updating: true })).toBe('asking…')
-    expect(stateWords({ ...ok, updating: true })).toBe('updating')
+    expect(stateWords({ ...ok, drawn: false, grids: 'asking' })).toBe('asking…')
+    expect(stateWords({ ...ok, grids: 'updating' })).toBe('updating')
+  })
+
+  it('says what the asking waits for, with and without older lines', () => {
+    const waits = 'The payoff waits: no IV for the 5800 put of 2026-12-31'
+    expect(stateWords({ ...ok, waits, grids: 'blocked' })).toBe(waits)
+    expect(stateWords({ ...ok, waits, grids: 'blocked', drawn: false })).toBe(waits)
+    // Not live is said first: it is why the values are missing.
+    expect(stateWords({ ...ok, waits, notLive: 'Not live: no stream' })).toBe('Not live: no stream')
+    // Over with the next evaluation: no long words for a moment.
+    expect(stateWords({ ...ok, grids: 'blocked' })).toBe('updating')
+    expect(stateWords({ ...ok, grids: 'blocked', drawn: false })).toBe(
+      "waiting for the ticket's figures",
+    )
+  })
+
+  it('says last that the lines hold an estimate', () => {
+    expect(stateWords({ ...ok, estimated: true })).toBe('estimated')
+    expect(stateWords({ ...ok, estimated: true, grids: 'updating' })).toBe('updating')
+    expect(stateWords({ ...ok, estimated: true, notLive: 'x' })).toBe('x')
+  })
+
+  it('says that the lines are not updated where a refusal was closed', () => {
+    expect(stateWords({ ...ok, grids: 'refused' })).toBe('not updated')
+  })
+})
+
+describe('a shift that the floor holds', () => {
+  const held = (expiration: string, held: number, legs: number) => ({
+    expiration,
+    held,
+    legs,
+    floor: 1,
+  })
+
+  it('is said with how many of the legs that count', () => {
+    expect(floorWords([], 4)).toBeNull()
+    expect(floorShort([], 4)).toBeNull()
+    expect(floorWords([held('a', 2, 4)], 4)).toBe('held at the floor of 1 % for 2 of 4 legs')
+    expect(floorWords([held('a', 1, 1)], 1)).toBe('held at the floor of 1 % for 1 of 1 leg')
+    // Two expirations: the legs of both.
+    expect(floorShort([held('a', 2, 2), held('b', 1, 2)], 4)).toBe('3 of 4 legs at the floor')
+  })
+
+  it('is in the name of the line and its title', () => {
+    const floor = 'held at the floor of 1 % for 4 of 4 legs'
+    expect(dateLineName(0, 60, NOW, -30, ZONE, floor)).toBe(`Now, IV −30 pts, ${floor}`)
+  })
+})
+
+describe('what the asking waits for', () => {
+  const leg = (strike: number, right: TicketRight, more = {}) => ({
+    quantity: 1,
+    expiration: 'SPXW:2026-12-31',
+    strike,
+    right,
+    iv: 0.2,
+    ...more,
+  })
+  const ticket = (legs: object[], more = {}) =>
+    create(TicketSchema, { dataTimeUs: 1000, spot: 6000, leg: legs, ...more })
+
+  it('is the leg without an IV, by its name, and how many more', () => {
+    const put = leg(5800, TicketRight.PUT, { iv: undefined })
+    expect(missingOf(ticket([put, leg(6100, TicketRight.CALL)]))).toBe(
+      'no IV for the 5800 put of 2026-12-31',
+    )
+    expect(missingOf(ticket([put, put, { ...put, held: true }]))).toBe(
+      'no IV for the 5800 put of 2026-12-31 and 2 more',
+    )
+  })
+
+  it('is no leg that does not count, has settled, or is stock', () => {
+    const none = { iv: undefined }
+    expect(
+      missingOf(
+        ticket([
+          leg(5800, TicketRight.PUT, { ...none, out: true }),
+          leg(5800, TicketRight.PUT, { ...none, quantity: 0 }),
+          leg(5800, TicketRight.PUT, { ...none, settlesAtUs: 1000 }),
+          { quantity: 100, stock: true },
+        ]),
+      ),
+    ).toBeNull()
+  })
+
+  it('is the price of the underlying before any leg', () => {
+    expect(missingOf(ticket([leg(5800, TicketRight.PUT)], { spot: undefined }))).toBe(
+      'the underlying has no price',
+    )
+  })
+
+  it('is said only where it can last', () => {
+    expect(waitWords('not priced', 'no IV for x')).toBe('The payoff waits: no IV for x')
+    for (const block of [null, 'hidden', 'collapsed', 'not fresh', 'not evaluated'] as const) {
+      expect(waitWords(block, null)).toBeNull()
+    }
   })
 })
 
 describe('the readout', () => {
   const facts = {
     underlying: 'SPX',
+    decimals: 2,
     readout: {
       price: 6012.5,
       move: 0.4,
@@ -107,6 +257,7 @@ describe('the readout', () => {
     dateText: '2026-12-15 13:44 ET',
     expiryText: '2026-12-31',
     shift: 3,
+    floor: null,
     model: 'Market-implied',
     expiryOnly: false,
     expiryReason: null,
@@ -233,6 +384,9 @@ describe('the readout', () => {
       'the selected date is the expiry',
     )
     expect(windowRows({ ...inWindow, shift: 0 })!.lines[1].name).toBe('Selected date, IV unchanged')
+    expect(windowRows({ ...inWindow, shift: -30, floor: 'x' })!.lines[1].name).toBe(
+      'Selected date, IV −30 (floor)',
+    )
     expect(windowRows({ ...inWindow, readout: null })).toBeNull()
   })
 })

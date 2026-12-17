@@ -3,21 +3,37 @@
  * one queue (`TicketStore.ask`, `Working.ask`). The rules of when to ask are in
  * `lib/payoff/asking.ts`; this store holds the attempts and the timer.
  *
- * - **The answers are kept by their question** (`key`): the grid without a shift (`plain`), the
+ * - **The answers are kept by their question** (`figures`): the grid without a shift (`plain`), the
  *   grid with it (`shifted`) and `below`. An answer stays drawn until the next one of its kind
  *   comes: after a change of the range, the shift, the model or the legs the panel draws the last
- *   answer, and says "updating". The answers of another ticket are dropped.
+ *   answer, muted (`gridState`, `oddsState`): the P/L by the grids alone, the probabilities by
+ *   `below`.
+ * - **An answer is given to the screen only while its question is wanted** (WP-1.7R, part 3a;
+ *   `wanted` in `asking.ts`): after Clear, with no leg that counts, with no option leg that counts
+ *   (`below`) or without a shift (`shifted`) there is none, from the moment the record says so. It
+ *   is dropped then with its attempt, so that the same question is asked again when it is wanted
+ *   again; an answer that comes later is not kept. So are the answers of another ticket.
+ * - **Nothing is drawn from the prices of one answer and the values of another** (`lines`): two
+ *   answers have different prices once the strikes are among them.
+ * - **Nothing is asked while the panel is collapsed** (decided 2026-12-16), and every question at
+ *   once when it is opened. Until then, and after a new snapshot of the ticket, the answers of
+ *   before are drawn as ones under way, not as current (`epoch`).
  * - **A REST request of the panel is no topic's** (WP-1.5R): its answer is looked at when it comes
  *   (`Working.ask` drops it when the store was closed or the record's id or revision moved on).
  * - **The page that is hidden asks nothing** (`connection.hidden`); shown again, it asks when the
  *   ticket's topic is current again.
  * - **What is drawn of the legs is of the legs that count** (`counts`, `lib/ticket/step.ts`). */
-import type { Ticket } from '../gen/s3t/wire/v1/ticket_pb'
-import { CallFailed, type BelowRecord, type GridRecord } from '../lib/api'
+import { untrack } from 'svelte'
+import { CallFailed, type BelowRecord, type GridFloor, type GridRecord } from '../lib/api'
+import { micros } from '../lib/format'
+import type { Line } from '../lib/payoff/draw'
+import { rowIndex } from '../lib/payoff/interpolate'
 import { bandOf, strikesOf } from '../lib/payoff/marks'
 import {
   type Attempts,
   attempted,
+  type Block,
+  blocked,
   emptyColumns,
   type Kind,
   next,
@@ -26,6 +42,7 @@ import {
   questions,
   shifted as shiftAsked,
   type Situation,
+  wanted,
 } from '../lib/payoff/asking'
 import {
   AUTO,
@@ -36,7 +53,15 @@ import {
   type Spread,
   spreadOf,
 } from '../lib/payoff/range'
-import { DATES, mostPrices, type Prices, pricesOf } from '../lib/payoff/sizes'
+import {
+  BOUNDS,
+  datesOf,
+  type GridBounds,
+  mostPrices,
+  type Prices,
+  pricesOf,
+} from '../lib/payoff/sizes'
+import { type Answered, missingOf, waitWords } from '../lib/payoff/words'
 import type { Model } from '../lib/ticket/numbers'
 import { counts } from '../lib/ticket/step'
 import type { Asked } from '../lib/ticket/working'
@@ -44,10 +69,13 @@ import type { ChainStore } from './chain.svelte'
 import { connection } from './connection.svelte'
 import type { TicketStore } from './ticket.svelte'
 
-/** An answer held, with the question it answers and the revision it was asked of. */
+/** An answer held, with what its figures hang on (`Question.figures`) and the revision it was
+ * asked of. */
 export interface Held<T> {
-  key: string
+  figures: string
   revision: number
+  /** The epoch it was asked in (`Situation.epoch`). */
+  epoch: number
   answer: T
 }
 
@@ -55,11 +83,22 @@ export interface Held<T> {
  * its turn). */
 type Answer = GridRecord | BelowRecord | null
 
+/** What a question was asked under. */
+type Under = Parameters<typeof attempted>[2]
+
 /** A refusal of the last question of a kind. */
 interface Refusal {
   key: string
   status: number
   message: string
+}
+
+const KINDS: readonly Kind[] = ['plain', 'shifted', 'below']
+
+/** A record of the kinds without one of them. */
+function without<T>(of: Partial<Record<Kind, T>>, kind: Kind): Partial<Record<Kind, T>> {
+  const { [kind]: _, ...rest } = of
+  return rest as Partial<Record<Kind, T>>
 }
 
 const WORDS: Record<Kind, string> = {
@@ -76,19 +115,6 @@ function refusalWords(kind: Kind, refusal: Refusal): string {
   return `${what} was refused: ${refusal.message}`
 }
 
-/** What the grid values with is there: the price of the underlying, and the IV of every option
- * leg that counts and has not settled (`s3t.analysis.ticket._arrays` with `model`). */
-function pricedOf(t: Ticket): boolean {
-  if (!(t.spot !== undefined && Number.isFinite(t.spot) && t.spot > 0)) return false
-  return t.leg.every(
-    (leg) =>
-      leg.stock ||
-      !counts(leg) ||
-      (leg.settlesAtUs !== undefined && leg.settlesAtUs <= t.dataTimeUs) ||
-      (leg.iv !== undefined && Number.isFinite(leg.iv)),
-  )
-}
-
 export class PayoffStore {
   // ------------------------------------------------------------------ the controls
   /** The index of the selected date among the grid's dates: 0 is now (decision D4). */
@@ -101,17 +127,20 @@ export class PayoffStore {
   choice = $state.raw<Choice>(AUTO)
 
   // ------------------------------------------------------------------ the answers
-  plain = $state.raw<Held<GridRecord> | null>(null)
-  shiftedGrid = $state.raw<Held<GridRecord> | null>(null)
-  below = $state.raw<Held<BelowRecord> | null>(null)
+  /** As they were taken: read through `plain`, `shiftedGrid` and `below` alone. */
+  private taken = $state.raw<{
+    plain: Held<GridRecord> | null
+    shifted: Held<GridRecord> | null
+    below: Held<BelowRecord> | null
+  }>({ plain: null, shifted: null, below: null })
   /** How many grids were taken: the table's `data-answered`, for its tests and PRF-02. */
   answered = $state(0)
   /** The last time each question was asked. */
   attempts = $state.raw<Attempts>({})
   /** A refusal of the last question of a kind, by its kind. */
   private refusals = $state.raw<Partial<Record<Kind, Refusal>>>({})
-  /** The refusal that the person closed. */
-  private hushed = $state<string | null>(null)
+  /** The refusals that the person closed, by their kind: each has its own close. */
+  private hushed = $state.raw<Partial<Record<Kind, string>>>({})
 
   /** The price the range is centred on (decision D3): moved only when the price leaves a
    * quarter of the half-width. */
@@ -120,18 +149,29 @@ export class PayoffStore {
   readonly ticket: TicketStore
   readonly chain: ChainStore
   private readonly model: () => Model
+  private readonly collapsed: () => boolean
   private readonly dispose: () => void
   private running = false
   private closed = false
   private timer: ReturnType<typeof setTimeout> | null = null
   private timerAt = Infinity
+  /** How often the panel was opened after it was collapsed: with the snapshots of the ticket, the
+   * epoch of the questions. */
+  private openings = $state(0)
   /** The ticket the answers are of. */
   private forId: string | null = null
 
-  constructor(ticket: TicketStore, chain: ChainStore, model: () => Model) {
+  /** `collapsed`: the person has collapsed the panel and it is not maximised. */
+  constructor(
+    ticket: TicketStore,
+    chain: ChainStore,
+    model: () => Model,
+    collapsed: () => boolean = () => false,
+  ) {
     this.ticket = ticket
     this.chain = chain
     this.model = model
+    this.collapsed = collapsed
     this.dispose = $effect.root(() => {
       // The centre follows the price by its rule.
       $effect(() => {
@@ -139,6 +179,12 @@ export class PayoffStore {
         if (spot === null) return
         const now = recentre(this.centre, spot, this.boundsAt(this.centre ?? spot))
         if (now !== this.centre) this.centre = now
+      })
+      let was = untrack(collapsed)
+      $effect(() => {
+        const now = collapsed()
+        if (was && !now) untrack(() => (this.openings += 1))
+        was = now
       })
       // Whatever the questions are made from changed: ask what is due.
       $effect(() => {
@@ -166,12 +212,24 @@ export class PayoffStore {
   /** The legs of the record that count (WP-1.6Z). */
   counted = $derived.by(() => (this.ticket.record?.body.legs ?? []).filter((leg) => counts(leg)))
 
+  /** The options among them. */
+  private options = $derived(
+    this.counted.filter((leg) => leg.expiration && leg.strike !== null && leg.strike !== undefined),
+  )
+
+  /** The evaluated ticket while a leg of the record counts: its strikes, its breakevens and its
+   * first expiry are drawn from it. Null from the moment the record has none, before the topic
+   * tells the new evaluation. */
+  get figured() {
+    return this.counted.length > 0 ? this.evaluated : null
+  }
+
   /** The strikes of the option legs that count, from the evaluated ticket's legs. */
-  strikes = $derived.by(() => strikesOf(this.evaluated?.leg ?? []))
+  strikes = $derived.by(() => strikesOf(this.figured?.leg ?? []))
 
   /** The band of the expected move of the first expiry that counts. */
   band = $derived.by(() => {
-    const horizon = this.evaluated?.payoff?.horizon
+    const horizon = this.figured?.payoff?.horizon
     if (!horizon) return null
     return bandOf(
       this.chain.expirations.find((e) => e.key === horizon),
@@ -179,8 +237,11 @@ export class PayoffStore {
     )
   })
 
-  /** How far the range reaches on each side. */
-  spread: Spread = $derived.by(() => this.spreadAt(this.centre ?? this.spot ?? 0))
+  /** How far the range reaches on each side; null without a price to count from. */
+  spread: Spread | null = $derived.by(() => {
+    const centre = this.centre ?? this.spot
+    return centre === null ? null : this.spreadAt(centre)
+  })
 
   /** The prices the range reaches. */
   bounds: Bounds | null = $derived.by(() => {
@@ -188,11 +249,21 @@ export class PayoffStore {
     return centre === null ? null : this.boundsAt(centre)
   })
 
-  /** The prices of the questions (decision D6). */
+  /** What a question may ask at the most, from the backend that answers it. */
+  private get limits(): GridBounds {
+    return this.evaluated?.gridBounds ?? BOUNDS
+  }
+
+  /** The dates of the questions (decision D4). */
+  private get dates(): number {
+    return datesOf(this.limits)
+  }
+
+  /** The evenly spaced prices of the questions (decision D6); a grid's answer has the strikes too. */
   prices: Prices | null = $derived.by(() => {
     const b = this.bounds
     if (b === null || !(b.low > 0) || !(b.high > b.low)) return null
-    return pricesOf(b.low, b.high, this.strikes, mostPrices(this.counted.length))
+    return pricesOf(b.low, b.high, mostPrices(this.counted.length, this.dates, this.limits))
   })
 
   /** The shift is asked: for every leg or for an expiration. */
@@ -200,16 +271,92 @@ export class PayoffStore {
     return shiftAsked(this)
   }
 
+  /** Whether the question of a kind is wanted: the same rule as `asking.ts`, from what the record
+   * and the controls say now. */
+  private wants(kind: Kind): boolean {
+    return wanted(
+      {
+        record:
+          this.ticket.record === null
+            ? null
+            : { counted: this.counted.length, options: this.options.length },
+        shift: this.shift,
+        shifts: this.shifts,
+      },
+      kind,
+    )
+  }
+
+  /** The grid without the shift; null while there is none, or while nothing counts. */
+  get plain(): Held<GridRecord> | null {
+    return this.wants('plain') ? this.taken.plain : null
+  }
+
+  /** The grid with the shift; null without a shift. */
+  get shiftedGrid(): Held<GridRecord> | null {
+    return this.wants('shifted') ? this.taken.shifted : null
+  }
+
+  /** The probability below a price; null without an option leg that counts. */
+  get below(): Held<BelowRecord> | null {
+    return this.wants('below') ? this.taken.below : null
+  }
+
   /** The grid the line of the date and the table are read from: the shifted one while a shift
    * is asked and its answer is there, else the plain one. */
   get dated(): GridRecord | null {
-    if (this.isShifted && this.shiftedGrid !== null) return this.shiftedGrid.answer
-    return this.plain?.answer ?? null
+    return this.shiftedGrid?.answer ?? this.plain?.answer ?? null
   }
+
+  /** The expirations with a leg whose shifted IV was held at the floor, of the drawn grid: the word
+   * goes with the line. Empty without a shift. */
+  get floored(): readonly GridFloor[] {
+    return this.dated?.floored ?? []
+  }
+
+  /** The drawn grid holds an estimate: a leg has no usable mid, and is valued by the model. */
+  get estimated(): boolean {
+    return this.dated?.estimated ?? false
+  }
+
+  /** The option legs that count, for the words of the floor. */
+  get optionLegs(): number {
+    return this.options.length
+  }
+
+  /** The three lines of the graph, each over the prices of the answer it is read from. */
+  lines: { expiry: Line | null; date: Line | null; now: Line | null } = $derived.by(() => {
+    const plain = this.plain?.answer ?? null
+    const dated = this.dated
+    const line = (grid: GridRecord, row: number): Line => ({
+      prices: grid.prices,
+      values: grid.values[row],
+    })
+    return {
+      expiry: plain === null ? null : line(plain, plain.values.length - 1),
+      date: dated === null ? null : line(dated, rowIndex(dated, this.shown)),
+      now: plain === null ? null : line(plain, 0),
+    }
+  })
+
+  /** The instants of the dates, in µs: the drawn grid's. While the panel is collapsed, and before
+   * the first answer, they are spaced evenly from the time of the ticket to its first expiry, as
+   * the grid's are: nothing is asked then, and the date's row still says its date. */
+  instants: readonly number[] = $derived.by(() => {
+    const plain = this.plain?.answer ?? null
+    const t = this.figured
+    const last = t?.payoff?.horizonUs
+    if (plain !== null && !this.collapsed()) return plain.instants.map((at) => micros(at) ?? NaN)
+    if (t === null || last === undefined || !(last > t.dataTimeUs)) return []
+    const steps = this.lastDate
+    if (steps < 1) return [t.dataTimeUs]
+    const step = (last - t.dataTimeUs) / steps
+    return Array.from({ length: steps + 1 }, (_, i) => t.dataTimeUs + i * step)
+  })
 
   /** The last index of the dates of the drawn grid. */
   get lastDate(): number {
-    const rows = this.plain?.answer.values.length ?? DATES
+    const rows = this.plain?.answer.values.length ?? this.dates
     return Math.max(0, rows - 1)
   }
 
@@ -218,34 +365,58 @@ export class PayoffStore {
     return Math.max(0, Math.min(this.lastDate, this.date))
   }
 
-  /** An answer under way: a question whose answer is not the one drawn, or a grid of an older
-   * revision than the record. */
-  updating = $derived.by(() => {
-    const record = this.ticket.record
-    if (record !== null && this.plain !== null && this.plain.revision !== record.revision)
-      return true
-    if (this.isShifted && this.shiftedGrid === null && this.plain !== null) return true
-    const held: Partial<Record<Kind, { key: string } | null>> = {
-      plain: this.plain,
-      shifted: this.shiftedGrid,
-      below: this.below,
+  /** How the lines and the table stand to what is asked: by the grids alone, since the table and
+   * the lines hold no probability. */
+  gridState: Answered = $derived.by(() => this.stateOf(['plain', 'shifted']))
+
+  /** How the probabilities stand to what is asked: by `below` alone. */
+  oddsState: Answered = $derived.by(() => this.stateOf(['below']))
+
+  private stateOf(kinds: readonly Kind[]): Answered {
+    const mine = kinds.filter((kind) => this.wants(kind))
+    if (mine.length === 0) return 'none'
+    const s = this.situation()
+    if (blocked(s) !== null) return 'blocked'
+    let state: Answered = 'current'
+    for (const q of questions(s)) {
+      if (!mine.includes(q.kind)) continue
+      if (this.refusals[q.kind]?.key === q.key) return 'refused'
+      const held = this.taken[q.kind]
+      if (held === null) state = 'asking'
+      else if (state === 'current' && (held.figures !== q.figures || held.epoch !== s.epoch))
+        state = 'updating'
     }
-    return questions(this.situation()).some((q) => held[q.kind]?.key !== q.key)
+    return state
+  }
+
+  /** Why nothing is asked, where that can last; null for nothing to say. */
+  waits: string | null = $derived.by(() => {
+    const s = this.situation()
+    const block: Block | null = blocked(s)
+    return waitWords(block, s.evaluation?.missing ?? null)
   })
 
-  /** What a refusal of a question that is still wanted says; null for none. */
-  refused = $derived.by(() => {
+  /** The refusal that is shown: of the first question that is still wanted and was refused, and
+   * that the person has not closed. */
+  private shownRefusal = $derived.by(() => {
     for (const q of questions(this.situation())) {
       const r = this.refusals[q.kind]
-      if (r !== undefined && r.key === q.key && r.key !== this.hushed)
-        return refusalWords(q.kind, r)
+      if (r !== undefined && r.key === q.key && this.hushed[q.kind] !== r.key)
+        return { kind: q.kind, refusal: r }
     }
     return null
   })
 
-  /** Close the words of a refusal. */
+  /** What it says; null for none. */
+  get refused(): string | null {
+    const shown = this.shownRefusal
+    return shown === null ? null : refusalWords(shown.kind, shown.refusal)
+  }
+
+  /** Close the words of the refusal that is shown; another one behind it is shown then. */
   hush(): void {
-    for (const r of Object.values(this.refusals)) if (r !== undefined) this.hushed = r.key
+    const shown = this.shownRefusal
+    if (shown !== null) this.hushed = { ...this.hushed, [shown.kind]: shown.refusal.key }
   }
 
   // ------------------------------------------------------------------ the controls
@@ -289,7 +460,7 @@ export class PayoffStore {
   // ------------------------------------------------------------------ the asking
 
   private spreadAt(centre: number): Spread {
-    const payoff = this.evaluated?.payoff
+    const payoff = this.figured?.payoff
     return spreadOf(this.choice, {
       centre,
       strikes: this.strikes,
@@ -309,9 +480,9 @@ export class PayoffStore {
   situation(): Situation {
     const record = this.ticket.record
     const t = this.ticket.ticket
-    const counted = this.counted
     return {
       hidden: connection.hidden,
+      collapsed: this.collapsed(),
       fresh: this.ticket.state === 'current',
       record:
         record === null
@@ -319,10 +490,8 @@ export class PayoffStore {
           : {
               id: record.id,
               revision: record.revision,
-              counted: counted.length,
-              options: counted.filter(
-                (leg) => leg.expiration && leg.strike !== null && leg.strike !== undefined,
-              ).length,
+              counted: this.counted.length,
+              options: this.options.length,
             },
       evaluation:
         t === null
@@ -331,12 +500,14 @@ export class PayoffStore {
               id: t.id,
               revision: t.revision,
               payoff: t.payoff !== undefined,
-              priced: pricedOf(t),
+              missing: missingOf(t),
               horizon: t.payoff?.horizon ?? '',
               dataTimeUs: t.dataTimeUs,
+              estimated: t.estimated,
             },
+      epoch: this.ticket.snapshots + this.openings,
       prices: this.prices,
-      dates: DATES,
+      dates: this.dates,
       shown: this.date,
       shift: this.shift,
       shifts: this.shifts,
@@ -346,46 +517,55 @@ export class PayoffStore {
 
   /** Ask the question that is due, when none is under way; else set the timer for the next. */
   private pump(): void {
-    if (this.closed || this.running) return
+    if (this.closed) return
     const s = this.situation()
-    this.drop(s.record?.id ?? null)
+    // Also while a question is under way: what is dropped must not come back with the next leg.
+    this.drop(s)
+    if (this.running) return
     const q = next(s, this.attempts, Date.now())
     if (q === null) {
       this.wake(nextDue(s, this.attempts))
       return
     }
     this.running = true
-    let asked: { q: Question; dataTimeUs: number } | null = null
+    let asked: { q: Question; under: Under } | null = null
     void this.ticket
       .ask<Answer>(async (record, calls) => {
         // At its turn: what is wanted now, of the record as it is now.
         const now = this.situation()
         const due = next(now, this.attempts, Date.now())
         if (due === null || due.id !== record.id || due.revision !== record.revision) return null
-        asked = { q: due, dataTimeUs: now.evaluation?.dataTimeUs ?? 0 }
+        asked = { q: due, under: { dataTimeUs: now.evaluation!.dataTimeUs, epoch: now.epoch } }
         if (due.kind === 'below') return calls.below(record.id, due.query)
         return calls.grid(record.id, due.query)
       })
       .then((got) => {
         this.running = false
         if (this.closed) return
-        if (got !== null && asked !== null) this.take(asked.q, asked.dataTimeUs, got)
+        if (got !== null && asked !== null) this.take(asked.q, asked.under, got)
         this.pump()
       })
   }
 
-  /** The answers of another ticket are dropped. */
-  private drop(id: string | null): void {
-    if (id === this.forId) return
+  /** The answers of another ticket are dropped, and those whose question is not wanted any more:
+   * each with its attempt and its refusal, so that the same question is asked at once when it is
+   * wanted again. */
+  private drop(s: Situation): void {
+    const id = s.record?.id ?? null
+    const other = id !== this.forId
     this.forId = id
-    this.plain = null
-    this.shiftedGrid = null
-    this.below = null
-    this.attempts = {}
-    this.refusals = {}
+    for (const kind of KINDS) {
+      if (!other && wanted(s, kind)) continue
+      if (this.taken[kind] !== null) this.taken = { ...this.taken, [kind]: null }
+      if (this.attempts[kind] !== undefined) this.attempts = without(this.attempts, kind)
+      if (this.refusals[kind] !== undefined) this.refusals = without(this.refusals, kind)
+      if (this.hushed[kind] !== undefined) this.hushed = without(this.hushed, kind)
+    }
   }
 
-  private take(q: Question, dataTimeUs: number, got: NonNullable<Asked<Answer>>): void {
+  private take(q: Question, under: Under, got: NonNullable<Asked<Answer>>): void {
+    // Its question is not wanted any more: the answer is nobody's.
+    if (!this.wants(q.kind)) return
     const now = Date.now()
     const before = this.attempts[q.kind]
     if ('error' in got) {
@@ -394,32 +574,35 @@ export class PayoffStore {
       const message = e instanceof Error ? e.message : String(e)
       this.attempts = {
         ...this.attempts,
-        [q.kind]: attempted(q, now, dataTimeUs, { status, empty: false }, before),
+        [q.kind]: attempted(q, now, under, { status, empty: false }, before),
       }
       this.refusals = { ...this.refusals, [q.kind]: { key: q.key, status, message } }
       return
     }
     const answer = got.answer
     if (answer === null) return
-    const { [q.kind]: _, ...rest } = this.refusals
-    this.refusals = rest
+    this.refusals = without(this.refusals, q.kind)
+    const held = { figures: q.figures, revision: got.revision, epoch: under.epoch }
     if (q.kind === 'below') {
       const below = answer as BelowRecord
       const empty = emptyColumns(below, q.query.shown ?? 0)
       this.attempts = {
         ...this.attempts,
-        below: attempted(q, now, dataTimeUs, { status: null, empty }, before),
+        below: attempted(q, now, under, { status: null, empty }, before),
       }
-      this.below = { key: q.key, revision: got.revision, answer: below }
+      this.taken = {
+        ...this.taken,
+        below: { ...held, answer: below },
+      }
       return
     }
+    const grid = answer as GridRecord
+    const { estimated } = grid
     this.attempts = {
       ...this.attempts,
-      [q.kind]: attempted(q, now, dataTimeUs, { status: null, empty: false }, before),
+      [q.kind]: attempted(q, now, under, { status: null, empty: false, estimated }, before),
     }
-    const held = { key: q.key, revision: got.revision, answer: answer as GridRecord }
-    if (q.kind === 'plain') this.plain = held
-    else this.shiftedGrid = held
+    this.taken = { ...this.taken, [q.kind]: { ...held, answer: grid } }
     this.answered += 1
   }
 

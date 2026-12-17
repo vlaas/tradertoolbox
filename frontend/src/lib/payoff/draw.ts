@@ -9,6 +9,14 @@
  * the semantic colours; text may not (UI-06). */
 import { type Axis, xOf, yOf } from './scale'
 
+/** A line of the graph: the values of one row of an answer over the prices of that same answer. Two
+ * answers have different prices once the strikes are among them (WP-1.7R, part 2), so the values of
+ * one are never drawn over the prices of another. */
+export interface Line {
+  prices: readonly number[]
+  values: readonly number[]
+}
+
 export interface Picture {
   /** CSS px. */
   width: number
@@ -17,11 +25,9 @@ export interface Picture {
   low: number
   high: number
   axis: Axis
-  /** The prices of the drawn grid, and its lines over them. */
-  prices: readonly number[]
-  expiry: readonly number[] | null
-  date: readonly number[] | null
-  now: readonly number[] | null
+  expiry: Line | null
+  date: Line | null
+  now: Line | null
   band: { low: number; high: number } | null
   strikes: readonly number[]
   breakevens: readonly number[]
@@ -106,17 +112,18 @@ export function draw(ctx: CanvasRenderingContext2D, p: Picture, c: Colours): voi
   const fade = p.muted ? 0.45 : 1
 
   // The areas of profit and loss under the line at expiry.
-  if (p.expiry !== null && p.prices.length > 1) {
+  if (p.expiry !== null && p.expiry.prices.length > 1) {
+    const { prices, values } = p.expiry
     for (const [sign, colour] of [
       [1, c.profit],
       [-1, c.loss],
     ] as const) {
       ctx.beginPath()
-      ctx.moveTo(x(p.prices[0]), zero)
-      p.expiry.forEach((v, i) =>
-        ctx.lineTo(x(p.prices[i]), y(sign > 0 ? Math.max(v, 0) : Math.min(v, 0))),
+      ctx.moveTo(x(prices[0]), zero)
+      values.forEach((v, i) =>
+        ctx.lineTo(x(prices[i]), y(sign > 0 ? Math.max(v, 0) : Math.min(v, 0))),
       )
-      ctx.lineTo(x(p.prices[p.prices.length - 1]), zero)
+      ctx.lineTo(x(prices[prices.length - 1]), zero)
       ctx.closePath()
       ctx.globalAlpha = 0.2 * fade
       ctx.fillStyle = colour
@@ -145,9 +152,9 @@ export function draw(ctx: CanvasRenderingContext2D, p: Picture, c: Colours): voi
 
   // The lines: now first, the expiry over it, the date on top.
   ctx.globalAlpha = fade
-  line(ctx, p.prices, p.now, x, y, c.muted, STROKES.now)
-  line(ctx, p.prices, p.expiry, x, y, c.fg, STROKES.expiry)
-  line(ctx, p.prices, p.date, x, y, c.accent, STROKES.date)
+  line(ctx, p.now, x, y, c.muted, STROKES.now)
+  line(ctx, p.expiry, x, y, c.fg, STROKES.expiry)
+  line(ctx, p.date, x, y, c.accent, STROKES.date)
   ctx.globalAlpha = 1
   ctx.restore()
 }
@@ -172,14 +179,14 @@ function vertical(
 
 function line(
   ctx: CanvasRenderingContext2D,
-  prices: readonly number[],
-  values: readonly number[] | null,
+  drawn: Line | null,
   x: (p: number) => number,
   y: (v: number) => number,
   colour: string,
   stroke: { width: number; dash: readonly number[] },
 ): void {
-  if (values === null || values.length !== prices.length || prices.length === 0) return
+  if (drawn === null || drawn.prices.length === 0) return
+  const { prices, values } = drawn
   ctx.beginPath()
   values.forEach((v, i) =>
     i === 0 ? ctx.moveTo(x(prices[i]), y(v)) : ctx.lineTo(x(prices[i]), y(v)),

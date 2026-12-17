@@ -1,4 +1,5 @@
-import { type APIResponse, test as base, expect, type Page } from '@playwright/test'
+import { type APIResponse, test as base, expect, type Page, type Request } from '@playwright/test'
+import { type OutsideEdit, type PayoffQuestion, racing, ticketOf, type Told } from './race.ts'
 
 // What the tests of the app share: the password, a login through the screen, the errors of a
 // page, the test control of this engine's backend (backend/tools/e2e_backend.py), and the routes
@@ -85,33 +86,39 @@ export function streamSymbol(key: string, right: 'C' | 'P', strike: number): str
   return `.${root}${date.slice(2).replaceAll('-', '')}${right}${strike}`
 }
 
-/** When the tests of a page last changed a ticket from outside it (`Api`): the edits that the page
- * learns of only by its topic. */
-const outside = new WeakMap<Page, number>()
+/** The edits that a page's test made of a ticket from outside it (`Api`). */
+const edits = new WeakMap<Page, OutsideEdit[]>()
 
-/** How long after an edit from outside the panel's questions may still be of the ticket before it. */
-const RACE_MS = 3000
+/** The order of the events as the test sees them (`race.ts`). */
+let events = 0
+const next = () => ++events
 
 /** The payoff panel's own questions (WP-1.7): `grid` and `below` of a ticket. */
 const PAYOFF_ROUTE = /\/api\/tickets\/[^/]+\/(grid|below)$/
 
-/** The browser's report of a refusal of the payoff panel's question in flight while the test changed
- * the ticket from outside: a race of the page's REST question with an edit it does not know of yet
- * (WP-1.7, part A, section 8; mended in the tests with part B, 2026-12-13). The page drops such a
- * refusal once the topic tells the new revision, and asks again; the browser has written it to the
- * console all the same (Chromium and WebKit; Firefox writes nothing). Only 404, 422 and 503, only of
- * those routes, only within `RACE_MS` of an edit from outside. */
-function raced(page: Page, text: string, url: string): boolean {
-  const at = outside.get(page)
-  if (at === undefined || Date.now() - at > RACE_MS) return false
-  const path = (() => {
-    try {
-      return new URL(url).pathname
-    } catch {
-      return ''
-    }
-  })()
-  return PAYOFF_ROUTE.test(path) && /status of (404|422|503)\b/.test(text)
+/** The browser's report of a refusal of a question of the payoff panel that raced an edit from outside
+ * (`race.ts`). The page drops such a refusal once its topic tells the new revision, and asks again;
+ * the browser has written it to the console all the same (Chromium and WebKit; Firefox writes
+ * nothing). Only 404, 422 and 503, and each question once. */
+function raced(
+  page: Page,
+  questions: PayoffQuestion[],
+  told: readonly Told[],
+  text: string,
+  url: string,
+): boolean {
+  const status = Number(/status of (404|422|503)\b/.exec(text)?.[1])
+  if (Number.isNaN(status)) return false
+  const question = questions.find(
+    (q) =>
+      !q.reported &&
+      q.url === url &&
+      (q.status === null || q.status === status) &&
+      racing(q, edits.get(page) ?? [], told),
+  )
+  if (question === undefined) return false
+  question.reported = true
+  return true
 }
 
 export const test = base.extend<{ control: Control; errors: string[] }>({
@@ -123,10 +130,29 @@ export const test = base.extend<{ control: Control; errors: string[] }>({
   // race of the payoff's questions with an edit from outside (`raced`).
   errors: async ({ page }, use) => {
     const errors: string[] = []
+    const asked = new Map<Request, PayoffQuestion>()
+    const told: Told[] = []
+    page.on('websocket', (socket) =>
+      socket.on('framereceived', ({ payload }) => {
+        const ticket = typeof payload === 'string' ? null : ticketOf(payload)
+        if (ticket !== null) told.push({ ...ticket, at: next() })
+      }),
+    )
+    page.on('request', (request) => {
+      const url = request.url()
+      if (!PAYOFF_ROUTE.test(new URL(url).pathname)) return
+      asked.set(request, { url, sent: next(), at: Infinity, status: null, reported: false })
+    })
+    page.on('response', (response) => {
+      const question = asked.get(response.request())
+      if (question === undefined) return
+      question.at = next()
+      question.status = response.status()
+    })
     page.on('pageerror', (e) => errors.push(e.message))
     page.on('console', (m) => {
       if (m.type() !== 'error' || /401|Unauthorized/.test(m.text())) return
-      if (raced(page, m.text(), m.location().url)) return
+      if (raced(page, [...asked.values()], told, m.text(), m.location().url)) return
       errors.push(m.text())
     })
     await use(errors)
@@ -172,7 +198,7 @@ export interface Ticket {
 }
 
 /** The symbols whose tickets the tests make. */
-const SYMBOLS = ['SPX', 'SPY', 'AAPL', 'MADEUP']
+const SYMBOLS = ['SPX', 'SPY', 'AAPL', 'T', 'MADEUP']
 
 /** The routes of the tickets, asked from outside the page with the page's session: after the
  * login. */
@@ -194,14 +220,21 @@ export class Api {
     return { origin: this.origin }
   }
 
-  /** An edit of a ticket from outside the page: the page learns of it by its topic (`raced`). The
-   * moment is noted before and after the request, since the page may ask while it is under way. */
-  private async edited<T>(request: () => Promise<T>): Promise<T> {
-    outside.set(this.page, Date.now())
+  /** An edit of a ticket from outside the page: the page learns of it by its topic (`raced`).
+   * `revision` reads the one it made from its answer; a deletion makes none. */
+  private async edited(
+    ticket: string,
+    request: () => Promise<APIResponse>,
+    revision: (answer: APIResponse) => Promise<number | null> = () => Promise.resolve(null),
+  ): Promise<APIResponse> {
+    const edit: OutsideEdit = { ticket, began: next(), answered: Infinity, revision: null }
+    edits.set(this.page, [...(edits.get(this.page) ?? []), edit])
     try {
-      return await request()
+      const answer = await request()
+      edit.revision = answer.ok() ? await revision(answer) : null
+      return answer
     } finally {
-      outside.set(this.page, Date.now())
+      edit.answered = next()
     }
   }
 
@@ -236,11 +269,14 @@ export class Api {
   }
 
   async replace(ticket: Ticket, legs: Leg[]): Promise<Ticket> {
-    const answer = await this.edited(() =>
-      this.page.request.put(`/api/tickets/${ticket.id}`, {
-        data: { revision: ticket.revision, body: { ...ticket.body, legs } },
-        headers: this.headers,
-      }),
+    const answer = await this.edited(
+      ticket.id,
+      () =>
+        this.page.request.put(`/api/tickets/${ticket.id}`, {
+          data: { revision: ticket.revision, body: { ...ticket.body, legs } },
+          headers: this.headers,
+        }),
+      async (answer) => ((await answer.json()) as Ticket).revision,
     )
     return (await (await this.ok(answer)).json()) as Ticket
   }
@@ -259,7 +295,7 @@ export class Api {
 
   async delete(id: string): Promise<void> {
     await this.ok(
-      await this.edited(() =>
+      await this.edited(id, () =>
         this.page.request.delete(`/api/tickets/${id}`, { headers: this.headers }),
       ),
     )
