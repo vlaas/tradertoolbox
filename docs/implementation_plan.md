@@ -76,7 +76,7 @@ names its split point.
 | WP-1.7 | Payoff panel | L | **done 2026-12-13.** Part A (the graph with its lines, band, marks, pointer line and controls) built 2026-12-10, the plan approved with every proposal as proposed and D1 decided after a trial: an own canvas, not ECharts (requirements, section 3, "WP-1.7, part A"). Between the parts, WP-1.7S (the workbench's vertical space, 2026-12-11 to 13). **Part B (the table, the maximised panel, PRF-02, the close) built 2026-12-13** in one session, in the frontend alone, the plan approved by the owner with its proposals P1 to P8 as proposed, a checkpoint before PRF-02 (requirements, section 3, "WP-1.7, part B"; section 8, "From WP-1.7, part B"). PRF-02 measured: every step within 96 ms in the three engines, on the loopback address, on an idle machine (`docs/measurements.md`). `make check` twice, `make properties` twice, `make e2e` in full (399 of 399); looked at by the session in three engines at three sizes, light and dark; committed on the owner's word (84c4f0c). The owner's look the same day: five points, built the same day (section 8, "From WP-1.7, part B"). Sized M in the plan; it took two sessions and WP-1.7S between them. On the fake broker: not verified live or on real quotes, nor on a LAN |
 | WP-1.7S | The workbench's vertical space | L | all five stages built: S1, S2 and S3 2026-12-11, S4 and S5 2026-12-12; S4 and S5 committed on the owner's word the same day; at the owner's look the tabs of S5 were replaced by panels the person collapses (decided and built 2026-12-13; section 8, "From WP-1.7S, S5 changed"), looked at by the owner ("Collapsable windows look good") and committed on the owner's word the same day. Decided as a package on 2026-12-11 (owner): the five stages of the session on vertical space, between the two parts of WP-1.7, in the frontend alone. What is built is decided (product definition 6.3, "Decided 2026-12-11"); the stages are in section 4 and their briefs in section 8, "From the session on vertical space". **S1 (the top line and the chain) and S2 (the payoff's rows) built 2026-12-11** in one session, in the frontend alone, with four decisions of the owner on its plan (product definition 6.3); at 1440 by 900 the plot is 268 px high (204 before; measured); `make check` twice and `make e2e` in full (336 of 336) on the final tree, looked at by the session in three engines at three sizes; committed (706cddf). The owner looked the same day (Safari too): ten points, then one more at a second look, built after it in the same session and committed (section 8, "From WP-1.7S, S1 and S2"); **S3 (the ticket and the probabilities) built 2026-12-11** in a session of its own, in the frontend alone, with three decisions of the owner on its plan (product definition 6.3); at 1440 by 900 the ticket is 293 px high (399 before) and the plot 374 px (268; measured); looked at by the session in three engines at three sizes, then by the owner the same day: the compact row became boxes, built the same day ("otherwise the decisions made are good"); not committed (section 8, "From WP-1.7S, S3"); **S4 (the pointer window) and S5 (tabs on a narrow or short right side) built 2026-12-12** in a session of their own, in the frontend alone, the plan's proposals approved by the owner (product definition 6.3); at 1440 by 900 the plot is 432 px (374; estimated 430), at 1024 by 600 375 px on the Payoff tab (142 below the ticket; estimated 340; measured, the three engines alike); `make check` twice, `make e2e` in full (363 of 363) and `make properties` on the final tree; looked at by the session in three engines, light and dark; committed on the owner's word the same day; the owner looked at the final tree after S5 changed (2026-12-13, "Collapsable windows look good"). Part B of WP-1.7 builds on it (2026-12-13). Held in three sessions, as proposed |
 | WP-1.7R | Fixes from the review of 2026-12-14 | L | **done 2026-12-18, all five parts:** parts 1a, 1b and 2 done 2026-12-14, part 3a 2026-12-17, part 3b 2026-12-18 (below). **Decided as a package on 2026-12-14 (owner), in the parts the review and the coordinating session proposed** (section 8, "From the review of 2026-12-14"; section 4): **part 1a (the backend's numbers) done 2026-12-14** in one session, in the backend alone, the plan approved by the owner with its five proposals as proposed (requirements, section 3, "WP-1.7R, part 1a"; section 8, "From WP-1.7R, part 1a"): the margin paired by the legs' quantities (an evaluation of 1,000 condors 2.3 ms where it took 270 s, measured), the threshold of a profit carried by the line, one level over the whole line, a level compared in the logarithm, the short strikes on balance, the sums of a line with later legs on points of their own, no units and no limit without a new leg that counts, numpy's warnings as errors; ten details as built were decided by the owner the same day, every one as built but the oracle's property, which had a gap and was mended (section 8); on made-up inputs and the fake broker: not verified live or on real quotes, no page looked at; **part 1b (the backend's concurrency) done 2026-12-14** in one session, in the backend alone, the plan approved by the owner with its five proposals as proposed (requirements, section 3, "WP-1.7R, part 1b"; section 8, "From WP-1.7R, part 1b"): a set of the surface that is asked beside others judged by the values the last fit took (a newly chosen date has its probability after 1.66 s where it took 31.36 s, measured on the fake broker), a batch of a sweep that waits for its turn at the change budget waited for 90 s and not given up at 30, the fill after a return over when what was granted at the session's opening outside a share is sent, the sweeps' share refused at the load when it holds no batch with its removal; eight details as built were decided by the owner the same day, every one as built (section 8); on the fake broker and the virtual clock: nothing live, no real quotes, no page looked at; **part 2 (the wire) done 2026-12-14** in one session, in the backend, the `.proto` files and the generated trees, the plan approved by the owner with its five proposals as proposed (requirements, section 3, "WP-1.7R, part 2"; section 8, "From WP-1.7R, part 2"): a grid asked with `strikes` has the strikes of its legs among its prices, on top of the bounds (the reviewer's SPX butterfly reads −$40, $460, −$40 at its strikes at ±20 %, through the route), the grid's answer names each expiration with a leg whose shifted IV was held at the floor, the grid's bounds travel on the ticket's topic, the comment of `open_interest_unsent` names its three causes, and the fake broker has a cheap stock; every field an addition with a default that keeps the answer of before, the page unchanged and its browser suite passing as it was; six details as built were decided by the owner on 2026-12-15, every one as built (section 8); on the fake broker and made-up inputs: nothing live, no real quotes, no page looked at; part 3 (the page) in two sessions (decided 2026-12-15, owner): 3a the payoff, 3b the ticket; **part 3a (the payoff) done 2026-12-17** in one session, in `frontend/` alone, the plan approved by the owner with its seven proposals as proposed (requirements, section 3, "WP-1.7R, part 3a"; section 8, "From WP-1.7R, part 3a"): nothing of a ticket that is gone stays drawn, a collapsed payoff asks nothing, the badge says what the asking waits for, the line at expiry exact at any range (the reviewer's butterfly reads −$40, $460, −$40 at its strikes at ±20 %, with 1 and with 300 contracts a leg), a row of the table and a stop of the keys for each strike, the words "floor" and "estimated", the P/L axis whole at seven figures, the payoff's store under unit tests, a new date's probability within 10 s in the browser tests; on the fake broker: nothing live, no real quotes; PRF-02 taken again on 2026-12-17, every step within 63 ms; looked at by the owner on 2026-12-17 ("All behaves right"), with one change asked and built: long and short strikes told apart; **part 3b (the ticket) done 2026-12-18** in one session, in `frontend/` alone, the plan approved by the owner with its six proposals as proposed (requirements, section 3, "WP-1.7R, part 3b"; section 8, "From WP-1.7R, part 3b"): the limit off where no new leg counts, one rule of rounding (a mid on the half cent is one price in the row, the ticket and the limit's steps; half dollars by their size, the payoff's too), the control of stock by the keys, Save asking before it replaces a saved ticket of other legs, a ticket deleted elsewhere going from the page with a word (reproduced first with two windows), nine of the smaller findings, 90 s for the accessibility test; a load of a saved ticket deleted elsewhere no longer empties the working ticket (found); on the fake broker: nothing live, no real quotes; looked at by the owner on 2026-12-18 ("All works very well"). Each part a session of its own, and its open decisions put to the owner in its plan. Proposed, not decided: the whole package before WP-1.8 (the review named the margin's pairing, the payoff's store and a working ticket that is deleted elsewhere as what must come before it); before WP-1.9 all but what its text lets wait until after R1 |
-| WP-1.8 | Symbols, watchlists, windows | S | not started; WP-1.4D is done. Proposed 2026-12-11: after stage S1 of WP-1.7S, which changes the same top line, and not beside a stage |
+| WP-1.8 | Symbols, watchlists, windows | S in the plan; larger (below) | not started; WP-1.4D, WP-1.7S and WP-1.7R are done, so nothing stands before it. **Found 2026-12-18 by the coordinating session: nothing of a watchlist or of a symbol search exists** in the backend, the state file or the broker interface, and no requirement says what the search is. Proposed the same day, not decided: three parts, each a session of its own (the backend; the page; the windows), and the scope decided with the owner in the plan of part 1 (section 4) |
 | WP-1.9 | R1 acceptance | M | not started |
 
 Later releases are planned in section 5 at a coarser grain and get their packages when the
@@ -1486,6 +1486,46 @@ part 1 cut in two as the coordinating session proposed)
 - *From SUB-06 (decided 2026-12-04):* a symbol of a watchlist can be marked "collect open
   interest"; the background sweep that reads the mark comes with R3. Here: store a watchlist
   so that a symbol can carry such a mark. The mark itself need not be shown yet.
+- *What later packages left for it* (gathered by the coordinating session on 2026-12-18; each is
+  in section 8 under the block named):
+  - **The top line** (From WP-1.7S, S1 and S2): the symbol box stands in the top line, lent by
+    the workbench (`LendTopLine`), and the menu of the screens has "in a new window". A window
+    opened that way was seen by the tests only. A watchlist opened from the symbol box is this
+    package's (product definition 6.3, "Decided 2026-12-11").
+  - **The payoff** (From WP-1.7, part B; From WP-1.7R, part 3a): a window keeps `payoff=max` in
+    its address, and the view of Graph or Table is the browser's; each window has a payoff store
+    of its own, a hidden window asks nothing, nor does one whose payoff is collapsed; the chain
+    behind a maximised payoff keeps its view in each window (SUB-05).
+  - **The working ticket** (From WP-1.7R, part 3b): each window has its own and looks by its own
+    topic; a deletion elsewhere is said in every window that showed the ticket. **Two faults of
+    two windows, carried here and not built:** the chain's quantity control on a contract stays
+    open when another ticket takes the place of the followed one, and a step then makes a leg
+    there; a queued edit lands on the ticket that is followed when its turn comes.
+  - **The open interest** (From the backend session, second half): a symbol marked "collect open
+    interest" is swept for the day's figures from 07:45 New York on a trading day, within the
+    sweeps' share of the change budget.
+- *Found by the coordinating session on 2026-12-18 (read in the code and the documents):* nothing
+  of a watchlist or of a symbol search exists. The state file has no table of watchlists and no
+  migration for one; no route serves them; the broker interface has no search of symbols, and
+  note B holds no measurement of one (it names the broker's own `/watchlists` and
+  `/public-watchlists` and nothing more). The symbol box takes a typed symbol. No requirement
+  says what the search is, and WB-09 says of watchlists only that they "can be created and
+  edited". So the package is not S, and it is not the frontend's alone.
+- *Proposed 2026-12-18, not decided: three parts, each a session of its own.*
+  - **Part 1, the backend:** watchlists in the state file (a migration, the record with a mark
+    by symbol, the routes), what the symbol box is answered when a symbol is typed or sought,
+    and the fake's side of both. Fable 5.2: a schema and an interface that later releases build
+    on.
+  - **Part 2, the page:** the search in the symbol box and the watchlist opened from it, with
+    its rows on the `quotes` topic. Opus 5.5.
+  - **Part 3, the windows:** each screen in a window of its own following the shared symbol and
+    ticket, the two carried faults, and browser tests with two windows. Opus 5.5.
+- *To decide with the owner before part 1, in its plan:* where the symbols of a search come
+  from in R1 (the application's own lists and the symbols seen, or the broker's search, which
+  needs a stated live check first: read-only, a few requests); whether the broker's own
+  watchlists are read in R1 or the lists are the application's alone; what a watchlist's row
+  shows; where a list is created and edited; whether the IV rank's place in the top line is
+  filled here or later.
 
 **WP-1.9 R1 acceptance** (M)
 - *Do:* the OptionStrat checklist over the named structures; the end-to-end suite in three
@@ -6402,6 +6442,29 @@ Found but not planned into a package yet.
     OptionStrat reads prices that it rounds (`docs/acceptance/R1.md`). The prices of a stock row are
     fitted to their cells; seen on made-up quotes to 1,234.56 only. A ticket deleted by a tool (R1 has
     none; the LLM tools later) goes from every window with the word.
+- From the coordinating session's check after WP-1.7R (2026-12-18):
+  - **The suites on the final tree (`27cf690`):** `make check` passed (2,299 backend tests, 620
+    of the app; load average 2.2 at its start); `make properties` passed twice (46 tests; 2.7 and
+    2.6); `make e2e` in full: **511 passed, 1 failed, 1 skipped** of 513 in 15.3 minutes (2.6 at
+    its start, 3.7 at its end). The owner's data job was not running.
+  - **The one failure,** in Chromium: `e2e/clicks.spec.ts`, "a symbol keeps its working ticket:
+    it is found again, and the next click adds to it", on a 503 in the browser's console. Read in
+    its trace and in the backend's log of the run, before anything was run again: the page's own
+    click made a new ticket of SPX; 39 ms later the page asked its first grid; the test then
+    opened SPY; the grid was answered 503 after 198 ms, in the same 10 ms as the first request
+    of the SPY page. Firefox and WebKit passed it in that run. **Alone it passed 30 times of 30**
+    in Chromium (load average 3.3 to 4.0), and part 3b's two full runs passed.
+  - **The cause, read in the code, not reproduced:** the grid's question waits for the first
+    evaluation of its ticket (`s3t.analysis.tickets`, `ready`, up to `READY_WAIT_S`, 5 s), and
+    the wait ends when the ticket's view is closed. The page that leaves the symbol closes it,
+    and the question is then answered "the ticket has no values yet", 503. Nobody sees that
+    answer: the page is on another symbol and drops it. The browser writes it to its console,
+    and the tests' `errors` hide a refusal only around an edit made through `Api`.
+  - **Not a wrong figure on a screen. It makes `make e2e` fail now and then,** once in three
+    full runs on 2026-12-18. Proposed, not decided: mended with the part of WP-1.8 that is about
+    windows, since it is a page that leaves a ticket while a question is under way. The plan of
+    that part says which side gives: the backend's answer to a question whose view was closed,
+    the page, which could end the request when it leaves, or the tests' rule.
 
 ## 9. Starting a package in a fresh session
 
@@ -6652,3 +6715,27 @@ further; this one takes its place.
 - **Decided 2026-12-15 (owner, by asking for the start of part 3a): part 3 of WP-1.7R in two
   sessions,** 3a the payoff and 3b the ticket, as proposed above. The table of the parts in
   section 4 has both.
+- **Part 3a of WP-1.7R is done 2026-12-17** (section 8, "From WP-1.7R, part 3a"), looked at by
+  the owner the same day, and checked by the coordinating session that evening on the final tree
+  (`408250e`): `make check` passed (2,299 backend tests, 598 of the app; load average 1.5 at its
+  start), and `make e2e` passed in full, 446 of 446 in the three engines in 13.3 minutes with one
+  test skipped in Firefox as the part says (2.8 at its start, 3.2 at its end). `make properties`
+  was not run: nothing of the backend changed since it passed on 2026-12-15. **The next action:
+  part 3b, the ticket,** on Opus 5.5. It closes WP-1.7R. After it WP-1.8, then WP-1.9; WP-1.4F
+  and the owner's session in `backtester` beside any of them.
+- **For the owner's session on the payoff's UX** (wished 2026-12-13), found by part 3a and not
+  repaired: the mark of the first of three strikes close together hidden behind the third; the
+  pointer window's "IV unchanged" with shifts per expiration alone; a pointer that stays outside
+  a range that narrowed past it.
+- **WP-1.7R is done 2026-12-18, all five parts** (section 8, "From WP-1.7R, part 3b"), looked at
+  by the owner the same day ("All works very well"), and checked by the coordinating session
+  that evening (section 8, "From the coordinating session's check after WP-1.7R"): `make check`
+  and `make properties` pass; `make e2e` had one failure of 513, a refusal in the console when a
+  page leaves a symbol while its first grid is asked, which is no wrong figure and is proposed
+  for WP-1.8.
+- **WP-1.8 is next, and it is larger than its text said** (found 2026-12-18; section 4, WP-1.8):
+  nothing of a watchlist or a symbol search exists, and no requirement says what the search is.
+  **The next action as proposed, not decided:** a session on the scope of WP-1.8 that builds
+  nothing, as the session on vertical space did: the owner's decisions, and a plan in parts for
+  the coordinating session to place. Opus 5.5. Then its parts; then WP-1.9. WP-1.4F is wanted
+  before WP-1.9 and can run beside any of them, as can the owner's session in `backtester`.
