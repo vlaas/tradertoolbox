@@ -23,6 +23,23 @@ describe('numbers', () => {
     expect(count(25000)).toBe('25,000')
     expect(count(undefined)).toBe(MISSING)
   })
+
+  it('round their size, the half up, whatever the sign, and nothing is minus zero', () => {
+    expect(decimal(1.065)).toBe('1.07')
+    expect(decimal(-1.065)).toBe('-1.07')
+    expect(decimal(412.5, 0)).toBe('413')
+    expect(decimal(-412.5, 0)).toBe('-413')
+    expect(decimal(-0.001)).toBe('0.00')
+    expect(decimal(-0)).toBe('0.00')
+  })
+
+  it('round a half that the arithmetic of a computer has made a hair less', () => {
+    // The mid of 1.13 and 1.14 is held as 1.1349999999999998: 8 % of the mids on a half cent are
+    // (computed, 2026-12-17). A price a millionth of a cent below the half is no half.
+    expect((1.13 + 1.14) / 2).toBeLessThan(1.135)
+    expect(decimal((1.13 + 1.14) / 2)).toBe('1.14')
+    expect(decimal(1.1349999)).toBe('1.13')
+  })
 })
 
 describe('instants', () => {

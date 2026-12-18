@@ -23,7 +23,10 @@
   //   fit, a replica number with the totals. The panel draws it and has no rule of its own.
   // - **The expected P/L is no probability and no edge** (decided 2026-12-01): its note here says
   //   what it is; its own accent is in the ticket's compact row.
-  // - **Early assignment** (PRB-06) is of no model: it stands apart, below the levels.
+  // - **Early assignment** (PRB-06) is of no model: it stands apart, below the levels, and is live
+  //   with the totals (WP-1.7R, part 3b): it reads the price of the underlying and of the legs.
+  // - **Without a number the column says why** (the same part; it was blank): the reason of the
+  //   model's first number, as for shares alone.
   import type { Probability } from '../../gen/s3t/wire/v1/ticket_pb'
   import { unconfirmedWords } from '../../lib/chain/cells'
   import { fixed } from '../../lib/chain/figures'
@@ -134,9 +137,32 @@
     return totalsLine(ticket.totals, since) ?? unconfirmedWords(since)
   }
 
-  function title(p: Probability): string {
-    return numberTitle(p, whyOld(p), zone)
+  function title(p: Probability | null, above = false): string | undefined {
+    return p === null ? undefined : numberTitle(p, whyOld(p), zone, above)
   }
+
+  /** What a level is, for the cell of its price: "A short strike: 5900.00". */
+  function levelTitle(level: Level): string {
+    const words = levelWords(level.of)
+    return `${words.charAt(0).toUpperCase()}${words.slice(1)}: ${fixed(level.level, 2)}`
+  }
+
+  /** Why the model has no number to show here; null where it has one. */
+  const noNumbers = $derived(
+    shown.levels.length === 0 && shown.main.every((p) => numberText(p) === '')
+      ? (shown.main.find((p) => p.reason !== '')?.reason ?? null)
+      : null,
+  )
+
+  /** Why early assignment is not live, in words: it goes with the totals. Null while it is. */
+  const assignmentOld = $derived(
+    reasonWords ??
+      (ticket.behind
+        ? 'Of the ticket before the last edit'
+        : ticket.totals.state === 'stale'
+          ? (totalsLine(ticket.totals, since) ?? unconfirmedWords(since))
+          : null),
+  )
 
   function levelOld(level: Level): boolean {
     return [level.below, level.touch].some((p) => p !== null && old(p))
@@ -238,6 +264,9 @@
       >
         {captionText}
       </p>
+      {#if noNumbers !== null}
+        <p class="muted say" data-testid="no-numbers">No number: {noNumbers}</p>
+      {/if}
       {#if shown.levels.length > 0}
         <p class="caption muted">
           Percent, at {shown.horizonUs === undefined
@@ -250,8 +279,8 @@
           </thead>
           <tbody>
             {#each shown.levels as level (`${level.of}|${level.level}`)}
-              <tr class:old={levelOld(level)} title={level.below ? title(level.below) : undefined}>
-                <td class="text">
+              <tr class:old={levelOld(level)}>
+                <td class="text" title={levelTitle(level)}>
                   <abbr title={levelWords(level.of)}>{levelMark(level.of)}</abbr>
                   <span class="mono">{fixed(level.level, 2)}</span>
                   {#if level.below?.estimated || level.touch?.estimated}<abbr
@@ -261,9 +290,9 @@
                       title="The model is weak here">!</abbr
                     >{/if}
                 </td>
-                <td>{levelCell(level.below)}</td>
-                <td>{levelCell(level.below, true)}</td>
-                <td>{levelCell(level.touch)}</td>
+                <td title={title(level.below)}>{levelCell(level.below)}</td>
+                <td title={title(level.below, true)}>{levelCell(level.below, true)}</td>
+                <td title={title(level.touch)}>{levelCell(level.touch)}</td>
               </tr>
             {/each}
           </tbody>
@@ -279,7 +308,11 @@
       {/if}
       <ul class="assignments">
         {#each assignments as line, i (i)}
-          <li data-testid="assignment">
+          <li
+            class:old={assignmentOld !== null}
+            title={assignmentOld ?? undefined}
+            data-testid="assignment"
+          >
             <span class="mono">{line.what}</span>
             <span
               class="level {line.level === 'high'
@@ -396,6 +429,10 @@
     display: flex;
     flex-wrap: wrap;
     gap: var(--space-1) var(--space-3);
+  }
+  .assignments li.old {
+    color: var(--muted);
+    background: var(--stale-row);
   }
   .head {
     margin-top: var(--space-4);

@@ -100,6 +100,14 @@ describe('the text of a number', () => {
   it("of the replica's POP is the platform's: a whole percent, and > 99.5 % above", () => {
     expect(numberText(LIST[7])).toBe('> 99.5 %')
     expect(numberText(number({ model: REPLICA, kind: POP, value: 71.6 }))).toBe('72 %')
+    // What would round to 100 or to 0 is capped (the review of 2026-12-14: 99.5 was "100 %" and
+    // 0.4 "0 %"). The platform was seen to write the first; the second `tt` only expects.
+    const pop = (value: number) => numberText(number({ model: REPLICA, kind: POP, value }))
+    expect([99.4, 99.5, 100].map(pop)).toEqual(['99 %', '> 99.5 %', '> 99.5 %'])
+    expect([0.5, 0.49, 0].map(pop)).toEqual(['1 %', '< 0.5 %', '< 0.5 %'])
+    expect(numberText(number({ model: REPLICA, kind: P50, value: 0.2 }))).toBe('< 0.5 %')
+    // Not the market-implied model's, which has a decimal.
+    expect(numberText(number({ kind: POP, value: 99.9 }))).toBe('99.9 %')
   })
 
   it('is empty without a value: the reason stands there', () => {
@@ -166,6 +174,16 @@ describe('the compact row of the ticket (WP-1.7S, S3)', () => {
     const pop = number({ kind: POP, value: 62.43, estimated: true })
     expect(numberTitle(pop, 'Not live: no stream', 'UTC')).toBe(
       'POP, market-implied: 62.4 %. Not live: no stream. an input is an estimate',
+    )
+  })
+
+  it('names the probability above as what it is: the rest of the one below', () => {
+    const below = number({ kind: BELOW, value: 14.74, note: ['a note'] })
+    expect(numberTitle(below, undefined, 'UTC')).toBe('Below, market-implied: 14.7 %. a note')
+    expect(numberTitle(below, undefined, 'UTC', true)).toBe('Above, market-implied: 85.3 %. a note')
+    const none = number({ kind: BELOW, reason: 'no smile' })
+    expect(numberTitle(none, undefined, 'UTC', true)).toBe(
+      'Above, market-implied. no value: no smile',
     )
   })
 })

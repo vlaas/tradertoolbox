@@ -21,7 +21,7 @@
  * - **Cells** in whole dollars with a minus sign, and one of five tints of profit or loss by their
  *   size against the largest size in the table (a side is told by the sign too: UI-06).
  * - The row nearest the price of the answer is marked. */
-import { decimal } from '../format'
+import { decimal, rounded } from '../format'
 import type { StrikeMark } from './marks'
 import { onStep } from './sizes'
 import { moveWords } from './words'
@@ -181,7 +181,7 @@ export function columnsOf(last: number, shown: number, count = 7): Column[] {
  * unit. "1,234", "−7,000", "0". */
 export function cellText(value: number | null | undefined): string {
   if (value === null || value === undefined || !Number.isFinite(value)) return '—'
-  const whole = Math.round(value)
+  const whole = rounded(value, 0)
   if (whole === 0) return '0'
   return `${whole < 0 ? '−' : ''}${decimal(Math.abs(whole), 0)}`
 }
@@ -190,7 +190,7 @@ export function cellText(value: number | null | undefined): string {
  * `largest` (the largest size in the table); '' for nothing (a whole dollar of zero). */
 export function tintOf(value: number | null | undefined, largest: number): string {
   if (value === null || value === undefined || !Number.isFinite(value)) return ''
-  if (Math.round(value) === 0 || !(largest > 0)) return ''
+  if (rounded(value, 0) === 0 || !(largest > 0)) return ''
   const level = Math.max(1, Math.min(TINTS, Math.ceil((TINTS * Math.abs(value)) / largest)))
   return `${value > 0 ? 'p' : 'l'}${level}`
 }

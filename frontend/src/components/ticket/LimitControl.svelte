@@ -9,30 +9,46 @@
   //   differs from what the field showed at the focus; Esc puts the field back.
   // - A step is an edit made when its turn comes, from the limit the record has then: five quick
   //   clicks are five cents.
+  // - **A limit belongs to the new legs that count** (WP-1.7R, parts 1a and 3b; decided 2026-12-14
+  //   and 17): where none does there is no order, and the control is off: a dash, as the natural and
+  //   the mid have, and neither "entered" nor following the market. It follows the record (`counts`),
+  //   so it is off with the click that takes the last leg; the backend drops the limit then. A price
+  //   that was being typed for that leg goes too.
   import type { TicketTotals } from '../../gen/s3t/wire/v1/ticket_pb'
+  import { MISSING } from '../../lib/format'
   import { limitStep, priceOf, SIDE_MARK, stepSide, typedLimit } from '../../lib/ticket/panel'
+  import { counts } from '../../lib/ticket/step'
   import type { TicketStore } from '../../stores/ticket.svelte'
 
   let { ticket, totals }: { ticket: TicketStore; totals: TicketTotals | undefined } = $props()
 
-  const shown = $derived(priceOf(totals?.limit))
-  const entered = $derived(totals?.limitEntered ?? false)
-  /** No new legs: there is no order to give a limit. */
-  const none = $derived(ticket.record === null || (totals?.units ?? 0) === 0)
+  /** No new leg counts: there is no order to give a limit. */
+  const none = $derived(!(ticket.record?.body.legs ?? []).some((leg) => !leg.held && counts(leg)))
+  const shown = $derived(priceOf(none ? undefined : totals?.limit))
+  const entered = $derived(!none && (totals?.limitEntered ?? false))
+  const text = $derived(none ? MISSING : shown.text === MISSING ? '' : shown.text)
 
   let draft = $state<string | null>(null)
   let atFocus = ''
 
+  /** A price that is being typed is of the ticket it was begun on, and goes with it. */
+  const ticketId = $derived(ticket.record?.id)
+  $effect(() => {
+    void ticketId
+    draft = null
+  })
+
   function focused(): void {
-    atFocus = shown.text === '—' ? '' : shown.text
+    atFocus = text
     draft = atFocus
   }
 
   function send(): void {
-    const text = draft
+    const was = draft
     draft = null
-    if (text === null || text.trim() === atFocus) return
-    const typed = typedLimit(text, totals?.mid, ticket.behind)
+    // The field went off under what was typed: its leg is gone.
+    if (none || was === null || was.trim() === atFocus) return
+    const typed = typedLimit(was, totals?.mid, ticket.behind)
     if ('error' in typed) ticket.say(typed.error)
     else ticket.limit(typed.limit)
   }
@@ -63,7 +79,12 @@
   }
 </script>
 
-<span class="limit" role="group" aria-label="Limit">
+<span
+  class="limit"
+  role="group"
+  aria-label="Limit"
+  title={none ? 'No new leg counts: there is no order to give a limit' : undefined}
+>
   <span class="muted word">Limit</span>
   <button type="button" aria-label="One cent less" disabled={none} onclick={() => stepped(false)}
     >−</button
@@ -76,15 +97,15 @@
   >
     <input
       class="mono"
-      class:long={(draft ?? shown.text).length > 5}
-      class:longer={(draft ?? shown.text).length > 7}
+      class:long={(draft ?? text).length > 5}
+      class:longer={(draft ?? text).length > 7}
       aria-label="Limit price per unit"
       data-testid="limit"
       inputmode="decimal"
       autocomplete="off"
       spellcheck="false"
       disabled={none}
-      value={draft ?? (shown.text === '—' ? '' : shown.text)}
+      value={none ? text : (draft ?? text)}
       onfocus={focused}
       oninput={(event) => (draft = event.currentTarget.value)}
       onblur={send}
@@ -100,8 +121,8 @@
   <button
     type="button"
     class="market"
-    aria-pressed={!entered}
-    title={entered ? 'Follow the mid again' : 'The limit follows the mid'}
+    aria-pressed={!none && !entered}
+    title={none ? undefined : entered ? 'Follow the mid again' : 'The limit follows the mid'}
     disabled={none}
     onclick={() => ticket.limit(null)}>MKT</button
   >

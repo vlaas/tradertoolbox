@@ -16,12 +16,14 @@ import {
   type TicketRecord,
 } from '../api'
 import { type Contract, step, without } from './step'
-import { type Calls, heldOf, onLegs, SELECTION_MS, Working } from './working'
+import { type Calls, heldOf, NAME_MS, onLegs, SELECTION_MS, Working } from './working'
 
 const CALL: Contract = { expiration: 'SPXW:2026-12-18', strike: 6000, right: 'call' }
 const PUT: Contract = { expiration: 'SPXW:2026-12-18', strike: 6000, right: 'put' }
 const buy = (contract: Contract) => onLegs((legs) => step(legs, contract, 1))
 const sell = (contract: Contract) => onLegs((legs) => step(legs, contract, -1))
+/** The generated name of every ticket without a name of its own. */
+const GENERATED = 'Long call SPX 18 Dec'
 /** A selection that names nothing: the topic has spoken, and no ticket is selected. */
 const NOTHING = { symbol: '', ticket: '' }
 
@@ -133,10 +135,14 @@ class Backend implements Calls {
     await this.came('save', `save ${id}`)
     const record = this.have(id)
     this.saved.push(id)
+    const name = record.body.name ?? GENERATED
+    // A copy of the same name is replaced and keeps its id, as the backend has it.
+    const same = [...this.copies.values()].find((copy) => copy.name === name)
     const copy = {
-      id: `s${this.saved.length}`,
-      name: 'kept',
+      id: same?.id ?? `s${this.saved.length}`,
+      name,
       underlying: record.underlying,
+      body: structuredClone(record.body),
     } as SavedRecord
     this.copies.set(copy.id, copy)
     return copy
@@ -571,6 +577,112 @@ describe('an older revision (409)', () => {
   })
 })
 
+// The review of 2026-12-14, reproduced 2026-12-17 with two windows: where the selection did not name
+// the ticket, its legs stayed on the page for good, and the next click made one more ticket.
+describe('a ticket that was deleted elsewhere (WP-1.7R, part 3b)', () => {
+  const GONE = 'The ticket shown here was deleted elsewhere'
+  const leg = (contract: Contract, quantity: number): TicketLeg => ({
+    ...contract,
+    quantity,
+    held: false,
+    out: false,
+  })
+
+  /** The symbol's newest ticket is followed, which the selection does not name; with an older one. */
+  async function shown(older: boolean) {
+    const rig = await setUp('SPX', false)
+    if (older) rig.backend.put('b', [leg(PUT, 1)])
+    rig.backend.put('a', [leg(CALL, 2), leg(PUT, -1)])
+    rig.working.follow({ symbol: 'SPY', ticket: 'other' })
+    await settled()
+    expect(rig.working.id).toBe('a')
+    rig.backend.tickets.delete('a')
+    rig.backend.log = []
+    return rig
+  }
+
+  it('goes from the page when its topic has ended, and that is said', async () => {
+    const { backend, working } = await shown(false)
+    working.ended('a')
+    await settled()
+    expect(backend.log).toEqual(['list SPX'])
+    expect(working.id).toBeNull()
+    expect(working.record).toBeNull()
+    expect(working.said).toBe(GONE)
+    expect(working.pending).toBe(0)
+    // The next click starts afresh, and takes the word away.
+    await working.edit(buy(CALL))
+    expect(legsOf(working)).toEqual([leg(CALL, 1)])
+    expect(working.said).toBeNull()
+  })
+
+  it("gives its place to the symbol's next ticket, and the next click adds to that one", async () => {
+    const { backend, working } = await shown(true)
+    working.ended('a')
+    await settled()
+    expect(working.id).toBe('b')
+    expect(legsOf(working)).toEqual([leg(PUT, 1)])
+    expect(working.said).toBe(`${GONE}; this is the last changed of the others`)
+    await working.edit(buy(CALL))
+    expect(legsOf(working)).toEqual([leg(PUT, 1), leg(CALL, 1)])
+    expect(backend.tickets.size).toBe(1)
+  })
+
+  it('is said too where the selection named it: the backend then names nothing', async () => {
+    const { backend, working } = await setUp('SPX', false)
+    backend.put('a', [leg(CALL, 2)])
+    working.follow({ symbol: 'SPX', ticket: 'a' })
+    working.told(create(TicketSchema, { id: 'a', underlying: 'SPX', revision: 1 }))
+    backend.tickets.delete('a')
+    working.follow(NOTHING)
+    await settled()
+    expect(working.id).toBeNull()
+    expect(working.said).toBe(GONE)
+    // The end of its topic comes second, and changes nothing more.
+    working.hush()
+    working.ended('a')
+    await settled()
+    expect(working.said).toBeNull()
+  })
+
+  it('a click that waited lands on the next ticket, and the word stands after it', async () => {
+    const { working } = await shown(true)
+    working.ended('a')
+    await working.edit(buy(CALL))
+    expect(legsOf(working)).toEqual([leg(PUT, 1), leg(CALL, 1)])
+    expect(working.said).toBe(`${GONE}; this is the last changed of the others`)
+    await working.edit(buy(CALL))
+    expect(working.said).toBeNull()
+  })
+
+  it('a topic that ends while its ticket is there changes nothing', async () => {
+    const { backend, working } = await setUp('SPX', false)
+    backend.put('a', [leg(CALL, 2)])
+    working.follow({ symbol: 'SPY', ticket: 'other' })
+    await settled()
+    const record = working.record
+    working.ended('a')
+    working.ended('b')
+    await settled()
+    expect(working.record).toBe(record)
+    expect(working.said).toBeNull()
+    expect(backend.log).toEqual(['list SPX', 'list SPX'])
+  })
+
+  it('a load of a saved ticket that is gone leaves the working ticket as it is', async () => {
+    const { backend, working } = await setUp('SPX', false)
+    backend.put('a', [leg(CALL, 2)], 2)
+    working.follow({ symbol: 'SPX', ticket: 'a' })
+    const gone = () => new CallFailed(404, 'ticket', 'there is no such saved ticket')
+    backend.fail.set('load', [gone(), gone()])
+    await working.load('s7')
+    expect(working.id).toBe('a')
+    expect(legsOf(working)).toEqual([leg(CALL, 2)])
+    expect(backend.tickets.size).toBe(1)
+    expect(working.said).toBe('The ticket was not changed: there is no such saved ticket')
+  })
+})
+
 describe('a ticket that is gone (404)', () => {
   it('is made anew with the leg of the click alone, and selected', async () => {
     const { backend, working } = await setUp()
@@ -582,6 +694,11 @@ describe('a ticket that is gone (404)', () => {
     expect(backend.log).toEqual(['replace t1 at 2', 'create SPX', 'select t2'])
     expect(working.id).toBe('t2')
     expect(legsOf(working)).toEqual([{ ...PUT, quantity: -1, held: false, out: false }])
+    // The other legs go from the page, so it is said (decided 2026-12-17; silent until then).
+    expect(working.said).toBe(
+      'The ticket shown here was deleted elsewhere; this is a new one, with the last change alone',
+    )
+    await working.edit(buy(PUT))
     expect(working.said).toBeNull()
   })
 
@@ -594,6 +711,7 @@ describe('a ticket that is gone (404)', () => {
     expect(backend.log).toEqual(['replace t1 at 1'])
     expect(working.record).toBeNull()
     expect(working.id).toBeNull()
+    expect(working.said).toBe('The ticket shown here was deleted elsewhere')
   })
 
   it('is made anew when it went between the 409 and the read', async () => {
@@ -678,9 +796,94 @@ describe('load, save and delete', () => {
   it('a save gives the saved ticket, after the edits that wait', async () => {
     const { backend, working } = await withTicket()
     const [, saved] = await Promise.all([working.edit(buy(CALL)), working.save()])
-    expect(backend.log).toEqual(['read a', 'replace a at 2', 'save a'])
-    expect(saved?.id).toBe('s1')
+    expect(backend.log).toEqual(['read a', 'replace a at 2', 'saved SPX', 'save a'])
+    expect(saved).toMatchObject({ saved: { id: 's1' } })
     expect(working.said).toBeNull()
+  })
+
+  // The review of 2026-12-14: two condors of one expiration have one generated name, and the
+  // second save replaced the first without a word. Decided 2026-12-17: it asks before.
+  it('a save under the name of a saved ticket of other legs saves nothing, and says which', async () => {
+    const { backend, working } = await withTicket()
+    const other = { legs: [{ ...PUT, quantity: 1, held: false, out: false }], name: 'kept' }
+    backend.copies.set('s8', {
+      id: 's8',
+      name: 'kept',
+      underlying: 'SPX',
+      body: other,
+    } as unknown as SavedRecord)
+    expect(await working.save()).toEqual({ taken: backend.copies.get('s8') })
+    expect(backend.log).toEqual(['read a', 'saved SPX'])
+    expect(backend.copies.get('s8')?.body).toEqual(other)
+    expect(working.said).toBeNull()
+    // The person said to replace that one.
+    expect(await working.save('s8')).toMatchObject({ saved: { id: 's8' } })
+    expect(legsOf(working)).toEqual(backend.copies.get('s8')?.body.legs)
+  })
+
+  it('a word to replace one saved ticket is of that one alone', async () => {
+    const { backend, working } = await withTicket()
+    const copy = { id: 's8', name: 'kept', underlying: 'SPX', body: { legs: [] } }
+    backend.copies.set('s8', copy as unknown as SavedRecord)
+    expect(await working.save('s7')).toEqual({ taken: copy })
+    expect(backend.saved).toEqual([])
+  })
+
+  it('a save of the same legs again replaces their copy without a question', async () => {
+    const { backend, working } = await withTicket()
+    await working.save()
+    await working.edit((body) => ({ ...body, limit: 2 }))
+    expect(await working.save()).toMatchObject({ saved: { id: 's1', body: { limit: 2 } } })
+    expect(backend.copies.size).toBe(1)
+    // Another quantity is another ticket: it is asked.
+    await working.edit(buy(CALL))
+    expect(await working.save()).toMatchObject({ taken: { id: 's1' } })
+  })
+
+  describe('under the generated name', () => {
+    beforeEach(() => vi.useFakeTimers())
+    afterEach(() => vi.useRealTimers())
+    const named = (revision: number, generatedName: string) =>
+      create(TicketSchema, { id: 'a', underlying: 'SPX', revision, generatedName })
+
+    async function unnamed() {
+      const rig = await withTicket()
+      rig.backend.tickets.get('a')!.body.name = null
+      rig.backend.copies.set('s8', {
+        id: 's8',
+        name: GENERATED,
+        underlying: 'SPX',
+        body: { legs: [{ ...PUT, quantity: 1, held: false, out: false }] },
+      } as unknown as SavedRecord)
+      return rig
+    }
+
+    it('a save knows it from the evaluation of the record', async () => {
+      const { working } = await unnamed()
+      working.told(named(2, GENERATED))
+      expect(await working.save()).toMatchObject({ taken: { id: 's8' } })
+    })
+
+    it('a save after a fresh edit waits for the name of that revision', async () => {
+      const { backend, working } = await unnamed()
+      working.told(named(2, 'the name before the edit'))
+      const saved = Promise.all([working.edit(buy(CALL)), working.save()])
+      await vi.advanceTimersByTimeAsync(300)
+      expect(backend.log).toEqual(['replace a at 2'])
+      working.told(named(3, GENERATED))
+      expect((await saved)[1]).toMatchObject({ taken: { id: 's8' } })
+      expect(backend.saved).toEqual([])
+    })
+
+    it('a save whose name does not come says so, and saves nothing', async () => {
+      const { backend, working } = await unnamed()
+      const saved = working.save()
+      await vi.advanceTimersByTimeAsync(NAME_MS)
+      expect(await saved).toBeNull()
+      expect(backend.saved).toEqual([])
+      expect(working.said).toMatch(/its generated name has not come yet: give it a name, or save/)
+      expect(working.pending).toBe(0)
+    })
   })
 
   it('a save without a ticket says so', async () => {
@@ -724,8 +927,8 @@ describe('the saved tickets', () => {
     backend.copies.set('s9', { id: 's9', name: 'of SPY', underlying: 'SPY' } as SavedRecord)
     working.follow({ symbol: 'SPX', ticket: 'a' })
     const [, listed] = await Promise.all([working.save(), working.saved()])
-    expect(backend.log).toEqual(['save a', 'saved SPX'])
-    expect(listed).toEqual({ saved: [{ id: 's1', name: 'kept', underlying: 'SPX' }] })
+    expect(backend.log).toEqual(['read a', 'saved SPX', 'save a', 'saved SPX'])
+    expect(listed).toMatchObject({ saved: [{ id: 's1', name: 'kept', underlying: 'SPX' }] })
     expect(working.pending).toBe(0)
   })
 

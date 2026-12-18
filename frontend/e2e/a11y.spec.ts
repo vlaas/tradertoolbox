@@ -99,6 +99,9 @@ for (const colorScheme of ['dark', 'light'] as const) {
     test('the workbench: a made-up chain of real size, its marks and missing values', async ({
       page,
     }) => {
+      // Seven analyses of axe: near the 30 s of a test on a busy machine (the review of
+      // 2026-12-14), so it has the time that its neighbours have.
+      test.setTimeout(90_000)
       // With the marks of part 2: stale sides and rows, the broker's Greeks, the notes.
       await serveMadeUp(page, { marks: true })
       await logIn(page, `/?wire=json#/workbench?symbol=${UNDERLYING}`, 'Workbench')
@@ -277,6 +280,43 @@ for (const colorScheme of ['dark', 'light'] as const) {
       } finally {
         await api.clear()
       }
+    })
+
+    test('the workbench: the question of Save, a refused quantity, a limit without an order', async ({
+      page,
+      baseURL,
+    }) => {
+      // WP-1.7R, part 3b.
+      test.setTimeout(60_000)
+      await logIn(page)
+      const api = new Api(page, baseURL ?? '')
+      await api.clear()
+      const ticket = page.getByTestId('ticket')
+      const shares = await api.create('SPY', [{ quantity: 100, held: false }])
+      await page.goto('/#/workbench?symbol=SPY')
+      await expect(ticket.getByTestId('ticket-mid')).toHaveText(/\d/)
+      await expect(page.getByTestId('no-numbers')).toBeVisible()
+      await ticket.getByRole('button', { name: 'Save', exact: true }).click()
+      await expect.poll(async () => (await api.saved('SPY')).length).toBe(1)
+      await ticket.getByTestId('ticket-quantity').click()
+      const control = page.getByTestId('ticket-quantity-control')
+      const field = control.getByLabel('Quantity', { exact: true })
+      await field.fill('12.5')
+      await field.press('Enter')
+      await expect(control.getByRole('alert')).toBeVisible()
+      expect(await violations(page)).toEqual([])
+      await field.fill('300')
+      await field.press('Enter')
+      await expect(ticket.getByTestId('ticket-quantity')).toHaveText('+300')
+      await page.keyboard.press('Escape')
+      await ticket.getByRole('button', { name: 'Save', exact: true }).click()
+      await expect(page.getByTestId('save-question')).toBeVisible()
+      expect(await violations(page)).toEqual([])
+      await page.keyboard.press('Escape')
+      await api.replace(await api.ticket(shares.id), [{ quantity: 300, held: true, cost: 590 }])
+      await expect(ticket.getByTestId('limit')).toBeDisabled()
+      expect(await violations(page)).toEqual([])
+      await api.clear()
     })
 
     test('the workbench: the payoff graph, its pointer and its pop-ups', async ({

@@ -3,7 +3,9 @@
   // header of their panel or bar. The box is a native popover, so it is drawn in the top layer
   // above every scrolling area and never cut off by one (UI-09 base). It opens below its button,
   // or above it in the lower half of the window, towards the side of the window with more room,
-  // and closes on Esc and on a click outside.
+  // and closes on Esc and on a click outside. It is no higher than the room there (WP-1.7R, part
+  // 3b: it was 60 % of the window wherever it opened, and was cut at the window's edge); a longer
+  // text scrolls inside it.
   import type { Snippet } from 'svelte'
 
   let { label, children }: { label: string; children: Snippet } = $props()
@@ -22,7 +24,10 @@
       style.left = 'auto'
       style.right = `${Math.max(4, innerWidth - at.right)}px`
     }
-    if (at.top > innerHeight / 2) {
+    const above = at.top > innerHeight / 2
+    // 4 px to the button, and 4 to the edge of the window.
+    style.maxHeight = `min(60vh, ${Math.floor(above ? at.top : innerHeight - at.bottom) - 8}px)`
+    if (above) {
       style.top = 'auto'
       style.bottom = `${innerHeight - at.top + 4}px`
     } else {

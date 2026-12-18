@@ -1,5 +1,5 @@
 import type { Locator, Page } from '@playwright/test'
-import { Api, type Control, expect, type Leg, logIn, streamSymbol, test } from './app.ts'
+import { Api, type Control, expect, hide, type Leg, logIn, streamSymbol, test } from './app.ts'
 
 // The ticket and probability panels of the workbench (WP-1.6; WB-05, WB-06, WB-08, WB-09,
 // WB-12 to WB-15; PRB-01): on the fake broker, against the suite's real backend, whose quotes
@@ -480,6 +480,162 @@ test('the limit is typed with the side of the mid, stepped by cents, held while 
   expect(errors).toEqual([])
 })
 
+/** The middle of three prices of a leg's row: bid, mid, ask. */
+const midCell = (page: Page, id: string): Locator => leg(page, id).getByRole('cell').nth(7)
+
+test('a price on the half cent is one price: in the row, the mid, the limit and its steps', async ({
+  page,
+  baseURL,
+  errors,
+  control,
+}) => {
+  // The review of 2026-12-14: no mid of the suite lay on the half cent. A bought call quoted 1.06
+  // at 1.07 was "1.06 db" in the ticket and 1.07 in its row, and 100 shares had the bid for mid.
+  const call = `new|${FIRST}|6200|call`
+  const symbol = streamSymbol(FIRST, 'C', 6200)
+  const mid = panel(page).getByTestId('ticket-mid')
+  const steps = async (api: Api, shown: number, side: 1 | -1) => {
+    const word = side > 0 ? 'cr' : 'db'
+    await expect(mid).toHaveText(shown.toFixed(2))
+    await expect(mid).toHaveAttribute('data-side', side > 0 ? 'credit' : 'debit')
+    await expect(limit(page)).toHaveValue(shown.toFixed(2))
+    await expect(panel(page).getByTestId('limit-side')).toHaveText(word)
+    for (const [name, by] of [
+      ['One cent more', 0.01],
+      ['One cent less', -0.01],
+    ] as const) {
+      await panel(page).getByRole('button', { name }).click()
+      await expect.poll(async () => (await api.working()).body.limit).not.toBeNull()
+      expect((await api.working()).body.limit).toBeCloseTo(side * (shown + by), 9)
+      await panel(page).getByRole('button', { name: 'MKT' }).click()
+      await expect.poll(async () => (await api.working()).body.limit).toBeNull()
+      await expect(limit(page)).toHaveValue(shown.toFixed(2))
+    }
+  }
+  try {
+    await control.quote(symbol, 1.06, 1.07)
+    await control.quote('SPY', 599.61, 599.62)
+    const { api, id } = await open(page, baseURL, 'SPX', [option(1, 6200, 'call')])
+    await expect(midCell(page, call)).toContainText('1.07')
+    await steps(api, 1.07, -1)
+    await api.replace(await api.ticket(id ?? ''), [option(-1, 6200, 'call')])
+    await expect(leg(page, call).getByTestId('ticket-quantity')).toHaveText('−1')
+    await steps(api, 1.07, 1)
+
+    const shares = await api.create('SPY', [{ quantity: 100, held: false }])
+    await api.select(shares.id)
+    await page.goto('/#/workbench?symbol=SPY')
+    await expect(midCell(page, 'new|stock')).toContainText('599.62')
+    await steps(api, 599.62, -1)
+  } finally {
+    await control.release(symbol)
+    await control.release('SPY')
+  }
+  expect(errors).toEqual([])
+})
+
+test('an entered limit goes with its legs: the next leg is priced at its own mid, and the field is off between', async ({
+  page,
+  baseURL,
+  errors,
+}) => {
+  // The reviewer's case (2026-12-14): a put spread at 12.50 cr, both legs removed, one click on the
+  // ask of a call. The call was counted as sold for 12.50: a maximum loss of "$1,250", POP 100 %.
+  const { api } = await open(page, baseURL, 'SPX', [
+    option(1, 5800, 'put'),
+    option(-1, 5900, 'put'),
+  ])
+  const market = panel(page).getByRole('button', { name: 'MKT' })
+  const more = panel(page).getByRole('button', { name: 'One cent more' })
+  const side = panel(page).getByTestId('limit-side')
+  const entered = panel(page).locator('.field.entered')
+  const off = async () => {
+    await expect(limit(page)).toBeDisabled()
+    await expect(limit(page)).toHaveValue('—')
+    await expect(side).toHaveText('')
+    await expect(entered).toHaveCount(0)
+    await expect(more).toBeDisabled()
+    // There is no order, so nothing follows the market either.
+    await expect(market).toBeDisabled()
+    await expect(market).toHaveAttribute('aria-pressed', 'false')
+    await expect(panel(page).getByRole('group', { name: 'Limit' })).toHaveAttribute(
+      'title',
+      /No new leg counts/,
+    )
+  }
+  await limit(page).fill('12.50 cr')
+  await limit(page).press('Enter')
+  await expect.poll(async () => (await api.working()).body.limit).toBe(12.5)
+  await expect(entered).toHaveCount(1)
+  for (const strike of [5800, 5900]) {
+    await leg(page, `new|${FIRST}|${strike}|put`).getByTestId('ticket-quantity').click()
+    await page
+      .getByTestId('ticket-quantity-control')
+      .getByRole('button', { name: /^Remove / })
+      .click()
+    await expect(leg(page, `new|${FIRST}|${strike}|put`)).toHaveCount(0)
+  }
+  await off()
+  expect((await api.working()).body.limit).toBeNull()
+
+  await chainCell(page, 6050, 'call.ask').click()
+  await expect(rows(page)).toHaveCount(1)
+  await expect(limit(page)).toHaveValue(PRICE)
+  await expect(limit(page)).toBeEnabled()
+  await expect(side).toHaveText('db')
+  await expect(entered).toHaveCount(0)
+  await expect(market).toHaveAttribute('aria-pressed', 'true')
+  expect((await api.working()).body.limit).toBeNull()
+  // A bought call can lose what it cost, and wins by far not always.
+  await expect(panel(page).getByTitle(/^Maximum loss/)).toContainText('−$')
+  await expect(number(page, 'market_implied', 'POP')).toContainText(/\d\d?\.\d %/)
+  await expect(number(page, 'market_implied', 'POP')).not.toContainText('100')
+
+  // The last new leg left out takes the limit with it, and does not bring it back.
+  await limit(page).fill('3')
+  await limit(page).press('Enter')
+  await expect.poll(async () => (await api.working()).body.limit).toBe(-3)
+  const call = leg(page, `new|${FIRST}|6050|call`)
+  await call.getByTestId('ticket-quantity').click()
+  const out = page
+    .getByTestId('ticket-quantity-control')
+    .getByRole('button', { name: /^Leave .* out/ })
+  await out.click()
+  await off()
+  await out.click()
+  await expect(limit(page)).toBeEnabled()
+  await expect(entered).toHaveCount(0)
+  expect((await api.working()).body.limit).toBeNull()
+  await page.keyboard.press('Escape')
+
+  // Held legs alone are no order.
+  await api.replace(await api.working(), [{ ...option(1, 6100, 'call'), held: true, cost: 40 }])
+  await expect(leg(page, `held|${FIRST}|6100|call`)).toBeVisible()
+  await off()
+  expect(errors).toEqual([])
+})
+
+test('a price that is being typed goes when the last new leg goes elsewhere', async ({
+  page,
+  baseURL,
+  errors,
+}) => {
+  const { api, id } = await open(page, baseURL, 'SPX', [option(1, 6100, 'call')])
+  await limit(page).fill('9.99')
+  const held = { ...option(1, 6100, 'call'), held: true, cost: 40 }
+  const without = await api.replace(await api.ticket(id ?? ''), [held])
+  await expect(limit(page)).toBeDisabled()
+  await expect(limit(page)).toHaveValue('—')
+  await api.replace(without, [held, option(1, 6200, 'call')])
+  await expect(limit(page)).toBeEnabled()
+  await expect(limit(page)).not.toHaveValue('9.99')
+  // Dropped with its leg, and no edit: nothing was sent, and nothing is said of it.
+  await expect(said(page)).toHaveCount(0)
+  await expect(limit(page)).toHaveValue(PRICE)
+  expect((await api.ticket(id ?? '')).body.limit).toBeNull()
+  expect(errors).toEqual([])
+})
+
 test('the name is typed, kept while the messages come, and given back to the generated one', async ({
   page,
   baseURL,
@@ -551,6 +707,83 @@ test('save keeps the ticket, load puts it back, and a saved ticket can be delete
   expect(errors).toEqual([])
 })
 
+test('save asks before it replaces a saved ticket of other legs, and loses none', async ({
+  page,
+  baseURL,
+  errors,
+}) => {
+  // The review of 2026-12-14: two condors of one expiration have one generated name, and the first
+  // was gone without a word.
+  const { api, id } = await open(page, baseURL, 'SPX', CONDOR)
+  const NAME = 'Iron condor SPX 31 Dec'
+  const WIDE = [
+    option(1, 5700, 'put'),
+    option(-1, 5800, 'put'),
+    option(-1, 6200, 'call'),
+    option(1, 6300, 'call'),
+  ]
+  const save = panel(page).getByRole('button', { name: 'Save', exact: true })
+  const question = page.getByTestId('save-question')
+  const name = panel(page).getByTestId('ticket-name')
+  const kept = async () =>
+    (await api.saved('SPX')).map((one) => [one.name, one.body.legs.map((leg) => leg.strike)])
+  await save.click()
+  await expect(save).toHaveClass(/saved/)
+  // The same legs at another limit: the copy is replaced as before, with no question.
+  await limit(page).fill('3 cr')
+  await limit(page).press('Enter')
+  await expect(save).not.toHaveClass(/saved/)
+  await save.click()
+  await expect(save).toHaveClass(/saved/)
+  await expect(question).toBeHidden()
+
+  // Another condor of the expiration. The question stands before anything is saved.
+  await api.replace(await api.ticket(id ?? ''), WIDE)
+  await expect(leg(page, `new|${FIRST}|6300|call`)).toBeVisible()
+  await save.click()
+  await expect(question).toBeVisible()
+  await expect(question).toContainText(
+    `“${NAME}” is saved already, with other legs. Saving replaces it.`,
+  )
+  expect(await kept()).toEqual([[NAME, [5800, 5900, 6100, 6200]]])
+  // Esc leaves it at that.
+  await expect(question.getByRole('button', { name: 'Give this one a name' })).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(question).toBeHidden()
+  await expect(save).toBeFocused()
+  await expect(save).not.toHaveClass(/saved/)
+  expect(await kept()).toEqual([[NAME, [5800, 5900, 6100, 6200]]])
+
+  // A name of its own: both are kept.
+  await save.click()
+  await question.getByRole('button', { name: 'Give this one a name' }).click()
+  await expect(question).toBeHidden()
+  await expect(name).toBeFocused()
+  await page.keyboard.type('Wide condor')
+  await page.keyboard.press('Enter')
+  await expect(name).toHaveClass(/named/)
+  await save.click()
+  await expect(save).toHaveClass(/saved/)
+  expect((await kept()).sort()).toEqual([
+    [NAME, [5800, 5900, 6100, 6200]],
+    ['Wide condor', [5700, 5800, 6200, 6300]],
+  ])
+
+  // Back under the generated name, and replaced on the person's word.
+  await name.fill('')
+  await name.press('Enter')
+  await expect(name).toHaveValue(NAME)
+  await save.click()
+  await question.getByRole('button', { name: 'Replace it' }).click()
+  await expect(question).toBeHidden()
+  await expect(save).toHaveClass(/saved/)
+  expect((await kept()).sort()).toEqual([
+    [NAME, [5700, 5800, 6200, 6300]],
+    ['Wide condor', [5700, 5800, 6200, 6300]],
+  ])
+  expect(errors).toEqual([])
+})
+
 test('stock is added on SPY, and not offered on an index', async ({ page, baseURL, errors }) => {
   const { api } = await open(page, baseURL, 'SPY')
   await panel(page).getByRole('button', { name: '+S: add 100 shares' }).click()
@@ -596,6 +829,158 @@ test('stock is added on SPY, and not offered on an index', async ({ page, baseUR
   await expect(form).toBeHidden()
   expect(errors).toEqual([])
 })
+
+test('the control of stock is worked by the keys: it takes the focus, Esc sets nothing, and what is no whole number is refused', async ({
+  page,
+  baseURL,
+  errors,
+}) => {
+  // By the keys alone: clicks and `fill` hid that the control had no focus, and that Esc in its
+  // field set what was typed (the review of 2026-12-14: +100 shares, 700 typed, Esc, and +700).
+  const { api, id } = await open(page, baseURL, 'SPY', [{ quantity: 100, held: false }])
+  const mark = leg(page, 'new|stock').getByTestId('ticket-quantity')
+  const box = page.getByTestId('ticket-quantity-control')
+  const field = box.getByLabel('Quantity', { exact: true })
+  const shares = async () => (await api.ticket(id ?? '')).body.legs[0].quantity
+  const keys = page.keyboard
+  /** To the field by the Tab key: WebKit passes over the buttons on its way. */
+  const toField = async () => {
+    for (let i = 0; i < 4; i++) {
+      if (await field.evaluate((one) => one === document.activeElement)) break
+      await keys.press('Tab')
+    }
+    await expect(field).toBeFocused()
+    await keys.press('ControlOrMeta+a')
+  }
+
+  await mark.focus()
+  await keys.press('Enter')
+  await expect(box).toBeVisible()
+  await expect(box.getByRole('button', { name: '100 fewer of the shares' })).toBeFocused()
+  await keys.press('+')
+  await expect(mark).toHaveText('+101')
+  await keys.press('-')
+  await expect(mark).toHaveText('+100')
+
+  // Esc closes it and sets nothing.
+  await toField()
+  await keys.type('700')
+  await expect(field).toHaveValue('700')
+  await keys.press('Escape')
+  await expect(box).toBeHidden()
+  await expect(mark).toBeFocused()
+  await page.waitForTimeout(500)
+  expect(await shares()).toBe(100)
+  await expect(mark).toHaveText('+100')
+
+  // Enter sets, and the control stays open.
+  await keys.press('Enter')
+  await expect(box).toBeVisible()
+  await expect(field).toHaveValue('+100')
+  await toField()
+  await keys.type('700')
+  await keys.press('Enter')
+  await expect(mark).toHaveText('+700')
+  await expect(box).toBeVisible()
+
+  // What is no whole number is said where it was typed, nothing in the control moves, and the text
+  // stays to be mended.
+  const places = () =>
+    box.evaluate((one) =>
+      Array.from(one.querySelectorAll('button, input')).map((b) => {
+        const at = b.getBoundingClientRect()
+        return [at.left, at.top]
+      }),
+    )
+  const before = await places()
+  await keys.press('ControlOrMeta+a')
+  await keys.type('12.5')
+  await keys.press('Enter')
+  const word = box.getByRole('alert')
+  await expect(word).toHaveText('“12.5” is not a whole number: type 100, or −100 for short')
+  await expect(word).toBeInViewport({ ratio: 1 })
+  await expect(field).toHaveValue('12.5')
+  expect(await places()).toEqual(before)
+  expect(await shares()).toBe(700)
+  await keys.press('ControlOrMeta+a')
+  await keys.type('-250')
+  await expect(word).toHaveCount(0)
+  await keys.press('Enter')
+  await expect(mark).toHaveText('−250')
+
+  // Left with such a text, the word stands in the line under the legs, and nothing is set.
+  await keys.press('ControlOrMeta+a')
+  await keys.type('many')
+  await panel(page).getByTestId('ticket-natural').click()
+  await expect(box).toBeHidden()
+  await expect(said(page)).toContainText('“many” is not a whole number')
+  expect(await shares()).toBe(-250)
+  expect(errors).toEqual([])
+})
+
+test('a quantity that was changed elsewhere stays when the field is left untouched', async ({
+  page,
+  baseURL,
+  errors,
+}) => {
+  const { api, id } = await open(page, baseURL, 'SPY', [{ quantity: 100, held: false }])
+  const mark = leg(page, 'new|stock').getByTestId('ticket-quantity')
+  const field = page.getByTestId('ticket-quantity-control').getByLabel('Quantity', { exact: true })
+  await mark.click()
+  await field.focus()
+  await api.replace(await api.ticket(id ?? ''), [{ quantity: 300, held: false }])
+  await expect(mark).toHaveText('+300')
+  await expect(field).toHaveValue('+300')
+  await page.keyboard.press('Escape')
+  await page.waitForTimeout(500)
+  expect((await api.ticket(id ?? '')).body.legs[0].quantity).toBe(300)
+  expect(errors).toEqual([])
+})
+
+for (const size of [
+  { width: 1440, height: 900 },
+  { width: 1024, height: 600 },
+  { width: 800, height: 560 },
+]) {
+  test(`no price of a row and no name of a model is cut at ${size.width} by ${size.height}`, async ({
+    page,
+    baseURL,
+    errors,
+    control,
+  }) => {
+    // The review of 2026-12-14: the mid of stock ended in "…" at 1440 by 900, and from $1,000 its
+    // last digit was lost.
+    await page.setViewportSize(size)
+    try {
+      await open(page, baseURL, 'SPY', [{ quantity: 100, held: false }])
+      for (const [bid, ask, shown] of [
+        [599.61, 599.62, '599.62'],
+        [1234.55, 1234.56, '1234.56'],
+      ] as const) {
+        await control.quote('SPY', bid, ask)
+        await expect(midCell(page, 'new|stock')).toContainText(shown)
+        const cut = await leg(page, 'new|stock').evaluate((row) =>
+          Array.from(row.querySelectorAll('[role="cell"]'))
+            .flatMap((cell) => [cell, ...Array.from(cell.querySelectorAll('*'))])
+            .filter((one) => one.scrollWidth > one.clientWidth && one.clientWidth > 0)
+            .map((one) => `${one.textContent?.trim()}: ${one.scrollWidth} in ${one.clientWidth}`),
+        )
+        expect(cut).toEqual([])
+      }
+      // "Platform repli…" at 1440 by 900, and both names at 800 by 560 (the same review).
+      for (const name of ['Market-implied', 'Platform replica']) {
+        const button = numbers(page).getByRole('button', { name, exact: true })
+        expect(await button.evaluate((one) => one.scrollWidth - one.clientWidth)).toBe(0)
+      }
+    } finally {
+      // Until the price is the market's again: the chain of the next page opens at the price it
+      // finds, and at 1,234.56 no strike of the next test is in view.
+      await control.release('SPY')
+      await expect(midCell(page, 'new|stock')).toContainText(/^[56]\d\d\./)
+    }
+    expect(errors).toEqual([])
+  })
+}
 
 test('a held position is entered with its purchase price, and the switch shows cost or now', async ({
   page,
@@ -800,6 +1185,106 @@ test('a market-implied number whose fit took a quote that the stream has not con
   expect(errors).toEqual([])
 })
 
+test('a level says in each of its cells what that cell is', async ({ page, baseURL, errors }) => {
+  // The review of 2026-12-14: the title of "Below" stood on every cell of the row.
+  await open(page, baseURL, 'SPX', CONDOR)
+  const row = numbers(page).getByRole('row').filter({ hasText: '5900.00' })
+  await expect(row).toHaveCount(1)
+  const cells = row.getByRole('cell')
+  await expect(cells.nth(0)).toHaveAttribute('title', 'A short strike: 5900.00')
+  for (const [at, name] of [
+    [1, 'Below'],
+    [2, 'Above'],
+    [3, 'Touch'],
+  ] as const) {
+    const text = (await cells.nth(at).textContent()) ?? ''
+    expect(text).toMatch(/^\d+\.\d$/)
+    await expect(cells.nth(at)).toHaveAttribute(
+      'title',
+      new RegExp(`^${name}, market-implied: \\d+\\.\\d %\\. at 2026-12-31`),
+    )
+  }
+  expect(errors).toEqual([])
+})
+
+test('the probabilities of shares alone, and of a ticket in which nothing counts, say why there are none', async ({
+  page,
+  baseURL,
+  errors,
+}) => {
+  // The review of 2026-12-14: the panel was blank.
+  const { api, id } = await open(page, baseURL, 'SPY', [{ quantity: 100, held: false }])
+  const why = numbers(page).getByTestId('no-numbers')
+  await expect(why).toHaveText(
+    'No number: no option leg: the distribution is that of an expiration',
+  )
+  await page.getByTestId('model-tastytrade_replica').click()
+  await expect(why).toHaveText(/^No number: \S/)
+  await page.getByTestId('model-market_implied').click()
+  await api.replace(await api.ticket(id ?? ''), [{ quantity: 100, held: false, out: true }])
+  await expect(leg(page, 'new|stock')).toHaveClass(/idle/)
+  await expect(why).toHaveText(/^No number: \S/)
+  expect(errors).toEqual([])
+})
+
+test('early assignment is muted with the totals while the stream is away', async ({
+  page,
+  baseURL,
+  control,
+  errors,
+}) => {
+  test.setTimeout(60_000)
+  // SPY's options can be exercised early: a short call has its line.
+  await open(page, baseURL, 'SPY', [
+    { quantity: -1, expiration: 'SPY:2026-12-31', strike: 610, right: 'call', held: false },
+  ])
+  const line = numbers(page).getByTestId('assignment')
+  await expect(line).toBeVisible()
+  await expect(line).not.toHaveClass(/old/)
+  await control.dropStream(3)
+  await expect(panel(page).getByTestId('ticket-totals')).toHaveClass(/old/)
+  await expect(line).toHaveClass(/old/)
+  await expect(line).toHaveAttribute('title', /^Not live/)
+  await expect(panel(page).getByTestId('ticket-totals')).not.toHaveClass(/old/, { timeout: 30_000 })
+  await expect(line).not.toHaveClass(/old/)
+  expect(errors).toEqual([])
+})
+
+for (const size of [
+  { width: 1440, height: 900 },
+  { width: 1024, height: 600 },
+  { width: 800, height: 560 },
+]) {
+  test(`the information boxes stand whole in the window at ${size.width} by ${size.height}`, async ({
+    page,
+    baseURL,
+    errors,
+  }) => {
+    // The review of 2026-12-14: the box of the ticket was cut by 11 px at 1024 by 600.
+    await page.setViewportSize(size)
+    await open(page, baseURL, 'SPX', CONDOR)
+    for (const label of [
+      'About Option chain',
+      'About Ticket',
+      'About Probabilities',
+      'About Payoff',
+    ]) {
+      const icon = page.getByRole('button', { name: label })
+      await icon.scrollIntoViewIfNeeded()
+      await icon.click()
+      const box = page.getByRole('region', { name: label })
+      await expect(box).toBeVisible()
+      const at = await box.boundingBox()
+      expect(at?.y, label).toBeGreaterThanOrEqual(0)
+      expect((at?.y ?? 0) + (at?.height ?? 0), label).toBeLessThanOrEqual(size.height)
+      expect(at?.height, label).toBeGreaterThan(150)
+      await page.keyboard.press('Escape')
+      await expect(box).toBeHidden()
+    }
+    expect(errors).toEqual([])
+  })
+}
+
 test('a number without a value says why, under its own model', async ({
   page,
   baseURL,
@@ -908,6 +1393,102 @@ test('clear empties the working ticket, and no older ticket of the symbol takes 
   expect(await api.selected()).toBe(newer.id)
   expect((await api.list('SPX')).map((one) => one.id)).toContain(newer.id)
   await expect(panel(page).getByRole('button', { name: 'Clear' })).toBeDisabled()
+  expect(errors).toEqual([])
+})
+
+// A working ticket that is deleted in another window (the review of 2026-12-14; reproduced
+// 2026-12-17 with two windows in the three engines). Where the selection named the ticket the page
+// moved on without a word. Where it named another symbol's ticket or none, the legs stayed for good
+// under "Not live: ended", and the next click made one more ticket beside the symbol's own.
+for (const [selection, hidden] of [
+  ['this ticket', false],
+  ['the ticket of another symbol', false],
+  ['the ticket of another symbol', true],
+  ['nothing', false],
+] as const) {
+  test(`a ticket deleted in another window gives its place to the symbol's next one, and that is said: the selection names ${selection}${hidden ? ', the page is hidden' : ''}`, async ({
+    page,
+    baseURL,
+    context,
+    errors,
+  }) => {
+    await logIn(page)
+    const api = new Api(page, baseURL ?? '')
+    await api.clear()
+    const older = await api.create('SPX', [option(1, 6200, 'call')])
+    const gone = await api.create('SPX', [option(1, 5800, 'put'), option(-1, 5900, 'put')])
+    if (selection === 'this ticket') await api.select(gone.id)
+    const second = await context.newPage()
+    if (selection === 'the ticket of another symbol') {
+      await second.goto('/#/workbench?symbol=SPY')
+      await panel(second).getByRole('button', { name: /^\+S/ }).click()
+      await expect.poll(() => api.selected()).not.toBeNull()
+    } else await second.goto('/#/workbench?symbol=SPX')
+    await page.goto('/#/workbench?symbol=SPX')
+    await expect(rows(page)).toHaveCount(2)
+    await expect(panel(page).getByTestId('ticket-mid')).toHaveText(PRICE)
+    // Collapsed, the payoff asks nothing: no question of it is under way at the deletion.
+    await page.getByTestId('payoff').getByTestId('collapse').click()
+    const old = leg(page, `new|${FIRST}|5900|put`)
+    const control = page.getByTestId('ticket-quantity-control')
+    if (!hidden) {
+      await old.getByTestId('ticket-quantity').click()
+      await expect(control).toBeVisible()
+    }
+    const height = (await panel(page).boundingBox())?.height
+    if (hidden) {
+      await hide(page, true)
+      await page.waitForTimeout(3000)
+    }
+    await api.delete(gone.id)
+    if (hidden) await hide(page, false)
+
+    await expect(said(page)).toHaveText(
+      'The ticket shown here was deleted elsewhere; this is the last changed of the others',
+    )
+    await expect(rows(page)).toHaveCount(1)
+    await expect(leg(page, `new|${FIRST}|6200|call`)).toBeVisible()
+    await expect(panel(page).getByTestId('ticket-mid')).toHaveAttribute('data-side', 'debit')
+    // The control of a row that went is closed: its next step would be on the other ticket.
+    await expect(control).toBeHidden()
+    expect((await panel(page).boundingBox())?.height).toBe(height)
+    // The next click adds to the ticket that is shown, makes no other, and takes the word away.
+    await chainCell(page, 6050, 'call.ask').click()
+    await expect(rows(page)).toHaveCount(2)
+    await expect(said(page)).toHaveCount(0)
+    const left = await api.list('SPX')
+    expect(left.map((one) => one.id)).toEqual([older.id])
+    expect(left[0].body.legs.map((one) => one.strike)).toEqual([6200, 6050])
+    await second.close()
+    expect(errors).toEqual([])
+  })
+}
+
+test('the only ticket of a symbol, deleted elsewhere, leaves an empty ticket with a word, and what was being typed goes with it', async ({
+  page,
+  baseURL,
+  errors,
+}) => {
+  await logIn(page)
+  const api = new Api(page, baseURL ?? '')
+  await api.clear()
+  const gone = await api.create('SPX', CONDOR)
+  await page.goto('/#/workbench?symbol=SPX')
+  await expect(rows(page)).toHaveCount(4)
+  await expect(panel(page).getByTestId('ticket-mid')).toHaveText(PRICE)
+  await page.getByTestId('payoff').getByTestId('collapse').click()
+  await panel(page).getByTestId('ticket-name').fill('A name for the condor')
+  await api.delete(gone.id)
+  await expect(said(page)).toHaveText('The ticket shown here was deleted elsewhere')
+  await expect(rows(page)).toHaveCount(0)
+  await expect(panel(page)).toContainText('No legs yet')
+  await expect(limit(page)).toBeDisabled()
+  await expect(panel(page).getByTestId('ticket-name')).toHaveValue('')
+  await expect(page.getByTestId('chain-grid').getByTestId('quantity')).toHaveCount(0)
+  expect(await api.list('SPX')).toEqual([])
+  // Its close takes the word away.
+  await panel(page).getByRole('button', { name: 'Close', exact: true }).click()
+  await expect(said(page)).toHaveCount(0)
   expect(errors).toEqual([])
 })
 

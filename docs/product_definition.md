@@ -260,6 +260,17 @@ Workbench:
     Changed 2026-12-11: in the footer line under the legs (below).
   - Legs that do not fit their place are said: how many lie above and below it.
   - A leg's mid says cr or db; the convention of prices is explained behind the information icon.
+- Decided 2026-12-17 (owner, with the plan of WP-1.7R, part 3b; technical requirements, section 3,
+  "WP-1.7R, part 3b"), and built; looked at by the owner on 2026-12-18:
+  - Save asks before it replaces a saved ticket of the same name with other legs: replace it, or give
+    this one a name. The generated name keeps its form, without strikes.
+  - Where no new leg counts there is no order: the limit shows a dash and its controls are off.
+  - A price and dollars are rounded by their size, the half up, for a credit as for a debit and a
+    loss as for a profit; the ticket, the leg's row and a step of the limit agree on it.
+  - A working ticket deleted elsewhere gives its place to the symbol's next one, or to none, and the
+    line under the legs says so.
+  - The quantity control of stock takes the focus when it opens; Esc sets nothing; what is no whole
+    number is refused in words.
   - A weak model's mark ("!") and an estimated input's ("e") stand beside the number's name,
     raised; a number without a value shows a dash, and why behind its title. The caption under
     the switch says only the time of the smile or of the broker's IV.
@@ -881,6 +892,7 @@ and the names.
 | Greeks | Own values everywhere; the broker's are a cross-check and the fallback when the own inversion fails. Raw units inside, trader units on screen (theta per calendar day, vega per vol point, dollars per position). Delta and gamma of an index option are against the index level, with the implied yield held fixed (added 2026-11-27) |
 | What-if | Each contract keeps its own IV (confirmed 2026-11-22). One volatility slider shifts all contracts; with several expirations it can be opened into one slider per expiration. Other smile and term-structure behaviour is offered only after the studies of section 11.2 |
 | Surface | SVI per expiry as the main surface; free-gamma SSVI as the fallback for thin expiries. Between expiries, total variance is linear in time at fixed forward moneyness; before the first one, its IV is kept (changed 2026-11-27, below the table). Not built: the wing freeze with quality gates and the smoothing in time of `bt_dataset` |
+| Rounding on the screen | A price and dollars: the size rounded to the digits shown, the half up, the sign put on after it, for credits and debits, profits and losses alike (decided 2026-12-17, WP-1.7R part 3b) |
 | Platform mode | A separate, labelled set used only for the Tastytrade POP, P50 and CVaR replicas: flat 2.93% drift, calendar days over 365, expiry at 16:00 ET, expiry IV for POP, IV index for the simulation |
 
 **Changed 2026-11-24 (owner, WP-0.5 review): the settlement instant.** Until then the row "Time to

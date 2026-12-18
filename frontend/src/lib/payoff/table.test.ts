@@ -184,6 +184,9 @@ describe('the texts and tints of the cells', () => {
     expect(cellText(1234.4)).toBe('1,234')
     expect(cellText(-7000)).toBe('−7,000')
     expect(cellText(-0.4)).toBe('0')
+    // As the pointer window writes the same value (`dollars`).
+    expect(cellText(-412.5)).toBe('−413')
+    expect(cellText(412.5)).toBe('413')
     expect(cellText(Number.NaN)).toBe('—')
     expect(cellText(undefined)).toBe('—')
   })
@@ -192,6 +195,7 @@ describe('the texts and tints of the cells', () => {
     expect(tintOf(3000, 7000)).toBe('p3')
     expect(tintOf(-7000, 7000)).toBe('l5')
     expect(tintOf(-1, 7000)).toBe('l1')
+    expect(tintOf(-0.5, 7000)).toBe('l1')
     expect(tintOf(0.4, 7000)).toBe('')
     expect(tintOf(5, 0)).toBe('')
     expect(tintOf(Number.NaN, 10)).toBe('')

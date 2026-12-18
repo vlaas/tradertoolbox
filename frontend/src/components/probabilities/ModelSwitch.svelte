@@ -28,6 +28,9 @@
     flex: 1 1 0;
     min-width: 0;
     height: 26px;
+    /* Both names whole in the narrowest column, of 96 px a button (WP-1.7R, part 3b). */
+    padding: 0 2px;
+    font-size: 12px;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;

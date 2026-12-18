@@ -26,11 +26,9 @@
  * - A page that was hidden loses the subscription of its ticket and gets it again when it is
  *   shown (`lib/connection.ts`); the record stays meanwhile, and an edit is made from it. */
 import { create } from '@bufbuild/protobuf'
-import { TicketTopicSchema } from '../gen/s3t/wire/v1/channel_pb'
+import { RefusalKind, type Refused, TicketTopicSchema } from '../gen/s3t/wire/v1/channel_pb'
 import type { Probability, Ticket } from '../gen/s3t/wire/v1/ticket_pb'
-import type { Refused } from '../gen/s3t/wire/v1/channel_pb'
 import {
-  type SavedRecord,
   savedDelete,
   savedList,
   selectionSet,
@@ -68,6 +66,7 @@ import {
   type Edit,
   type Held,
   onLegs,
+  type SaveAnswer,
   type SavedAnswer,
   Working,
 } from '../lib/ticket/working'
@@ -262,9 +261,11 @@ export class TicketStore {
     return this.working.load(saved)
   }
 
-  /** Keep the working ticket among the saved tickets. Null when it was not saved. */
-  save(): Promise<SavedRecord | null> {
-    return this.working.save()
+  /** Keep the working ticket among the saved tickets: the saved one, or the one of the same name
+   * and of other legs that it would have replaced, unless `replace` is its id. Null when it was not
+   * saved. */
+  save(replace?: string): Promise<SaveAnswer | null> {
+    return this.working.save(replace)
   }
 
   /** Delete the working ticket: the way to start afresh. */
@@ -325,7 +326,10 @@ export class TicketStore {
             { case: 'ticket', value: create(TicketTopicSchema, { id }) },
             TICKET,
             (ticket) => {
-              if (this.fed === id && ticket !== null) this.working.told(ticket)
+              if (this.fed !== id) return
+              if (ticket !== null) this.working.told(ticket)
+              // Ended as no ticket of the backend: it was deleted, or is of another source.
+              if (this.feed?.refused?.kind === RefusalKind.INVALID) this.working.ended(id)
             },
           )
   }

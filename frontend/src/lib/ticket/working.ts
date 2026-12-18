@@ -30,9 +30,22 @@
  *   - 409, an older revision: the newest ticket is read and the same step made once more; a
  *     second 409 is a word to the user.
  *   - 404, the ticket is gone: it is made anew with what the edit gives of an empty ticket, the
- *     leg of the click alone, and selected.
+ *     leg of the click alone, and selected; the other legs go from the page, so it is said.
  *   - 422, no ticket (two legs of one contract cannot come from a click), 503 and a call that
  *     got no answer: a word to the user. Nothing is tried again by itself.
+ *
+ * - **A ticket that was deleted elsewhere goes from the page, and that is said** (WP-1.7R, part 3b;
+ *   decided 2026-12-17). It is known by the symbol's list, which does not have it any more, whatever
+ *   made the store look: the selection, which the backend clears where it named the ticket, or the
+ *   end of the ticket's topic (`ended`). Until then its legs stayed for good where the selection did
+ *   not name it, and the next click made one more ticket. The symbol's next ticket takes its place,
+ *   or none. The word stays until it is closed or the next edit, also when an edit waited for the
+ *   look and landed on the next ticket.
+ * - **Save asks before it replaces another ticket** (WP-1.7R, part 3b; decided 2026-12-17). A copy is
+ *   kept under the name of the ticket, and the backend puts it in place of a saved one of that
+ *   name; the generated name has no strikes, so two condors of one expiration have one name. A
+ *   save looks at the saved tickets first, in the same job: where one of that name has other legs
+ *   (`sameLegs`) it saves nothing and gives that one back, and the person says what to do.
  *
  * Plain TypeScript: `stores/ticket.svelte.ts` wraps it in runes. */
 import {
@@ -53,6 +66,7 @@ import type {
   TicketRecord,
 } from '../api'
 import { CallFailed } from '../api'
+import { sameLegs } from './step'
 
 /** What the page holds of a ticket. */
 export type Held = Pick<TicketRecord, 'id' | 'underlying' | 'revision' | 'body'>
@@ -88,6 +102,10 @@ export interface Calls {
 /** What a look at the saved tickets gave: the list, or why there is none. */
 export type SavedAnswer = { saved: SavedRecord[] } | { error: string }
 
+/** What a save gave: the saved ticket; or, with nothing saved, the saved ticket of the same name and
+ * of other legs that it would have replaced. */
+export type SaveAnswer = { saved: SavedRecord } | { taken: SavedRecord }
+
 /** What a question of a panel gave, of the ticket and the revision it was asked of: the answer,
  * or the error of the route. Null: there was no ticket to ask of, or the answer came after the
  * store moved on (see `ask`). */
@@ -99,6 +117,10 @@ export type Asked<T> =
 /** How long an edit waits for the selection to be told, before it says that it could not be
  * made: the limit of a call (`lib/api.ts`). */
 export const SELECTION_MS = 10_000
+
+/** How long a save of a ticket without a name of its own waits for its generated name: the backend
+ * makes it with the evaluation, which follows an edit within half a second. */
+export const NAME_MS = 2_000
 
 function legOf(leg: WireLeg): TicketLeg {
   if (leg.stock)
@@ -130,6 +152,9 @@ export function heldOf(ticket: Ticket): Held {
 }
 
 const EMPTY: TicketBody = { legs: [], basis: 'cost' }
+
+/** The word for a ticket that was deleted elsewhere. */
+const GONE = 'The ticket shown here was deleted elsewhere'
 
 /** The answer came for a store that is closed, or that follows another ticket by now. */
 const MOVED = Symbol('the working ticket has moved on')
@@ -203,6 +228,14 @@ export class Working {
   private closed = false
   private spoken = false
   private readonly whenSpoken: (() => void)[] = []
+  /** The generated name that the topic told last, with the ticket and the revision it is of. */
+  private generated: { id: string; revision: number; name: string } | null = null
+  private whenNamed: (() => void)[] = []
+  /** How many times the followed ticket was found gone, and what was said of it last. */
+  private losses = 0
+  private lost = ''
+  /** `losses` when the job under way was asked for: what was lost since, the person had not read. */
+  private known = 0
 
   constructor(underlying: string, calls: Calls, changed: () => void) {
     this.underlying = underlying
@@ -253,10 +286,23 @@ export class Working {
   /** A message of the topic `ticket`. */
   told(ticket: Ticket): void {
     if (this.closed || ticket.id !== this.followed) return
+    const { id, revision, generatedName: name } = ticket
+    this.generated = { id, revision, name }
+    for (const go of this.whenNamed.splice(0)) go()
     // A message of the revision that is held brings new values and no new record.
     if (this.record?.id === ticket.id && ticket.revision <= this.record.revision) return
     this.record = heldOf(ticket)
     this.changed()
+  }
+
+  /** The backend has ended the topic of a ticket as of no ticket it has. Where it is the followed
+   * one the symbol's tickets are looked at again: a ticket that was deleted elsewhere goes from the
+   * page (`find`). The selection does not tell it, unless it named the ticket. */
+  ended(id: string): void {
+    if (this.closed || id !== this.followed) return
+    void this.enqueue(async () => {
+      if (id === this.followed) await this.find()
+    }, true)
   }
 
   /** Make an edit of the body, after what waits. An edit that makes no leg of no ticket makes
@@ -276,7 +322,18 @@ export class Working {
   /** Put a saved ticket in place of the working ticket, after what waits. Without a working
    * ticket an empty one is made for it. */
   load(saved: string): Promise<void> {
-    const into = (record: Held) => this.routes.load(record.id, record.revision, saved)
+    const into = async (record: Held) => {
+      try {
+        return await this.routes.load(record.id, record.revision, saved)
+      } catch (e) {
+        if (status(e) !== 404) throw e
+        // One of the two is gone. Where the working ticket can be read it is the saved one, and
+        // the working ticket stays; else its 404 says that it is made anew. Until WP-1.7R, part 3b,
+        // an empty ticket took the place of the working one.
+        await this.routes.read(record.id)
+        throw new Error(why(e))
+      }
+    }
     return this.enqueue(() =>
       this.step(into, async () => {
         const made = await this.routes.create(this.underlying, EMPTY)
@@ -286,16 +343,22 @@ export class Working {
     )
   }
 
-  /** Keep the working ticket among the saved tickets, after what waits. Gives the saved ticket;
-   * null when there is no working ticket, or it could not be saved (then `said` says why). */
-  async save(): Promise<SavedRecord | null> {
-    let saved: SavedRecord | null = null
+  /** Keep the working ticket among the saved tickets, after what waits. Gives the saved ticket,
+   * or the one of its name and of other legs that it would have replaced (see the head);
+   * `replace` is the id of such a one that the person has said to replace. Null when there is no
+   * working ticket, or it could not be saved (then `said` says why). */
+  async save(replace?: string): Promise<SaveAnswer | null> {
+    const got: { answer?: SaveAnswer } = {}
     await this.enqueue(async () => {
       await this.ready()
-      if (this.followed === null) throw new Error('there is no ticket to save')
-      saved = await this.routes.save(this.followed)
+      const id = this.followed
+      if (id === null) throw new Error('there is no ticket to save')
+      if (this.record === null) this.take(await this.routes.read(id), false)
+      const taken = await this.taken()
+      got.answer =
+        taken !== null && taken.id !== replace ? { taken } : { saved: await this.routes.save(id) }
     })
-    return saved
+    return got.answer ?? null
   }
 
   /** Delete the working ticket, after what waits: the way to start afresh. The symbol's next
@@ -396,6 +459,7 @@ export class Working {
     this.closed = true
     this.epoch += 1
     for (const go of this.whenSpoken.splice(0)) go()
+    for (const go of this.whenNamed.splice(0)) go()
   }
 
   // ------------------------------------------------------------------ the queue
@@ -407,7 +471,9 @@ export class Working {
       this.pending += 1
       this.changed()
     }
+    const losses = this.losses
     const run = this.last.then(async () => {
+      this.known = losses
       try {
         if (!this.closed) await job()
       } catch (e) {
@@ -439,12 +505,54 @@ export class Working {
     if (!this.looked) await this.find()
   }
 
+  /** The saved ticket that a save would replace and that has other legs; null for none. */
+  private async taken(): Promise<SavedRecord | null> {
+    const record = this.record
+    if (record === null) return null
+    const name = record.body.name ?? (await this.named(record))
+    const saved = await this.routes.savedList(this.underlying)
+    const legs = record.body.legs ?? []
+    return saved.find((one) => one.name === name && !sameLegs(one.body.legs ?? [], legs)) ?? null
+  }
+
+  /** The generated name of a record: the backend tells it with the evaluation of that revision, so
+   * after a fresh edit it is waited for. Throws when it does not come. */
+  private async named(record: Held): Promise<string> {
+    const known = () =>
+      this.generated?.id === record.id && this.generated.revision >= record.revision
+    if (!known()) {
+      let timer: ReturnType<typeof setTimeout> | undefined
+      await new Promise<void>((resolve) => {
+        const look = () => {
+          if (known() || this.closed) resolve()
+          else this.whenNamed.push(look)
+        }
+        look()
+        timer = setTimeout(resolve, NAME_MS)
+      })
+      clearTimeout(timer)
+    }
+    if (this.closed) throw MOVED
+    if (!known()) {
+      throw new Error(
+        'its generated name has not come yet: give it a name, or save it again in a moment',
+      )
+    }
+    return this.generated?.name ?? ''
+  }
+
   /** The symbol's own working ticket: the newest of its list, or none. Throws when the list
-   * did not come: then it is not known, and nothing is made in its place. */
+   * did not come: then it is not known, and nothing is made in its place. A ticket that was shown
+   * and is not in the list was deleted elsewhere. */
   private async find(): Promise<void> {
-    const [newest] = await this.routes.list(this.underlying)
+    const tickets = await this.routes.list(this.underlying)
+    const [newest] = tickets
     this.looked = true
     const id = newest?.id ?? null
+    const shown = this.record?.id
+    if (shown !== undefined && !tickets.some((ticket) => ticket.id === shown)) {
+      this.gone(id === null ? GONE : `${GONE}; this is the last changed of the others`)
+    }
     if (id === this.followed) {
       if (
         newest !== undefined &&
@@ -458,6 +566,19 @@ export class Working {
     this.record = null
     if (newest !== undefined) this.take(newest, false)
     else this.changed()
+    this.tellGone()
+  }
+
+  /** The followed ticket was found gone. */
+  private gone(words: string): void {
+    this.losses += 1
+    this.lost = words
+  }
+
+  /** Say that the followed ticket is gone, where that was found after the job under way was asked
+   * for: the edits' answers take the word away, and this one was not read yet. */
+  private tellGone(): void {
+    if (this.losses > this.known) this.say(this.lost)
   }
 
   /** One step on the working ticket: `change` on its record, `anew` where there is none or it
@@ -476,7 +597,11 @@ export class Working {
       }
     }
     const made = async (): Promise<void> => {
+      const shown = this.record !== null
       const record = await anew()
+      if (shown) {
+        this.gone(record === null ? GONE : `${GONE}; this is a new one, with the last change alone`)
+      }
       if (record === null) {
         if (this.record !== null || this.followed !== null) {
           this.record = null
@@ -519,6 +644,8 @@ export class Working {
         }
       }
     }
+    // The answers of the routes have taken the word away: it is of this very edit.
+    this.tellGone()
     await this.choose()
   }
 

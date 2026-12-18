@@ -539,7 +539,10 @@ test('a ticket that is gone is made anew with the leg of the click alone', async
   const third = await api.working(second.id)
   expect(third.id).not.toBe(second.id)
   expect(legs(third)).toEqual([`-1 ${low} call`])
-  await expect(page.getByTestId('ticket-said')).toHaveCount(0)
+  // The other legs went from the page with it, so it is said (decided 2026-12-17).
+  await expect(page.getByTestId('ticket-said')).toHaveText(
+    'The ticket shown here was deleted elsewhere; this is a new one, with the last change alone',
+  )
   expect(errors.filter((text) => !/404/.test(text))).toEqual([])
 })
 

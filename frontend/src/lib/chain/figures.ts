@@ -11,7 +11,7 @@
  *   IV, the expected move and a window without a range are all placed by it), and the spot while
  *   it has none. What marks the money says which of the two it is. */
 import type { ChainExpiration, ChainHead } from '../../gen/s3t/wire/v1/chain_pb'
-import { MISSING } from '../format'
+import { MISSING, rounded } from '../format'
 import { MARKET_ZONE } from '../zones'
 
 export const TARGET_DAYS = 45
@@ -133,7 +133,7 @@ export function kindWords(kind: string): string {
 const plain = new Map<number, Intl.NumberFormat>()
 
 /** A number with a fixed count of decimals and no grouping (UI-07): the columns of the chain are
- * narrow, and a price is read by its digits. */
+ * narrow, and a price is read by its digits. By the page's one rule of rounding (`rounded`). */
 export function fixed(x: number | null | undefined, decimals: number): string {
   if (x === null || x === undefined || Number.isNaN(x)) return MISSING
   let format = plain.get(decimals)
@@ -145,7 +145,7 @@ export function fixed(x: number | null | undefined, decimals: number): string {
     })
     plain.set(decimals, format)
   }
-  return format.format(x)
+  return format.format(rounded(x, decimals))
 }
 
 /** An IV as a percentage with one decimal, without the sign: 18.9. */

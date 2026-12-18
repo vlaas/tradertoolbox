@@ -1370,7 +1370,9 @@ async function drawnTable(page: Page): Promise<DrawnTable | null> {
 
 /** Whole dollars with a minus sign, as the table writes them. */
 function dollarsText(value: number): string {
-  const whole = Math.round(value)
+  // The size rounded, the half up, then the sign (WP-1.7R, part 3b): the grid's values are in cents,
+  // and a condor's lie on the half dollar.
+  const whole = Math.sign(value) * Math.round(Math.abs(value))
   if (whole === 0) return '0'
   return `${whole < 0 ? '−' : ''}${Math.abs(whole).toLocaleString('en-US')}`
 }

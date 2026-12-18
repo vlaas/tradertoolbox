@@ -1,13 +1,29 @@
 /** How numbers and instants are written (UI-07 base). Tabular figures come from the stylesheet.
- * A missing value is a dash, never zero. An instant is written in a zone and says which
- * (UI-12): the zone comes from the person's choice (`lib/zones.ts`); New York when none is given. */
+ * A missing value is a dash, never zero. A number is rounded in one place (`rounded`). An instant
+ * is written in a zone and says which (UI-12): the zone comes from the person's choice
+ * (`lib/zones.ts`); New York when none is given. */
 import { MARKET_ZONE, zoneName } from './zones'
 
 export const MISSING = '—'
 
+/** A share of the last digit that is the noise of the arithmetic and no difference: the mid of
+ * 1.13 and 1.14 is held as 1.1349999999999998, and is 1.135. */
+const NOISE = 1e-6
+
+/** A number at a count of decimals: **its size is rounded, the half up, and its sign is put on
+ * after it** (WP-1.7R, part 3b; decided 2026-12-17). The one rule of the page for a price and for
+ * dollars, so a debit is rounded as a credit, a loss as a profit, and a ticket as its row:
+ * `Math.round` takes a half up whatever the sign, so a debit of 1.065 was 1.06 and a loss of 412.50
+ * was 412. Nothing is minus zero. */
+export function rounded(x: number, decimals: number): number {
+  const scale = 10 ** decimals
+  const size = Math.floor(Math.abs(x) * scale + 0.5 + NOISE) / scale
+  return size === 0 ? 0 : Math.sign(x) * size
+}
+
 const fixed = new Map<number, Intl.NumberFormat>()
 
-/** A number with a fixed count of decimals (UI-07), grouped. */
+/** A number with a fixed count of decimals (UI-07), grouped, by the one rule (`rounded`). */
 export function decimal(x: number | null | undefined, decimals = 2): string {
   if (x === null || x === undefined || Number.isNaN(x)) return MISSING
   let format = fixed.get(decimals)
@@ -18,7 +34,7 @@ export function decimal(x: number | null | undefined, decimals = 2): string {
     })
     fixed.set(decimals, format)
   }
-  return format.format(x)
+  return format.format(rounded(x, decimals))
 }
 
 /** A count, grouped, without decimals. */

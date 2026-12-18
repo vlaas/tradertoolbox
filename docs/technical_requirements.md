@@ -5316,6 +5316,102 @@ part; each was read in its trace and mended in the test ("Found", plan, section 
 part 3a"). **Not verified:** nothing live, no real quotes, no touch, no LAN; the edges of the
 strikes in the palette for the colour-blind.
 
+**WP-1.7R, part 3b (2026-12-17 and 18): the ticket, on the page.** Built in `frontend/` alone: no
+`.proto` file, no route and nothing under `backend/` is changed. The findings are in the plan, section
+8, "From the review of 2026-12-14"; what was built and its tests are in "From WP-1.7R, part 3b". **The
+plan was approved by the owner on 2026-12-17, with its six proposals as proposed:**
+
+1. **Save asks before it replaces a saved ticket of other legs** (WB-09). A copy of the same name is
+   still replaced, and the generated name keeps its form (no strikes). Where the saved copy of that
+   name has other legs (another list of contracts, held or new, quantities and legs left out, in any
+   order), nothing is saved and a pop-up at the button says so: "“Iron condor SPX 31 Dec” is saved
+   already, with other legs. Saving replaces it.", with "Replace it" and "Give this one a name"; Esc
+   saves nothing. The same legs at another limit, basis or purchase price are replaced without a
+   question. Not taken: the strikes in the generated name, a change of the backend that misses two
+   tickets of one set of strikes in other quantities and every name typed by hand.
+2. **Where no new leg counts the limit's field shows "—"** (WB-12), as the natural and the mid do; the
+   field, its steps and MKT are off, and MKT is not pressed. It follows the record through `counts`.
+   As decided in part 1a: a limit stays while at least one new leg counts.
+3. **One rule of rounding on the page** (UI-07): the size of a number is rounded, the half up, and its
+   sign is put on after it, for credits and debits, profits and losses alike. A share of a millionth
+   of the last digit is taken for the noise of the arithmetic. `rounded` in `lib/format.ts`; `decimal`
+   and `fixed`, the page's two formatters, read it, and so does every rounding of a price or of
+   dollars (`priceOf`, `dollars`, the tone of P/L now, the limit's cents and steps, the payoff table's
+   cells and tints). A step of the limit starts from the cents that are shown. So a bought call
+   quoted 1.06 at 1.07 is 1.07 db in its row and in the ticket (1.06 before), and a loss of $412.50
+   is −$413 (−$412). Not changed: a move in percent (`moveWords`), the strikes of the marks, sizes in
+   px.
+4. **A working ticket that was deleted elsewhere gives its place to the symbol's next one, and that is
+   said** (WB-04): "The ticket shown here was deleted elsewhere", and "; this is the last changed of
+   the others" where another takes its place, in the line under the legs until it is closed or the
+   next edit is taken. An edit that meets the 404 itself says "…; this is a new one, with the last
+   change alone" (it is made anew with that change alone, as decided on 2026-12-04).
+5. **The smaller findings of the review, nine taken and one carried:** the stock row's mid is never
+   cut; no "−0.00"; gamma's title; a quantity that is no whole number refused in plain words; a title
+   for each cell of a level; early assignment muted with the totals; a sentence where a model has no
+   number; the information box no higher than its room; the replica's percentages capped as the
+   platform writes them. Carried to the session on held positions: a new leg at zero hides the held
+   mark in the chain. "Platform repli…" taken too: a smaller type mends it.
+6. **The quantity control of stock** takes the focus on its first button when it opens; Esc closes it
+   and sets nothing; Enter on a text that is no whole number keeps the text and says so at the edge of
+   the pop-up, "“12.5” is not a whole number: type 100, or −100 for short", and leaving the field
+   with it says so in the line under the legs.
+
+**Changed from the plan while building, to be decided:** the words of decision 4. The plan said "this
+is the one changed before it"; that is false where the ticket deleted was not the newest, so the
+words are "this is the last changed of the others".
+
+**How it is built.**
+
+- **The look for the followed ticket** (`lib/ticket/working.ts`, `find`, `ended`): the symbol's list
+  says which tickets there are, whatever made the page look. The selection makes it look where it
+  named the ticket (the backend clears it), and the end of the ticket's topic as no ticket
+  (`INVALID`) makes it look otherwise (`TicketStore`). A ticket that was shown and is not in the list
+  is gone. A topic that ends for another reason finds the ticket there and changes nothing. The word
+  stands also over an edit that was asked before it and lands on the next ticket.
+- **Save** reads the saved list in the same job of the queue (`Working.save`, `sameLegs` in
+  `lib/ticket/step.ts`); `save(replace)` names the one copy that may be replaced. Without a name of
+  its own the generated name is taken from the evaluation of the record's revision, waited for up to
+  2 s (`NAME_MS`) after a fresh edit. The button and its question are `SaveButton.svelte`.
+- **A typed quantity** is a whole number with or without a sign (`wholeNumber`), for the control of
+  stock and for the held form; the words are `notWhole`.
+- **What is typed goes with its ticket:** a price or a name being typed is dropped when another ticket
+  takes the place of the one it was begun on; a price also when the field goes off. A quantity
+  control whose row is gone closes.
+
+**Details as built, not decided:**
+
+1. The question's focus is on "Give this one a name", the answer that loses nothing; the focus goes
+   back to Save when the question closes.
+2. A save whose generated name does not come within 2 s saves nothing and says "The ticket was not
+   changed: its generated name has not come yet: give it a name, or save it again in a moment".
+3. A purchase price is no other leg for the question of Save.
+4. In the control of stock only what was typed is sent: a field entered and left untouched sent the
+   quantity it had at the focus, over one changed elsewhere since (read in the code, then seen).
+5. A quantity of 1e21 or more is no whole number for the page (it is written with an exponent); a
+   large one below it is the backend's to refuse, in its plain words.
+6. The prices of a leg's row take a smaller type where they are longer than their cell, by their count
+   of characters and one more of room (the figures' rule, `TicketFigures`); Δ and Θ have 0.85 of a
+   price's column, the mid 1.3.
+7. The information box is at most 60 % of the window and the room at its button, less 8 px.
+8. The model's switch has a 12 px type and 2 px of padding.
+9. The replica's POP and P50: "> 99.5 %" from 99.5, "< 0.5 %" below 0.5.
+10. A level's price cell says what it is, "A short strike: 5900.00"; the cell above says "Above,
+    market-implied: 85.3 %" with the number's marks and notes.
+11. Early assignment is muted with the totals, its title saying why.
+12. Where a model has no number with a value and no level the column says "No number: " and the
+    reason of its first number.
+13. Gamma's title: "the change of its delta, in shares, when the price moves by a dollar".
+14. Loading a saved ticket that was deleted elsewhere leaves the working ticket as it is, and says
+    "The ticket was not changed: there is no such saved ticket" (found in this part: an empty ticket
+    took the working ticket's place).
+
+**Verified:** see the plan, section 8, "From WP-1.7R, part 3b", "The runs of the close". Looked at by
+the session in the three engines at 1440 by 900, 1024 by 600 and 800 by 560, light and dark, and by
+the owner on 2026-12-18 ("All works very well"). **Not verified:** nothing live and no real quotes;
+no touch, no LAN, Safari itself, a screen reader beyond the accessibility tests; a ticket deleted by
+anything but the REST route (the page has no delete).
+
 **The small backend session (2026-12-15): the timer's turn, a batch at a return.** Built in
 `backend/` alone: no change of the wire or the page. It belongs to no package (decided 2026-12-14,
 owner; its brief is in the plan, section 8, "From WP-1.7R, part 1b", "Found, not done"). What was
@@ -5762,7 +5858,7 @@ State after WP-0.7 (2026-11-25):
 | UI-04 | The app works in current Chromium, Firefox and WebKit browsers on a laptop. Phone layouts are later. | R1 | T |
 | UI-05 | Loss of the connection is visible on every screen, and live values are marked stale until it returns. A value is live only while the subscription that brought it is current: not after the backend ended it, and not while it waits for its snapshot (2026-11-29, section 3, "WP-1.3R, part 3"). | R0 | T |
 | UI-06 | Colours come from the design tokens of the backtester viewer; a side is shown by colour and sign, not by words alone, and never by colour alone. | R1 | R |
-| UI-07 | Numbers use tabular figures and fixed decimals per column. | R1 | R |
+| UI-07 | Numbers use tabular figures and fixed decimals per column. A number is rounded by its size, the half up, and its sign put on after it, in one place for the whole page (decided 2026-12-17, section 3, "WP-1.7R, part 3b"). | R1 | R |
 | UI-08 | At laptop size the window does not scroll: the top bars and the status bar stay in place and each area that can overflow scrolls on its own. Below a stated width the areas stack and the page scrolls as a whole. | R1 | T |
 | UI-09 | Pop-ups and menus are drawn above the scrolling areas and are never cut off by them. | R1 | T |
 | UI-10 | Gaps between panels and margins at the window edges are small and come from one spacing scale. | R1 | R |
@@ -5888,6 +5984,16 @@ three browsers, looked at by the session and by the owner (2026-12-17).
 - WB-16: the keys reach each strike; a probability is shown only with an option leg that counts;
   tested.
 - PRB-12 on the page: a shift held at the floor says so.
+
+State after WP-1.7R, part 3b (2026-12-18; section 3, "WP-1.7R, part 3b"): on the fake broker, in
+three browsers, looked at by the session and by the owner (2026-12-18).
+- WB-04: a working ticket deleted elsewhere goes from the page with a word, in every case of the
+  selection; tested with two windows.
+- WB-09: Save asks before it replaces a saved ticket of other legs; tested.
+- WB-12: where no new leg counts the limit is off and shows a dash; a step starts from the price
+  shown; tested on mids on the half cent.
+- WB-13: the control of stock by the keys, and its prices whole at the three sizes; tested.
+- UI-07: one rule of rounding; tested in units and in the browser.
 
 ### 4.14 Chart
 

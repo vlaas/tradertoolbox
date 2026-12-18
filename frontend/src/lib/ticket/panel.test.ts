@@ -13,10 +13,12 @@ import {
   TicketTotalsSchema,
 } from '../../gen/s3t/wire/v1/ticket_pb'
 import type { TicketBody, TicketLeg } from '../api'
+import { fixed } from '../chain/figures'
 import {
   assignmentOf,
   dollars,
   eventsOf,
+  figure,
   firstExpiration,
   greeksOf,
   hasShares,
@@ -137,6 +139,40 @@ describe('prices and figures', () => {
     expect(dollars(undefined)).toBe('—')
   })
 
+  it('a price on the half cent is rounded by its size, for a debit as for a credit', () => {
+    // The review of 2026-12-14: a call quoted 1.06 at 1.07 was "1.06 db" in the ticket and
+    // "1.07 db" in its row; 100 shares at 599.61 and 599.62 had the bid for their mid.
+    for (const [bid, ask, shown] of [
+      [1.06, 1.07, '1.07'],
+      [599.61, 599.62, '599.62'],
+      [2.14, 2.15, '2.15'],
+      [1.13, 1.14, '1.14'],
+      [1, 1.01, '1.01'],
+    ] as const) {
+      const mid = (bid + ask) / 2
+      expect(priceOf(mid)).toEqual({ text: shown, side: 'credit' })
+      expect(priceOf(-mid)).toEqual({ text: shown, side: 'debit' })
+      // The row of the leg says the same.
+      expect(fixed(mid, 2)).toBe(shown)
+    }
+  })
+
+  it('half a dollar is rounded by its size, for a loss as for a profit', () => {
+    expect(dollars(412.5)).toBe('$413')
+    expect(dollars(-412.5)).toBe('−$413')
+    const pnl = (x: number) =>
+      totalsOf(create(TicketSchema, { totals: create(TicketTotalsSchema, { pnl: x }) })).pnl
+    expect(pnl(-0.5)).toMatchObject({ text: '−$1', tone: 'loss' })
+    expect(pnl(0.5)).toMatchObject({ text: '$1', tone: 'profit' })
+    expect(pnl(-0.4)).toMatchObject({ text: '$0', tone: null })
+  })
+
+  it('a figure that rounds to nothing has no minus sign', () => {
+    expect(figure(-0.001, 2)).toBe('0.00')
+    expect(figure(-0.006, 2)).toBe('−0.01')
+    expect(figure(undefined, 2)).toBe('—')
+  })
+
   it('the units and the dollars of a point are said short, and in words in the title', () => {
     expect(unitsText(create(TicketTotalsSchema, { units: 2, per: 200 }))).toBe('2 units · ×200')
     expect(unitsText(create(TicketTotalsSchema, { units: 1, per: 100 }))).toBe('1 unit · ×100')
@@ -146,6 +182,10 @@ describe('prices and figures', () => {
     )
     expect(unitsText(undefined)).toBe('')
     expect(unitsTitle(undefined)).toBe('')
+    // No new leg counts: the backend sends no units and no dollars of a point (WP-1.7R, part 1a),
+    // and nothing is said of them; nothing on the page divides by `per`.
+    const none = create(TicketTotalsSchema, { units: 0, per: 0 })
+    expect([unitsText(none), unitsTitle(none)]).toEqual(['', ''])
   })
 
   it('the money row says unlimited by ∞ with its sign, model values and an estimate', () => {
@@ -194,6 +234,10 @@ describe('prices and figures', () => {
     expect(boxes.map((box) => box.label)).toEqual(['Δ', 'Γ', 'Θ', 'Vega'])
     expect(boxes.map((box) => box.text)).toEqual(['−3.5', '0.10', '4.00', '−2.00'])
     expect(boxes[2].title).toContain('dollars a calendar day')
+    // Shares for a dollar, and no dollars (the review of 2026-12-14).
+    expect(boxes[1].title).toBe(
+      'Gamma of the position: the change of its delta, in shares, when the price moves by a dollar',
+    )
   })
 })
 
@@ -262,6 +306,24 @@ describe('the limit (WB-12; signed, decided 2026-11-28)', () => {
     expect(limitStep(true, 1, 1.234)(body(null)).limit).toBe(1.24)
     expect(limitStep(false, -1, -0.004)(body(null)).limit).toBe(0)
     expect(limitStep(false, 1, 1.3)(body(0)).limit).toBe(0)
+  })
+
+  it('a first step is one cent from the price that the ticket shows', () => {
+    for (const [bid, ask] of [
+      [1.06, 1.07],
+      [599.61, 599.62],
+      [2.14, 2.15], // "one cent more" gave 2.15, the price that was shown
+      [1.13, 1.14],
+    ]) {
+      for (const side of [1, -1] as const) {
+        const mid = (side * (bid + ask)) / 2
+        const shown = Number(priceOf(mid).text)
+        const size = (up: boolean) =>
+          fixed(Math.abs(limitStep(up, side, mid)(body(null)).limit ?? NaN), 2)
+        expect(size(true)).toBe(fixed(shown + 0.01, 2))
+        expect(size(false)).toBe(fixed(shown - 0.01, 2))
+      }
+    }
   })
 
   it('a step keeps the side of an entered limit, and takes the mid when there is none', () => {
@@ -384,6 +446,14 @@ describe('a held position (WB-14)', () => {
 
   it('refuses only what is no number; the rest is the backend to say', () => {
     expect(heldLeg({ ...draft, quantity: '' })).toHaveProperty('error')
+    // The backend refused 1.5 in the words of its schema: "body.body.legs.4.quantity: Input should
+    // be a valid integer" (the review of 2026-12-14).
+    expect(heldLeg({ ...draft, quantity: '1.5' })).toEqual({
+      error: '“1.5” is not a whole number: type 1, or −1 for short',
+    })
+    expect(heldLeg({ ...draft, kind: 'stock', quantity: 'many' })).toEqual({
+      error: '“many” is not a whole number: type 100, or −100 for short',
+    })
     expect(heldLeg({ ...draft, cost: 'x' })).toHaveProperty('error')
     expect(heldLeg({ ...draft, strike: '' })).toHaveProperty('error')
     expect(heldLeg({ ...draft, expiration: '' })).toHaveProperty('error')

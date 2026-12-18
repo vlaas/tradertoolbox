@@ -197,6 +197,12 @@ export interface Ticket {
   body: { legs: Leg[]; basis: string; name: string | null; limit: number | null }
 }
 
+export interface SavedCopy {
+  id: string
+  name: string
+  body: Ticket['body']
+}
+
 /** The symbols whose tickets the tests make. */
 const SYMBOLS = ['SPX', 'SPY', 'AAPL', 'T', 'MADEUP']
 
@@ -310,11 +316,11 @@ export class Api {
   }
 
   /** The saved tickets of an underlying. */
-  async saved(underlying: string): Promise<{ id: string; name: string }[]> {
+  async saved(underlying: string): Promise<SavedCopy[]> {
     const answer = await this.ok(
       await this.page.request.get(`/api/saved-tickets?underlying=${underlying}`),
     )
-    return ((await answer.json()) as { saved: { id: string; name: string }[] }).saved
+    return ((await answer.json()) as { saved: SavedCopy[] }).saved
   }
 
   /** Nothing is selected, and the symbols of the tests have no working and no saved ticket: a

@@ -73,6 +73,7 @@
   import Icon from '../Icon.svelte'
   import LimitControl from './LimitControl.svelte'
   import LoadMenu from './LoadMenu.svelte'
+  import SaveButton from './SaveButton.svelte'
   import TicketFigures from './TicketFigures.svelte'
 
   let {
@@ -156,6 +157,13 @@
       : 'At zero: it counts for nothing until a step gives it a side'
   }
 
+  /** How many characters wide a price of a row is, for the type it is fitted to: its digits, what
+   * stands beside them in a smaller type (a mark and the side), and one of room, so that a price
+   * that fills its cell does not touch the figure left of it (seen at 1024 wide: "0.001234.55"). */
+  function priceChars(text: string, marked = false, side = ''): number {
+    return text.length + 1 + (marked ? 1.2 : 0) + (side === '' ? 0 : 2)
+  }
+
   function rowOld(row: Row): boolean {
     return ticket.reason !== null || row.live?.state === 'stale' || (row.values?.stale ?? false)
   }
@@ -181,6 +189,13 @@
   const generated = $derived(evaluated?.generatedName ?? '')
   const nameShown = $derived(name !== '' ? name : generated)
 
+  /** A name that is being typed is of the ticket it was begun on, and goes with it. */
+  const ticketId = $derived(ticket.record?.id)
+  $effect(() => {
+    void ticketId
+    nameDraft = null
+  })
+
   function nameFocused(): void {
     nameAtFocus = nameShown
     nameDraft = nameShown
@@ -204,20 +219,12 @@
     event.preventDefault()
   }
 
-  // ---------------------------------------------------------------- save
+  let nameField = $state<HTMLInputElement>()
 
-  /** The ticket as it was saved last from this panel: "Saved" while it is unchanged. */
-  let savedAt = $state.raw<{ id: string; revision: number } | null>(null)
-  const isSaved = $derived(
-    savedAt !== null &&
-      ticket.record?.id === savedAt.id &&
-      ticket.record.revision === savedAt.revision,
-  )
-
-  async function save(): Promise<void> {
-    const saved = await ticket.save()
-    const record = ticket.record
-    if (saved !== null && record !== null) savedAt = { id: record.id, revision: record.revision }
+  /** To the name, to type another: from the question of Save. */
+  function rename(): void {
+    nameField?.focus()
+    nameField?.select()
   }
 
   // ---------------------------------------------------------------- the quantity control
@@ -247,6 +254,12 @@
     }
     document.addEventListener('scroll', moved, true)
     return () => document.removeEventListener('scroll', moved, true)
+  })
+
+  // The control goes with its row: where the leg was removed elsewhere, or another ticket took the
+  // place of this one, its next step would make a leg that nobody asked for (WP-1.7R, part 3b).
+  $effect(() => {
+    if (controlled !== null && controlledRow === undefined) control?.close()
   })
 
   function openControl(row: Row, event: MouseEvent): void {
@@ -381,6 +394,7 @@
 
   <div class="line name-line">
     <input
+      bind:this={nameField}
       class="name"
       class:named={name !== ''}
       class:auto={name === ''}
@@ -414,15 +428,7 @@
       >{days === '' ? '' : `DTE: ${days}`}</span
     >
     <LoadMenu {ticket} />
-    <button
-      type="button"
-      class="icon"
-      class:saved={isSaved}
-      aria-label="Save"
-      disabled={ticket.record === null || rows.length === 0}
-      title={isSaved ? 'Saved; unchanged since' : 'Save the ticket under its name'}
-      onclick={save}><Icon name="save" /></button
-    >
+    <SaveButton {ticket} onrename={rename} />
     <button
       type="button"
       class="icon"
@@ -479,8 +485,9 @@
         with its model; then the position's Greeks. The breakevens are in the payoff's second row.
       </p>
       <p>
-        Save keeps the ticket under its name; a saved ticket of the same name is replaced. Load puts
-        a saved ticket in place of this one. Clear empties the working ticket.
+        Save keeps the ticket under its name; a saved ticket of the same name is replaced, and where
+        it has other legs Save asks before. Load puts a saved ticket in place of this one. Clear
+        empties the working ticket.
       </p>
       <dl class="legend">
         <dt><span class="swatch stale"></span></dt>
@@ -719,23 +726,28 @@
                 </span>
                 <span role="cell" class="num"></span>
               {:else}
-                <span role="cell" class="num mono muted"
-                  >{values ? fixed(values.bid, 2) : MISSING}</span
+                {@const bid = values ? fixed(values.bid, 2) : MISSING}
+                {@const mid = values ? fixed(values.mid, 2) : MISSING}
+                {@const ask = values ? fixed(values.ask, 2) : MISSING}
+                {@const marked = values ? values.estimated || values.note !== '' : false}
+                <span role="cell" class="num price-cell mono muted"
+                  ><span class="fit" style:--chars={priceChars(bid)}>{bid}</span></span
                 >
-                <span role="cell" class="num mono">
-                  {values ? fixed(values.mid, 2) : MISSING}{#if values?.estimated}<abbr
-                      title={values.note || 'an estimate'}>e</abbr
-                    >{:else if values?.note}<abbr title={values.note}>!</abbr>{/if}<span
-                    class="leg-side"
-                    title={legSide(row) === 'cr'
-                      ? 'Sold: a credit'
-                      : legSide(row) === 'db'
-                        ? 'Bought: a debit'
-                        : undefined}>{legSide(row)}</span
-                  >
-                </span>
-                <span role="cell" class="num mono muted"
-                  >{values ? fixed(values.ask, 2) : MISSING}</span
+                <span role="cell" class="num price-cell mono"
+                  ><span class="fit" style:--chars={priceChars(mid, marked, legSide(row))}
+                    >{mid}{#if values?.estimated}<abbr title={values.note || 'an estimate'}>e</abbr
+                      >{:else if values?.note}<abbr title={values.note}>!</abbr>{/if}<span
+                      class="leg-side"
+                      title={legSide(row) === 'cr'
+                        ? 'Sold: a credit'
+                        : legSide(row) === 'db'
+                          ? 'Bought: a debit'
+                          : undefined}>{legSide(row)}</span
+                    ></span
+                  ></span
+                >
+                <span role="cell" class="num price-cell mono muted"
+                  ><span class="fit" style:--chars={priceChars(ask)}>{ask}</span></span
                 >
               {/if}
             </div>
@@ -805,6 +817,7 @@
   onmore={() => stepped(1)}
   onbig={(by) => stepped(by)}
   onset={controlled?.key.contract === null ? typedQuantity : undefined}
+  onwrong={(words) => ticket.say(words)}
   out={controlledRow?.leg.out ?? false}
   onout={leftOut}
   onremove={removed}
@@ -894,7 +907,8 @@
     padding: 0 var(--space-3);
     white-space: nowrap;
   }
-  /* Load, Save and Clear: outline icons, their words their names (decided 2026-12-11). */
+  /* Clear, and as it Load and Save (LoadMenu, SaveButton): outline icons, their words their names
+     (decided 2026-12-11). */
   .icon {
     display: inline-flex;
     flex: none;
@@ -902,11 +916,6 @@
     justify-content: center;
     width: 28px;
     padding: 0;
-  }
-  /* Saved and unchanged since: a green edge (the owner, 2026-12-07). */
-  button.saved {
-    border-color: var(--profit);
-    box-shadow: inset 0 0 0 1px var(--profit);
   }
   .price {
     display: inline-flex;
@@ -1013,7 +1022,10 @@
     display: none;
   }
   .legs {
-    --cols: 52px minmax(0, 1.6fr) 52px 40px repeat(5, minmax(0, 1fr));
+    /* Δ, Θ, bid, mid and ask. The mid carries its side and its marks, so it has the most (WP-1.7R,
+       part 3b: the mid of stock was cut). */
+    --figures: minmax(0, 0.85fr) minmax(0, 0.85fr) minmax(0, 1fr) minmax(0, 1.3fr) minmax(0, 1fr);
+    --cols: 52px minmax(0, 1.6fr) 52px 40px var(--figures);
     flex: none;
     margin: 0 var(--space-4);
     border: 1px solid var(--grid);
@@ -1131,6 +1143,14 @@
   .num {
     text-align: right;
   }
+  /* A price is never cut: one that is longer than its place takes a smaller type, by its count of
+     characters against the width of the cell, as the figures under the legs do (TicketFigures). */
+  .price-cell {
+    container-type: inline-size;
+  }
+  .fit {
+    font-size: max(8px, min(1em, calc(100cqi / (var(--chars, 6) * 0.61))));
+  }
   .strike {
     font-weight: 600;
   }
@@ -1183,7 +1203,7 @@
   }
   @container ticket (width < 560px) {
     .legs {
-      --cols: 40px minmax(0, 1.45fr) 42px 32px repeat(5, minmax(0, 1fr));
+      --cols: 40px minmax(0, 1.45fr) 42px 32px var(--figures);
       font-size: 11px;
     }
     .row {

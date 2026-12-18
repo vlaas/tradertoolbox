@@ -22,7 +22,14 @@
   // - For stock (the ticket, WP-1.6; the owner, 2026-12-07): steps of 100 beside the steps of
   //   one, and a field in which the quantity is typed and sent by Enter or by leaving it. In the
   //   field the keys type: a minus there is a sign, not a step.
-  import { counts, signed } from '../lib/ticket/step'
+  // - **Esc in the field sets nothing** (WP-1.7R, part 3b; decided 2026-12-17): the text is dropped
+  //   before the pop-up closes and the field is left. Only what was typed is sent: a field that was
+  //   entered and left untouched is the record's, which another window may have changed meanwhile.
+  // - **What is no whole number is said** where it was typed, at the edge of the pop-up, so that no
+  //   button moves, and the text stays to be mended; when the field is left with it, the owner of
+  //   the control says it (`onwrong`).
+  import { tick } from 'svelte'
+  import { counts, notWhole, signed, wholeNumber } from '../lib/ticket/step'
 
   let {
     quantity,
@@ -33,6 +40,7 @@
     onmore,
     onbig,
     onset,
+    onwrong,
     out = null,
     onout,
     onremove,
@@ -52,6 +60,8 @@
     onbig?: (by: number) => void
     /** The quantity can be typed: a whole number, below zero sold. */
     onset?: (quantity: number) => void
+    /** The field was left with a text that is no whole number: why it was not sent, in words. */
+    onwrong?: (words: string) => void
     /** Whether the leg is left out of the calculation; null where there is no leg to leave out. */
     out?: boolean | null
     /** Leave the leg out, or take it back in. Without it the control has no such button. */
@@ -61,19 +71,38 @@
     onclose?: () => void
   } = $props()
 
+  const id = $props.id()
   let box = $state<HTMLDivElement>()
-  let first = $state<HTMLButtonElement>()
-  /** What is typed in the field of the quantity, until it is sent. */
+  /** What is typed in the field of the quantity, until it is sent or dropped; null while nothing
+   * was typed, and the field shows the record's quantity. */
   let typed = $state<string | null>(null)
+  /** Why what is typed cannot be sent; null for no reason. */
+  let wrong = $state<string | null>(null)
+  /** The pop-up stands above its mark: the word then hangs above it too, where there is room. */
+  let above = $state(false)
   /** The leg counts: the tint of its side is a figure's, and a leg that does not count has none. */
   const counting = $derived(counts({ quantity, out: out === true }))
 
-  function send(): void {
-    const text = typed
+  function drop(): void {
     typed = null
-    if (text === null) return
-    const value = Number(text.trim().replace(/^−/, '-'))
-    if (text.trim() !== '' && Number.isInteger(value) && value !== quantity) onset?.(value)
+    wrong = null
+  }
+
+  /** Send what is typed. `left`: the field is being left, so a text that cannot be sent goes, and
+   * its word with it to the owner of the control. */
+  function send(left: boolean): void {
+    const text = typed?.trim() ?? ''
+    const value = wholeNumber(text)
+    if (text !== '' && value === null) {
+      const words = notWhole(text, big > 0 ? big : 1)
+      if (left) {
+        drop()
+        onwrong?.(words)
+      } else wrong = words
+      return
+    }
+    drop()
+    if (value !== null && value !== quantity) onset?.(value)
   }
 
   /** Open it at the mark of the quantity: below it, or above it in the lower half of the
@@ -89,15 +118,22 @@
       style.left = 'auto'
       style.right = `${Math.max(4, innerWidth - at.right)}px`
     }
-    if (at.top > innerHeight / 2) {
+    above = at.top > innerHeight / 2
+    if (above) {
       style.top = 'auto'
       style.bottom = `${innerHeight - at.top + 2}px`
     } else {
       style.bottom = 'auto'
       style.top = `${at.bottom + 2}px`
     }
+    drop()
     if (!box.matches(':popover-open')) box.showPopover()
-    first?.focus({ preventScroll: true })
+    // After the buttons are those of this leg: the control of the ticket is one for every row, and
+    // the larger step of stock comes with the row, so a focus set at once went to a button that
+    // was no longer the first, or no longer there (the review of 2026-12-14).
+    void tick().then(() => {
+      if (box?.matches(':popover-open')) box.querySelector('button')?.focus({ preventScroll: true })
+    })
   }
 
   export function close(): void {
@@ -113,9 +149,9 @@
     // In the field of the quantity the keys type: a minus is a sign there, not a step.
     if (event.target instanceof HTMLInputElement) {
       if (event.key === 'Enter') {
-        send()
+        send(false)
         event.preventDefault()
-      }
+      } else if (event.key === 'Escape') drop() // the pop-up closes by itself
       event.stopPropagation()
       return
     }
@@ -155,20 +191,13 @@
 >
   {#if big > 0}
     <button
-      bind:this={first}
       type="button"
       class="big"
       aria-label="{big} fewer of {what}"
       onclick={() => onbig?.(-big)}>−{big}</button
     >
   {/if}
-  {#if big > 0}
-    <button type="button" aria-label="One less of {what}" onclick={onless}>−</button>
-  {:else}
-    <button bind:this={first} type="button" aria-label="One less of {what}" onclick={onless}
-      >−</button
-    >
-  {/if}
+  <button type="button" aria-label="One less of {what}" onclick={onless}>−</button>
   {#if onset}
     <input
       class="typed"
@@ -176,12 +205,16 @@
       class:sold={counting && quantity < 0}
       class:idle={!counting}
       aria-label="Quantity"
+      aria-invalid={wrong !== null}
+      aria-describedby={wrong !== null ? `wrong-${id}` : undefined}
       inputmode="numeric"
       autocomplete="off"
       value={typed ?? signed(quantity)}
-      onfocus={(event) => (typed = event.currentTarget.value)}
-      oninput={(event) => (typed = event.currentTarget.value)}
-      onblur={send}
+      oninput={(event) => {
+        typed = event.currentTarget.value
+        wrong = null
+      }}
+      onblur={() => send(true)}
     />
   {:else}
     <output
@@ -223,6 +256,9 @@
       <path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" />
     </svg>
   </button>
+  {#if wrong !== null}
+    <p id="wrong-{id}" class="wrong" class:above role="alert">{wrong}</p>
+  {/if}
 </div>
 
 <style>
@@ -237,6 +273,8 @@
     border-radius: 6px;
     box-shadow: 0 8px 20px rgb(0 0 0 / 55%);
     white-space: nowrap;
+    /* The word hangs outside the box. */
+    overflow: visible;
   }
   .quantity-control:popover-open {
     display: flex;
@@ -262,6 +300,28 @@
     padding: 0 var(--space-2);
     font-weight: 600;
     text-align: center;
+  }
+  .typed[aria-invalid='true'] {
+    border-color: var(--error);
+  }
+  /* Out of the row of the buttons, so that none of them moves when it comes. */
+  .wrong {
+    position: absolute;
+    top: calc(100% + 2px);
+    left: -1px;
+    right: -1px;
+    margin: 0;
+    padding: var(--space-2) var(--space-3);
+    font-size: 12px;
+    line-height: 1.35;
+    white-space: normal;
+    background: var(--popup);
+    border: 1px solid var(--error);
+    border-radius: 6px;
+  }
+  .wrong.above {
+    top: auto;
+    bottom: calc(100% + 2px);
   }
   output {
     min-width: 34px;

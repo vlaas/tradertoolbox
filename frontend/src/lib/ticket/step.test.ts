@@ -11,7 +11,9 @@ import {
   legCounts,
   legId,
   marksOf,
+  notWhole,
   removeLeg,
+  sameLegs,
   setCost,
   setOut,
   setQuantity,
@@ -19,6 +21,7 @@ import {
   step,
   stepLeg,
   stepOf,
+  wholeNumber,
   without,
 } from './step'
 
@@ -279,5 +282,50 @@ describe('the marks', () => {
     expect(signed(1)).toBe('+1')
     expect(signed(-2)).toBe('−2')
     expect(signed(0)).toBe('0')
+  })
+})
+
+describe('a typed quantity (WP-1.7R, part 3b)', () => {
+  it('is a whole number with a sign or without one', () => {
+    for (const [text, value] of [
+      ['100', 100],
+      [' +100 ', 100],
+      ['-250', -250],
+      ['−250', -250],
+      ['0', 0],
+      // Too many is the backend's to say, in plain words.
+      ['99999999999999999', 1e17],
+    ] as const) {
+      expect(wholeNumber(text)).toBe(value)
+    }
+    for (const text of ['', ' ', '12.5', '1e3', '1,000', '0x10', 'many', '--1', '9'.repeat(22)]) {
+      expect(wholeNumber(text)).toBeNull()
+    }
+  })
+
+  it('that is none is refused with what to type', () => {
+    expect(notWhole(' 12.5 ', 100)).toBe(
+      '“12.5” is not a whole number: type 100, or −100 for short',
+    )
+  })
+})
+
+describe('the legs of two tickets (WP-1.7R, part 3b)', () => {
+  it('are the same in any order: the contracts, held or new, their quantities, what is left out', () => {
+    const legs = [leg(CALL, 1), leg(PUT, -1), { quantity: 100, held: true, cost: 580, out: false }]
+    expect(sameLegs(legs, [legs[2], legs[0], legs[1]])).toBe(true)
+    expect(sameLegs([], [])).toBe(true)
+    // A purchase price is no other leg; a record without the flag has the leg in.
+    expect(sameLegs(legs, [leg(CALL, 1), leg(PUT, -1), { ...legs[2], cost: 590 }])).toBe(true)
+    expect(sameLegs([leg(CALL, 1)], [{ ...CALL, quantity: 1 } as TicketLeg])).toBe(true)
+    for (const other of [
+      [leg(CALL, 2), leg(PUT, -1), legs[2]],
+      [leg(LATER, 1), leg(PUT, -1), legs[2]],
+      [leg(CALL, 1, true), leg(PUT, -1), legs[2]],
+      [leg(CALL, 1, false, true), leg(PUT, -1), legs[2]],
+      [leg(CALL, 1), leg(PUT, -1)],
+    ]) {
+      expect(sameLegs(legs, other)).toBe(false)
+    }
   })
 })

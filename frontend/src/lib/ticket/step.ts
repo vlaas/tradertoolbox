@@ -170,6 +170,16 @@ export function addLeg(legs: readonly TicketLeg[], leg: TicketLeg): TicketLeg[] 
   return [...legs, leg]
 }
 
+/** Whether two tickets have the same legs, in any order: the contracts, held or new, with the same
+ * quantities, and the same of them left out. A purchase price is a fact about a held leg and makes
+ * it no other leg. Save asks before it replaces a saved ticket of other legs (WP-1.7R, part 3b). */
+export function sameLegs(a: readonly TicketLeg[], b: readonly TicketLeg[]): boolean {
+  const told = (legs: readonly TicketLeg[]) =>
+    legs.map((leg) => `${legId(keyOf(leg))}|${leg.quantity}|${leg.out ?? false}`).sort()
+  const [one, other] = [told(a), told(b)]
+  return one.length === other.length && one.every((leg, i) => leg === other[i])
+}
+
 /** The marks of the option legs, by `contractId`: of every leg of the record, also one that does
  * not count, which the chain shows muted. */
 export function marksOf(legs: readonly TicketLeg[]): Map<string, Mark> {
@@ -211,4 +221,20 @@ export function legCounts(legs: readonly TicketLeg[]): Map<string, number> {
 export function signed(quantity: number): string {
   if (quantity === 0) return '0'
   return quantity > 0 ? `+${quantity}` : `−${Math.abs(quantity)}`
+}
+
+/** A whole number as typed, with a sign or without one (a minus sign as well as a hyphen); null for
+ * any other text. A quantity is one: the backend refuses another in the words of its schema. */
+export function wholeNumber(text: string): number | null {
+  const trimmed = text.trim().replace(/^−/, '-')
+  if (!/^[+-]?\d+$/.test(trimmed)) return null
+  const value = Number(trimmed)
+  // From 1e21 on a number is written with an exponent, which is no whole number for the backend.
+  return Math.abs(value) < 1e21 ? value + 0 : null
+}
+
+/** Why a typed quantity was not taken, with what to type: `example` is 100 for shares, 1 for
+ * contracts. */
+export function notWhole(text: string, example: number): string {
+  return `“${text.trim()}” is not a whole number: type ${example}, or −${example} for short`
 }

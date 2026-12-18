@@ -13,7 +13,10 @@
  *   their size with "cr" or "db", the side also by its colour (UI-06).
  * - **The limit is signed and keeps its side** (item 4): a typed price takes the side that is
  *   typed with it ("cr", "db", a minus), else the side of the mid at that moment. A step of a cent
- *   is an edit of the body made when its turn comes, from the limit the record has then. */
+ *   is an edit of the body made when its turn comes, from the limit the record has then.
+ * - **A price and dollars are rounded by one rule** (`rounded` in `lib/format.ts`; WP-1.7R, part
+ *   3b): the size, the half up. The ticket's mid, the mid of a leg's row and the base of a step are
+ *   one number, so "one cent more" is one cent more than what is shown. */
 import { type ChainExpiration, type ChainHead, GreeksSource } from '../../gen/s3t/wire/v1/chain_pb'
 import {
   type Assignment,
@@ -28,9 +31,9 @@ import {
 } from '../../gen/s3t/wire/v1/ticket_pb'
 import type { TicketBody, TicketLeg } from '../api'
 import { fixed } from '../chain/figures'
-import { decimal, MISSING } from '../format'
+import { decimal, MISSING, rounded } from '../format'
 import type { LegLive } from './live'
-import { counts, keyOf, type LegKey, legId, signed } from './step'
+import { counts, keyOf, type LegKey, legId, notWhole, signed, wholeNumber } from './step'
 import type { Edit, Held } from './working'
 
 /** A leading hyphen as a minus sign. */
@@ -180,13 +183,18 @@ export interface Price {
   side: Side | null
 }
 
+/** A price at whole cents, by the page's one rule. */
+function cents(x: number): number {
+  return rounded(x, 2)
+}
+
 /** A price per share of one unit, credit positive. */
 export function priceOf(x: number | null | undefined): Price {
   if (x === null || x === undefined || Number.isNaN(x)) return { text: MISSING, side: null }
-  const cents = Math.round(x * 100) / 100
+  const price = cents(x)
   return {
-    text: fixed(Math.abs(cents), 2),
-    side: cents > 0 ? 'credit' : cents < 0 ? 'debit' : null,
+    text: fixed(Math.abs(price), 2),
+    side: price > 0 ? 'credit' : price < 0 ? 'debit' : null,
   }
 }
 
@@ -195,7 +203,7 @@ export const SIDE_MARK: Record<Side, string> = { credit: 'cr', debit: 'db' }
 /** Dollars, whole and grouped, with a minus sign: `$1,234`, `−$412`. */
 export function dollars(x: number | null | undefined): string {
   if (x === null || x === undefined || Number.isNaN(x)) return MISSING
-  const whole = Math.round(x)
+  const whole = rounded(x, 0)
   return `${whole < 0 ? '−' : ''}$${decimal(Math.abs(whole), 0)}`
 }
 
@@ -328,7 +336,7 @@ export function totalsOf(ticket: Ticket): {
     pnl: {
       label: 'P/L now',
       text: dollars(pnl),
-      tone: pnl === undefined || Math.round(pnl) === 0 ? null : pnl > 0 ? 'profit' : 'loss',
+      tone: pnl === undefined || rounded(pnl, 0) === 0 ? null : pnl > 0 ? 'profit' : 'loss',
       title:
         "The ticket's P/L at today's prices, in dollars, against its entries: a held leg against " +
         'its purchase price (or against now, by the switch), the new legs against the entered ' +
@@ -349,7 +357,11 @@ export function greeksOf(totals: TicketTotals | undefined): Box[] {
   })
   return [
     box('Δ', figure(totals?.delta, 1), 'Delta of the position, in shares'),
-    box('Γ', figure(totals?.gamma, 2), 'Gamma of the position, in dollars'),
+    box(
+      'Γ',
+      figure(totals?.gamma, 2),
+      'Gamma of the position: the change of its delta, in shares, when the price moves by a dollar',
+    ),
     box('Θ', figure(totals?.theta, 2), 'Theta of the position, dollars a calendar day'),
     box('Vega', figure(totals?.vega, 2), 'Vega of the position, dollars a volatility point'),
   ]
@@ -360,10 +372,6 @@ export function greeksOf(totals: TicketTotals | undefined): Box[] {
 export type Typed = { limit: number | null } | { error: string }
 
 const TYPED = /^([+\-−])?\s*\$?\s*(\d+(?:\.\d*)?|\.\d+)\s*(cr|credit|c|db|debit|d)?$/i
-
-function cents(x: number): number {
-  return Math.round(x * 100) / 100
-}
 
 /** The limit from what was typed: empty follows the mid (MKT). The side typed with it wins:
  * "cr" or "db" after it, else a minus or a plus before it, else the side of the mid at that
@@ -404,15 +412,16 @@ export function stepSide(limit: number | null | undefined, mid: number | undefin
 }
 
 /** A step of one cent of the limit, as an edit made when its turn comes: from the limit that the
- * record has then, or from the mid at the click while it follows the mid. `up` makes the price
- * larger on its side: more credit asked, more debit paid. Its size is not taken below 0. */
+ * record has then, or from the mid at the click while it follows the mid, at the cents that the
+ * ticket shows of it. `up` makes the price larger on its side: more credit asked, more debit paid.
+ * Its size is not taken below 0. */
 export function limitStep(up: boolean, side: 1 | -1, midAtClick: number | undefined): Edit {
   return (body: TicketBody) => {
     const base = body.limit ?? midAtClick
     if (base === undefined || base === null || Number.isNaN(base)) return body
     const kept = body.limit !== null && body.limit !== undefined && cents(body.limit) !== 0
     const sign = kept ? Math.sign(body.limit as number) : side
-    const size = Math.max(0, cents(Math.abs(base) + (up ? 0.01 : -0.01)))
+    const size = Math.max(0, cents(Math.abs(cents(base)) + (up ? 0.01 : -0.01)))
     return { ...body, limit: size === 0 ? 0 : sign * size }
   }
 }
@@ -487,11 +496,14 @@ function number(text: string): number | null {
   return Number.isFinite(value) ? value : null
 }
 
-/** The leg of a held position as typed. Only what is no number is refused here; what is no
- * ticket is the backend's to say (422). */
+/** The leg of a held position as typed. Only what is no number, or no whole one for the quantity,
+ * is refused here; what is no ticket is the backend's to say (422). */
 export function heldLeg(draft: HeldDraft): { leg: TicketLeg } | { error: string } {
-  const quantity = number(draft.quantity)
-  if (quantity === null) return { error: 'Type the quantity: bought above zero, sold below' }
+  if (draft.quantity.trim() === '')
+    return { error: 'Type the quantity: bought above zero, sold below' }
+  const quantity = wholeNumber(draft.quantity)
+  if (quantity === null)
+    return { error: notWhole(draft.quantity, draft.kind === 'stock' ? 100 : 1) }
   const cost = number(draft.cost)
   if (cost === null) return { error: 'Type the purchase price a share' }
   if (draft.kind === 'stock') return { leg: { quantity, held: true, cost, out: false } }

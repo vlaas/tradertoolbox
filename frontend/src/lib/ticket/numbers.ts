@@ -10,8 +10,9 @@
  * - **The expected P/L is no probability and no edge** (decided 2026-12-01): it stands apart,
  *   and its note says what it is.
  * - **A number has a value or a reason,** never both; `estimated` and `unreliable` have their
- *   notes. The replica's POP is written as the platform writes it: a whole percent, and "> 99.5 %"
- *   above. */
+ *   notes. The replica's POP and P50 are written as the platform writes them: a whole percent, and
+ *   what would round to 100 or to 0 capped, "> 99.5 %" and "< 0.5 %" (`tt` has seen the first on the
+ *   platform and reads the second; WP-1.7R, part 3b). */
 import {
   type Probability,
   ProbabilityKind,
@@ -135,7 +136,9 @@ export function numberText(p: Probability): string {
   switch (p.kind) {
     case ProbabilityKind.POP:
     case ProbabilityKind.P50:
-      if (p.model === REPLICA) return value > 99.5 ? '> 99.5 %' : percent(value, 0)
+      if (p.model === REPLICA) {
+        return value >= 99.5 ? '> 99.5 %' : value < 0.5 ? '< 0.5 %' : percent(value, 0)
+      }
       return percent(value, 1)
     case ProbabilityKind.CVAR:
     case ProbabilityKind.EXPECTED_PL:
@@ -205,10 +208,18 @@ export function fullName(p: Probability): string {
 }
 
 /** The title of a number: its whole name and its value, or why it has none, the instant it is
- * about, why it is not live (`why`, the words of the store's state), its marks and its notes. */
-export function numberTitle(p: Probability, why: string | undefined, zone: string): string {
-  const text = numberText(p)
-  const parts = [text === '' ? fullName(p) : `${fullName(p)}: ${text}`]
+ * about, why it is not live (`why`, the words of the store's state), its marks and its notes.
+ * `above`: of the probability above a price, which is the rest of the one below. */
+export function numberTitle(
+  p: Probability,
+  why: string | undefined,
+  zone: string,
+  above = false,
+): string {
+  const has = numberText(p) !== ''
+  const text = has && above ? percent(100 - (p.value ?? NaN), 1) : numberText(p)
+  const name = above ? `Above, ${modelName(p.model).toLowerCase()}` : fullName(p)
+  const parts = [text === '' ? name : `${name}: ${text}`]
   if (text === '' && p.reason !== '') parts.push(`no value: ${p.reason}`)
   if (p.horizonUs !== undefined) parts.push(`at ${dateTime(p.horizonUs, zone)}, the first expiry`)
   if (why) parts.push(why)
