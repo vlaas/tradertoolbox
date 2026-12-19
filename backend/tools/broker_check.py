@@ -16,10 +16,12 @@ Added at WP-1.8, part 1 (2026-12-19), 14 more, so 32 in all:
   letters, a name of two words, an index, a future with its slash, a share class written with a
   point and with the slash, and a text that matches nothing;
 - the person's lists, whole, in one request;
-- the published lists, asked for their names and sizes only (``counts-only``), which was never
-  tried before;
+- the published lists, asked for their names and sizes only (``counts-only``);
 - if the search found the share class: its instrument, its option chain and its metrics under the
-  name that the search gave (3 requests), which was never tried either.
+  name that the search gave (3 requests).
+
+The owner ran it so on 2026-12-19: 32 answers of 200 (note B, addendum "WP-1.8, part 1, the
+owner's run").
 
 It prints:
 

@@ -168,11 +168,14 @@ class SymbolMatch:
     kind: SymbolKind
     options: bool | None
     """Whether the broker says that options are listed on it; None where it does not say. The
-    broker's mark, not checked: a reader shows it and hides no match for it (Tastytrade said
-    false for a share class on 2026-12-19, which was not looked into)."""
+    broker's mark, and not to be relied on: a reader shows it and hides no match for it.
+    Tastytrade said false for a share class whose option chain it gave in the same run, with 15
+    expirations (measured 2026-12-19)."""
     fund: bool | None = None
-    """Whether the broker marks an ``equity`` as a fund (an ETF); None where it does not say,
-    which was about half of Tastytrade's matches on 2026-12-19."""
+    """True where the broker marks an ``equity`` as a fund (an ETF); None where it does not say.
+    Tastytrade says it of its funds and says nothing of anything else: it was true or absent in
+    about 100 matches and never false (measured 2026-12-19). So None is no word that a match is
+    a stock: an exchange-traded note had none either."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -200,9 +203,10 @@ class PublicWatchlist:
 
     name: str
     group: str
-    """The heading the broker files it under; empty where it states none."""
+    """The heading the broker files it under; empty where it states none. Tastytrade states
+    none with the sizes (measured 2026-12-19), so it is empty there."""
     count: int | None
-    """How many entries it has; None where the broker does not say."""
+    """How many entries it has; None where the broker does not say. Tastytrade says it."""
 
 
 type BrokerState = Literal["ready", "retrying", "refused"]

@@ -223,19 +223,19 @@ def test_an_option_settles_at_the_close_and_expires_when_the_broker_says(
 
 
 def test_the_matches_have_the_keys_that_the_live_check_saw(market: SyntheticMarket) -> None:
-    """Note B, addendum 2026-12-19: an index has no `listed-market`; stocks and ETFs also have
-    `price-increments` and `trading-hours`, and about half of them `etf`."""
+    """Note B, addenda of 2026-12-19: an index has no `listed-market`; stocks and ETFs also have
+    `price-increments` and `trading-hours`; a fund has `etf` with true, and nothing else has the
+    key (the owner's run of the check: never false)."""
     base = {"symbol", "description", "instrument-type", "options"}
     traded = base | {"listed-market", "price-increments", "trading-hours"}
     by_symbol = {doc["symbol"]: doc for doc in market._searchable()}
     assert set(by_symbol["SPX"]) == base and by_symbol["SPX"]["instrument-type"] == "Index"
     assert set(by_symbol["/ES"]) == base | {"listed-market"}
     assert set(by_symbol["SPY"]) == traded | {"etf"} and by_symbol["SPY"]["etf"] is True
-    assert set(by_symbol["AAPL"]) == traded | {"etf"} and by_symbol["AAPL"]["etf"] is False
-    assert set(by_symbol["T"]) == traded
+    assert set(by_symbol["AAPL"]) == set(by_symbol["T"]) == traded
     assert all(isinstance(doc["options"], bool) for doc in by_symbol.values())
-    marked = sum("etf" in doc for doc in by_symbol.values())
-    assert len(by_symbol) / 3 < marked < len(by_symbol) * 2 / 3
+    marked = [doc for doc in by_symbol.values() if "etf" in doc]
+    assert len(marked) == 19 and all(doc["etf"] is True for doc in marked)
     assert len(by_symbol) == len(market._searchable())  # no symbol twice
 
 
@@ -270,7 +270,8 @@ def test_the_lists_of_the_fake(market: SyntheticMarket) -> None:
             "user-id",
             "watchlist-entries",
         }
-        assert doc["user-id"] == WATCHLIST_USER_ID
+        assert doc["user-id"] == WATCHLIST_USER_ID and isinstance(doc["user-id"], int)
+        assert isinstance(doc["id"], str)  # live: the id a text, the owner a number
     core = lists[0]["watchlist-entries"]
     assert [e["instrument-type"] for e in core] == [
         "Equity",
@@ -287,5 +288,9 @@ def test_the_lists_of_the_fake(market: SyntheticMarket) -> None:
     public, counted = market.public_watchlists(), market.public_watchlists(counts_only=True)
     assert [p["name"] for p in public] == [c["name"] for c in counted]
     assert all("watchlist-entries" in p and "group-name" in p for p in public)
-    assert all("watchlist-entries" not in c for c in counted)  # assumed: never seen live
-    assert WATCHLIST_USER_ID not in json.dumps(public)
+    # Under `counts-only`, the three keys that the owner's run of the check saw (2026-12-19).
+    assert all(set(c) == {"id", "name", "watchlist-entry-count"} for c in counted)
+    assert [c["watchlist-entry-count"] for c in counted] == [
+        len(p["watchlist-entries"]) for p in public
+    ]
+    assert str(WATCHLIST_USER_ID) not in json.dumps(public)

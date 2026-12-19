@@ -38,8 +38,8 @@ day saw them, note B):
   one a share class, a crypto pair and an entry without a kind, one is empty, and one has 120
   entries, more than the application copies. Each states an identifier of its owner, as live,
   which is :data:`WATCHLIST_USER_ID` here: the tests look for it where it must not be.
-- The public lists: two. **Assumed:** under ``counts-only`` they come without their entries; that
-  answer was never seen.
+- The public lists: two. Under ``counts-only`` each is its id, its name and the number of its
+  entries, as the owner's run of the check saw it on 2026-12-19.
 
 The IV rank (2026-12-19, WP-1.8, part 1; counted in the 173 documents that ``tt`` holds): the main
 rank equals the one named ``tos``, whose stamp follows the stamp of the IV figures by seconds, and
@@ -191,51 +191,55 @@ class Listed:
 
     symbol: str
     description: str
-    etf: bool | None = None
-    """Live, about half of the matches state it and the others have no such key."""
+    etf: bool = False
+    """A fund. Live, a fund's match has the key with true, and no other match has the key at
+    all: it was never false (the owner's run of the check, 2026-12-19)."""
     options: bool = True
     market: str = "XNYS"
 
 
 SEARCH_ONLY: tuple[Listed, ...] = (
-    Listed("BRK/B", "BERKSHIRE HATHAWAY INC CLASS B", options=False),  # live: false, 2026-12-19
+    Listed(
+        "BRK/B", "BERKSHIRE HATHAWAY INC CLASS B", options=False
+    ),  # live: false, though it has a chain
     Listed("SPAB", "SPDR PORTFOLIO AGGREGATE BOND ETF", etf=True, market="ARCX"),
     Listed("SPB", "SPECTRUM BRANDS HOLDINGS INC"),
-    Listed("SPCE", "VIRGIN GALACTIC HOLDINGS INC", etf=False),
+    Listed("SPCE", "VIRGIN GALACTIC HOLDINGS INC"),
     Listed("SPDW", "SPDR PORTFOLIO DEVELOPED WORLD EX-US ETF", etf=True, market="ARCX"),
     Listed("SPEM", "SPDR PORTFOLIO EMERGING MARKETS ETF", etf=True, market="ARCX"),
-    Listed("SPG", "SIMON PROPERTY GROUP INC", etf=False),
-    Listed("SPGI", "S&P GLOBAL INC", etf=False),
+    Listed("SPG", "SIMON PROPERTY GROUP INC"),
+    Listed("SPGI", "S&P GLOBAL INC"),
     Listed("SPH", "SUBURBAN PROPANE PARTNERS LP"),
     Listed("SPHD", "INVESCO S&P 500 HIGH DIVIDEND LOW VOLATILITY ETF", etf=True, market="ARCX"),
     Listed("SPHQ", "INVESCO S&P 500 QUALITY ETF", etf=True, market="ARCX"),
-    Listed("SPIB", "SPDR PORTFOLIO INTERMEDIATE TERM CORPORATE BOND ETF", market="ARCX"),
+    Listed("SPIB", "SPDR PORTFOLIO INTERMEDIATE TERM CORPORATE BOND ETF", etf=True, market="ARCX"),
     Listed("SPLG", "SPDR PORTFOLIO S&P 500 ETF", etf=True, market="ARCX"),
-    Listed("SPLV", "INVESCO S&P 500 LOW VOLATILITY ETF", market="ARCX"),
+    Listed("SPLV", "INVESCO S&P 500 LOW VOLATILITY ETF", etf=True, market="ARCX"),
     Listed("SPMD", "SPDR PORTFOLIO S&P 400 MID CAP ETF", etf=True, market="ARCX"),
-    Listed("SPOT", "SPOTIFY TECHNOLOGY SA", etf=False),
+    Listed("SPOT", "SPOTIFY TECHNOLOGY SA"),
     Listed("SPR", "SPIRIT AEROSYSTEMS HOLDINGS INC"),
     Listed("SPSC", "SPS COMMERCE INC", market="XNAS"),
     Listed("SPSM", "SPDR PORTFOLIO S&P 600 SMALL CAP ETF", etf=True, market="ARCX"),
     Listed("SPT", "SPROUT SOCIAL INC", market="XNAS"),
     Listed("SPTL", "SPDR PORTFOLIO LONG TERM TREASURY ETF", etf=True, market="ARCX"),
     Listed("SPTN", "SPARTANNASH CO", market="XNAS"),
-    Listed("SPTS", "SPDR PORTFOLIO SHORT TERM TREASURY ETF", market="ARCX"),
+    Listed("SPTS", "SPDR PORTFOLIO SHORT TERM TREASURY ETF", etf=True, market="ARCX"),
     Listed("SPWH", "SPORTSMANS WAREHOUSE HOLDINGS INC", options=False, market="XNAS"),
-    Listed("SPXC", "SPX TECHNOLOGIES INC", etf=False),
+    Listed("SPXC", "SPX TECHNOLOGIES INC"),
     Listed("SPXL", "DIREXION DAILY S&P 500 BULL 3X SHARES", etf=True, market="ARCX"),
     Listed("SPXS", "DIREXION DAILY S&P 500 BEAR 3X SHARES", etf=True, market="ARCX"),
-    Listed("SPXU", "PROSHARES ULTRAPRO SHORT S&P500", market="ARCX"),
+    Listed("SPXU", "PROSHARES ULTRAPRO SHORT S&P500", etf=True, market="ARCX"),
     Listed("SPYD", "SPDR PORTFOLIO S&P 500 HIGH DIVIDEND ETF", etf=True, market="ARCX"),
     Listed("SPYG", "SPDR PORTFOLIO S&P 500 GROWTH ETF", etf=True, market="ARCX"),
-    Listed("SPYV", "SPDR PORTFOLIO S&P 500 VALUE ETF", market="ARCX"),
+    Listed("SPYV", "SPDR PORTFOLIO S&P 500 VALUE ETF", etf=True, market="ARCX"),
 )
 """Real tickers and names, and nothing behind them."""
 
 SEARCH_LIMIT = 20
 """Live, 20 matches came at most (2026-12-19)."""
-WATCHLIST_USER_ID = "fake-user-id-4c81d6e2"
-"""What the fake's lists state as their owner. Made up; the real one identifies a person."""
+WATCHLIST_USER_ID = 4815162342
+"""What the fake's lists state as their owner: a number, as live. Made up; the real one
+identifies a person."""
 LONG_LIST = 120
 
 FUTURE_PRODUCT = "ES"
@@ -821,8 +825,8 @@ class SyntheticMarket:
                 doc["listed-market"] = "ARCX" if u.kind == "etf" else "XNAS"
                 doc["price-increments"] = "0.0001 below 1.0, 0.01 from there"
                 doc["trading-hours"] = "09:30 to 16:00 New York"
-                if u.symbol != "T":  # live: about half of the matches have the key
-                    doc["etf"] = u.kind == "etf"
+                if u.kind == "etf":  # live: true for a fund, and no key for anything else
+                    doc["etf"] = True
             found.append(doc)
         future: Doc = {
             "description": "E-Mini S&P 500 (synthetic)",
@@ -842,8 +846,8 @@ class SyntheticMarket:
                 "price-increments": "0.0001 below 1.0, 0.01 from there",
                 "trading-hours": "09:30 to 16:00 New York",
             }
-            if name.etf is not None:
-                doc["etf"] = name.etf
+            if name.etf:
+                doc["etf"] = True
             found.append(doc)
         return found
 
@@ -917,7 +921,7 @@ class SyntheticMarket:
         ]
         return [
             {
-                "id": 7001 + i,
+                "id": str(7001 + i),  # live: a text
                 "name": name,
                 "order-index": index,
                 "is-automated": False,
@@ -928,8 +932,8 @@ class SyntheticMarket:
         ]
 
     def public_watchlists(self, counts_only: bool = False) -> list[Doc]:
-        """The lists for everybody. **Assumed:** with ``counts_only`` they come without their
-        entries and with nothing in their place; that answer was never seen."""
+        """The lists for everybody. With ``counts_only`` each has three keys, as live: its id,
+        its name and the number of its entries (the owner's run of the check, 2026-12-19)."""
         funds = [n.symbol for n in SEARCH_ONLY if n.etf]
         futures = [f"/{FUTURE_PRODUCT}", *(symbol for symbol, _ in self._futures())]
         lists = [
@@ -938,15 +942,18 @@ class SyntheticMarket:
         ]
         found: list[Doc] = []
         for i, (name, index, entries) in enumerate(lists):
-            doc: Doc = {
-                "id": 9001 + i,
-                "name": name,
-                "group-name": "Made up",
-                "order-index": index,
-                "is-automated": False,
-            }
-            if not counts_only:
-                doc["watchlist-entries"] = entries
+            doc: Doc = {"id": str(9001 + i), "name": name}
+            if counts_only:
+                doc["watchlist-entry-count"] = len(entries)
+            else:
+                doc.update(
+                    {
+                        "group-name": "Made up",
+                        "order-index": index,
+                        "is-automated": False,
+                        "watchlist-entries": entries,
+                    }
+                )
             found.append(doc)
         return found
 

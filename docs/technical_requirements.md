@@ -5567,22 +5567,29 @@ question with a proposal; decisions 1 and 2 are not as proposed.
    (GEN-09): `equity` (a stock or an ETF, not told apart), `index`, `future`, `option` (on
    anything), `crypto`, `unknown` (the broker says none, or one the broker module does not know:
    never an error). A match also says whether the broker marks it as a fund, where the broker
-   says it. A list's entry has no such mark: the broker's lists never say stock or ETF. Proposed
+   says it. **Measured the same day (the owner's run): the broker's mark is true or absent, never
+   false,** so the mark of a match is true or nothing, and nothing does not mean "a stock". A
+   list's entry has no such mark: the broker's lists never say stock or ETF. Proposed
    was the six kinds without the mark, since what the broker's `etf` means where it is false was
    not checked. Not taken: stock and ETF as two kinds, which would call every fund of a copied
    list a stock.
 2. **The published lists of the broker are read for their names and sizes only** (GEN-01, GEN-09):
    one more entry of the allow-list, always asked with the broker's `counts-only`, and a neutral
    call. R1 shows nothing of them. Proposed was not to read them at all. Not taken: read whole,
-   636 KB a read. **Not known:** how the broker states a size there (note B); the owner's run of
-   the check shows it.
+   636 KB a read. How the broker states a size there was not known when this was decided. **The
+   owner's run of the check showed it the same day** (note B, addendum "the owner's run"): a list
+   is its `id`, its name and a number of entries, 65 lists in about 5 KB. It states no group with
+   them, so `PublicWatchlist.group` is empty at this broker. *Proposed, not decided:* to take the
+   field out, since nothing reads it.
 3. **A search that cannot be asked raises** the broker's error, as every read does. An empty answer
    means only that the broker knows no match, so a route can say that the broker's matches are
    missing. Nothing is kept in the broker module. Not taken: the last answers kept and given
    again, unmarked as old; an empty answer for a failure.
 4. **A symbol is the broker's name of the instrument, an opaque key** (GEN-09): `/ES`, `BRK/B`.
    Nothing outside the broker module reads or composes one; what an instrument is says its kind,
-   never its slash. To the broker it goes as one encoded segment of a path. **Inside the
+   never its slash. To the broker it goes as one encoded segment of a path. **Measured the same
+   day (the owner's run): `BRK/B` is read under that name,** its instrument, its option chain and
+   its metrics. **Inside the
    application a symbol never travels as a segment of a path:** a query parameter or a field of a
    message. One route has a symbol in its path today (`/chain/{underlying}/{expiration}`); it is
    part 2's. Not taken: a neutral name with a point (`BRK.B`) turned into the slash and back in
@@ -5616,7 +5623,13 @@ Proposed in the plan and approved with it (2026-12-19, owner):
 Verified by tests: GEN-01 for the lists (the frozen allow-list, no entry that names one list,
 `match` refusing the paths that write, the interface's calls frozen and none whose name writes);
 GEN-09 for the three documents (no key of them outside the broker module; the recording holds none
-of them and nothing of the lists' owner). **Not verified:** anything live.
+of them and nothing of the lists' owner). **Verified live by the owner's run of
+`tools/broker_check.py` on 2026-12-19** (32 requests, all answered; note B): the three new reads
+and their parsers on the live answers, the share class under its name, the rank and its stamp in
+50 documents. From that run the parser got the key of a published list's size, and the fake the
+broker's forms (the fund mark true or absent, the id of a list a text, the identifier of the person
+a number). **Not verified:** a rank above 100 live; a search while the market is open; nothing of
+the application, which has no route for any of this yet.
 
 ## 4. Requirements
 

@@ -249,8 +249,8 @@ class TastytradeRest:
         return parse_watchlists(await self._read_data("watchlists"))
 
     async def public_watchlists(self) -> list[PublicWatchlist]:
-        """Always with ``counts-only``: without it the answer was 636 KB with 14,030 entries
-        (measured 2026-12-19). The answer with it was not seen (``symbols.py``)."""
+        """Always with ``counts-only``: without it the answer was 636 KB with 14,030 entries,
+        with it about 5 KB (both measured 2026-12-19)."""
         data = await self._read_data("public_watchlists", query={"counts-only": "true"})
         return parse_public_watchlists(data)
 

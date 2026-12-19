@@ -66,6 +66,7 @@ SHARE_CLASS = {
 
 
 def test_a_match_with_the_fund_mark_and_one_without() -> None:
+    """Live the mark is true or absent (2026-12-19). False was never seen, and is read."""
     found = parse_matches({"items": [FUND, STOCK, {**STOCK, "etf": False}]})
     assert found == [
         SymbolMatch("SPY", "SPDR S&P 500 ETF TRUST", "equity", True, True),
@@ -148,9 +149,9 @@ def test_an_answer_of_the_search_that_is_no_list(data: Any) -> None:
 
 # ---------------------------------------------------------------------- the lists: shapes
 
-USER = "U0000000042"  # invented, as every value here
+USER = 4200004200  # invented, as every value here; live it is a number, and the id a text
 LIST = {
-    "id": 31,
+    "id": "31",
     "name": "Made up",
     "order-index": 2,
     "is-automated": False,
@@ -196,7 +197,7 @@ def test_the_lists_come_in_the_brokers_order() -> None:
 
 def test_the_owner_of_a_list_is_in_no_record() -> None:
     found = parse_watchlists({"items": [LIST]})
-    assert USER not in repr(found)
+    assert str(USER) not in repr(found)
     assert {f for w in found for f in w.__slots__} == {"name", "entries"}
 
 
@@ -235,21 +236,41 @@ def test_an_answer_of_the_lists_that_is_no_list(data: Any) -> None:
         parse_watchlists(data)
 
 
-def test_a_public_list_states_its_name_its_group_and_its_size() -> None:
-    """How the broker states a size under `counts-only` was never seen (note B): the entries
-    are counted where they come, and the size is None where they do not."""
-    public = {"id": 5, "name": "Made-up sector", "group-name": "Sectors", "order-index": 3}
-    whole = {**public, "watchlist-entries": LIST["watchlist-entries"]}
-    assert parse_public_watchlists({"items": [public]}) == [
-        PublicWatchlist("Made-up sector", "Sectors", None)
+def test_a_public_list_states_its_name_and_its_size() -> None:
+    """Under `counts-only` a list is three keys (the owner's run of the check, 2026-12-19): no
+    group, no index, no entries."""
+    counted = [
+        {"id": "12", "name": "Made-up sector", "watchlist-entry-count": 212},
+        {"id": "7", "name": "Made-up movers", "watchlist-entry-count": 0},
     ]
+    assert parse_public_watchlists({"items": counted}) == [
+        PublicWatchlist("Made-up sector", "", 212),
+        PublicWatchlist("Made-up movers", "", 0),  # the order of the answer: there is no index
+    ]
+
+
+def test_a_public_list_that_came_whole_is_counted() -> None:
+    """Not what the client asks for, and read all the same: the keys of a list with its group
+    (the check of 2026-12-19, which read them whole). The size is the number of the entries."""
+    whole = {
+        "id": "5",
+        "name": "Made-up sector",
+        "group-name": "Sectors",
+        "order-index": 3,
+        "watchlist-entries": LIST["watchlist-entries"],
+    }
     assert parse_public_watchlists({"items": [whole]}) == [
         PublicWatchlist("Made-up sector", "Sectors", 6)
     ]
-    bare = {"name": "No group"}
-    assert parse_public_watchlists({"items": [bare]}) == [PublicWatchlist("No group", "", None)]
+    # A stated size wins over the entries; one that is no size is not taken.
+    assert parse_public_watchlists({**whole, "watchlist-entry-count": 9})[0].count == 9
+    for bad in (True, -1, "212", 2.5, None):
+        assert parse_public_watchlists({**whole, "watchlist-entry-count": bad})[0].count == 6
+    assert parse_public_watchlists({"items": [{"name": "Bare"}]}) == [
+        PublicWatchlist("Bare", "", None)
+    ]
     with pytest.raises(BrokerProtocolError, match="public watchlists"):
-        parse_public_watchlists({"items": [{"group-name": "Sectors"}]})
+        parse_public_watchlists({"items": [{"watchlist-entry-count": 3}]})
 
 
 # ---------------------------------------------------------------------- the reads, on the fake
@@ -264,7 +285,7 @@ async def test_the_search_finds_by_a_part_of_a_symbol_and_by_a_name(
     assert len(exact) > 1  # and the names that hold the letter, after it
     assert [m.symbol for m in await client.search_symbols("AAP")] == ["AAPL"]
     by_name = await client.search_symbols("apple")
-    assert [(m.symbol, m.fund) for m in by_name] == [("AAPL", False)]
+    assert [(m.symbol, m.fund) for m in by_name] == [("AAPL", None)]  # a stock: no word of it
     assert await client.search_symbols("aapl") == await client.search_symbols("AAPL")
     spy = await client.search_symbols("SPY")
     assert spy[0] == SymbolMatch("SPY", "SPDR S&P 500 ETF TRUST (synthetic)", "equity", True, True)
@@ -332,9 +353,9 @@ async def test_the_public_lists_are_asked_for_their_sizes_only(
     client: TastytradeRest, fake: FakeTastytrade
 ) -> None:
     public = await client.public_watchlists()
-    assert [(p.name, p.group) for p in public] == [
-        ("Synthetic funds", "Made up"),
-        ("Synthetic futures", "Made up"),
+    assert public == [
+        PublicWatchlist("Synthetic funds", "", 18),  # no group comes with the sizes
+        PublicWatchlist("Synthetic futures", "", 4),
     ]
     asked = [r for r in fake.requests if r.path == "/public-watchlists"]
     assert [r.query for r in asked] == [(("counts-only", "true"),)]
@@ -349,8 +370,8 @@ async def test_the_owner_of_a_list_reaches_no_record_and_no_log(
     with caplog.at_level(logging.DEBUG):
         lists = await client.watchlists()
         public = await client.public_watchlists()
-    assert WATCHLIST_USER_ID not in repr(lists) + repr(public)
-    assert caplog.records and WATCHLIST_USER_ID not in caplog.text
+    assert str(WATCHLIST_USER_ID) not in repr(lists) + repr(public)
+    assert caplog.records and str(WATCHLIST_USER_ID) not in caplog.text
     assert "Core" not in caplog.text  # nor a name of a list: none is ever in a path
 
 

@@ -157,6 +157,7 @@ def test_broker_document_keys_stay_in_the_broker_module() -> None:
     # WP-1.8, part 1: the rank, and the documents of the search and the lists.
     assert {"implied-volatility-index-rank", "implied-volatility-index-rank-source"} <= keys
     assert {"instrument-type", "watchlist-entries", "order-index", "group-name"} <= keys
+    assert "watchlist-entry-count" in keys
     inside = (src / "broker" / "tastytrade", src / "broker" / "fake")
     leaks = {
         str(path.relative_to(src)): sorted(found)

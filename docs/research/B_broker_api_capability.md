@@ -1057,7 +1057,8 @@ word): `GET /symbols/search/{symbol}`, `GET /watchlists`, and `GET /public-watch
 `counts-only=true`. The parsers take the live shapes of the addendum above, and the published ones
 where they differ (`s3t.broker.tastytrade.symbols`).
 
-**Open until the owner's run of `tools/broker_check.py`** (32 requests, 14 of them new):
+**Open until the owner's run of `tools/broker_check.py`** (32 requests, 14 of them new). *It was
+run the same day, and answered all five: the next addendum.*
 
 - **How the public lists state a size under `counts-only`.** Until then the entries are counted
   where they come, and the size is unknown where they do not; the fake leaves them out, which is
@@ -1067,3 +1068,59 @@ where they differ (`s3t.broker.tastytrade.symbols`).
 - Whether a symbol in small letters is found, and a name of two words.
 - What `etf` is where it is false, by the symbols that have it.
 - Whether the person's lists come in the order of `order-index`.
+
+## Addendum 2026-12-19 (WP-1.8, part 1, the owner's run): the search, the lists and the rank, live
+
+One run of `backend/tools/broker_check.py` by the owner on Saturday 2026-12-19, 13:14 New York
+(18:14 UTC), market closed. A stated live check, read-only: 32 requests at 1 a second, 14 of them
+new with this part, **every one answered 200**, no 429, no header about a rate or a limit.
+Measured, one run. Of the owner's lists the tool prints counts and key names only; none of their
+counts, names or symbols is written here.
+
+- **The published lists under `counts-only`: three keys.** `id` (a text), `name` and
+  **`watchlist-entry-count`** (a number). No `group-name`, no `order-index`, no `is-automated`, no
+  entries. 65 lists in about 5 KB, where the whole read was 636 KB. So a size is stated, a group is
+  not, and there is no index to order by. The parser reads the key since this run; the fake states
+  the same three keys.
+- **The person's lists** have the keys the first check saw. `id` is a text and the identifier of
+  the person a number; the fake had them the other way and follows now. A list without entries
+  has an empty array. The answer was in the order of `order-index`, which a few lists do not
+  prove. The kinds among the entries were `Equity`, `Index` and `Future`.
+- **A share class is read under the name the search gives.** `BRK/B`: the instrument (a stock; its
+  stream symbol is the same text), the option chain (root `BRKB`, 15 expirations) and the market
+  metrics (one document, for `BRK/B`). So the symbol can travel as it is, encoded as one segment
+  (requirements, "WP-1.8, part 1", decision 4). One share class, one run.
+- **`options` is wrong for that share class:** the search said false for `BRK/B`, whose chain the
+  same run read. It is a mark to show and never a reason to hide a match. It was also false for
+  `BRK/A` and for some funds, which was not looked into.
+- **`etf` is true or absent, never false.** In the about 100 matches of the nine texts it was true
+  for every fund and absent for the stocks, for an exchange-traded note (`SPYU`), for the indexes
+  and for the futures. The addendum above said "about half of them": that was a share of one
+  answer, not a meaning. So an absent mark says nothing; it does not say "a stock".
+- **Small letters are found as capitals:** `aapl` gave AAPL first, 11 matches. Ten of them are
+  funds on the stock whose symbols do not hold the text, so the search looks beyond the symbol
+  there too.
+- **A name of two words is found:** `apple inc` gave 2 matches, AAPL first.
+- **The exact symbol came first** for `SPY`, `SPX`, `/ES`, `aapl` and `BRK/B`. `BRK.B` and
+  `BRK/B` gave the same 11 matches in the same order. **What is not exact is in the broker's own
+  order, not by symbol:** `SP` gave 20 with SPY third and no SPX, as on the first check. `SPX`
+  gave 15, three of them of the kind `Index`. `/ES` gave 20: the product, then its contracts in
+  the order of their months, five years out. `ZZZZQQ` gave none, with 200.
+- **The IV rank, live.** The main field equals the one named `tos` in 50 of 50 documents, and the
+  source says `tos` in 50. None was above 1 on this day and none below 0, so the scale above 100
+  still rests on the stored documents and on what `tt` read off the screen. Every one of the 50
+  has the rank's stamp; for SPY and SPX it is 14 and 15 milliseconds after the stamp of the IV
+  figures, both of Friday's session. The field named `tw` differs from the main one, as counted.
+- **Seen beside it, not followed up.** The documents hold keys that the fake does not have and the
+  application does not read: of an instrument `aggregated-trading-sessions` with its rules,
+  `cusip`, `overnight-trading-permitted` and others; of the metrics
+  `implied-volatility-index-15-day`, `liquidity-running-state`, `price-earnings-ratio`,
+  `earnings-per-share` and `listed-market`. **`stops-trading-at` of an AM-settled index option was
+  17:00 New York on the day before** for one SPX contract (June 2027) and one SPXO contract
+  (February 2027); the check of 2026-11-23 saw 16:15 for SPX and 16:00 for SPXO (addendum "WP-0.5,
+  live"). Other contracts, one run each; the difference is not explained. The application's
+  settlement instant does not read that field.
+- **Not covered:** a search during the session; an index or a future by its name; the option chain
+  of a share class other than this one; a list with an option or a crypto pair among its entries
+  (the kinds `Equity Option`, `Future Option` and `Cryptocurrency` of an entry were not seen in a
+  person's list); a rank above 100 live.

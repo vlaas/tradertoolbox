@@ -155,7 +155,7 @@ async def test_the_recording_holds_no_secret_and_no_broker_key(recorded: Recorde
     # nothing of who owns a list (GEN-09; WP-1.8, part 1).
     for word in ("instrument-type", "watchlist-entries", "order-index", "is-automated", '"etf":'):
         assert word not in rest, word
-    for word in (WATCHLIST_USER_ID, "user-id", "user_id", "7001"):
+    for word in (str(WATCHLIST_USER_ID), "user-id", "user_id", "7001"):
         assert word not in text, word
     assert '"call":"search_symbols","args":["/ES"]' in rest and '"kind":"future"' in rest
     assert '"call":"watchlists","args":[]' in rest and '"name":"Core"' in rest

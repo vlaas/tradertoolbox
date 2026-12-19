@@ -11,25 +11,29 @@ that costs a line:**
   nothing gives an empty list with 200, no 404. 20 matches came at most.
 - A match has ``symbol``, ``description``, ``instrument-type``, ``options`` (a boolean) and, but
   for an index, ``listed-market``; a stock or an ETF also ``price-increments`` and
-  ``trading-hours``, which are not read, and about half of them ``etf`` (a boolean, absent in the
-  others; what false means there was not looked into). The schema names no ``etf``.
+  ``trading-hours``, which are not read. The schema names no ``etf``, which a match can have.
+- **``etf`` is true or absent, never false** (the owner's run of ``tools/broker_check.py`` on
+  2026-12-19: about 100 matches of nine texts). It was true for every fund; absent for stocks, an
+  exchange-traded note, indexes and futures. So the mark of the record is true or None here.
+- **``options`` is not to be relied on:** it was false for the share class ``BRK/B`` in the same
+  run that read its option chain, with 15 expirations.
 - ``instrument-type`` was ``Equity``, ``Index`` and ``Future`` in the search, and also
   ``Cryptocurrency`` and ``Unknown`` in the public lists. The schema names no ``Index`` and no
   ``Unknown``, and names ``Equity Option`` and ``Future Option``, which were not seen.
-- A list has ``id``, ``name``, ``order-index``, ``is-automated``, ``watchlist-entries`` and an
-  identifier of the person. Its entries are an array of ``symbol`` and ``instrument-type``; the
-  schema calls them an object without saying of what, and has neither the identifiers nor
-  ``is-automated``.
-- A public list has the same keys and ``group-name``.
+- A list has ``id`` (a text), ``name``, ``order-index``, ``is-automated``, ``watchlist-entries``
+  and an identifier of the person (a number). Its entries are an array of ``symbol`` and
+  ``instrument-type``, empty for a list without entries; the schema calls them an object without
+  saying of what, and has neither the identifiers nor ``is-automated``. The lists came in the
+  order of ``order-index``, which a few lists do not prove.
+- A public list read whole has the same keys and ``group-name``. **Read with ``counts-only``,
+  which is the only way the client asks (decided 2026-12-19: names and sizes), it has three
+  keys:** ``id``, ``name`` and ``watchlist-entry-count``, a number. No group, no index, no
+  entries; 65 lists in about 5 KB (measured 2026-12-19, the owner's run). So a public list has no
+  group here, and the lists stay in the order of the answer.
 
 **The identifier of the person is not read and not named here,** nor is the list's ``id``: no
 record, log line or recording can hold what this file never takes out of the document. A list is
 known by its name, and the lists are read whole in one answer, so no name is ever in a path.
-
-**Not seen:** the answer of the public lists under ``counts-only``, which is the only way the
-client asks them (decided 2026-12-19: names and sizes). How a size is stated there is not known,
-so the entries are counted where they come and the size is None where they do not, until the
-check has shown the answer (``tools/broker_check.py``).
 
 A share class is written with a slash here (``BRK/B``) and a future with one in front (``/ES``).
 Both leave this module as they are: the symbol is the broker's name, an opaque key outside (decided
@@ -140,17 +144,20 @@ def parse_watchlists(data: Any) -> list[BrokerWatchlist]:
 
 
 def parse_public_watchlists(data: Any) -> list[PublicWatchlist]:
-    """The names and sizes of the published lists. The entries are counted and not kept."""
+    """The names and sizes of the published lists: the size as the broker states it; where it
+    states none, the number of the entries if they came, which are counted and not kept."""
     what = "public watchlists"
     found: list[PublicWatchlist] = []
     for doc in _ordered(_items(data, what, "name")):
         group = doc.get("group-name")
-        entries = _entries(doc, what)
+        count = doc.get("watchlist-entry-count")
+        if not isinstance(count, int) or isinstance(count, bool) or count < 0:
+            # Not the answer that was seen: the size is what the answer itself holds.
+            entries = _entries(doc, what)
+            count = None if entries is None else len(entries)
         found.append(
             PublicWatchlist(
-                _text(doc, "name", what),
-                group if isinstance(group, str) else "",
-                None if entries is None else len(entries),
+                _text(doc, "name", what), group if isinstance(group, str) else "", count
             )
         )
     return found
