@@ -6465,6 +6465,151 @@ Found but not planned into a package yet.
     windows, since it is a page that leaves a ticket while a question is under way. The plan of
     that part says which side gives: the backend's answer to a question whose view was closed,
     the page, which could end the request when it leaves, or the tests' rule.
+- From the session on the scope of WP-1.8 (2026-12-19): what is there, the owner's decisions, a plan
+  in parts and a live check to allow. **Nothing was built:** documents only, for the coordinating
+  session to place.
+  - **What is there today.** *Seen* on the fake broker, in Chromium alone, light theme, with a
+    scratch script against `tools/e2e_backend.py`; *read* in the code, the tests and the documents.
+    - *Seen, the symbol box:* a typed symbol is made upper case, goes into this window's address and
+      opens its chain at once; nothing is checked first, and the shared selection is not told. A
+      wrong one leaves an empty chain and the line "NOPE: Not known to the broker: the broker knows
+      no stock, ETF or index of this symbol", which says it twice; `/ES` gets the same words. **The
+      wrong symbol is kept as the browser's last one: the next window without a symbol in its
+      address opens on it.** An index opens as any symbol, its kind beside the price and no "+S".
+    - *Seen, a second window:* on one symbol a click in one shows in the other. A symbol typed in
+      one moves no other and leaves the selection as it was. **A click on a ticket writes the
+      selection with the ticket's symbol** (`Working.choose`): it went from SPX to SPY, and the
+      window of SPX stayed, because no window follows a symbol yet.
+    - *Seen, "in a new window":* the Workbench opens with the address it came from, at the same
+      size; Status without parameters; the Workbench from Status on the browser's last symbol.
+    - *Seen, the top line:* one row at 1440 and at 1024 wide. The place of the IV rank is 44 px; at
+      1024 the states have 231 px, from which a link button takes its width.
+    - *Read:* no address carries the id of a ticket, so UI-02 is not met; a hidden window still
+      hears the selection; the topic `quotes` takes 100 symbols and reads one instrument a request.
+  - **Decided by the owner on 2026-12-19** (twelve decisions; requirements, section 3, "The scope of
+    WP-1.8"; product definition 6.3, "Decided 2026-12-19"; API-07, SUB-05, UI-01, UI-02, VOL-04 and
+    WB-09 reworded). Not as proposed: the broker's lists copied by a click, the IV rank and the
+    earnings date in a row, the lists edited on a screen of their own. These three make the package
+    larger than the three parts of 2026-12-18.
+  - **The plan in parts (proposed; the coordinating session places it): five, each a session of its
+    own.** Other than proposed on 2026-12-18, the backend is two parts, because the live check
+    stands between them, and the windows come before the lists on the page: a click in a list means
+    "choose the shared symbol", which the windows define, and the refused grid is mended before two
+    more parts of the page close on `make e2e`.
+
+    | Part | Side | Needs | Size | Model |
+    |---|---|---|---|---|
+    | 1 The broker's side | backend | the owner's word for the live check | M | Fable 5.2: an interface that later releases and brokers build on |
+    | 2 The lists and the wire | backend, wire | part 1 | M | Fable 5.2: a schema, and the wait of the ticket service |
+    | 3 The windows | page | part 2, for a symbol that is refused | M | Opus 5.5 |
+    | 4 The box's pop-up | page | parts 2 and 3 | M | Opus 5.5 |
+    | 5 The screen "Watchlists" | page | part 4 | S to M | Opus 5.5 |
+
+    - **Part 1, the broker's side.** *Builds:* a search of symbols and the reading of the broker's
+      lists as calls of the neutral interface with neutral records (symbol, name, kind, options
+      listed; a list's name and its entries with their kind); their entries of the allow-list and
+      their parsers in `s3t.broker.tastytrade`, where the broker's names stay (GEN-09); the fake's
+      documents of both, with a future and an option among the entries; the recording and the
+      replay; the broker's IV rank in `MarketMetrics`; `tools/search_check.py` (below), run by the
+      owner when the tool is there and before the parsers are closed; its addendum to note B, with
+      the scale of the IV rank. *Tests:* the frozen copy of the allow-list; a test that no call
+      which writes a list exists; the parsers on the published shape and then on the keys that the
+      check saw; an answer of nothing, a 403, a 429. *Closes:* nothing alone. Without the owner's
+      word for the check it is built on the published schema and says so.
+    - **Part 2, the lists and the wire.** *Builds:* migration 0005 (the lists with their order; the
+      entries with their kind and the mark "collect open interest", stored and not shown; the
+      symbols seen), each with the mark of its source as a ticket has it; the routes of the lists,
+      of the copy and of the search, the own symbols first; the market metrics read for a whole
+      list, 50 symbols a request; the rank and the earnings date on the wire for a list's rows, the
+      rank in the chain's head; the selection refuses a symbol that the broker does not know; the
+      wait of `grid`, `below` and `save` until the ticket can be valued, 5 s at most; one `make
+      gen`. *Tests:* the migration, the store, the routes; three pairs a symbol while a list is
+      shown and none when it is closed, two windows with one symbol asking for it once; the same
+      rank in a list and in the head; a grid of a ticket that no window shows, which fails today.
+      *Closes:* SUB-05 for the lists.
+    - **Part 3, the windows.** *Builds:* the symbol followed, the link button and its place in the
+      address, the opening of a window, `ticket=ID`, the hidden window; an unlinked window that
+      writes no selection; the quantity control that closes and the edit that is dropped when
+      another ticket takes the place (the two faults carried from WP-1.7R, part 3b); the requests
+      aborted when the page leaves a ticket; a wrong symbol said at the box, moving no window and
+      not kept. *Reads:* `Workbench.svelte`, `stores/selection.svelte.ts` (it lives inside the
+      ticket's store, one a symbol, and has to outlive it), `lib/ticket/working.ts`, `lib/api.ts`,
+      `ChainGrid.svelte`. *Tests:* two and three windows in the browser for each case of decisions 5
+      to 9; units of the working ticket; a grid held by the test and refused after the page has
+      left, with nothing in the console. `clicks.spec` and `ticket.spec` select a ticket of another
+      symbol beside a window that stays where it is: that window is unlinked there. *Closes:* UI-01,
+      UI-02, API-07 for the app.
+    - **Part 4, the box's pop-up.** *Builds:* the matches while typing, the broker asked after a
+      pause in the typing; the chosen list with its rows, as one component that part 5 uses again;
+      the broker's rank in the top line. *Uses:* `PopupButton`, `LendTopLine`, `QuoteList`. *Tests:*
+      the keys, a pop-up that closes lets its pairs go, a symbol without data, the three sizes, both
+      themes (`a11y.spec`). *Closes:* the search of WB-09.
+    - **Part 5, the screen "Watchlists".** *Builds:* the screen and its address; new, rename, add,
+      remove, reorder, delete; the copy from the broker; muted rows for what is not quoted. *Tests:*
+      each edit seen in a second window, a click there that moves a workbench, the copy on the fake,
+      `a11y.spec`. *Closes:* WB-09 for watchlists, UI-04, and the package.
+    - Each part: plan mode first, `make check` twice at its close, `make properties` for the two of
+      the backend, `make e2e` in full for parts 2 to 5, and for the page a look in the three engines
+      at the three sizes and then the owner's.
+  - **The live check, written and not run: the owner allows it or not.**
+    `backend/tools/search_check.py`, in the form of `tools/broker_check.py`, is part 1's to write,
+    since the client refuses a path that is not on its allow-list.
+    - *Read-only:* 10 requests (GET) at 1 a second and one renewal of the token. No stream, nothing
+      subscribed, nothing written to disk. At any time of day.
+    - *The search,* `GET /symbols/search/{symbol}`, 8 requests: `SP` (a part of a symbol: how many,
+      in what order), `SPX` (an index, its kind, and whether its other roots come), `AAPL`, `apple`
+      (a name: the schema does not promise it), `/ES` (a future, and whether an encoded slash is
+      taken), `BRK.B` (how a share class is written), `A` (the size of the largest answer), `ZZZZQQ`
+      (what nothing found looks like).
+    - *The lists,* 2 requests: `GET /watchlists` and `GET /public-watchlists`. Note B says that both
+      exist; it has no shape of them.
+    - *It prints* the statuses, the names and types of the keys, counts, the kinds of instrument,
+      sizes, times, and whether the symbol asked for is among the answers. Never the name of one of
+      the owner's lists nor a symbol in it, never the account.
+    - *What follows from it:* a 403 on the search leaves the own symbols alone (decision 1 stands
+      without its second half); a 403 on the lists drops the copy; a large answer to one letter sets
+      the least length that is asked.
+  - **The refused grid: reproduced, and the cause of 2026-12-18 was not the cause.** A question
+    about a ticket holds a view of its own (`TicketService.grid`), so a page that closes its view
+    cannot end its wait.
+    - *Seen (fake broker, Chromium; load average 0.8 to 1.1):* 1 refusal in 32 tries in which the
+      page left its symbol at its first grid or 60 ms after, none in 12 in which it stayed. The
+      text: "no IV for the 5805 put of SPXW:2026-12-31".
+    - *Seen over REST:* a grid of a ticket that no window shows was refused 24 times of 24 (8
+      tickets, 3 grids each), all but the first within 12 ms: "no price", "no IV", "no settlement
+      instant or no forward yet". The text of `READY_WAIT_S` says that it waits 5 s for such a
+      ticket.
+    - *Read:* the wait ends at the first evaluation, which comes with the chain's first snapshot and
+      before the ticket's quotes. The page leaves, the ticket's last view closes, and the question
+      that comes after it begins the ticket anew. That this is the order in the one refusal was not
+      observed.
+    - *Measured for decision 10:* a request that was aborted before its 503 wrote nothing to the
+      console in Chromium, Firefox and WebKit (a small server of the script, not the app).
+    - Until part 2 a tool that asks about a ticket nobody shows gets the refusal; R1 has none but
+      the page that leaves.
+  - **The scale of the broker's IV rank is known.** Note B calls the units of the ranks unsettled.
+    `tt` compares the platform's screen with the main field times 100 and saw 125.6 on the screen.
+    In the 173 stored documents the main field is the one named `tos`, above 1 in 12; the one named
+    `tw` is held at 1 there (counted 2026-12-19, no values kept). Part 1 writes the addendum.
+  - **Left to the plans of the parts, as proposals:**
+    - *Part 1:* the public lists of the broker can be copied too, in a group below the owner's own.
+    - *Part 2:* a symbol counts as seen once its chain was read, so a wrong one never does. A chosen
+      symbol that the broker cannot be asked about is taken where it was seen before, and else
+      refused in words. The first showing of a list reads one instrument a symbol at 2 requests a
+      second, about 50 s for 100 that were not read that day (computed): the metrics come first, and
+      nothing more is built for it in R1. A second copy of a list asks, as Save does: replace it, or
+      a new name. An edit of a list reaches the other windows by a small topic of its own (API-05),
+      as the selection does.
+    - *Part 3:* an unlinked window still follows a ticket of its own symbol that is selected
+      elsewhere, as every window does today; an address with `ticket=ID` in an unlinked window opens
+      the ticket there and writes no selection.
+    - *Part 5:* the Status screen keeps its quote list in R1, kept in the browser as now.
+      "Watchlists replace them" (From WP-0.8) is then not done.
+  - **The source for the broker's search and lists** is its published schema, read on 2026-12-19
+    (`developer.tastytrade.com/openapi/symbol-search.json` and `watchlists.json`). The broker's API
+    was not called.
+  - **Not verified:** nothing live. Firefox and WebKit, the dark theme and a hidden window were not
+    looked at. The sizes of the parts are estimates.
 
 ## 9. Starting a package in a fresh session
 

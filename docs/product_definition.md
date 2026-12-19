@@ -546,6 +546,40 @@ Workbench:
     apart,** on the graph's marks and the table's rows. Blue and purple stay the colours of calls
     and puts; a long leg's is lighter, a short one's darker, so that the two are not read as long
     and short.
+- Decided 2026-12-19 (owner, the session on the scope of WP-1.8; technical requirements, section 3,
+  "The scope of WP-1.8"; implementation plan, section 8, "From the session on the scope of WP-1.8").
+  Not built:
+  - **The symbol box finds a symbol.** It opens one pop-up. Without a typed text it shows the chosen
+    watchlist; with one, the matches: the application's own lists and the symbols seen at once, the
+    broker's matches under them. A symbol typed whole and entered opens as today.
+  - **A watchlist's row** shows the symbol, the last price, its change in percent against the
+    previous close, bid, ask, the broker's IV rank and the next earnings date. A value that is not
+    live is muted, and a symbol without data says why.
+  - **A list is opened and chosen in the box's pop-up; it is created and edited on a screen of its
+    own, "Watchlists",** which can stand in a window of its own. A click on a symbol there moves the
+    windows that follow.
+  - **The lists are the application's.** A list kept at the broker can be copied into an own one by
+    a click. Nothing is ever written to the broker's lists.
+  - **A future, an option or a crypto symbol stays in a list** as a muted row, "not shown yet". It
+    is not quoted in R1.
+  - **The windows follow one symbol.** A symbol chosen in one window, typed, found or clicked in a
+    list, is shown by every window that follows. A small link button at the symbol box lets a window
+    stand on its own; its address keeps that. Such a window moves no other, neither by its symbol
+    nor by an edit of its ticket.
+  - **A window that is opened or loaded again shows the symbol of its address** and moves no other;
+    it follows from the next choice on. Without a symbol in its address it shows the shared one.
+  - **An address can name a ticket** (`ticket=ID`): it opens that ticket with its symbol, once. The
+    window then follows as any other, and the id leaves the address.
+  - **A ticket edited elsewhere** shows its change in every window that shows it, as today. **A
+    ticket deleted elsewhere** gives its place to the symbol's next one with a word, as decided on
+    2026-12-17. **When another ticket takes the place of the one shown,** an open quantity control
+    closes, and a click that still waited is not made, and that is said. This changes a detail of
+    2026-12-17: such a click landed on the next ticket.
+  - **A hidden window that follows changes at once** and asks the broker for nothing until it is
+    shown.
+  - **The place of the IV rank in the top line is filled in WP-1.8** with the broker's figure, "IVR
+    31", named as the broker's in its title with the time of its figures. It can be above 100. The
+    application's own rank comes with R3.
 
 Chart:
 

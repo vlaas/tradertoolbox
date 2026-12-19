@@ -546,6 +546,8 @@ The API package (WP-0.7). The signatures are in `s3t.system` and `s3t.api`, the 
 - **Topic `quotes`.** Stocks, ETFs and indexes, at most 100 symbols. Futures come with a call of the
   broker interface that says what a symbol is (WP-1.8); nothing outside the broker module may read a
   symbol.
+  **Changed 2026-12-19 (owner):** futures do not come with WP-1.8 but with the package that shows
+  them ("The scope of WP-1.8", decision 12).
 - **One state file for every broker** stays for now. Whether the fake and the replay get their own,
   or a mark on what is stored, is decided before WP-1.3 stores tickets. Decided 2026-11-28
   (owner): a mark on what is stored ("The ticket package").
@@ -5486,6 +5488,76 @@ real pool the effect of decision 2 was not timed. Two halves of decision 8 have 
 pair taken back after a notice of the server, and a batch sent again between two looks. `make
 notlive` was not taken again.
 
+**The scope of WP-1.8 (2026-12-19): symbols, watchlists, windows.** Decided by the owner on
+2026-12-19, each put as a question with a proposal and what the other answer would cost. **Nothing
+is built.** The plan in parts, the live check that comes first and what was seen are in the plan,
+section 8, "From the session on the scope of WP-1.8". Decisions 2, 3 and 4 are not as proposed.
+
+1. **A search gives the application's own symbols first, then the broker's** (WB-09). The own lists
+   and the symbols seen answer at once; the broker's matches stand under them. The broker's
+   published schema has a read-only search by a symbol or a part of it, with the name, the kind and
+   whether options are listed; it promises no search by name, and it was never called from here. It
+   is one neutral call of the interface, one entry of the allow-list and one document of the fake
+   (GEN-09). Not taken: the own symbols alone (no broker call, but a symbol never used is not found
+   and no name is shown before it is opened); the broker alone (every look waits for a request, and
+   nothing is found while the broker cannot be asked).
+2. **The broker's watchlists are copied by a click** into an own list (WB-09). They are read through
+   the neutral interface, when the person asks and not through the day. **No call that writes one
+   exists** (GEN-01). Proposed was the application's own lists alone, which costs no call. Not
+   taken: the broker's lists shown beside the own ones, which cannot be edited or marked.
+3. **A row shows last, the change in percent, bid, ask, the broker's IV rank and the next earnings
+   date** (WB-09). The first four figures are the rows of the topic `quotes` as they are: three
+   pairs a symbol (quote, trade, summary) while the list is shown and none while it is closed, so
+   300 of the 10,000 for the most symbols, 100 (SUB-05). The rank and the date come from the market
+   metrics: no pair, one request for 50 symbols. Proposed was the row without these two, which needs
+   no change of the backend. Not taken: last and change alone, at two pairs.
+4. **A list is opened and chosen in the symbol box's pop-up, and created and edited on a screen of
+   its own, "Watchlists",** with an address, so that it can stand in a window of its own (UI-01).
+   Proposed was everything in the pop-up, one screen less. Not taken: editing on the Status screen.
+5. **Every window follows the shared symbol, and one can be unlinked** (API-07). The link is in the
+   address. **An unlinked window does not write the selection:** today every edit that succeeds
+   selects its ticket, and a ticket's symbol is the selection's, so one click in a window of SPY
+   would move every window of SPX once they follow. Not taken: all follow always (two symbols side
+   by side, which work today, would go); none follows until it is linked by hand.
+6. **The address wins at the opening, and it moves nobody** (UI-01). A linked window that is opened
+   or loaded again shows its address's symbol, writes nothing, and follows from the next choice on.
+   Without a symbol it takes the shared one, in place of the one typed last in this browser. So two
+   linked windows can differ until the next choice. Not taken: the shared symbol wins (an address
+   would not say what its window shows); the address moves all (a reload would too).
+7. **When another ticket takes the place of the one shown, an open quantity control closes, and an
+   edit that waited for its turn is not made, and that is said** (WB-04). An edit belongs to the
+   ticket it was made on. This changes a detail of WP-1.7R, part 3b: an edit that waited through a
+   deletion landed on the symbol's next ticket. A ticket edited elsewhere is followed by its topic,
+   as today; one deleted elsewhere as decided on 2026-12-17. Not taken: the edit made unseen on the
+   ticket it was meant for; the control closed alone.
+8. **`ticket=ID` in an address opens that ticket once** (UI-02): its symbol and the ticket, which is
+   selected, as after a load. Then the window follows as any other, and the id leaves the address.
+   No address carries an id today. Not taken: an id that stays in the address (it needs a rule for
+   when the selection names another); UI-02 moved to R4.
+9. **A hidden window that follows changes at once and asks for nothing until it is shown** (SUB-04).
+   It hears the selection, which asks the broker for nothing. Not taken: the change when it is
+   shown; loading the new chain while hidden.
+10. **The refused grid is mended on both sides.** The cause written down on 2026-12-18 was not the
+    cause (the plan, section 8). *The page* ends its open requests when it leaves a ticket. *The
+    backend*: a grid, a probability below a price and a save of a ticket that no window shows wait
+    up to 5 s until the ticket can be valued. Today they wait for its first evaluation, which comes
+    before its quotes. Not taken: the page alone, with the backend's fault kept until R4; the
+    backend alone; a rule of the browser tests that hides the refusal.
+11. **The place of the IV rank in the top line is filled with the broker's figure** (GEN-06), named
+    as the broker's, with the time of its figures. The chain reads the document already, so it costs
+    no request and no pair. It is the broker's main rank, times 100, and it can be above 100. The
+    application's own rank is R3's (VOL-04). Not taken: the place kept empty until then.
+12. **An entry of a list that the application does not quote stays as a muted row** (a future, an
+    option, crypto) and costs nothing. **Futures do not join the topic `quotes` with WP-1.8;** they
+    come with the package that shows them, and with it the call that says what a symbol is and the
+    zone of an instrument on the wire (UI-12). Not taken: futures quoted now, whose rows would open
+    no chain; such entries left out of the copy.
+
+Approved with the plan of the session (2026-12-19, owner): the shared selection takes only a symbol
+that the broker knows, so that a wrong one moves no window; a wrong symbol is no longer kept as the
+browser's last one; the windows are built before the lists on the page. **Proposed, for the plans of
+the parts to decide:** the list in section 8 of the plan, "Left to the plans of the parts".
+
 ## 4. Requirements
 
 ### 4.1 General
@@ -5526,7 +5598,7 @@ notlive` was not taken again.
 | SUB-02 | The subscription manager is the only caller of subscribe and unsubscribe. It keeps the session inside the configured subscription limit (10,000 granted and a hard cap of 11,000 by default, decided 2026-11-23; 25,000 are published), 100 candle subscriptions and the change-rate limit, with a configured reserve. | R0 | T |
 | SUB-03 | Demand has priority classes, the most important first: open positions and alerts, visible views, the recorder, background work. When the budget is short the classes give way from the end: background work is delayed first; then the recorder is reduced; then the views; open positions and alerts last. The consumer is told. Background work is not delayed without end: a piece of it that has waited for its time (15 minutes by default) is granted ahead of the recorder, and of the recorder alone. A day on which the recorder was reduced says so in its metadata: every time span in which it had fewer pairs than it asked for, with the pairs asked and granted. Its data can be bought again, as long as the gap is known. Whether the views come before the positions and alerts is a setting; they do not by default. Two kinds of pair are in no class and nobody is reduced for them: pairs that the feed holds after a release (SUB-04), which give way first, and pairs that rest. A pair rests when its consumer marked it as following a control that moves (a scroll, a date) and it has stood in the demand for less than a configured time (1 s by default); it is granted at once when the connection holds it already. A number whose quotes the budget cuts has no value and says so. Reworded 2026-12-04 (owner): the order of the classes, which was recorder, positions and alerts, views, background; the rest; the bound of the delay; the recorder's mark; the setting. | R0; the bound of the delay with R3, the setting with R5, the recorder's mark with the Recorder release | T |
 | SUB-04 | A pair that left every demand stays subscribed for a hold (15 s by default) when its consumer asked for that at its registration, so that a view, a ticket or a list that comes back costs no subscription change and has its values without a wait for the broker. The feed holds such pairs for every consumer, at most a configured number (1,000 by default), the oldest going first, and never beyond the budget. A page that stays hidden for a configured time (10 s by default) gives up what it shows: its quotes, chain and ticket subscriptions end, their pairs go into the hold, and they are asked again when the page is shown. Reworded 2026-12-04 (WP-1.4D; owner): the hidden page added. | R1 | T |
-| SUB-05 | A pair is subscribed when something shown or computed now needs it, and released when the need is over. A chain view asks the quotes of the rows in view of its open expirations; five strikes of each expiration whose row of the list is in view; open interest and volume of the rows while those columns are shown; the broker's Greeks of a row only where the own inversion fails. It states this again when it changes, on the same subscription. A ticket asks its own contracts, and the smile (a core of 12 strikes and the wings) of each expiration that a leg is in and of the two expirations around a date that is shown. Nothing is asked of an expiration that nothing shows or uses, and never a whole chain of a large root. The chain that the maximised payoff hides counts as shown: it keeps the view it stated, so that it comes back as it was (2026-12-16, owner; WP-1.7R, part 3a). A number is the same whatever else is open. The figures here and the times of SUB-03 and SUB-04 are where the work starts: they are settings, to be tuned when the screens are used. Reworded 2026-12-04 (WP-1.4D; owner); it was "a chain view subscribes by expiration and strike window, never a whole chain of a large root". | R1 | T |
+| SUB-05 | A pair is subscribed when something shown or computed now needs it, and released when the need is over. A chain view asks the quotes of the rows in view of its open expirations; five strikes of each expiration whose row of the list is in view; open interest and volume of the rows while those columns are shown; the broker's Greeks of a row only where the own inversion fails. It states this again when it changes, on the same subscription. A ticket asks its own contracts, and the smile (a core of 12 strikes and the wings) of each expiration that a leg is in and of the two expirations around a date that is shown. Nothing is asked of an expiration that nothing shows or uses, and never a whole chain of a large root. The chain that the maximised payoff hides counts as shown: it keeps the view it stated, so that it comes back as it was (2026-12-16, owner; WP-1.7R, part 3a). A number is the same whatever else is open. The figures here and the times of SUB-03 and SUB-04 are where the work starts: they are settings, to be tuned when the screens are used. Reworded 2026-12-04 (WP-1.4D; owner); it was "a chain view subscribes by expiration and strike window, never a whole chain of a large root". Added 2026-12-19 (owner; section 3, "The scope of WP-1.8"; not built): a watchlist asks the quote, the trade and the summary of its symbols while it is shown, of all of them, and nothing while it is closed; an entry that the application does not quote asks nothing. | R1 | T |
 | SUB-06 | Open interest is one figure a trading day: the feed publishes it once, before the session (06:30 New York, measured), and it stands still until the next day's. So it is collected once a day and kept: a value collected after the figure's turn (07:45 New York by default, a setting) serves every view until the next trading day's turn and is shown as the figure of that day; a value collected before it is the figure of the trading day before. It is never held as a standing subscription. It is collected for an expiration when that expiration is opened for the first time that day in a view that shows open interest, by a quick sweep of its contracts or together with other data that is read then. For the underlyings that are marked for it in a watchlist, the open interest of every expiration is collected by background work that sweeps at a bounded rate. A function that is known to ask many pairs (such a sweep, the view of a whole surface, the daily snapshot) runs with a time limit or in bounded batches and leaves nothing subscribed. Reworded 2026-12-04 (owner); it was "open interest is collected by a daily sweep and not held as a standing subscription". Reworded 2026-12-08 (owner): the day of a figure; it was "Open interest does not change during a day, so it is collected once a day and kept: a value that was collected serves every view for the rest of that day, and is never held as a standing subscription". | R1 for an opened expiration; R3 for the marked underlyings and the other functions | T |
 | SUB-07 | The manager reports its use (per class and in total) to the app, and the pairs it holds after a release beside it. The health record has the same per consumer, with the consumer's hold, why released pairs went, and the pairs that rest. Reworded 2026-12-04 (WP-1.4D; owner): the health record's part added. | R0 | T |
 
@@ -5821,7 +5893,7 @@ State after WP-1.3 (2026-11-28): STO-05 is closed by tests. Migration 0003 bring
 | API-04 | WebSocket messages are defined in `.proto` files with generated code on both sides. A development switch sends the same messages as readable JSON. | R0 | T |
 | API-05 | Topics: `chain`, `quotes`, `ticket`, `selection`, `candles`, `status`; later `positions`, `alerts`. `selection` was added at WP-1.3 for API-07 (decided 2026-11-28). | R0 to R6 | T |
 | API-06 | Bulk snapshots (candle history, a whole expiry) travel as Arrow over REST. | R1 | T |
-| API-07 | The selected symbol and ticket are shared through the backend, so several windows follow each other. | R1 | T |
+| API-07 | The selected symbol and ticket are shared through the backend, so several windows follow each other. Every window follows the shared symbol unless it is unlinked; an unlinked window neither follows it nor writes the selection, by a choice or by an edit. Reworded 2026-12-19 (owner; section 3, "The scope of WP-1.8"); the first sentence was the whole. | R1 | T |
 | API-08 | The message layer does not depend on the carrier, so the WebSocket can be replaced later. | R0 | R |
 
 ### 4.11 Security and deployment
@@ -5852,8 +5924,8 @@ State after WP-0.7 (2026-11-25):
 
 | ID | Requirement | Release | Verify |
 |---|---|---|---|
-| UI-01 | Each screen has an address (hash route) and can run in its own browser window. The address carries the parameters of its screen, and a window builds the screen of its address and no other (2026-11-29, section 3, "WP-1.3R, part 3"). | R1 | T |
-| UI-02 | A ticket is addressed by id in the URL; any screen can open it. | R1 | T |
+| UI-01 | Each screen has an address (hash route) and can run in its own browser window. The address carries the parameters of its screen, and a window builds the screen of its address and no other (2026-11-29, section 3, "WP-1.3R, part 3"). A window that is opened or loaded again shows the symbol of its address and moves no other window; without one it shows the shared symbol. That a window is unlinked is in its address. Added 2026-12-19 (owner; section 3, "The scope of WP-1.8"). | R1 | T |
+| UI-02 | A ticket is addressed by its id in the URL (`ticket=ID`). Such an address opens the ticket with its symbol once and selects it; then the window follows as any other, and the id leaves the address. Reworded 2026-12-19 (owner; section 3, "The scope of WP-1.8"); it was "A ticket is addressed by id in the URL; any screen can open it". | R1 | T |
 | UI-03 | One WebSocket client module, one store per topic. | R0 | R |
 | UI-04 | The app works in current Chromium, Firefox and WebKit browsers on a laptop. Phone layouts are later. | R1 | T |
 | UI-05 | Loss of the connection is visible on every screen, and live values are marked stale until it returns. A value is live only while the subscription that brought it is current: not after the backend ended it, and not while it waits for its snapshot (2026-11-29, section 3, "WP-1.3R, part 3"). | R0 | T |
@@ -5879,7 +5951,7 @@ The layout is that of the product definition, section 6.3.
 | WB-06 | A ticket can mix expirations. | R1 | T |
 | WB-07 | The payoff panel shows a graph and a table over price and date, with date and volatility controls, and can be maximised to carry the ticket and probability figures. | R1 | T, S |
 | WB-08 | Earnings and ex-dividend dates that fall before an expiration are shown on that expiration and on the ticket. | R1 | T |
-| WB-09 | A ticket has one name, generated from strategy, symbol and expiration until the user edits it, with a way back to the generated name. Save stores the ticket under its name; Load lists the saved tickets of the symbol and reopens one. Watchlists can be created and edited. | R1 | T |
+| WB-09 | A ticket has one name, generated from strategy, symbol and expiration until the user edits it, with a way back to the generated name. Save stores the ticket under its name; Load lists the saved tickets of the symbol and reopens one. The symbol box finds a symbol: the application's own lists and the symbols seen first, the broker's matches under them. Watchlists are opened and chosen from the symbol box, and created and edited on a screen of their own. A row shows last, the change in percent, bid, ask, the broker's IV rank and the next earnings date. A list of the broker's can be copied into an own one; nothing is written to the broker. An entry that the application does not quote stays as a muted row. Reworded 2026-12-19 (owner; section 3, "The scope of WP-1.8"); of watchlists it said "can be created and edited". | R1 | T |
 | WB-10 | Changing a leg, the date, the volatility shift or the model updates the panel without a full reload; the browser interpolates the grid between requests. | R1 | T, M |
 | WB-11 | Payoff values agree with OptionStrat for the same legs and inputs within a stated tolerance, on a checklist of structures. | R1 | S |
 | WB-12 | The limit price is editable by typing and by one-cent steps. Untouched, it follows the market mid of the new legs. An entered value stays fixed, is visibly marked as entered, and is the entry price for the payoff and the ticket totals. One control returns it to following the market. | R1 | T |
@@ -6025,7 +6097,7 @@ charting note, section 11.
 | VOL-01 | IV against realised volatility per symbol: the IV series, realised volatility over chosen windows, their difference, and where today's difference stands in the symbol's own history. | R3 | T |
 | VOL-02 | The comparison is always made within one IV series. The broker's series and own IV are never mixed in one percentile. | R3 | T, R |
 | VOL-03 | With broker data alone the IV series is the daily candle value since 2016. Where the IV-history set exists, IV matched to DTE and delta is offered as well. | R3 | T |
-| VOL-04 | Skew and term structure from the fitted surface; IV rank and percentile. | R3 | T |
+| VOL-04 | Skew and term structure from the fitted surface; IV rank and percentile. The rank here is the application's own; the broker's, shown from WP-1.8 on, is named as the broker's (2026-12-19, owner). | R3 | T |
 | VOL-05 | Expected range and its estimated change over time. | R3 | T |
 | VOL-06 | Bid/ask width per expiration and strike. | R3 | T |
 | VOL-07 | Open interest by strike, from the daily sweep, labelled with its date. | R3 | T |
