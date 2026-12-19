@@ -72,7 +72,7 @@ async def test_what_it_reports(rig: ApiRig) -> None:
     market = doc["market"]
     assert market["values"]["quote"] == 1 and market["period"] == 0.5 and market["lost"] == 0
     # The stores.
-    assert doc["store"]["version"] == 4 and doc["store"]["size"] > 0
+    assert doc["store"]["version"] == 5 and doc["store"]["size"] > 0
     assert doc["copies"] == {"on": False, "last_at": None, "failures": 0, "last_error": None}
     # The reference data in use (REF-01, REF-04).
     assert doc["calendar"]["source"].startswith("exchange-calendars")
@@ -254,7 +254,7 @@ async def test_every_text_is_redacted(rig: ApiRig, monkeypatch: pytest.MonkeyPat
     assert secret not in answer.text and "with ***" in answer.text and "of ***" in answer.text
 
 
-BULK = {("/api/chain/{underlying}/{expiration}", "200")}
+BULK = {("/api/chain", "200"), ("/api/chain/{underlying}/{expiration}", "200")}
 """Answers that are Arrow and no record (API-06, WP-1.2). Their columns are those of a wire
 message, which has generated types of its own (chain.proto)."""
 

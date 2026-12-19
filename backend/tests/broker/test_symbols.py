@@ -244,8 +244,8 @@ def test_a_public_list_states_its_name_and_its_size() -> None:
         {"id": "7", "name": "Made-up movers", "watchlist-entry-count": 0},
     ]
     assert parse_public_watchlists({"items": counted}) == [
-        PublicWatchlist("Made-up sector", "", 212),
-        PublicWatchlist("Made-up movers", "", 0),  # the order of the answer: there is no index
+        PublicWatchlist("Made-up sector", 212),
+        PublicWatchlist("Made-up movers", 0),  # the order of the answer: there is no index
     ]
 
 
@@ -259,16 +259,12 @@ def test_a_public_list_that_came_whole_is_counted() -> None:
         "order-index": 3,
         "watchlist-entries": LIST["watchlist-entries"],
     }
-    assert parse_public_watchlists({"items": [whole]}) == [
-        PublicWatchlist("Made-up sector", "Sectors", 6)
-    ]
+    assert parse_public_watchlists({"items": [whole]}) == [PublicWatchlist("Made-up sector", 6)]
     # A stated size wins over the entries; one that is no size is not taken.
     assert parse_public_watchlists({**whole, "watchlist-entry-count": 9})[0].count == 9
     for bad in (True, -1, "212", 2.5, None):
         assert parse_public_watchlists({**whole, "watchlist-entry-count": bad})[0].count == 6
-    assert parse_public_watchlists({"items": [{"name": "Bare"}]}) == [
-        PublicWatchlist("Bare", "", None)
-    ]
+    assert parse_public_watchlists({"items": [{"name": "Bare"}]}) == [PublicWatchlist("Bare", None)]
     with pytest.raises(BrokerProtocolError, match="public watchlists"):
         parse_public_watchlists({"items": [{"watchlist-entry-count": 3}]})
 
@@ -354,8 +350,8 @@ async def test_the_public_lists_are_asked_for_their_sizes_only(
 ) -> None:
     public = await client.public_watchlists()
     assert public == [
-        PublicWatchlist("Synthetic funds", "", 18),  # no group comes with the sizes
-        PublicWatchlist("Synthetic futures", "", 4),
+        PublicWatchlist("Synthetic funds", 18),  # no group comes with the sizes
+        PublicWatchlist("Synthetic futures", 4),
     ]
     asked = [r for r in fake.requests if r.path == "/public-watchlists"]
     assert [r.query for r in asked] == [(("counts-only", "true"),)]

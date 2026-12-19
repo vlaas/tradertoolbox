@@ -31,7 +31,11 @@ the status (PRF-05). Without a window the service does nothing.
 shares. A ticket stored before that rule is valued as it was, and says so.
 
 **The selection** is the symbol and the working ticket that the windows follow. It is kept in
-the settings, per source.
+the settings, per source. A symbol that is chosen without a ticket has to be one that the broker
+knows, so that a wrong one moves no window (decided 2026-12-19, WP-1.8): the service is given
+the check (``s3t.analysis.symbols``). With a ticket the symbol is the ticket's own and is not
+asked about: the ticket is there, and every edit that succeeds selects its ticket, so a refusal
+there would make an edit fail.
 
 **A leg that does not count** (at zero, or left out; ``s3t.analysis.ticket``, WP-1.6Z) is a leg
 of the record here: stored, saved, shown as a row, and asked of the feed as any leg, its
@@ -47,7 +51,7 @@ import math
 import secrets
 import time
 from collections import deque
-from collections.abc import Callable, Coroutine, Sequence
+from collections.abc import Awaitable, Callable, Coroutine, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
@@ -106,6 +110,7 @@ from s3t.analysis.ticket import (
     generated_name,
     grid,
     model_failures,
+    not_valued,
     shown_date,
     snapshot,
     stopped_of,
@@ -138,7 +143,11 @@ from s3t.store.tickets import (
 from s3t.system.pool import Pool
 
 READY_WAIT_S = 5.0
-"""How long a grid or a save waits for the first evaluation of a ticket that no window shows."""
+"""How long a question about a ticket (a grid, a probability below a price, a save, a tool's
+evaluation) waits until the ticket can be valued, counted from when the service began to hold
+the ticket: the question itself began it where no window shows the ticket. Until 2026-12-19 the
+wait was for the first evaluation, which comes with the chain's first words and before the
+ticket's quotes: 24 grids of 24 of tickets that no window shows were refused over REST."""
 LOG_EVERY = 100
 LONGEST_SYMBOL = 32
 DAYS = 365.0  # the day count of s3t.pricing.forward
@@ -264,8 +273,11 @@ class _Following:
 class _Shown:
     """A ticket that at least one window shows."""
 
-    def __init__(self, ticket: Ticket) -> None:
+    def __init__(self, ticket: Ticket, since: datetime) -> None:
         self.ticket = ticket
+        self.since = since
+        """When the service began to hold the ticket: a question waits for its quotes from
+        here (``READY_WAIT_S``)."""
         self.following: list[_Following] = []
         self.asked: Asked | None = None
         """What its chain view asks: its own contracts and the expirations in use."""
@@ -382,7 +394,11 @@ class TicketService:
         replica: ReplicaConfig | None = None,
         implied: ImpliedConfig | None = None,
         calendar: ExchangeCalendar | None = None,
+        known: Callable[[str], Awaitable[None]] | None = None,
     ) -> None:
+        """``known`` raises for a symbol that cannot be chosen for the windows to follow
+        (``s3t.analysis.symbols.Symbols.check``); without it every symbol is taken."""
+        self._known = known
         self._config, self._source, self._store, self._chain = config, source, store, chain
         self._pool, self._replica = pool, replica
         self._rules = None if replica is None else rules_of(replica)
@@ -487,10 +503,13 @@ class TicketService:
             raise TicketInvalid("an empty ticket is not saved")
         view = await self.open(ticket_id)
         try:
-            await view.ready(READY_WAIT_S)
+            # With the quotes of its legs, where they come in time: a save of a ticket that no
+            # window shows kept legs without a price (WP-1.8, part 2). It is never refused for
+            # them.
+            await self._valued(view)
             shown = view._shown
-            if shown.evaluation is None or shown.context is None:
-                self._evaluate(shown)  # with what is known by now
+            # The context of now: the last evaluation may be of before the quotes.
+            self._evaluate(shown)
             ticket, evaluation, context = shown.ticket, shown.evaluation, shown.context
             assert evaluation is not None and context is not None
         finally:
@@ -579,7 +598,7 @@ class TicketService:
         ticket = await self.get(ticket_id)
         shown = self._shown.get(ticket_id)
         if shown is None:
-            shown = self._shown[ticket_id] = _Shown(ticket)
+            shown = self._shown[ticket_id] = _Shown(ticket, self._now())
             shown.tasks.append(self._start(self._run(shown), f"ticket:{ticket_id}"))
             shown.tasks.append(self._start(self._facts(shown), f"ticket-facts:{ticket_id}"))
             self._follow(shown)
@@ -595,11 +614,41 @@ class TicketService:
         :class:`NotValued`."""
         view = await self.open(ticket_id)
         try:
-            if not await view.ready(READY_WAIT_S):
+            if not await self._valued(view):
                 raise NotValued("the ticket has no values yet")
             return view.snapshot()
         finally:
             view.close()
+
+    async def _valued(self, view: TicketView) -> bool:
+        """Wait until the ticket of a question can be valued: every leg that counts has its
+        price and its IV, and every expiration its forward (``not_valued``). At most
+        ``READY_WAIT_S``, counted from when the service began to hold the ticket (decided
+        2026-12-19, decision 10 of the scope of WP-1.8, and the plan of its part 2): so a
+        question about a ticket that no window shows waits for the quotes it has just asked for,
+        and one about a ticket that a window has shown for longer is answered at once, with the
+        reason where it cannot be valued, as before. A page asks again at every evaluation: a
+        wait from each question would hold a request open for the whole time.
+
+        Whether the ticket has an evaluation. What is still missing then is said by the
+        caller's own call. Raises :class:`TicketUnknown` when the ticket is deleted meanwhile:
+        nothing waits for a ticket that is gone."""
+        shown = view._shown
+        while True:
+            if shown.gone:
+                raise TicketUnknown("the ticket was deleted")
+            if view._closed:
+                return shown.evaluation is not None
+            if shown.evaluation is not None:
+                missing = not_valued(shown.ticket, self._context(shown))
+                if missing is None or missing.final:
+                    return True
+            left = READY_WAIT_S - (self._now() - shown.since).total_seconds()
+            if left <= 0:
+                return shown.evaluation is not None
+            view._event.clear()
+            if not shown.gone:
+                await self._wait(view._event, min(left, 0.25))
 
     @property
     def grid_bounds(self) -> GridBounds:
@@ -621,7 +670,7 @@ class TicketService:
                 raise TicketInvalid(
                     f"a grid has at most {most:,} values: its legs by its prices by its dates"
                 )
-            if not await view.ready(READY_WAIT_S):
+            if not await self._valued(view):
                 raise NotValued("the ticket has no values yet")
             started, used = time.perf_counter(), time.thread_time()
             found = grid(shown.ticket, self._context(shown), request)
@@ -641,7 +690,7 @@ class TicketService:
         view = await self.open(ticket_id)
         try:
             shown = view._shown
-            if not await view.ready(READY_WAIT_S):
+            if not await self._valued(view):
                 raise NotValued("the ticket has no values yet")
             started, used = time.perf_counter(), time.thread_time()
             chain = shown.following[0].view if shown.following else None
@@ -710,7 +759,9 @@ class TicketService:
 
     async def select(self, symbol: str | None, ticket_id: str | None) -> Selection:
         """Set what the windows follow. With a ticket the symbol is its underlying. Raises
-        :class:`TicketUnknown` and :class:`TicketInvalid`."""
+        :class:`TicketUnknown` and :class:`TicketInvalid`; for a symbol without a ticket also
+        what the check of the symbols raises (``SymbolUnknown``, ``SymbolUnasked``): nothing is
+        set then, and nobody is told."""
         if ticket_id is not None:
             ticket = await self.get(ticket_id)
             if symbol is not None and symbol != ticket.underlying:
@@ -720,6 +771,11 @@ class TicketService:
             not symbol or len(symbol) > LONGEST_SYMBOL or symbol != symbol.strip()
         ):
             raise TicketInvalid("not a symbol")
+        # The symbol that is followed already moves nothing, and a ticket's is the ticket's.
+        chosen = ticket_id is None and symbol is not None
+        if chosen and self._known is not None and symbol != (await self.selection()).symbol:
+            assert symbol is not None
+            await self._known(symbol)
         return await self._set_selection(Selection(symbol, ticket_id))
 
     async def _set_selection(self, selection: Selection) -> Selection:

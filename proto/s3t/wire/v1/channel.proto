@@ -25,6 +25,7 @@ import "s3t/wire/v1/chain.proto";
 import "s3t/wire/v1/market.proto";
 import "s3t/wire/v1/status.proto";
 import "s3t/wire/v1/ticket.proto";
+import "s3t/wire/v1/watchlist.proto";
 
 message ClientMessage {
   oneof body {
@@ -43,6 +44,7 @@ message Subscribe {
     ChainTopic chain = 4;
     TicketTopic ticket = 5;
     SelectionTopic selection = 6;
+    WatchlistsTopic watchlists = 8;
   }
   // The client's number of what it states here (see `Change`). 0 where it numbers nothing.
   uint32 statement = 7;
@@ -98,7 +100,7 @@ message Change {
 //   `quotes`, `chain` and `ticket` subscriptions ended as `HIDDEN`, and a new one is refused the
 //   same way. The feed holds their subscriptions for its own time after that (SUB-04).
 // - When the page is shown again the client subscribes anew, under new numbers.
-// - `status` and `selection` go on: they ask the broker for nothing.
+// - `status`, `selection` and `watchlists` go on: they ask the broker for nothing.
 // - A connection that never says it counts as shown.
 message Page {
   bool hidden = 1;
@@ -108,8 +110,17 @@ message Page {
 message StatusTopic {}
 
 // The latest values of some instruments. The rows come in this order.
+//
+// With `list` in place of symbols it is a watchlist that is shown (WB-09, SUB-05; WP-1.8): the
+// backend asks the quote, the trade and the summary of each entry whose kind it quotes, and
+// nothing for any other entry. Every snapshot carries the list as it is and the figures of the
+// broker's market metrics for its rows (`Quotes.list`, `Quotes.metrics`). When the list is
+// edited, here or in another window, the subscription sends a new snapshot; when it is deleted
+// the subscription ends as `INVALID`. Symbols and a list together are refused.
 message QuotesTopic {
   repeated string symbol = 1;
+  // The id of a watchlist.
+  string list = 2;
 }
 
 // The option chain of an underlying by expiration and strike windows (WP-1.2; chain.proto).
@@ -151,6 +162,9 @@ message TicketTopic {
 // The symbol and the ticket that the windows follow (API-07). It is set over REST.
 message SelectionTopic {}
 
+// The watchlists, without their entries (WB-09; watchlist.proto). They are edited over REST.
+message WatchlistsTopic {}
+
 message ServerMessage {
   uint32 id = 1;
   bool snapshot = 2;
@@ -163,6 +177,7 @@ message ServerMessage {
     Chain chain = 8;
     Ticket ticket = 9;
     Selection selection = 10;
+    Watchlists watchlists = 12;
   }
   // The number of the statement that this message is made with: the `Subscribe`'s, or that of
   // the newest `Change` that the backend has taken up (the rule is at `Change`). 0 where the
@@ -177,6 +192,12 @@ message Quotes {
   // The symbols that get no data, and why. It replaces the notes before it. Unset: they are as
   // they were.
   Notes notes = 2;
+  // Of a subscription to a watchlist (`QuotesTopic.list`), in every snapshot: the list as it
+  // is. Unset in a message that is no snapshot, and for a subscription by symbols.
+  Watchlist list = 3;
+  // Of a subscription to a watchlist: the broker's IV rank and the next earnings date of its
+  // rows, in a snapshot and when they were read again. Unset: as they were.
+  MetricRows metrics = 4;
 }
 
 message Chain {

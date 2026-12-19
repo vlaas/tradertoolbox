@@ -17,8 +17,11 @@ from s3t.wire.v1.channel_pb2 import (
     NOTE_KIND_UNKNOWN,
     NOTE_KIND_UNREACHABLE,
     REFUSAL_KIND_FAILED,
+    REFUSAL_KIND_HIDDEN,
     REFUSAL_KIND_INVALID,
     REFUSAL_KIND_UNAVAILABLE,
+    ClientMessage,
+    Page,
 )
 from s3t.wire.v1.market_pb2 import QuoteRows
 
@@ -458,3 +461,282 @@ async def test_a_message_that_cannot_be_read_ends_the_websocket(rig: ApiRig) -> 
     socket.send("text on a connection of bytes")
     await asyncio.wait_for(socket.task, 5)
     assert socket.bodies() == ["bye"] and socket.closed == 1000
+
+
+# -------------------------------- a watchlist that is shown (WB-09, SUB-05; WP-1.8, part 2)
+# On the fake's own lists, which have every case: a future, an option, a share class that is
+# found and has no instrument, a crypto pair, an entry without a kind, and a list of 120.
+
+
+async def asked(rig: ApiRig, work):  # type: ignore[no-untyped-def]
+    task = asyncio.ensure_future(work)
+    for _ in range(400):
+        if task.done():
+            return task.result()
+        await rig.pass_time(0.5)
+    raise AssertionError("it did not come in time")
+
+
+async def copied(rig: ApiRig, name: str) -> dict:
+    answer = await asked(rig, rig.http.post("/api/watchlists/copy", json={"name": name}))
+    assert answer.status_code == 201, answer.text
+    return answer.json()["watchlist"]
+
+
+async def own(rig: ApiRig, name: str, *symbols: str) -> dict:
+    entries = [{"symbol": s, "kind": "index" if s == "SPX" else "equity"} for s in symbols]
+    answer = await rig.http.post("/api/watchlists", json={"name": name, "entries": entries})
+    assert answer.status_code == 201, answer.text
+    return answer.json()
+
+
+def metrics_of(socket: Socket, number: int) -> dict[str, tuple[float, float, str]]:
+    """The figures of the metrics that a page holds after every message so far."""
+    found = [m.quotes.metrics for m in socket.of(number) if m.quotes.HasField("metrics")]
+    table = found[-1]
+    assert len(table.broker_iv_rank) == len(table.earnings) == len(table.symbol)
+    return {
+        s: (table.broker_iv_rank[i], table.broker_iv_rank_at_us[i], table.earnings[i])
+        for i, s in enumerate(table.symbol)
+    }
+
+
+def read(rig: ApiRig, since: int, what: str) -> list[str]:
+    return [r.path for r in rig.fake.rest.requests[since:] if what in r.path]
+
+
+async def test_a_list_that_is_shown_asks_three_pairs_a_quoted_symbol(rig: ApiRig) -> None:
+    """SUB-05 for a watchlist: the quote, the trade and the summary of every entry that is
+    quoted while the list is shown, nothing for any other entry, and nothing when it is
+    closed."""
+    await rig.log_in()
+    core = await copied(rig, "Core")
+    since = len(rig.fake.rest.requests)
+    socket = await rig.socket()
+    number = socket.subscribe(quotes={"list": core["id"]})
+    await rig.pass_time(5)
+    first = socket.of(number)[0]
+    assert first.snapshot and first.quotes.HasField("rows") and first.quotes.HasField("metrics")
+    shown = first.quotes.list
+    assert (shown.id, shown.name, shown.revision) == (core["id"], "Core", 1)
+    kinds = [e.kind for e in shown.entry]
+    assert kinds == ["equity", "index", "equity", "future", "option"]
+    future, option = shown.entry[3].symbol, shown.entry[4].symbol
+    # A row for each entry that is quoted, in the list's order, and none for the others.
+    assert list(first.quotes.rows.symbol) == ["SPY", "SPX", "AAPL"]
+    held = latest(socket, number)
+    assert set(held) == {"SPY", "SPX", "AAPL"} and all(row["last"] > 0 for row in held.values())
+    assert notes(socket, number) == [[]]
+    at_the_broker = rig.fake.dxlink.subscriptions()
+    assert len(at_the_broker) == 9
+    assert {symbol for _, symbol in at_the_broker} == {"SPY", "SPX", "AAPL"}
+    assert {event for event, _ in at_the_broker} == {"Quote", "Trade", "Summary"}
+    assert rig.backend.feed.status().granted == 9
+    # No instrument is read for what is not quoted: the kind says it, and nobody is asked.
+    paths = read(rig, since, "/instruments/")
+    assert len(paths) == 3 and not any(future in p or option in p for p in paths)
+
+    socket.unsubscribe(number)
+    await rig.pass_time(1)
+    status = rig.backend.feed.status()
+    assert not rig.backend.feed.granted()
+    assert (status.granted, status.released.pairs) == (0, 9)  # held for the feed's time (SUB-04)
+    await rig.pass_time(16)
+    assert rig.fake.dxlink.subscriptions() == set()
+
+
+async def test_an_entry_that_is_not_quoted_asks_for_nothing(rig: ApiRig) -> None:
+    """A crypto pair and an entry without a kind are rows without values. A share class that
+    the broker calls an equity and has no instrument of says so, as any symbol of the topic."""
+    await rig.log_in()
+    odd = await copied(rig, "Odd lots")
+    since = len(rig.fake.rest.requests)
+    socket = await rig.socket()
+    number = socket.subscribe(quotes={"list": odd["id"]})
+    await rig.pass_time(5)
+    first = socket.of(number)[0]
+    assert [(e.symbol, e.kind) for e in first.quotes.list.entry] == [
+        ("T", "equity"),
+        ("BRK/B", "equity"),
+        ("BTC/USD", "crypto"),
+        ("ZVZZT", "unknown"),
+    ]
+    assert list(first.quotes.rows.symbol) == ["T", "BRK/B"]
+    assert notes(socket, number)[-1] == [("BRK/B", NOTE_KIND_UNKNOWN)]
+    assert {symbol for _, symbol in rig.fake.dxlink.subscriptions()} == {"T"}
+    assert rig.backend.feed.status().granted == 3
+    paths = read(rig, since, "/instruments/")
+    assert len(paths) == 2 and not any("BTC" in p or "ZVZZT" in p for p in paths)
+    assert list(metrics_of(socket, number)) == ["T", "BRK/B"]
+
+    empty = await copied(rig, "Empty")
+    other = socket.subscribe(quotes={"list": empty["id"]})
+    await rig.pass_time(2)
+    (only,) = socket.of(other)
+    assert only.snapshot and only.quotes.list.name == "Empty" and not only.quotes.list.entry
+    assert not only.quotes.rows.symbol and not only.quotes.metrics.symbol
+
+
+async def test_two_windows_with_one_symbol_ask_for_it_once(rig: ApiRig) -> None:
+    await rig.log_in()
+    one, two = await own(rig, "One", "SPY", "T"), await own(rig, "Two", "AAPL", "SPY")
+    first, second = await rig.socket(), await rig.socket()
+    a, b = first.subscribe(quotes={"list": one["id"]}), second.subscribe(quotes={"list": two["id"]})
+    await rig.pass_time(5)
+    assert set(latest(first, a)) == {"SPY", "T"} and set(latest(second, b)) == {"AAPL", "SPY"}
+    assert latest(first, a)["SPY"]["last"] > 0 and latest(second, b)["SPY"]["last"] > 0
+    at_the_broker = rig.fake.dxlink.subscriptions()
+    assert len(at_the_broker) == 9 and {s for _, s in at_the_broker} == {"SPY", "T", "AAPL"}
+    status = rig.backend.feed.status()
+    assert status.granted == 9 and sorted(c.wanted for c in status.consumers) == [6, 6]
+    # One window closes its list: the symbol that the other one shows stays.
+    first.unsubscribe(a)
+    await rig.pass_time(16)
+    assert {s for _, s in rig.fake.dxlink.subscriptions()} == {"AAPL", "SPY"}
+
+
+async def test_the_metrics_of_a_list_cost_two_requests_and_no_pair(rig: ApiRig) -> None:
+    """Decision 3 of the scope: the broker's IV rank and the next earnings date of a row come
+    from the market metrics, 50 symbols a request. They are asked before the instruments, which
+    are one request a symbol: 100 entries, of which the fake has an instrument of four."""
+    await rig.log_in()
+    long = await copied(rig, "Long list")
+    assert len(long["entries"]) == 100
+    since = len(rig.fake.rest.requests)
+    socket = await rig.socket()
+    number = socket.subscribe(quotes={"list": long["id"]})
+    await rig.pass_time(3)
+    paths = [r.path for r in rig.fake.rest.requests[since:]]
+    assert all("market-metrics" in p for p in paths[:2]) and "/instruments/" in paths[2]
+    assert rig.backend.feed.status().granted <= 12 and len(metrics_of(socket, number)) == 100
+    await rig.pass_time(60)
+    assert len(read(rig, since, "market-metrics")) == 2
+    assert len(read(rig, since, "/instruments/")) == 100
+    at_the_broker = rig.fake.dxlink.subscriptions()
+    assert len(at_the_broker) == 12
+    assert {symbol for _, symbol in at_the_broker} == {"SPY", "SPX", "AAPL", "T"}
+    figures = metrics_of(socket, number)
+    assert figures["AAPL"][0] > 100  # above 100, and not cut
+    assert math.isnan(figures["X001"][0]) and figures["X001"][2] == ""  # nobody knows it
+    # Shown for an hour: the figures are read again as they fall due, in requests of many.
+    await rig.pass_time(3600)
+    again = read(rig, since, "market-metrics")
+    assert 2 < len(again) <= 2 + 2 * 12, len(again)
+    assert len(read(rig, since, "/instruments/")) == 100
+    assert len(rig.fake.dxlink.subscriptions()) == 12
+
+
+async def test_the_rank_of_a_row_is_the_rank_of_the_chains_head(rig: ApiRig) -> None:
+    """One store of the metrics: the broker's IV rank is the same figure in a list and in the
+    top line of a chain (decision 11 of the scope), with its own time."""
+    await rig.log_in()
+    core = await copied(rig, "Core")
+    socket = await rig.socket()
+    chain = socket.subscribe(chain={"underlying": "AAPL"})
+    number = socket.subscribe(quotes={"list": core["id"]})
+    await rig.pass_time(5)
+    head = next(m.chain.head for m in socket.of(chain) if m.chain.HasField("head"))
+    rank, stamp, _ = metrics_of(socket, number)["AAPL"]
+    assert head.HasField("broker_iv_rank") and head.HasField("broker_iv_rank_at_us")
+    assert (head.broker_iv_rank, head.broker_iv_rank_at_us) == (rank, stamp)
+    assert rank > 100 and stamp > 0
+    # An index has a rank too, and the earnings of a row are the head's.
+    spx = socket.subscribe(chain={"underlying": "SPX"})
+    await rig.pass_time(3)
+    head = next(m.chain.head for m in socket.of(spx) if m.chain.HasField("head"))
+    assert head.broker_iv_rank == metrics_of(socket, number)["SPX"][0]
+    assert head.earnings == metrics_of(socket, number)["SPX"][2] == ""
+
+
+async def test_an_edit_and_a_deletion_reach_every_window_that_shows_the_list(rig: ApiRig) -> None:
+    await rig.log_in()
+    mine = await own(rig, "Mine", "SPY", "AAPL")
+    first, second = await rig.socket(), await rig.socket()
+    a, b = (s.subscribe(quotes={"list": mine["id"]}) for s in (first, second))
+    await rig.pass_time(5)
+    assert rig.backend.feed.status().granted == 6
+    entries = [{"symbol": "T", "kind": "equity"}, {"symbol": "SPY", "kind": "equity"}]
+    entries.append({"symbol": "/ESH7", "kind": "future"})
+    edit = {"revision": 1, "name": "Renamed", "entries": entries}
+    path = f"/api/watchlists/{mine['id']}"
+    assert (await rig.http.put(path, json=edit)).status_code == 200
+    await rig.pass_time(5)
+    for socket, number in ((first, a), (second, b)):
+        snapshots = [m for m in socket.of(number) if m.snapshot]
+        assert len(snapshots) == 2
+        shown = snapshots[-1].quotes.list
+        assert (shown.name, shown.revision) == ("Renamed", 2)
+        assert [e.symbol for e in shown.entry] == ["T", "SPY", "/ESH7"]
+        assert list(snapshots[-1].quotes.rows.symbol) == ["T", "SPY"]
+        held = latest(socket, number)
+        assert set(held) == {"T", "SPY"} and held["T"]["last"] > 0 and held["SPY"]["last"] > 0
+        assert list(metrics_of(socket, number)) == ["T", "SPY"]
+    # The entry that went gives its pairs up, the one that came has them.
+    assert {sub.symbol for sub in rig.backend.feed.granted()} == {"T", "SPY"}
+    # An edit of another list is none of this one.
+    await own(rig, "Other", "SPX")
+    await rig.pass_time(2)
+    assert len([m for m in first.of(a) if m.snapshot]) == 2
+
+    assert (await rig.http.delete(path)).status_code == 204
+    await rig.pass_time(2)
+    for socket, number in ((first, a), (second, b)):
+        last = socket.of(number)[-1]
+        assert last.WhichOneof("body") == "refused"
+        assert last.refused.kind == REFUSAL_KIND_INVALID and "deleted" in last.refused.reason
+    assert not rig.backend.feed.granted()
+
+
+async def test_a_hidden_page_gives_up_the_pairs_of_its_list(rig: ApiRig) -> None:
+    await rig.log_in()
+    mine = await own(rig, "Mine", "SPY", "SPX")
+    socket = await rig.socket()
+    number = socket.subscribe(quotes={"list": mine["id"]})
+    lists = socket.subscribe(watchlists={})
+    await rig.pass_time(5)
+    assert rig.backend.feed.status().granted == 6
+    socket.send(ClientMessage(page=Page(hidden=True)))
+    await rig.pass_time(12)
+    last = socket.of(number)[-1]
+    assert last.WhichOneof("body") == "refused" and last.refused.kind == REFUSAL_KIND_HIDDEN
+    assert not rig.backend.feed.granted()
+    await rig.pass_time(16)
+    assert rig.fake.dxlink.subscriptions() == set()
+    # What tells of the lists goes on, and a hidden window still hears of an edit.
+    edit = {"revision": 1, "name": "Mine", "entries": []}
+    await rig.http.put(f"/api/watchlists/{mine['id']}", json=edit)
+    await rig.pass_time(1)
+    assert [(s.revision, s.count) for s in socket.of(lists)[-1].watchlists.list] == [(2, 0)]
+
+
+async def test_what_is_no_subscription_to_a_list(rig: ApiRig) -> None:
+    await rig.log_in()
+    mine = await own(rig, "Mine", "SPY")
+    socket = await rig.socket()
+    for request, why in (
+        ({"list": mine["id"], "symbol": ["SPX"]}, "not both"),
+        ({"list": "0" * 12}, "no such list"),
+        ({"list": "x" * 65}, "not the id of a list"),
+    ):
+        number = socket.subscribe(quotes=request)
+        await rig.pass_time(1)
+        (message,) = socket.of(number)
+        assert message.refused.kind == REFUSAL_KIND_INVALID and why in message.refused.reason
+    assert rig.fake.dxlink.subscriptions() == set()
+
+
+async def test_metrics_that_cannot_be_read_are_said_to_be_missing(rig: ApiRig) -> None:
+    await rig.log_in()
+    mine = await own(rig, "Mine", "SPY", "AAPL")
+    rig.fake.rest.fail(100)  # every read, as often as the client tries
+    socket = await rig.socket()
+    number = socket.subscribe(quotes={"list": mine["id"]})
+    await rig.pass_time(40)
+    said = [m.quotes.metrics for m in socket.of(number) if m.quotes.HasField("metrics")]
+    assert "could not be asked" in said[-1].problem and list(said[-1].symbol) == ["SPY", "AAPL"]
+    assert all(math.isnan(rank) for rank in said[-1].broker_iv_rank)
+    # Tried again at the next look: the figures come, and the word goes.
+    rig.fake.rest.mend()
+    await rig.pass_time(120)
+    last = [m.quotes.metrics for m in socket.of(number) if m.quotes.HasField("metrics")][-1]
+    assert last.problem == "" and last.broker_iv_rank[1] > 100

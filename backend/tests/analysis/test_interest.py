@@ -709,6 +709,26 @@ async def lost_while_it_waits(rig: ChainRig, key: str, shown: Window, pairs: int
     return view
 
 
+WAIT_S = InterestConfig().wait_s
+"""How long a batch that the connection holds is waited for (``[interest] wait_s``)."""
+
+
+async def back(rig: ChainRig) -> float:
+    """After a drop of the stream: the moment of its return, on the virtual clock.
+
+    A time of the sweep is counted from here and not from the drop (2026-12-19). Between the
+    two lie the time the fake stays away and the wait of the session's reconnect, which is a
+    random draw: 3.1 to 10.1 s in 30 runs, and above 16 s in 7 of 1,000 (computed). Neither is
+    the sweep's."""
+    backend, clock = rig.surface.api.backend, rig.surface.api.clock
+    before = backend.market.live_since
+    await rig.surface.until(
+        lambda: backend.market.live_since is not None and backend.market.live_since != before,
+        60,
+    )
+    return clock.monotonic()
+
+
 async def test_a_batch_whose_session_is_lost_waits_for_its_send_again(tmp_path: Path) -> None:
     """The first batch of an expiration goes to a session that answers nothing, and the stream
     drops before the batch's five seconds are over. The new session has the batch three seconds
@@ -717,21 +737,16 @@ async def test_a_batch_whose_session_is_lost_waits_for_its_send_again(tmp_path: 
     other 138 contracts answered, read as collected for the day with those cells empty."""
     async with chains(tmp_path) as rig:
         fake, clock = rig.surface.api.fake.dxlink, rig.surface.api.clock
-        backend = rig.surface.api.backend
         key, e, streams = await expiration(rig)
         assert len(streams) > 200
         view = await lost_while_it_waits(rig, key, Window(key, e.strikes[100], e.strikes[104]), 200)
-        before = backend.market.live_since
         fake.drop(down=3)
-        dropped = clock.monotonic()
-        await rig.surface.until(
-            lambda: backend.market.live_since is not None and backend.market.live_since != before,
-            30,
-        )
+        returned = await back(rig)
         await swept(rig)
         status = interest(rig).status()
         assert (status.sweeps, status.asked, status.unanswered) == (1, len(streams), 0)
-        assert clock.monotonic() - dropped < 20
+        # Two batches, and each is let go `wait_s` after the send that the connection holds.
+        assert clock.monotonic() - returned < 2 * WAIT_S
         assert interest(rig).day("SPY", key) == FRIDAY
         assert interest(rig).values(streams) == figures(rig, streams, FRIDAY)
         row = info(view.snapshot(), key)
@@ -752,11 +767,11 @@ async def test_an_expiration_whose_only_batch_lost_its_session_is_collected_at_t
         shown = Window(key, e.strikes[100], e.strikes[104])
         view = await lost_while_it_waits(rig, key, shown, len(streams))
         fake.drop(down=3)
-        dropped = clock.monotonic()
+        returned = await back(rig)
         await swept(rig)
         status = interest(rig).status()
         assert (status.sweeps, status.asked, status.unanswered) == (1, len(streams), 0)
-        assert clock.monotonic() - dropped < 20
+        assert clock.monotonic() - returned < WAIT_S  # one batch
         assert not interest(rig).unsent("SPY", key) and interest(rig).day("SPY", key) == FRIDAY
         assert interest(rig).values(streams) == figures(rig, streams, FRIDAY)
         view.close()

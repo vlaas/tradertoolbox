@@ -35,6 +35,16 @@ routes does not see it. It answers with no body:
   interest stays the fake's own (``Ticks.fixed_summary_day``): a summary whose day has turned
   and whose figure has not, as the live feed's are for hours in the night (note B, the addendum
   of 2026-12-08). ``DELETE /summary-day``: the fake's day again. 204.
+- ``POST /rest-fail?n=5&status=503``: the fake broker answers its next ``n`` REST requests with
+  that status, whatever they ask (``FakeTastytrade.fail``; 503 unless given).
+  ``POST /rest-throttle?n=1&retry_after=600``: its next ``n`` requests are answered 429 with that
+  ``Retry-After`` in seconds, none unless given (``throttle``). The client tries a read five
+  times and waits between its tries, and it does not wait for a stated time above a minute: so
+  ``n=5`` of the first, or one of the second with a long time, makes one read fail, and a larger
+  ``n`` every read for a while. ``DELETE /rest-fail``: no request fails any more
+  (``mend``). 204. For the page's tests of a search, of the copy of a broker's list and of a
+  chosen symbol while the broker cannot be asked (WP-1.8, parts 3 to 5): what an instrument, a
+  chain or the metrics said earlier that day is held by the backend and is not asked again.
 - ``POST /age?hours=47``: the wall clock of the backend is that much later from now on, and stays
   so over a restart. It is the clock of the login, so a session ages by it (SEC-01: 48 hours
   after its last use). The fake broker keeps the true clock: the market does not jump, and its
@@ -144,6 +154,15 @@ class Control:
             self._fake().dxlink.ticks.fixed_summary_day = date.fromisoformat(query["day"])
         elif (method, path) == ("DELETE", "/summary-day"):
             self._fake().dxlink.ticks.fixed_summary_day = None
+        elif (method, path) == ("POST", "/rest-fail"):
+            self._fake().rest.fail(int(query.get("n", "1")), int(query.get("status", "503")))
+        elif (method, path) == ("POST", "/rest-throttle"):
+            after = query.get("retry_after")
+            self._fake().rest.throttle(
+                int(query.get("n", "1")), None if after is None else float(after)
+            )
+        elif (method, path) == ("DELETE", "/rest-fail"):
+            self._fake().rest.mend()
         else:
             raise Refused("404 Not Found")
         return "204 No Content"

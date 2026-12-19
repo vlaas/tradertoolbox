@@ -328,6 +328,51 @@
         "title": "BrokerDetail",
         "type": "object"
       },
+      "BrokerListRecord": {
+        "description": "One of the person's lists at the broker.",
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "quoted": {
+            "title": "Quoted",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "count",
+          "quoted"
+        ],
+        "title": "BrokerListRecord",
+        "type": "object"
+      },
+      "BrokerLists": {
+        "properties": {
+          "lists": {
+            "items": {
+              "$ref": "#/components/schemas/BrokerListRecord"
+            },
+            "title": "Lists",
+            "type": "array"
+          },
+          "most": {
+            "title": "Most",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "lists",
+          "most"
+        ],
+        "title": "BrokerLists",
+        "type": "object"
+      },
       "BrokerState": {
         "enum": [
           "ready",
@@ -644,6 +689,58 @@
         "title": "CopiesStatus",
         "type": "object"
       },
+      "CopyRecord": {
+        "properties": {
+          "copied": {
+            "title": "Copied",
+            "type": "integer"
+          },
+          "listed": {
+            "title": "Listed",
+            "type": "integer"
+          },
+          "watchlist": {
+            "$ref": "#/components/schemas/WatchlistRecord"
+          }
+        },
+        "required": [
+          "watchlist",
+          "listed",
+          "copied"
+        ],
+        "title": "CopyRecord",
+        "type": "object"
+      },
+      "CopyRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "into": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Into"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "replace": {
+            "default": false,
+            "title": "Replace",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "CopyRequest",
+        "type": "object"
+      },
       "CreateRequest": {
         "additionalProperties": false,
         "properties": {
@@ -666,6 +763,36 @@
           "underlying"
         ],
         "title": "CreateRequest",
+        "type": "object"
+      },
+      "EntryRecord": {
+        "additionalProperties": false,
+        "description": "An entry of a list.",
+        "properties": {
+          "collect_open_interest": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Collect Open Interest"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/Kind"
+          },
+          "symbol": {
+            "title": "Symbol",
+            "type": "string"
+          }
+        },
+        "required": [
+          "symbol",
+          "kind"
+        ],
+        "title": "EntryRecord",
         "type": "object"
       },
       "EventType": {
@@ -1115,6 +1242,17 @@
         ],
         "title": "InterestStatus",
         "type": "object"
+      },
+      "Kind": {
+        "enum": [
+          "equity",
+          "index",
+          "future",
+          "option",
+          "crypto",
+          "unknown"
+        ],
+        "type": "string"
       },
       "Knot": {
         "description": "One point of the curve and where it comes from.",
@@ -2092,6 +2230,109 @@
         "title": "SurfaceStatus",
         "type": "object"
       },
+      "SymbolRecord": {
+        "description": "A symbol that a search found.",
+        "properties": {
+          "fund": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fund"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/Kind"
+          },
+          "lists": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Lists",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "options": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Options"
+          },
+          "seen": {
+            "title": "Seen",
+            "type": "boolean"
+          },
+          "symbol": {
+            "title": "Symbol",
+            "type": "string"
+          }
+        },
+        "required": [
+          "symbol",
+          "name",
+          "kind",
+          "options",
+          "fund",
+          "lists",
+          "seen"
+        ],
+        "title": "SymbolRecord",
+        "type": "object"
+      },
+      "SymbolSearch": {
+        "properties": {
+          "broker": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/SymbolRecord"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Broker"
+          },
+          "broker_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Broker Note"
+          },
+          "own": {
+            "items": {
+              "$ref": "#/components/schemas/SymbolRecord"
+            },
+            "title": "Own",
+            "type": "array"
+          }
+        },
+        "required": [
+          "own",
+          "broker",
+          "broker_note"
+        ],
+        "title": "SymbolSearch",
+        "type": "object"
+      },
       "TicketList": {
         "properties": {
           "tickets": {
@@ -2539,6 +2780,165 @@
         ],
         "title": "WatchedStatus",
         "type": "object"
+      },
+      "WatchlistCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/EntryRecord"
+            },
+            "title": "Entries",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "WatchlistCreate",
+        "type": "object"
+      },
+      "WatchlistList": {
+        "properties": {
+          "lists": {
+            "items": {
+              "$ref": "#/components/schemas/WatchlistSummary"
+            },
+            "title": "Lists",
+            "type": "array"
+          }
+        },
+        "required": [
+          "lists"
+        ],
+        "title": "WatchlistList",
+        "type": "object"
+      },
+      "WatchlistOrder": {
+        "additionalProperties": false,
+        "properties": {
+          "order": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Order",
+            "type": "array"
+          }
+        },
+        "required": [
+          "order"
+        ],
+        "title": "WatchlistOrder",
+        "type": "object"
+      },
+      "WatchlistRecord": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/EntryRecord"
+            },
+            "title": "Entries",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "revision",
+          "entries",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "WatchlistRecord",
+        "type": "object"
+      },
+      "WatchlistReplace": {
+        "additionalProperties": false,
+        "properties": {
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/EntryRecord"
+            },
+            "title": "Entries",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "revision",
+          "name",
+          "entries"
+        ],
+        "title": "WatchlistReplace",
+        "type": "object"
+      },
+      "WatchlistSummary": {
+        "description": "A list without its entries.",
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "revision",
+          "count",
+          "updated_at"
+        ],
+        "title": "WatchlistSummary",
+        "type": "object"
       }
     }
   },
@@ -2548,9 +2948,128 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/broker-watchlists": {
+      "get": {
+        "description": "The person's own lists at the broker, to choose one to copy: one read of the broker, at\nthis ask.",
+        "operationId": "broker_watchlists",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrokerLists"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "There is no session."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "The broker's lists could not be read now."
+          }
+        },
+        "summary": "Broker Lists"
+      }
+    },
+    "/api/chain": {
+      "get": {
+        "description": "A whole expiration (API-06): every listed strike with the values the backend holds, the\nrows of the ``chain`` topic as Arrow. It subscribes nothing. ``expiration`` is the key of the\nexpiration, its root and date: ``SPXW:2026-12-18``. The underlying is a parameter and not a\npart of the path: a symbol is the broker's name of the instrument and can hold a slash\n(``BRK/B``, ``/ES``; decided 2026-12-19, WP-1.8).",
+        "operationId": "chain_rows",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "underlying",
+            "required": true,
+            "schema": {
+              "maxLength": 32,
+              "minLength": 1,
+              "title": "Underlying",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "expiration",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "minLength": 1,
+              "title": "Expiration",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/vnd.apache.arrow.stream": {}
+            },
+            "description": "Every strike of the expiration as one Arrow IPC stream."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "There is no session."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "The broker knows no such underlying, or it has no such open expiration."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "The request cannot be read."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "The broker could not be asked, or the option chain is unavailable."
+          }
+        },
+        "summary": "Chain Rows"
+      }
+    },
     "/api/chain/{underlying}/{expiration}": {
       "get": {
-        "description": "A whole expiration (API-06): every listed strike with the values the backend holds, the\nrows of the ``chain`` topic as Arrow. It subscribes nothing. ``expiration`` is the key of the\nexpiration, its root and date: ``SPXW:2026-12-18``.",
+        "deprecated": true,
+        "description": "The same as ``GET /chain``, with the underlying in the path, where a symbol with a slash\ncannot be asked. The page asks here until part 3 of WP-1.8 moves it; the route goes then.",
         "operationId": "chain_expiration",
         "parameters": [
           {
@@ -3021,7 +3540,7 @@
         "summary": "Selection"
       },
       "put": {
-        "description": "Set what the windows follow. With a ticket, the symbol is its underlying.",
+        "description": "Set what the windows follow. With a ticket, the symbol is its underlying, and it is not\nasked about. A symbol without a ticket has to be one that the broker knows: a wrong one\nis refused, nothing is set and no window is told (decided 2026-12-19, WP-1.8).",
         "operationId": "selection_set",
         "requestBody": {
           "content": {
@@ -3072,7 +3591,7 @@
                 }
               }
             },
-            "description": "There is no such ticket, or it is of another source of data."
+            "description": "There is no such ticket, or it is of another source of data (code `ticket`); or the broker knows no stock, ETF or index of the symbol (code `symbol`)."
           },
           "422": {
             "content": {
@@ -3083,6 +3602,16 @@
               }
             },
             "description": "The request cannot be read, or is no ticket."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "The broker cannot be asked now, and the symbol was not opened here before."
           }
         },
         "summary": "Select"
@@ -3154,6 +3683,68 @@
           }
         },
         "summary": "Use Session"
+      }
+    },
+    "/api/symbols": {
+      "get": {
+        "description": "Find a symbol (WB-09): the application's own first, from its lists and the symbols\nseen, without a request; the broker's matches under them, one request. ``broker=false``\nasks the own ones alone. Without a text: the symbols seen last. The broker's part is\nmissing, and said to be, while the broker cannot be asked: the own part is still there.",
+        "operationId": "symbol_search",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "text",
+            "required": false,
+            "schema": {
+              "default": "",
+              "maxLength": 64,
+              "title": "Text",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "broker",
+            "required": false,
+            "schema": {
+              "default": true,
+              "title": "Broker",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SymbolSearch"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "There is no session."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "The request cannot be read, or is no list."
+          }
+        },
+        "summary": "Search"
       }
     },
     "/api/tickets": {
@@ -3878,6 +4469,455 @@
           }
         },
         "summary": "Save"
+      }
+    },
+    "/api/watchlists": {
+      "get": {
+        "description": "The lists in their order, without their entries (WB-09).",
+        "operationId": "watchlist_list",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WatchlistList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "There is no session."
+          }
+        },
+        "summary": "Lists"
+      },
+      "post": {
+        "description": "A new list, after the others.",
+        "operationId": "watchlist_create",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WatchlistCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WatchlistRecord"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "There is no session."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "The page is not of this backend."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "A list of this name exists."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "The request cannot be read, or is no list."
+          }
+        },
+        "summary": "Create"
+      },
+      "put": {
+        "description": "Put the lists into an order.",
+        "operationId": "watchlist_order",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WatchlistOrder"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WatchlistList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "There is no session."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "The page is not of this backend."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "The request cannot be read, or is no list."
+          }
+        },
+        "summary": "Order"
+      }
+    },
+    "/api/watchlists/copy": {
+      "post": {
+        "description": "Copy one of the person's lists at the broker into an own one (WB-09). The broker is\nread; nothing is written to it.",
+        "operationId": "watchlist_copy",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CopyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CopyRecord"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "There is no session."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "The page is not of this backend."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "The broker has no list of this name."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "A list of this name exists."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "The request cannot be read, or is no list."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "The broker's lists could not be read now."
+          }
+        },
+        "summary": "Copy"
+      }
+    },
+    "/api/watchlists/{list_id}": {
+      "delete": {
+        "operationId": "watchlist_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "list_id",
+            "required": true,
+            "schema": {
+              "title": "List Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "There is no session."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "The page is not of this backend."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "There is no such list, or it is of another source of data."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "The request cannot be read, or is no list."
+          }
+        },
+        "summary": "Delete"
+      },
+      "get": {
+        "operationId": "watchlist_read",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "list_id",
+            "required": true,
+            "schema": {
+              "title": "List Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WatchlistRecord"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "There is no session."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "There is no such list, or it is of another source of data."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "The request cannot be read, or is no list."
+          }
+        },
+        "summary": "Read"
+      },
+      "put": {
+        "description": "Put a name and entries in place of those of the revision named: a rename, an entry more\nor less, another order. Every window that shows the list gets it.",
+        "operationId": "watchlist_replace",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "list_id",
+            "required": true,
+            "schema": {
+              "title": "List Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WatchlistReplace"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WatchlistRecord"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "There is no session."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "The page is not of this backend."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "There is no such list, or it is of another source of data."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "The list was changed since the revision named, or its name is taken."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "The request cannot be read, or is no list."
+          }
+        },
+        "summary": "Replace"
       }
     }
   }

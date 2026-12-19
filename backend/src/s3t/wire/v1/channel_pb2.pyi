@@ -2,6 +2,7 @@ from s3t.wire.v1 import chain_pb2 as _chain_pb2
 from s3t.wire.v1 import market_pb2 as _market_pb2
 from s3t.wire.v1 import status_pb2 as _status_pb2
 from s3t.wire.v1 import ticket_pb2 as _ticket_pb2
+from s3t.wire.v1 import watchlist_pb2 as _watchlist_pb2
 from google.protobuf.internal import containers as _containers
 from google.protobuf.internal import enum_type_wrapper as _enum_type_wrapper
 from google.protobuf import descriptor as _descriptor
@@ -63,13 +64,14 @@ class ClientMessage(_message.Message):
     def __init__(self, subscribe: _Optional[_Union[Subscribe, _Mapping]] = ..., unsubscribe: _Optional[_Union[Unsubscribe, _Mapping]] = ..., change: _Optional[_Union[Change, _Mapping]] = ..., page: _Optional[_Union[Page, _Mapping]] = ...) -> None: ...
 
 class Subscribe(_message.Message):
-    __slots__ = ("id", "status", "quotes", "chain", "ticket", "selection", "statement")
+    __slots__ = ("id", "status", "quotes", "chain", "ticket", "selection", "watchlists", "statement")
     ID_FIELD_NUMBER: _ClassVar[int]
     STATUS_FIELD_NUMBER: _ClassVar[int]
     QUOTES_FIELD_NUMBER: _ClassVar[int]
     CHAIN_FIELD_NUMBER: _ClassVar[int]
     TICKET_FIELD_NUMBER: _ClassVar[int]
     SELECTION_FIELD_NUMBER: _ClassVar[int]
+    WATCHLISTS_FIELD_NUMBER: _ClassVar[int]
     STATEMENT_FIELD_NUMBER: _ClassVar[int]
     id: int
     status: StatusTopic
@@ -77,8 +79,9 @@ class Subscribe(_message.Message):
     chain: ChainTopic
     ticket: TicketTopic
     selection: SelectionTopic
+    watchlists: WatchlistsTopic
     statement: int
-    def __init__(self, id: _Optional[int] = ..., status: _Optional[_Union[StatusTopic, _Mapping]] = ..., quotes: _Optional[_Union[QuotesTopic, _Mapping]] = ..., chain: _Optional[_Union[ChainTopic, _Mapping]] = ..., ticket: _Optional[_Union[TicketTopic, _Mapping]] = ..., selection: _Optional[_Union[SelectionTopic, _Mapping]] = ..., statement: _Optional[int] = ...) -> None: ...
+    def __init__(self, id: _Optional[int] = ..., status: _Optional[_Union[StatusTopic, _Mapping]] = ..., quotes: _Optional[_Union[QuotesTopic, _Mapping]] = ..., chain: _Optional[_Union[ChainTopic, _Mapping]] = ..., ticket: _Optional[_Union[TicketTopic, _Mapping]] = ..., selection: _Optional[_Union[SelectionTopic, _Mapping]] = ..., watchlists: _Optional[_Union[WatchlistsTopic, _Mapping]] = ..., statement: _Optional[int] = ...) -> None: ...
 
 class Unsubscribe(_message.Message):
     __slots__ = ("id",)
@@ -107,10 +110,12 @@ class StatusTopic(_message.Message):
     def __init__(self) -> None: ...
 
 class QuotesTopic(_message.Message):
-    __slots__ = ("symbol",)
+    __slots__ = ("symbol", "list")
     SYMBOL_FIELD_NUMBER: _ClassVar[int]
+    LIST_FIELD_NUMBER: _ClassVar[int]
     symbol: _containers.RepeatedScalarFieldContainer[str]
-    def __init__(self, symbol: _Optional[_Iterable[str]] = ...) -> None: ...
+    list: str
+    def __init__(self, symbol: _Optional[_Iterable[str]] = ..., list: _Optional[str] = ...) -> None: ...
 
 class ChainTopic(_message.Message):
     __slots__ = ("underlying", "window", "listed", "extras")
@@ -144,8 +149,12 @@ class SelectionTopic(_message.Message):
     __slots__ = ()
     def __init__(self) -> None: ...
 
+class WatchlistsTopic(_message.Message):
+    __slots__ = ()
+    def __init__(self) -> None: ...
+
 class ServerMessage(_message.Message):
-    __slots__ = ("id", "snapshot", "status", "quotes", "refused", "heartbeat", "bye", "chain", "ticket", "selection", "statement")
+    __slots__ = ("id", "snapshot", "status", "quotes", "refused", "heartbeat", "bye", "chain", "ticket", "selection", "watchlists", "statement")
     ID_FIELD_NUMBER: _ClassVar[int]
     SNAPSHOT_FIELD_NUMBER: _ClassVar[int]
     STATUS_FIELD_NUMBER: _ClassVar[int]
@@ -156,6 +165,7 @@ class ServerMessage(_message.Message):
     CHAIN_FIELD_NUMBER: _ClassVar[int]
     TICKET_FIELD_NUMBER: _ClassVar[int]
     SELECTION_FIELD_NUMBER: _ClassVar[int]
+    WATCHLISTS_FIELD_NUMBER: _ClassVar[int]
     STATEMENT_FIELD_NUMBER: _ClassVar[int]
     id: int
     snapshot: bool
@@ -167,16 +177,21 @@ class ServerMessage(_message.Message):
     chain: Chain
     ticket: _ticket_pb2.Ticket
     selection: _ticket_pb2.Selection
+    watchlists: _watchlist_pb2.Watchlists
     statement: int
-    def __init__(self, id: _Optional[int] = ..., snapshot: _Optional[bool] = ..., status: _Optional[_Union[_status_pb2.Status, _Mapping]] = ..., quotes: _Optional[_Union[Quotes, _Mapping]] = ..., refused: _Optional[_Union[Refused, _Mapping]] = ..., heartbeat: _Optional[_Union[Heartbeat, _Mapping]] = ..., bye: _Optional[_Union[Bye, _Mapping]] = ..., chain: _Optional[_Union[Chain, _Mapping]] = ..., ticket: _Optional[_Union[_ticket_pb2.Ticket, _Mapping]] = ..., selection: _Optional[_Union[_ticket_pb2.Selection, _Mapping]] = ..., statement: _Optional[int] = ...) -> None: ...
+    def __init__(self, id: _Optional[int] = ..., snapshot: _Optional[bool] = ..., status: _Optional[_Union[_status_pb2.Status, _Mapping]] = ..., quotes: _Optional[_Union[Quotes, _Mapping]] = ..., refused: _Optional[_Union[Refused, _Mapping]] = ..., heartbeat: _Optional[_Union[Heartbeat, _Mapping]] = ..., bye: _Optional[_Union[Bye, _Mapping]] = ..., chain: _Optional[_Union[Chain, _Mapping]] = ..., ticket: _Optional[_Union[_ticket_pb2.Ticket, _Mapping]] = ..., selection: _Optional[_Union[_ticket_pb2.Selection, _Mapping]] = ..., watchlists: _Optional[_Union[_watchlist_pb2.Watchlists, _Mapping]] = ..., statement: _Optional[int] = ...) -> None: ...
 
 class Quotes(_message.Message):
-    __slots__ = ("rows", "notes")
+    __slots__ = ("rows", "notes", "list", "metrics")
     ROWS_FIELD_NUMBER: _ClassVar[int]
     NOTES_FIELD_NUMBER: _ClassVar[int]
+    LIST_FIELD_NUMBER: _ClassVar[int]
+    METRICS_FIELD_NUMBER: _ClassVar[int]
     rows: _market_pb2.QuoteRows
     notes: Notes
-    def __init__(self, rows: _Optional[_Union[_market_pb2.QuoteRows, _Mapping]] = ..., notes: _Optional[_Union[Notes, _Mapping]] = ...) -> None: ...
+    list: _watchlist_pb2.Watchlist
+    metrics: _watchlist_pb2.MetricRows
+    def __init__(self, rows: _Optional[_Union[_market_pb2.QuoteRows, _Mapping]] = ..., notes: _Optional[_Union[Notes, _Mapping]] = ..., list: _Optional[_Union[_watchlist_pb2.Watchlist, _Mapping]] = ..., metrics: _Optional[_Union[_watchlist_pb2.MetricRows, _Mapping]] = ...) -> None: ...
 
 class Chain(_message.Message):
     __slots__ = ("head", "expiration", "rows", "notes")

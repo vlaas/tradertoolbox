@@ -1,0 +1,69 @@
+// The watchlists on the connection (WB-09, API-05; WP-1.8, part 2). Decided 2026-12-19
+// (requirements, section 3, "The scope of WP-1.8" and "WP-1.8, part 2").
+//
+// - `Watchlists`, for the topic `watchlists`: every list without its entries, in their order, at
+//   once and at every change of any list. It asks the broker for nothing.
+// - `Watchlist` and `MetricRows` travel in a message of the topic `quotes` whose subscription
+//   names a list (channel.proto, `QuotesTopic.list`): the list as it is, and the figures of its
+//   rows that are no quotes.
+//
+// A list is edited over REST. A symbol is the broker's name of an instrument, an opaque key
+// (`/ES`, `BRK/B`): nothing reads one, and what an entry is says its `kind`.
+//
+// The rules of market.proto hold for numbers, instants and columns. A date is ISO text.
+
+syntax = "proto3";
+
+package s3t.wire.v1;
+
+// A list without its entries.
+message WatchlistSummary {
+  string id = 1;
+  string name = 2;
+  // Rises with every change of the list, its name or its entries.
+  uint32 revision = 3;
+  // How many entries it has.
+  uint32 count = 4;
+}
+
+// Every list, in their order. Each message is the whole.
+message Watchlists {
+  repeated WatchlistSummary list = 1;
+}
+
+message WatchlistEntry {
+  string symbol = 1;
+  // equity (a stock or an ETF), index, future, option, crypto or unknown: what the broker said
+  // of the symbol when it was added. `equity` and `index` are quoted. Any other entry is a row
+  // without values: it is asked of nobody, and has no row in `Quotes.rows` and no note.
+  string kind = 2;
+}
+
+// A list with its entries, in their order.
+message Watchlist {
+  string id = 1;
+  string name = 2;
+  uint32 revision = 3;
+  repeated WatchlistEntry entry = 4;
+}
+
+// What the broker's market metrics say of the quoted entries of a list: the rows of a list
+// beside their quotes. They cost no subscription: one request for 50 symbols, read again as the
+// broker renews its figures. Each message holds every quoted entry, in the list's order.
+message MetricRows {
+  repeated string symbol = 1;
+  // The broker's IV rank: where its IV of the underlying stands in the range of the last year,
+  // 0 at the low and 100 at the high. It can be above 100 and is not cut. The broker's figure,
+  // to be named so (GEN-06); the application's own rank comes with R3. NaN where the broker
+  // states none, and for a symbol it has no metrics of.
+  repeated double broker_iv_rank = 2;
+  // When the broker computed that rank. NaN where there is none.
+  repeated double broker_iv_rank_at_us = 3;
+  // The next earnings report the broker states: a date, empty where it states none ahead.
+  repeated string earnings = 4;
+  // before_open, after_close, or empty where the broker does not say.
+  repeated string earnings_time = 5;
+  // Why figures are missing: the broker could not be asked, and it is tried again. Empty where
+  // they were read. The rows then hold what was read before, or nothing.
+  string problem = 6;
+}

@@ -4,7 +4,7 @@ follow (API-07), on the fake broker."""
 
 import asyncio
 import math
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -12,7 +12,10 @@ from typing import Any
 import numpy as np
 import pytest
 
+from analysis.conftest import InPlace
 from s3t.broker.fake.clock import VirtualClock
+from s3t.store.settings import all_settings
+from s3t.store.watchlists import see_symbol
 from s3t.wire.v1 import channel_pb2 as pb
 from s3t.wire.v1 import ticket_pb2 as wire
 from s3t.wire.v1.chain_pb2 import GREEKS_SOURCE_OWN, GREEKS_SOURCE_SURFACE
@@ -22,6 +25,7 @@ from .conftest import ASOF, FAKE, ApiRig, Socket, make_config, running
 pytestmark = pytest.mark.anyio
 
 NY_DAY = ASOF.date()
+FAKE_SOURCE = "fake"
 
 
 async def call(rig: ApiRig, work: Any) -> Any:
@@ -582,6 +586,140 @@ async def test_a_ticket_says_the_bounds_of_its_questions(
         await socket.close()
 
 
+# ------------------------------------------------- a ticket that no window shows (WP-1.8, part 2)
+
+
+@pytest.fixture
+async def steady(tmp_path: Path, clock: VirtualClock) -> AsyncIterator[ApiRig]:
+    """The rig with the surface's fits run where they are asked, in place of the process pool.
+    A worker of the pool answers in real time, and the clock here is the test's: how many of
+    its seconds a fit takes would hang on the machine, and a wait that is counted in them
+    could not be tested."""
+    async with running(make_config(tmp_path), clock, fits=InPlace()) as made:
+        await made.up()
+        yield made
+
+
+async def unshown(rig: ApiRig) -> list[dict[str, Any]]:
+    """Eight tickets of two underlyings that no window shows, each on contracts of its own."""
+    made = []
+    for symbol in ("SPY", "SPX"):
+        key, strikes = await near(rig, symbol, 20, -9, -7, -5, -3, 3, 5, 7, 9)
+        for low, high in zip(strikes[:4], strikes[4:], strict=True):
+            made.append(
+                await create(rig, symbol, [leg(-1, key, low, "put"), leg(1, key, high, "call")])
+            )
+    return made
+
+
+def wide(ticket: dict[str, Any]) -> dict[str, Any]:
+    strike = ticket["body"]["legs"][0]["strike"]
+    return {"low": round(strike * 0.8, 2), "high": round(strike * 1.2, 2), "prices": 20, "dates": 3}
+
+
+async def at_once(rig: ApiRig, work: Any) -> Any:
+    """An answer for which no time passes on the clock: the store's thread works in real time."""
+    before = rig.clock.monotonic()
+    answer = await asyncio.wait_for(work, 5)
+    assert rig.clock.monotonic() == before
+    return answer
+
+
+async def test_a_grid_of_a_ticket_that_no_window_shows_waits_for_its_quotes(steady: ApiRig) -> None:
+    """Decision 10 of the scope of WP-1.8. A question about a ticket begins to hold it, and
+    waited for its first evaluation, which comes with the chain's first words and before the
+    ticket's quotes: 24 grids of 24 were refused over REST (2026-12-19), "no price", "no IV",
+    "no settlement instant or no forward yet"."""
+    rig = steady
+    await rig.log_in()
+    refused = []
+    for ticket in await unshown(rig):
+        for _ in range(3):
+            path = f"/api/tickets/{ticket['id']}/grid"
+            answer = await call(rig, rig.http.post(path, json=wide(ticket)))
+            if answer.status_code != 200:
+                refused.append(answer.json()["message"])
+    assert refused == []
+    assert rig.backend.tickets.status().grids == 24 and rig.backend.tickets.status().shown == 0
+
+
+async def test_a_save_and_a_probability_of_a_ticket_that_no_window_shows_wait_too(
+    steady: ApiRig,
+) -> None:
+    """A save kept the context of a ticket whose quotes had not come: its legs without a
+    price. The probability below a price is answered when the ticket can be valued, and says
+    what it still lacks then, as before."""
+    rig = steady
+    await rig.log_in()
+    first, second, *_ = await unshown(rig)
+    saved = await call(rig, rig.http.post(f"/api/tickets/{first['id']}/save"))
+    assert saved.status_code == 200, saved.text
+    legs = saved.json()["snapshot"]["legs"]
+    assert [m["mid"] is not None and m["iv"] is not None for m in legs] == [True, True]
+    assert saved.json()["snapshot"]["spot"] is not None
+    path = f"/api/tickets/{second['id']}/below"
+    found = await call(rig, rig.http.post(path, json={**wide(second), "dates": 1}))
+    assert found.status_code == 200, found.text
+    assert found.json()["spot"] is not None
+
+
+async def test_a_ticket_that_can_never_be_valued_is_refused_after_the_wait(steady: ApiRig) -> None:
+    """After 5 s, counted from when the service began to hold the ticket, with the reason. A
+    ticket that a window has shown for longer is refused at once, as before: a page asks again
+    at every evaluation, and each question would be held for 5 s."""
+    rig = steady
+    await rig.log_in()
+    stale = await create(rig, "SPY", [leg(1, "SPY:2020-01-17", 300.0, "call")])
+    path = f"/api/tickets/{stale['id']}/grid"
+    query = {"low": 200.0, "high": 400.0, "prices": 5, "dates": 3}
+    began = rig.clock.monotonic()
+    answer = await call(rig, rig.http.post(path, json=query))
+    assert (answer.status_code, answer.json()["code"]) == (503, "not_valued")
+    assert "no open expiration SPY:2020-01-17" in answer.json()["message"]
+    assert 5.0 <= rig.clock.monotonic() - began <= 6.0
+
+    socket = await rig.socket()
+    number = socket.subscribe(ticket={"id": stale["id"]})
+    await last(rig, socket, number, lambda t: True)
+    await rig.pass_time(6)
+    answer = await at_once(rig, rig.http.post(path, json=query))
+    assert (answer.status_code, answer.json()["code"]) == (503, "not_valued")
+    assert "no open expiration SPY:2020-01-17" in answer.json()["message"]
+    await socket.close()
+
+    # Nothing that waiting could mend: a ticket whose legs all do not count.
+    key, (strike,) = await near(rig, "SPY", 20, 0)
+    none = await create(rig, "SPY", [leg(0, key, strike, "call")])
+    began = rig.clock.monotonic()
+    answer = await call(rig, rig.http.post(f"/api/tickets/{none['id']}/grid", json=query))
+    assert (answer.status_code, answer.json()["code"]) == (503, "not_valued")
+    assert "no leg is left to value" in answer.json()["message"]
+    assert rig.clock.monotonic() - began < 5.0
+
+
+async def test_a_deleted_ticket_is_not_waited_for(steady: ApiRig) -> None:
+    rig = steady
+    await rig.log_in()
+    query = {"low": 200.0, "high": 400.0, "prices": 5, "dates": 3}
+    stale = await create(rig, "SPY", [leg(1, "SPY:2020-01-17", 300.0, "call")])
+    path = f"/api/tickets/{stale['id']}"
+    assert (await rig.http.delete(path)).status_code == 204
+    for route in ("grid", "below"):
+        answer = await at_once(rig, rig.http.post(f"{path}/{route}", json=query))
+        assert (answer.status_code, answer.json()["code"]) == (404, "ticket")
+    assert (await at_once(rig, rig.http.post(f"{path}/save"))).status_code == 404
+
+    # Deleted while a question waits: the question ends with the deletion.
+    stale = await create(rig, "SPY", [leg(1, "SPY:2020-01-17", 300.0, "call")])
+    path = f"/api/tickets/{stale['id']}"
+    waiting = asyncio.ensure_future(rig.http.post(f"{path}/grid", json=query))
+    await rig.pass_time(1.5)
+    assert not waiting.done()
+    assert (await rig.http.delete(path)).status_code == 204
+    answer = await at_once(rig, waiting)
+    assert (answer.status_code, answer.json()["code"]) == (404, "ticket")
+
+
 # ---------------------------------------------------------------------- below a price (PRB-15)
 
 
@@ -765,3 +903,76 @@ async def test_the_windows_follow_one_selection(rig: ApiRig) -> None:
     assert (await rig.http.delete(f"/api/tickets/{ticket['id']}")).status_code == 204
     await rig.pass_time(1)
     assert one.of(first)[-1].selection == wire.Selection(symbol="SPY")
+
+
+async def test_a_symbol_that_the_broker_does_not_know_is_not_selected(rig: ApiRig) -> None:
+    """Approved with the scope of WP-1.8 (2026-12-19): the shared selection takes only a symbol
+    that the broker knows, so that a wrong one moves no window. Until then any text was taken,
+    and every window that follows would have gone to an empty chain."""
+    await rig.log_in()
+    chosen = await call(rig, rig.http.put("/api/selection", json={"symbol": "SPX"}))
+    assert chosen.json() == {"symbol": "SPX", "ticket": None}
+    one, two = await rig.socket(), await rig.socket()
+    first, second = one.subscribe(selection={}), two.subscribe(selection={})
+    await rig.pass_time(1)
+    key = rig.backend.tickets.selection_key
+    stored = await rig.backend.store.read(lambda conn: all_settings(conn)[key])
+    # A text that is no symbol of anything, a futures product, and a share class that the fake
+    # finds in a search and does not have as an instrument: each is the broker's "not found".
+    for wrong in ("NOPE", "/ES", "BRK/B"):
+        answer = await call(rig, rig.http.put("/api/selection", json={"symbol": wrong}))
+        assert (answer.status_code, answer.json()["code"]) == (404, "symbol"), answer.text
+        assert "the broker knows no stock, ETF or index" in answer.json()["message"]
+        assert wrong not in answer.json()["message"]
+    await rig.pass_time(1)
+    for socket, number in ((one, first), (two, second)):
+        assert [m.selection.symbol for m in socket.of(number)] == ["SPX"]
+    assert (await rig.http.get("/api/selection")).json() == {"symbol": "SPX", "ticket": None}
+    assert await rig.backend.store.read(lambda conn: all_settings(conn)[key]) == stored
+    # The next right one is taken and told.
+    answer = await call(rig, rig.http.put("/api/selection", json={"symbol": "AAPL"}))
+    assert answer.json() == {"symbol": "AAPL", "ticket": None}
+    await rig.pass_time(1)
+    assert [m.selection.symbol for m in two.of(second)] == ["SPX", "AAPL"]
+
+
+async def test_every_way_to_select_a_ticket_works_whatever_the_broker_says(rig: ApiRig) -> None:
+    """Every edit of a ticket that succeeds selects it: a refusal there would make an edit
+    fail. With a ticket the symbol is the ticket's own and nobody is asked, also for a ticket
+    of a symbol that the broker does not know, and while the broker cannot be asked."""
+    await rig.log_in()
+    ticket = await create(rig, "SPY", [{"quantity": 100}])
+    odd = await create(rig, "NOPE", [])
+    # A symbol that was opened here before, without its instrument held by this process.
+    await rig.backend.store.write(
+        lambda conn: see_symbol(conn, FAKE_SOURCE, "AAPL", "equity", False, "A company", ASOF)
+    )
+    for away in (False, True):
+        if away:
+            rig.fake.rest.fail(50)
+        before = len(rig.fake.rest.requests)
+        for body, symbol in (
+            ({"ticket": ticket["id"]}, "SPY"),
+            ({"symbol": "SPY", "ticket": ticket["id"]}, "SPY"),
+            ({"ticket": odd["id"]}, "NOPE"),
+        ):
+            answer = await at_once(rig, rig.http.put("/api/selection", json=body))
+            assert answer.status_code == 200, answer.text
+            assert answer.json() == {"symbol": symbol, "ticket": body["ticket"]}
+        # The symbol that is followed already moves nothing, and nobody is asked for it.
+        answer = await at_once(rig, rig.http.put("/api/selection", json={"symbol": "NOPE"}))
+        assert answer.json() == {"symbol": "NOPE", "ticket": None}
+        assert len(rig.fake.rest.requests) == before
+    # While the broker cannot be asked: a symbol seen before is taken, without a request ...
+    answer = await at_once(rig, rig.http.put("/api/selection", json={"symbol": "AAPL"}))
+    assert answer.json() == {"symbol": "AAPL", "ticket": None}
+    assert len(rig.fake.rest.requests) == before
+    # ... and one that was not is refused in words, and nothing moves.
+    answer = await call(rig, rig.http.put("/api/selection", json={"symbol": "T"}))
+    assert (answer.status_code, answer.json()["code"]) == (503, "unavailable")
+    assert "cannot be asked now" in answer.json()["message"]
+    assert (await rig.http.get("/api/selection")).json() == {"symbol": "AAPL", "ticket": None}
+    # The deletion of the selected ticket still clears it.
+    await rig.http.put("/api/selection", json={"ticket": ticket["id"]})
+    assert (await rig.http.delete(f"/api/tickets/{ticket['id']}")).status_code == 204
+    assert (await rig.http.get("/api/selection")).json() == {"symbol": "SPY", "ticket": None}

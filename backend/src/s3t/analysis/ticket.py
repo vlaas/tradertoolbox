@@ -128,6 +128,12 @@ class TicketInvalid(ValueError):
 class NotValued(Exception):
     """The ticket cannot be valued now: the message says what is missing."""
 
+    def __init__(self, message: str, *, final: bool = False) -> None:
+        super().__init__(message)
+        self.final = final
+        """Nothing that is still to come can mend it: the ticket has no leg to value. What a
+        quote, an IV or a forward would mend is not final."""
+
 
 # ---------------------------------------------------------------------- the record
 
@@ -878,7 +884,7 @@ def _arrays(
         kept.append(i)
     chosen = [marks[i] for i in kept]
     if not chosen:
-        raise NotValued("no leg is left to value")
+        raise NotValued("no leg is left to value", final=True)
     for m in chosen:
         if not math.isfinite(m.entry):
             raise NotValued(f"no price for {_describe(m.leg)}")
@@ -1479,6 +1485,18 @@ def _floored(
         for key in sorted(found, key=expiration_date)
         if found[key][0]
     )
+
+
+def not_valued(ticket: Ticket, context: Context) -> NotValued | None:
+    """What a grid of the ticket would be refused with now: a leg without a price or an IV, an
+    expiration without its forward. None when the ticket can be valued. It is the test of "can
+    be valued" for a question that waits for the quotes of a ticket (WP-1.8, part 2)."""
+    ticket, context = counted(ticket, context)
+    try:
+        _arrays(_marks(ticket, context), context, model=True)
+    except NotValued as e:
+        return e
+    return None
 
 
 def grid(ticket: Ticket, context: Context, request: GridRequest) -> Grid:

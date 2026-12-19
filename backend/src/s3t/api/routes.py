@@ -13,7 +13,7 @@ from collections.abc import Awaitable, Callable
 from datetime import datetime
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, FastAPI, Request, Response
+from fastapi import APIRouter, Depends, FastAPI, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, SecretStr
@@ -100,6 +100,10 @@ UNAUTHENTICATED: dict[int | str, dict[str, Any]] = {401: error("There is no sess
 BAD_ORIGIN: dict[int | str, dict[str, Any]] = {403: error("The page is not of this backend.")}
 
 router = APIRouter(prefix=PREFIX)
+
+LONGEST_SYMBOL = 32
+LONGEST_KEY = 64
+"""Of a parameter of a query: what the topics take too (``s3t.api.topics``)."""
 
 COOKIE_MAX_AGE_S = 400 * 86400
 """As long as a browser keeps a cookie. The backend decides when a session ends: its end moves with
@@ -192,31 +196,57 @@ def answer(status: int, code: str, message: str, headers: dict[str, str] | None 
     return JSONResponse(body, status_code=status, headers=headers)
 
 
-@router.get(
-    "/chain/{underlying}/{expiration}",
-    operation_id="chain_expiration",
-    response_class=Response,
-    dependencies=[needs(CHAIN)],
-    responses=UNAUTHENTICATED
-    | {
-        200: {
-            "content": {ARROW_TYPE: {}},
-            "description": "Every strike of the expiration as one Arrow IPC stream.",
-        },
-        404: error("The broker knows no such underlying, or it has no such open expiration."),
-        422: error("The request cannot be read."),
-        503: error("The broker could not be asked, or the option chain is unavailable."),
+_CHAIN_ROWS: dict[int | str, dict[str, Any]] = {
+    200: {
+        "content": {ARROW_TYPE: {}},
+        "description": "Every strike of the expiration as one Arrow IPC stream.",
     },
-)
-async def chain_expiration(underlying: str, expiration: str, backend: BackendDep) -> Response:
-    """A whole expiration (API-06): every listed strike with the values the backend holds, the
-    rows of the ``chain`` topic as Arrow. It subscribes nothing. ``expiration`` is the key of the
-    expiration, its root and date: ``SPXW:2026-12-18``."""
+    404: error("The broker knows no such underlying, or it has no such open expiration."),
+    422: error("The request cannot be read."),
+    503: error("The broker could not be asked, or the option chain is unavailable."),
+}
+
+
+async def _chain_rows(backend: Backend, underlying: str, expiration: str) -> Response:
     try:
         snapshot = await backend.chain.expiration(underlying, expiration)
     except ChainUnavailable as e:
         raise Failure(404 if e.unknown else 503, "chain", str(e)) from None
     return Response(arrow_stream(snapshot), media_type=ARROW_TYPE)
+
+
+@router.get(
+    "/chain",
+    operation_id="chain_rows",
+    response_class=Response,
+    dependencies=[needs(CHAIN)],
+    responses=UNAUTHENTICATED | _CHAIN_ROWS,
+)
+async def chain_rows(
+    backend: BackendDep,
+    underlying: Annotated[str, Query(min_length=1, max_length=LONGEST_SYMBOL)],
+    expiration: Annotated[str, Query(min_length=1, max_length=LONGEST_KEY)],
+) -> Response:
+    """A whole expiration (API-06): every listed strike with the values the backend holds, the
+    rows of the ``chain`` topic as Arrow. It subscribes nothing. ``expiration`` is the key of the
+    expiration, its root and date: ``SPXW:2026-12-18``. The underlying is a parameter and not a
+    part of the path: a symbol is the broker's name of the instrument and can hold a slash
+    (``BRK/B``, ``/ES``; decided 2026-12-19, WP-1.8)."""
+    return await _chain_rows(backend, underlying, expiration)
+
+
+@router.get(
+    "/chain/{underlying}/{expiration}",
+    operation_id="chain_expiration",
+    response_class=Response,
+    dependencies=[needs(CHAIN)],
+    responses=UNAUTHENTICATED | _CHAIN_ROWS,
+    deprecated=True,
+)
+async def chain_expiration(underlying: str, expiration: str, backend: BackendDep) -> Response:
+    """The same as ``GET /chain``, with the underlying in the path, where a symbol with a slash
+    cannot be asked. The page asks here until part 3 of WP-1.8 moves it; the route goes then."""
+    return await _chain_rows(backend, underlying, expiration)
 
 
 async def _failure(_: Request, error: Exception) -> Response:
@@ -253,9 +283,10 @@ HANDLERS: tuple[tuple[type[Exception], Handler], ...] = (
 
 
 def install(app: FastAPI) -> None:
-    from s3t.api import ticket_routes  # it takes its helpers from here
+    from s3t.api import ticket_routes, watchlist_routes  # they take their helpers from here
 
     app.include_router(router)
     app.include_router(ticket_routes.router)
+    app.include_router(watchlist_routes.router)
     for kind, handler in HANDLERS:
         app.add_exception_handler(kind, handler)

@@ -21,7 +21,7 @@ GREEKS_SOURCE_NONE: GreeksSource
 GREEKS_SOURCE_SURFACE: GreeksSource
 
 class ChainHead(_message.Message):
-    __slots__ = ("underlying", "kind", "spot", "spot_source", "data_time_us", "stale_after_s", "earnings", "earnings_time", "earnings_estimated", "margin_views", "spot_received_us", "most_windows", "most_strikes", "most_listed")
+    __slots__ = ("underlying", "kind", "spot", "spot_source", "data_time_us", "stale_after_s", "earnings", "earnings_time", "earnings_estimated", "margin_views", "spot_received_us", "most_windows", "most_strikes", "most_listed", "broker_iv_rank", "broker_iv_rank_at_us")
     UNDERLYING_FIELD_NUMBER: _ClassVar[int]
     KIND_FIELD_NUMBER: _ClassVar[int]
     SPOT_FIELD_NUMBER: _ClassVar[int]
@@ -36,6 +36,8 @@ class ChainHead(_message.Message):
     MOST_WINDOWS_FIELD_NUMBER: _ClassVar[int]
     MOST_STRIKES_FIELD_NUMBER: _ClassVar[int]
     MOST_LISTED_FIELD_NUMBER: _ClassVar[int]
+    BROKER_IV_RANK_FIELD_NUMBER: _ClassVar[int]
+    BROKER_IV_RANK_AT_US_FIELD_NUMBER: _ClassVar[int]
     underlying: str
     kind: str
     spot: float
@@ -50,7 +52,9 @@ class ChainHead(_message.Message):
     most_windows: int
     most_strikes: int
     most_listed: int
-    def __init__(self, underlying: _Optional[str] = ..., kind: _Optional[str] = ..., spot: _Optional[float] = ..., spot_source: _Optional[str] = ..., data_time_us: _Optional[float] = ..., stale_after_s: _Optional[float] = ..., earnings: _Optional[str] = ..., earnings_time: _Optional[str] = ..., earnings_estimated: _Optional[bool] = ..., margin_views: _Optional[float] = ..., spot_received_us: _Optional[float] = ..., most_windows: _Optional[int] = ..., most_strikes: _Optional[int] = ..., most_listed: _Optional[int] = ...) -> None: ...
+    broker_iv_rank: float
+    broker_iv_rank_at_us: float
+    def __init__(self, underlying: _Optional[str] = ..., kind: _Optional[str] = ..., spot: _Optional[float] = ..., spot_source: _Optional[str] = ..., data_time_us: _Optional[float] = ..., stale_after_s: _Optional[float] = ..., earnings: _Optional[str] = ..., earnings_time: _Optional[str] = ..., earnings_estimated: _Optional[bool] = ..., margin_views: _Optional[float] = ..., spot_received_us: _Optional[float] = ..., most_windows: _Optional[int] = ..., most_strikes: _Optional[int] = ..., most_listed: _Optional[int] = ..., broker_iv_rank: _Optional[float] = ..., broker_iv_rank_at_us: _Optional[float] = ...) -> None: ...
 
 class ChainExpiration(_message.Message):
     __slots__ = ("index", "key", "root", "date", "settlement", "settles_at_us", "kind", "multiplier", "standard", "strikes", "forward", "forward_source", "atm_iv", "expected_move", "expected_move_method", "broker_iv", "ex_dividend", "ex_dividend_projected", "earnings_before", "note", "smile_model", "smile_rmse", "smile_loose", "smile_at_limit", "smile_note", "stops_trading_at_us", "open_interest_day", "open_interest_sweeping", "open_interest_unsent", "smile_at_us", "smile_not_live")

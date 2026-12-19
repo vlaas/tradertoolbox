@@ -179,11 +179,20 @@ class SurfaceRig:
         return watch
 
     async def until(self, done: Callable[[], bool], seconds: float = 90) -> None:
-        """Let time pass until something holds."""
+        """Let time pass until something holds.
+
+        The state file is written on a thread of its own, in real time, and the clock here is
+        moved by the test: so the store's thread ends its work before each look. Without it a
+        write that took 100 ms was read as 8 s of the virtual clock (measured 2026-12-19; a
+        sweep of the open interest ends with one), and a busy disk failed a test's bound."""
         for _ in range(int(seconds * 2)):
             if done():
                 return
             await self.api.pass_time(0.5)
+            # After the step and not before the first look: a call that needs no time still
+            # costs a step, as it always did, and a test that asks in a loop moves its clock.
+            await self.api.backend.store.read(lambda conn: None)
+            await self.api.clock.settle()
         raise AssertionError("it did not come in time")
 
     async def filled(self, watch: Watch) -> SurfaceFit:

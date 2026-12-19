@@ -156,7 +156,9 @@ def test_broker_document_keys_stay_in_the_broker_module() -> None:
     assert {"implied-volatility-index", "implied-volatility-updated-at"} <= keys  # WP-1.4
     # WP-1.8, part 1: the rank, and the documents of the search and the lists.
     assert {"implied-volatility-index-rank", "implied-volatility-index-rank-source"} <= keys
-    assert {"instrument-type", "watchlist-entries", "order-index", "group-name"} <= keys
+    # Not `group-name` since 2026-12-19: the published lists state none with their sizes, and
+    # the record has no field for one (WP-1.8, part 2).
+    assert {"instrument-type", "watchlist-entries", "order-index"} <= keys
     assert "watchlist-entry-count" in keys
     inside = (src / "broker" / "tastytrade", src / "broker" / "fake")
     leaks = {
@@ -222,10 +224,19 @@ def _inside(modules: set[str], package: str) -> set[str]:
 def test_the_messages_do_not_know_what_carries_them() -> None:
     """API-08: one module is the carrier, and another one starts the server. The messages, the
     topics and what they are made of know neither."""
-    for name in ("channel", "topics", "status", "rows", "chain_rows", "ticket_rows"):
+    for name in (
+        "channel",
+        "topics",
+        "status",
+        "rows",
+        "chain_rows",
+        "ticket_rows",
+        "watchlist_rows",
+    ):
         path = SRC / "api" / f"{name}.py"
         assert not _imports(path) & WEB, name
-        for carrier in ("ws", "server", "app", "guard", "routes", "ticket_routes", "frontend"):
+        carriers = ("ws", "server", "app", "guard", "routes", "ticket_routes", "watchlist_routes")
+        for carrier in (*carriers, "frontend"):
             assert not _inside(_modules(path), f"s3t.api.{carrier}"), f"{name}: {carrier}"
     websocket = {"starlette.websockets", "fastapi.WebSocket"}
     users = {p.name for p in (SRC / "api").glob("*.py") if _modules(p) & websocket}

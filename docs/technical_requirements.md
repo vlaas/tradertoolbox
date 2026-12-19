@@ -5579,8 +5579,8 @@ question with a proposal; decisions 1 and 2 are not as proposed.
    636 KB a read. How the broker states a size there was not known when this was decided. **The
    owner's run of the check showed it the same day** (note B, addendum "the owner's run"): a list
    is its `id`, its name and a number of entries, 65 lists in about 5 KB. It states no group with
-   them, so `PublicWatchlist.group` is empty at this broker. *Proposed, not decided:* to take the
-   field out, since nothing reads it.
+   them, so `PublicWatchlist.group` is empty at this broker. **Decided 2026-12-19 (owner, with the
+   plan of part 2): the field goes;** it is out since that part.
 3. **A search that cannot be asked raises** the broker's error, as every read does. An empty answer
    means only that the broker knows no match, so a route can say that the broker's matches are
    missing. Nothing is kept in the broker module. Not taken: the last answers kept and given
@@ -5631,6 +5631,86 @@ broker's forms (the fund mark true or absent, the id of a list a text, the ident
 a number). **Not verified:** a rank above 100 live; a search while the market is open; nothing of
 the application, which has no route for any of this yet.
 
+**WP-1.8, part 2 (2026-12-19 and 20): the lists and the wire.** Built in the backend and on the
+wire; the page is not changed. What was built, the tests and the exact list for parts 3 to 5 are
+in the plan, section 8, "From WP-1.8, part 2". Decided by the owner with the part's plan on
+2026-12-19, each put as a proposal; every one as proposed.
+
+1. **A symbol counts as seen once its option chain was read** (WB-09): the instrument, the chain
+   and the metrics. A wrong symbol is never seen. The symbols seen are kept per source of the data
+   with their kind, the fund mark and the broker's description.
+2. **A symbol that is chosen for the windows to follow has to be one that the broker knows**
+   (API-07). `PUT /selection` with a symbol and no ticket: the symbol that is followed already is
+   taken; a symbol seen is taken without a request; any other is asked of the broker once (the
+   registry holds a day's reads). Unknown: 404, code `symbol`, and nothing is set and no window is
+   told. The broker cannot be asked and the symbol was not seen: 503, in words. **With a ticket the
+   symbol is the ticket's and is not asked about:** every edit that succeeds selects its ticket, so
+   a refusal there would make an edit fail. A ticket of a symbol that the broker does not know can
+   still be selected: it exists, and its chain says why it is empty.
+3. **The first showing of a list reads the metrics first** (2 requests for 100 symbols), then one
+   instrument a symbol at the client's rate, as the topic `quotes` always did: about 50 s for 100
+   symbols that were not read that day (computed). Nothing more is built for it in R1.
+4. **A list has 100 entries at most,** as many as one subscription of `quotes` takes (one
+   constant), **and there are 50 lists at most.** Of a longer list at the broker the first 100 are
+   copied, each symbol once, and the answer states how many the broker's list has.
+5. **A second copy of a list is refused with 409, code `name`,** where an own list of that name
+   exists. The page asks, as Save does: replace it (the entries replaced, the id and the marks of
+   the entries that stay kept, the revision up) or another name.
+6. **An edit reaches the other windows by the topic `watchlists`** (API-05): every list without
+   its entries, in their order, at once and at every change. It asks the broker for nothing and
+   goes on in a hidden window, as `selection`. A subscription to a list that is shown sends a new
+   snapshot when its list was edited, and ends when it was deleted.
+7. **Three tables** (STO-01; migration `0005_watchlist.sql`): `watchlist` (id, source, name,
+   position, revision; one name per source), `watchlist_entry` (the list, the symbol, its position,
+   its kind, the mark "collect open interest"; a symbol is in a list once; the entries go with
+   their list, the schema's first foreign key) and `symbol_seen` (source and symbol, kind, fund
+   mark, name, first and last time). Each row has the mark of its source, as a ticket. No column
+   says "copied from": the conflict of a copy is by name.
+8. **The routes,** none with a symbol or the name of a list in its path: `GET`, `POST` and `PUT
+   /watchlists` (the lists, a new one, their order); `GET`, `PUT` and `DELETE /watchlists/{id}`;
+   `GET /broker-watchlists`; `POST /watchlists/copy`; `GET /symbols`; `GET /chain`. An edit is one
+   `PUT` with the revision it was made from, the name and every entry in order: a rename, an entry
+   more or less and another order are the same call, and a second window that edited an older
+   revision is refused with 409, as with a ticket. An entry carries the kind that the broker stated
+   for it; who adds one has it from a match or from a list. The mark "collect open interest" is
+   stored and answered and not shown; an edit that does not state it leaves it as it is.
+9. **A search answers 200 with the own symbols also while the broker's part is missing:** `broker`
+   is null then and `broker_note` says why (decision 3 of part 1). `broker=false` asks the own
+   symbols alone, without a request, for every key stroke; the page asks the broker after a pause
+   in the typing. An empty text gives the symbols seen last. The own symbols are the entries of
+   the own lists and the symbols seen, the exact symbol first, 20 at most.
+10. **`PublicWatchlist.group` goes** (GEN-09): the broker states none with the sizes, nothing reads
+    it, and no recording holds one.
+11. **A list that is shown is a subscription of `quotes` by the list's id** (SUB-05, WB-09). The
+    backend holds the kinds, so it decides what is asked: the quote, the trade and the summary of
+    an entry of kind `equity` or `index`, and for any other entry nothing, no pair and no read of
+    an instrument. A snapshot carries the list, the rows, the notes and the figures of the market
+    metrics. Not taken: the page stating the symbols, which puts the rule of the kinds into the
+    page.
+12. **The wait of a question about a ticket counts from when the service began to hold the
+    ticket** (decision 10 of the scope): 5 s in all, until every leg that counts has its price and
+    its IV and every expiration its forward. So a grid, a probability below a price, a save and a
+    tool's evaluation of a ticket that no window shows wait for the quotes they have just asked
+    for. A ticket that a window has shown for longer and that cannot be valued is refused at once,
+    as before. Not taken: 5 s from every question, which holds a request of the page open for 5 s at
+    each asking of a ticket that can never be valued. What waiting cannot mend ("no leg is left to
+    value") is not waited for. A save is never refused for it: it waits and then keeps what is
+    known. A deleted ticket is answered 404 at once, also when it is deleted during the wait.
+13. **Both routes of a whole expiration live until part 3:** `GET /chain?underlying=&expiration=`
+    is the new one; `/chain/{underlying}/{expiration}` is marked deprecated in the schema and goes
+    with the commit of part 3 that moves the page.
+14. **The broker's rank is `broker_iv_rank` with `broker_iv_rank_at_us`,** in the head of the
+    `chain` topic and in a row of a list, from one store of the metrics, so that they agree. The
+    Arrow answer of a whole expiration is not changed.
+
+**The unstable test of the open interest** (the plan, section 8, "From the coordinating session's
+check after WP-1.8, part 1"; decided with the plan, as proposed). Its bound of 20 s rested on no
+rule and counted two things that are not the sweep's: the wait of the stream's reconnect, a random
+draw, and the write of the state file on a real thread while the test moves its clock. The rig was
+at fault, not the rule of 2026-12-15. The two tests now count from the return of the stream, one
+`wait_s` (5 s) a batch, and the rig's `until` lets the store's thread end its work after each step
+of the clock. What was measured is in the plan, section 8, "From WP-1.8, part 2".
+
 ## 4. Requirements
 
 ### 4.1 General
@@ -5671,7 +5751,7 @@ the application, which has no route for any of this yet.
 | SUB-02 | The subscription manager is the only caller of subscribe and unsubscribe. It keeps the session inside the configured subscription limit (10,000 granted and a hard cap of 11,000 by default, decided 2026-11-23; 25,000 are published), 100 candle subscriptions and the change-rate limit, with a configured reserve. | R0 | T |
 | SUB-03 | Demand has priority classes, the most important first: open positions and alerts, visible views, the recorder, background work. When the budget is short the classes give way from the end: background work is delayed first; then the recorder is reduced; then the views; open positions and alerts last. The consumer is told. Background work is not delayed without end: a piece of it that has waited for its time (15 minutes by default) is granted ahead of the recorder, and of the recorder alone. A day on which the recorder was reduced says so in its metadata: every time span in which it had fewer pairs than it asked for, with the pairs asked and granted. Its data can be bought again, as long as the gap is known. Whether the views come before the positions and alerts is a setting; they do not by default. Two kinds of pair are in no class and nobody is reduced for them: pairs that the feed holds after a release (SUB-04), which give way first, and pairs that rest. A pair rests when its consumer marked it as following a control that moves (a scroll, a date) and it has stood in the demand for less than a configured time (1 s by default); it is granted at once when the connection holds it already. A number whose quotes the budget cuts has no value and says so. Reworded 2026-12-04 (owner): the order of the classes, which was recorder, positions and alerts, views, background; the rest; the bound of the delay; the recorder's mark; the setting. | R0; the bound of the delay with R3, the setting with R5, the recorder's mark with the Recorder release | T |
 | SUB-04 | A pair that left every demand stays subscribed for a hold (15 s by default) when its consumer asked for that at its registration, so that a view, a ticket or a list that comes back costs no subscription change and has its values without a wait for the broker. The feed holds such pairs for every consumer, at most a configured number (1,000 by default), the oldest going first, and never beyond the budget. A page that stays hidden for a configured time (10 s by default) gives up what it shows: its quotes, chain and ticket subscriptions end, their pairs go into the hold, and they are asked again when the page is shown. Reworded 2026-12-04 (WP-1.4D; owner): the hidden page added. | R1 | T |
-| SUB-05 | A pair is subscribed when something shown or computed now needs it, and released when the need is over. A chain view asks the quotes of the rows in view of its open expirations; five strikes of each expiration whose row of the list is in view; open interest and volume of the rows while those columns are shown; the broker's Greeks of a row only where the own inversion fails. It states this again when it changes, on the same subscription. A ticket asks its own contracts, and the smile (a core of 12 strikes and the wings) of each expiration that a leg is in and of the two expirations around a date that is shown. Nothing is asked of an expiration that nothing shows or uses, and never a whole chain of a large root. The chain that the maximised payoff hides counts as shown: it keeps the view it stated, so that it comes back as it was (2026-12-16, owner; WP-1.7R, part 3a). A number is the same whatever else is open. The figures here and the times of SUB-03 and SUB-04 are where the work starts: they are settings, to be tuned when the screens are used. Reworded 2026-12-04 (WP-1.4D; owner); it was "a chain view subscribes by expiration and strike window, never a whole chain of a large root". Added 2026-12-19 (owner; section 3, "The scope of WP-1.8"; not built): a watchlist asks the quote, the trade and the summary of its symbols while it is shown, of all of them, and nothing while it is closed; an entry that the application does not quote asks nothing. | R1 | T |
+| SUB-05 | A pair is subscribed when something shown or computed now needs it, and released when the need is over. A chain view asks the quotes of the rows in view of its open expirations; five strikes of each expiration whose row of the list is in view; open interest and volume of the rows while those columns are shown; the broker's Greeks of a row only where the own inversion fails. It states this again when it changes, on the same subscription. A ticket asks its own contracts, and the smile (a core of 12 strikes and the wings) of each expiration that a leg is in and of the two expirations around a date that is shown. Nothing is asked of an expiration that nothing shows or uses, and never a whole chain of a large root. The chain that the maximised payoff hides counts as shown: it keeps the view it stated, so that it comes back as it was (2026-12-16, owner; WP-1.7R, part 3a). A number is the same whatever else is open. The figures here and the times of SUB-03 and SUB-04 are where the work starts: they are settings, to be tuned when the screens are used. Reworded 2026-12-04 (WP-1.4D; owner); it was "a chain view subscribes by expiration and strike window, never a whole chain of a large root". Added 2026-12-19 (owner; section 3, "The scope of WP-1.8"; built with its part 2, on the fake broker): a watchlist asks the quote, the trade and the summary of its symbols while it is shown, of all of them, and nothing while it is closed; an entry that the application does not quote asks nothing. | R1 | T |
 | SUB-06 | Open interest is one figure a trading day: the feed publishes it once, before the session (06:30 New York, measured), and it stands still until the next day's. So it is collected once a day and kept: a value collected after the figure's turn (07:45 New York by default, a setting) serves every view until the next trading day's turn and is shown as the figure of that day; a value collected before it is the figure of the trading day before. It is never held as a standing subscription. It is collected for an expiration when that expiration is opened for the first time that day in a view that shows open interest, by a quick sweep of its contracts or together with other data that is read then. For the underlyings that are marked for it in a watchlist, the open interest of every expiration is collected by background work that sweeps at a bounded rate. A function that is known to ask many pairs (such a sweep, the view of a whole surface, the daily snapshot) runs with a time limit or in bounded batches and leaves nothing subscribed. Reworded 2026-12-04 (owner); it was "open interest is collected by a daily sweep and not held as a standing subscription". Reworded 2026-12-08 (owner): the day of a figure; it was "Open interest does not change during a day, so it is collected once a day and kept: a value that was collected serves every view for the rest of that day, and is never held as a standing subscription". | R1 for an opened expiration; R3 for the marked underlyings and the other functions | T |
 | SUB-07 | The manager reports its use (per class and in total) to the app, and the pairs it holds after a release beside it. The health record has the same per consumer, with the consumer's hold, why released pairs went, and the pairs that rest. Reworded 2026-12-04 (WP-1.4D; owner): the health record's part added. | R0 | T |
 
@@ -5715,7 +5795,13 @@ part 2"), and the owner decided the details of both sessions of the part on 2026
   `test_channel.py`, and in three browsers by `frontend/e2e/live.spec.ts` (a page that says it is
   hidden).
 - **SUB-05** by `tests/analysis/test_chain_service.py`, `test_ticket_needs.py`,
-  `test_surface_service.py`, `test_independence.py` and `tests/api/test_chain.py`. Two notes:
+  `test_surface_service.py`, `test_independence.py` and `tests/api/test_chain.py`; **for a
+  watchlist since WP-1.8, part 2 (2026-12-19)** by `tests/api/test_quotes.py`, on the fake's lists:
+  three pairs for each entry that is quoted while the list is shown; none in the demand when it is
+  closed, and none at the server after the feed's hold; two windows with one symbol hold it once;
+  a future, an option, a crypto pair and an entry without a kind ask for nothing, no pair and no
+  read of an instrument; the metrics of 100 entries are two requests and no pair; a hidden page
+  gives the pairs up. On the fake broker only. Two notes:
   - The page that states its rows in view is built (WP-1.5 part 1, 2026-12-04): the chain of the
     workbench states its windows, its list rows and `extras` with a `Change` of its
     subscription, seen in three browsers on the fake broker (`frontend/e2e/chain.spec.ts`).
@@ -5951,7 +6037,10 @@ Decided 2026-11-25 (owner, WP-0.6 review):
   Corrupt An SQLite Database File" and "SQLite Backup API"; search excerpts). A test shows a plain
   copy that lacks them.
 - **STO-01** is closed for the file, its mode and the rule that nothing else opens a SQLite file.
-  The tables it lists come with their packages.
+  The tables it lists come with their packages. **The watchlists since WP-1.8, part 2
+  (2026-12-19):** migration 0005 brings `watchlist`, `watchlist_entry` and `symbol_seen`; a state
+  file of version 4 with rows opens at version 5 and keeps them (STO-02), and a copy taken while
+  the store runs holds the lists (STO-07): `tests/store/test_watchlists.py`.
 
 State after WP-1.3 (2026-11-28): STO-05 is closed by tests. Migration 0003 brings the tables
 `ticket` and `saved_ticket`.
@@ -5964,7 +6053,7 @@ State after WP-1.3 (2026-11-28): STO-05 is closed by tests. Migration 0003 bring
 | API-02 | TypeScript types for REST are generated from the OpenAPI schema; hand-written copies are not allowed. | R0 | T |
 | API-03 | Live data uses one WebSocket. The client subscribes to topics; the server sends a snapshot, then changes. After a reconnect the client resends its topics and gets fresh snapshots. | R0 | T |
 | API-04 | WebSocket messages are defined in `.proto` files with generated code on both sides. A development switch sends the same messages as readable JSON. | R0 | T |
-| API-05 | Topics: `chain`, `quotes`, `ticket`, `selection`, `candles`, `status`; later `positions`, `alerts`. `selection` was added at WP-1.3 for API-07 (decided 2026-11-28). | R0 to R6 | T |
+| API-05 | Topics: `chain`, `quotes`, `ticket`, `selection`, `watchlists`, `candles`, `status`; later `positions`, `alerts`. `selection` was added at WP-1.3 for API-07 (decided 2026-11-28). `watchlists` was added at WP-1.8, part 2, so that every window hears of an edit of a list (decided 2026-12-19, owner). | R0 to R6 | T |
 | API-06 | Bulk snapshots (candle history, a whole expiry) travel as Arrow over REST. | R1 | T |
 | API-07 | The selected symbol and ticket are shared through the backend, so several windows follow each other. Every window follows the shared symbol unless it is unlinked; an unlinked window neither follows it nor writes the selection, by a choice or by an edit. Reworded 2026-12-19 (owner; section 3, "The scope of WP-1.8"); the first sentence was the whole. | R1 | T |
 | API-08 | The message layer does not depend on the carrier, so the WebSocket can be replaced later. | R0 | R |
@@ -5986,10 +6075,14 @@ State after WP-0.7 (2026-11-25):
 
 - **SEC-06** is measured on macOS only (`docs/measurements.md`). Linux was not run.
 - **API-05** is closed for `status` and `quotes`; for `chain` since WP-1.2 (2026-11-28); for
-  `ticket` and `selection` since WP-1.3 (2026-11-28). **API-06** is closed for a whole expiration
+  `ticket` and `selection` since WP-1.3 (2026-11-28); for `watchlists` since WP-1.8, part 2
+  (2026-12-19). **API-06** is closed for a whole expiration
   since WP-1.2; candle history follows in R2.
 - **API-07** is closed for the backend since WP-1.3 by tests: two connections follow one
-  selection and one ticket. The windows of the app follow with WP-1.6 and WP-1.8.
+  selection and one ticket. The windows of the app follow with WP-1.6 and WP-1.8. Since WP-1.8,
+  part 2 (2026-12-19) a symbol that the broker does not know is not selected and moves no window,
+  and every way of selecting a ticket works whatever the broker says
+  (`tests/api/test_ticket.py`).
 - **SEC-02**: the login and the files of the built frontend are public, as they must be (decided
   2026-11-27, section 3).
 

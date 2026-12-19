@@ -129,7 +129,7 @@ from s3t.pricing.rates import RateCurve
 from s3t.pricing.surface import FAIL, SSVI, Slice, Surface
 from s3t.refdata.calendar import ExchangeCalendar
 from s3t.refdata.dividends import Dividends
-from s3t.refdata.metrics import Metrics
+from s3t.refdata.metrics import Metrics, next_report
 from s3t.subs.feed import Demand, Feed, Priority, Reader, Reduction
 
 CONSUMER = "chain"
@@ -298,6 +298,12 @@ class Head:
     most_listed: int = 0
     """The bounds of what a view may state (``[chain]``): windows, strikes of a window, rows of
     the list. A page states its view within them (WP-1.5R: it read them as constants)."""
+    broker_iv_rank: float | None = None
+    """The broker's IV rank of the underlying, 0 to 100 and above (``MarketMetrics``); None
+    where it states none. The broker's figure, named so wherever it is shown (decided
+    2026-12-19, WP-1.8): the application's own rank comes with R3."""
+    broker_iv_rank_at: datetime | None = None
+    """UTC. When the broker computed that rank."""
 
 
 @dataclass(frozen=True)
@@ -1089,8 +1095,12 @@ class ChainService:
         calendar: ExchangeCalendar,
         curve: Callable[[datetime], RateCurve],
         sleep: Sleep = asyncio.sleep,
+        seen: Callable[[Security], None] | None = None,
     ) -> None:
+        """``seen`` is told the instrument of an underlying whose documents were read: a symbol
+        counts as seen once its chain was read (WP-1.8, ``s3t.analysis.symbols``)."""
         self._config, self._feed, self._market = config, feed, market
+        self._seen = seen
         self._instruments, self._metrics, self._dividends = instruments, metrics, dividends
         self._surface, self._calendar, self._curve, self._sleep = surface, calendar, curve, sleep
         self._interest = interest
@@ -1616,6 +1626,8 @@ class ChainService:
             LOG.warning("chain: the documents of %s could not be read: %s", book.symbol, e)
             book.problem, book.unknown = "the broker's answer is an error; the log has it", True
             return False
+        if self._seen is not None:
+            self._seen(security)
         at = self._now()
         today = at.astimezone(_NY).date()
         ivs = _expiration_ivs(metrics)
@@ -1797,12 +1809,10 @@ class ChainService:
     def _earnings(
         self, book: _Book, at: datetime
     ) -> tuple[date, TimeOfDay | None, bool | None] | None:
-        m = book.metrics
-        if m is None or m.earnings is None:
-            return None
-        if m.earnings.report_date < at.astimezone(_NY).date():
-            return None  # the report before
-        return m.earnings.report_date, m.earnings.time_of_day, m.earnings.estimated
+        report = next_report(book.metrics, at)
+        return (
+            None if report is None else (report.report_date, report.time_of_day, report.estimated)
+        )
 
     def _expected_move(self, book: _Book, x: _Exp, at: datetime) -> tuple[float, str]:
         """The expected move of an expiration and the name of its rule. From the quotes of the
@@ -1863,6 +1873,10 @@ class ChainService:
             most_windows=self._config.most_windows,
             most_strikes=self._config.most_strikes,
             most_listed=self._config.most_listed,
+            broker_iv_rank=None if book.metrics is None else book.metrics.broker_iv_rank,
+            broker_iv_rank_at=(
+                None if book.metrics is None else book.metrics.broker_iv_rank_updated_at
+            ),
         )
 
     # ------------------------------------------------------------------ the flush

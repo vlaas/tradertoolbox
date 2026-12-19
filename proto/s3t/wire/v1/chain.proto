@@ -47,6 +47,14 @@ message ChainHead {
   uint32 most_windows = 12;
   uint32 most_strikes = 13;
   uint32 most_listed = 14;
+  // The broker's IV rank of the underlying: where its IV stands in the range of the last year,
+  // 0 at the low and 100 at the high. It can be above 100 and is not cut. The broker's figure,
+  // to be named so wherever it is shown (GEN-06, decided 2026-12-19); the application's own rank
+  // comes with R3 (VOL-04). Unset where the broker states none. It is the same figure that a
+  // row of a watchlist has (`MetricRows.broker_iv_rank`).
+  optional double broker_iv_rank = 15;
+  // When the broker computed that rank. Unset where there is none.
+  optional double broker_iv_rank_at_us = 16;
 }
 
 message ChainExpiration {

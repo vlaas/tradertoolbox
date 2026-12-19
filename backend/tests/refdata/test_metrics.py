@@ -10,7 +10,7 @@ import pytest
 
 from s3t.broker.interface import Broker, EarningsFacts, MarketMetrics
 from s3t.refdata.dividends import Dividends
-from s3t.refdata.metrics import Metrics
+from s3t.refdata.metrics import Metrics, next_report
 
 from .test_dividends import SPY, Stub
 
@@ -206,6 +206,89 @@ async def test_a_symbol_without_metrics_is_asked_again_by_the_period() -> None:
     stub.now += 31 * MIN
     assert not metrics.current("/ES", None)
     assert not metrics.current("QQQ", None)  # never read
+
+
+# ------------------------------------------- the records of many (2026-12-19, WP-1.8, part 2)
+# A watchlist shows a figure of the metrics for each of its rows: 50 symbols a request, and one
+# store for the list and the chain.
+
+
+async def test_the_metrics_of_many_are_read_fifty_a_request() -> None:
+    names = [f"S{n:03d}" for n in range(120)]
+    stub = Stub(dict.fromkeys(names[:110], SPY))
+    metrics = Metrics(cast(Broker, stub))
+    found, failed = await metrics.many([*names, names[0]])
+    assert not failed and sorted(len(call) for call in stub.calls) == [20, 50, 50]
+    assert sorted(symbol for call in stub.calls for symbol in call) == names  # each once
+    assert list(found) == names  # in the order they were asked
+    first = found["S000"]
+    assert first is not None and first.symbol == "S000" and found["S119"] is None
+    # What is held and not due costs no request, and is the same record.
+    again, failed = await metrics.many(names[:60])
+    assert not failed and len(stub.calls) == 3 and again["S000"] is first
+    # One store: the chain of such a symbol has its record without a read of its own, the
+    # day's record and the latest one, and the record of a symbol that the broker has none of.
+    assert await metrics.latest("S000") is first and await metrics.of("S000") is first
+    assert metrics.current("S000", first)
+    assert await metrics.latest("S119") is None and len(stub.calls) == 3
+    assert metrics.status().held == 120
+    assert await metrics.many([]) == ({}, False)
+
+
+async def test_the_metrics_of_many_are_read_again_as_each_falls_due() -> None:
+    stub, metrics = stamped(5)
+    stub.facts.update({"AAPL": SPY, "T": SPY})
+    chain = await metrics.latest("SPY")  # a chain has read one of them
+    found, _ = await metrics.many(["SPY", "AAPL", "T", "/ES"])
+    assert stub.calls == [["SPY"], ["AAPL", "T", "/ES"]] and found["SPY"] is chain
+    # Nothing is due: nothing is asked. Then every record is, and the broker has renewed them.
+    stub.now += 20 * MIN
+    assert (await metrics.many(["SPY", "AAPL", "T", "/ES"]))[0] == found and len(stub.calls) == 2
+    stub.now += 12 * MIN
+    stub.renew()
+    renewed, failed = await metrics.many(["SPY", "AAPL", "T", "/ES"])
+    assert not failed and stub.calls[2:] == [["SPY", "AAPL", "T", "/ES"]]
+    new = renewed["SPY"]
+    assert new is not None and new.iv_index == 0.21 and renewed["/ES"] is None
+    # The chain sees that its record is not the latest one, and has the new one without a call.
+    assert not metrics.current("SPY", chain)
+    assert await metrics.latest("SPY") is new and len(stub.calls) == 3
+    assert metrics.status().renewed == 3 and await metrics.of("SPY") is chain  # the day's record
+    # The same figures again: the records held, as the same objects.
+    stub.now += 31 * MIN
+    same, _ = await metrics.many(["SPY", "AAPL"])
+    assert len(stub.calls) == 4 and same["SPY"] is new and metrics.current("SPY", new)
+
+
+async def test_a_read_of_many_that_fails_keeps_what_was_held_and_says_so() -> None:
+    stub, metrics = stamped(5)
+    stub.facts.update({"AAPL": SPY})
+    stub.fail = True
+    found, failed = await metrics.many(["SPY", "AAPL"])
+    assert failed and found == {} and metrics.status().held == 0
+    stub.fail = False
+    found, failed = await metrics.many(["SPY", "AAPL"])  # asked again with the next call
+    assert not failed and set(found) == {"SPY", "AAPL"} and len(stub.calls) == 2
+    stub.now += 32 * MIN
+    stub.fail = True
+    kept, failed = await metrics.many(["SPY", "AAPL"])
+    assert failed and kept["SPY"] is found["SPY"] and kept["AAPL"] is found["AAPL"]
+    assert metrics.status().failed == 2 and metrics.current("SPY", found["SPY"])
+    calls = len(stub.calls)
+    assert (await metrics.many(["SPY", "AAPL"]))[1] is False and len(stub.calls) == calls
+    stub.fail = False
+    stub.now += 6 * MIN  # tried again after the recheck time
+    assert (await metrics.many(["SPY", "AAPL"]))[1] is False and len(stub.calls) == calls + 1
+
+
+def test_the_next_report_is_the_date_that_lies_ahead() -> None:
+    """One rule for the head of a chain and for the row of a watchlist (REF-03)."""
+    report = EarningsFacts(date(2026, 12, 3), "after_close", True)
+    record = MarketMetrics("AAPL", None, report)
+    assert next_report(record, ny("2026-12-03 23:30")) is report  # the day itself counts
+    assert next_report(record, ny("2026-12-04 00:30")) is None  # the report before
+    assert next_report(MarketMetrics("SPY"), ny("2026-12-01 10:00")) is None
+    assert next_report(None, ny("2026-12-01 10:00")) is None
 
 
 # ------------------------------------------- the slots (2026-12-01): a night, and a morning

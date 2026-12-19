@@ -76,7 +76,7 @@ names its split point.
 | WP-1.7 | Payoff panel | L | **done 2026-12-13.** Part A (the graph with its lines, band, marks, pointer line and controls) built 2026-12-10, the plan approved with every proposal as proposed and D1 decided after a trial: an own canvas, not ECharts (requirements, section 3, "WP-1.7, part A"). Between the parts, WP-1.7S (the workbench's vertical space, 2026-12-11 to 13). **Part B (the table, the maximised panel, PRF-02, the close) built 2026-12-13** in one session, in the frontend alone, the plan approved by the owner with its proposals P1 to P8 as proposed, a checkpoint before PRF-02 (requirements, section 3, "WP-1.7, part B"; section 8, "From WP-1.7, part B"). PRF-02 measured: every step within 96 ms in the three engines, on the loopback address, on an idle machine (`docs/measurements.md`). `make check` twice, `make properties` twice, `make e2e` in full (399 of 399); looked at by the session in three engines at three sizes, light and dark; committed on the owner's word (84c4f0c). The owner's look the same day: five points, built the same day (section 8, "From WP-1.7, part B"). Sized M in the plan; it took two sessions and WP-1.7S between them. On the fake broker: not verified live or on real quotes, nor on a LAN |
 | WP-1.7S | The workbench's vertical space | L | all five stages built: S1, S2 and S3 2026-12-11, S4 and S5 2026-12-12; S4 and S5 committed on the owner's word the same day; at the owner's look the tabs of S5 were replaced by panels the person collapses (decided and built 2026-12-13; section 8, "From WP-1.7S, S5 changed"), looked at by the owner ("Collapsable windows look good") and committed on the owner's word the same day. Decided as a package on 2026-12-11 (owner): the five stages of the session on vertical space, between the two parts of WP-1.7, in the frontend alone. What is built is decided (product definition 6.3, "Decided 2026-12-11"); the stages are in section 4 and their briefs in section 8, "From the session on vertical space". **S1 (the top line and the chain) and S2 (the payoff's rows) built 2026-12-11** in one session, in the frontend alone, with four decisions of the owner on its plan (product definition 6.3); at 1440 by 900 the plot is 268 px high (204 before; measured); `make check` twice and `make e2e` in full (336 of 336) on the final tree, looked at by the session in three engines at three sizes; committed (706cddf). The owner looked the same day (Safari too): ten points, then one more at a second look, built after it in the same session and committed (section 8, "From WP-1.7S, S1 and S2"); **S3 (the ticket and the probabilities) built 2026-12-11** in a session of its own, in the frontend alone, with three decisions of the owner on its plan (product definition 6.3); at 1440 by 900 the ticket is 293 px high (399 before) and the plot 374 px (268; measured); looked at by the session in three engines at three sizes, then by the owner the same day: the compact row became boxes, built the same day ("otherwise the decisions made are good"); not committed (section 8, "From WP-1.7S, S3"); **S4 (the pointer window) and S5 (tabs on a narrow or short right side) built 2026-12-12** in a session of their own, in the frontend alone, the plan's proposals approved by the owner (product definition 6.3); at 1440 by 900 the plot is 432 px (374; estimated 430), at 1024 by 600 375 px on the Payoff tab (142 below the ticket; estimated 340; measured, the three engines alike); `make check` twice, `make e2e` in full (363 of 363) and `make properties` on the final tree; looked at by the session in three engines, light and dark; committed on the owner's word the same day; the owner looked at the final tree after S5 changed (2026-12-13, "Collapsable windows look good"). Part B of WP-1.7 builds on it (2026-12-13). Held in three sessions, as proposed |
 | WP-1.7R | Fixes from the review of 2026-12-14 | L | **done 2026-12-18, all five parts:** parts 1a, 1b and 2 done 2026-12-14, part 3a 2026-12-17, part 3b 2026-12-18 (below). **Decided as a package on 2026-12-14 (owner), in the parts the review and the coordinating session proposed** (section 8, "From the review of 2026-12-14"; section 4): **part 1a (the backend's numbers) done 2026-12-14** in one session, in the backend alone, the plan approved by the owner with its five proposals as proposed (requirements, section 3, "WP-1.7R, part 1a"; section 8, "From WP-1.7R, part 1a"): the margin paired by the legs' quantities (an evaluation of 1,000 condors 2.3 ms where it took 270 s, measured), the threshold of a profit carried by the line, one level over the whole line, a level compared in the logarithm, the short strikes on balance, the sums of a line with later legs on points of their own, no units and no limit without a new leg that counts, numpy's warnings as errors; ten details as built were decided by the owner the same day, every one as built but the oracle's property, which had a gap and was mended (section 8); on made-up inputs and the fake broker: not verified live or on real quotes, no page looked at; **part 1b (the backend's concurrency) done 2026-12-14** in one session, in the backend alone, the plan approved by the owner with its five proposals as proposed (requirements, section 3, "WP-1.7R, part 1b"; section 8, "From WP-1.7R, part 1b"): a set of the surface that is asked beside others judged by the values the last fit took (a newly chosen date has its probability after 1.66 s where it took 31.36 s, measured on the fake broker), a batch of a sweep that waits for its turn at the change budget waited for 90 s and not given up at 30, the fill after a return over when what was granted at the session's opening outside a share is sent, the sweeps' share refused at the load when it holds no batch with its removal; eight details as built were decided by the owner the same day, every one as built (section 8); on the fake broker and the virtual clock: nothing live, no real quotes, no page looked at; **part 2 (the wire) done 2026-12-14** in one session, in the backend, the `.proto` files and the generated trees, the plan approved by the owner with its five proposals as proposed (requirements, section 3, "WP-1.7R, part 2"; section 8, "From WP-1.7R, part 2"): a grid asked with `strikes` has the strikes of its legs among its prices, on top of the bounds (the reviewer's SPX butterfly reads −$40, $460, −$40 at its strikes at ±20 %, through the route), the grid's answer names each expiration with a leg whose shifted IV was held at the floor, the grid's bounds travel on the ticket's topic, the comment of `open_interest_unsent` names its three causes, and the fake broker has a cheap stock; every field an addition with a default that keeps the answer of before, the page unchanged and its browser suite passing as it was; six details as built were decided by the owner on 2026-12-15, every one as built (section 8); on the fake broker and made-up inputs: nothing live, no real quotes, no page looked at; part 3 (the page) in two sessions (decided 2026-12-15, owner): 3a the payoff, 3b the ticket; **part 3a (the payoff) done 2026-12-17** in one session, in `frontend/` alone, the plan approved by the owner with its seven proposals as proposed (requirements, section 3, "WP-1.7R, part 3a"; section 8, "From WP-1.7R, part 3a"): nothing of a ticket that is gone stays drawn, a collapsed payoff asks nothing, the badge says what the asking waits for, the line at expiry exact at any range (the reviewer's butterfly reads −$40, $460, −$40 at its strikes at ±20 %, with 1 and with 300 contracts a leg), a row of the table and a stop of the keys for each strike, the words "floor" and "estimated", the P/L axis whole at seven figures, the payoff's store under unit tests, a new date's probability within 10 s in the browser tests; on the fake broker: nothing live, no real quotes; PRF-02 taken again on 2026-12-17, every step within 63 ms; looked at by the owner on 2026-12-17 ("All behaves right"), with one change asked and built: long and short strikes told apart; **part 3b (the ticket) done 2026-12-18** in one session, in `frontend/` alone, the plan approved by the owner with its six proposals as proposed (requirements, section 3, "WP-1.7R, part 3b"; section 8, "From WP-1.7R, part 3b"): the limit off where no new leg counts, one rule of rounding (a mid on the half cent is one price in the row, the ticket and the limit's steps; half dollars by their size, the payoff's too), the control of stock by the keys, Save asking before it replaces a saved ticket of other legs, a ticket deleted elsewhere going from the page with a word (reproduced first with two windows), nine of the smaller findings, 90 s for the accessibility test; a load of a saved ticket deleted elsewhere no longer empties the working ticket (found); on the fake broker: nothing live, no real quotes; looked at by the owner on 2026-12-18 ("All works very well"). Each part a session of its own, and its open decisions put to the owner in its plan. Proposed, not decided: the whole package before WP-1.8 (the review named the margin's pairing, the payoff's store and a working ticket that is deleted elsewhere as what must come before it); before WP-1.9 all but what its text lets wait until after R1 |
-| WP-1.8 | Symbols, watchlists, windows | L | not started; five parts, each a session of its own. **The scope was decided by the owner on 2026-12-19** in a session that built nothing (twelve decisions: requirements, section 3, "The scope of WP-1.8"; product definition 6.3, "Decided 2026-12-19"; API-07, SUB-05, UI-01, UI-02, VOL-04 and WB-09 reworded), with a stated live check of the broker's search and watchlists run the same day (note B, addendum 2026-12-19) and the session's plan approved, placed by the coordinating session the same day (section 4; the briefs in section 8, "From the session on the scope of WP-1.8"): **part 1 (the broker's side) built 2026-12-19** in one session, in the backend alone, the plan approved by the owner with four decisions, two of them not as proposed (requirements, section 3, "WP-1.8, part 1"; section 8, "From WP-1.8, part 1"): the search of symbols, the person's lists and the published lists' names and sizes as neutral calls, three entries of the allow-list, the fake's documents, the recording and the replay, the broker's IV rank in the market metrics, 14 more requests in `tools/broker_check.py`. `make check` twice (2,399 backend tests and 620 of the frontend each time; load average 2.6 to 3.1 and 3.3 to 1.7), `make properties` twice (46 passed each time; load average 1.7 to 2.1 and 2.1), `make e2e` once in full (512 of 512, none run again; load average 2.1 to 3.3): nothing of the page changed, and the known 503 of a page that has left its symbol did not show. No live call in the build. **The owner ran the check the same day (32 requests, all answered) and it settled what was open:** the published lists state a size under `watchlist-entry-count`, a share class is read under its name `BRK/B`, the broker's fund mark is true or absent; the parser and the fake follow (section 8, "From WP-1.8, part 1", "The owner's run"; note B); part 2 (the lists and the wire) not started; part 3 (the windows) not started; part 4 (the box's pop-up) not started; part 5 (the screen "Watchlists") not started. Sized S in the plan of 2026-11-22; nothing of a watchlist or a symbol search existed (found 2026-12-18) |
+| WP-1.8 | Symbols, watchlists, windows | L | not started; five parts, each a session of its own. **The scope was decided by the owner on 2026-12-19** in a session that built nothing (twelve decisions: requirements, section 3, "The scope of WP-1.8"; product definition 6.3, "Decided 2026-12-19"; API-07, SUB-05, UI-01, UI-02, VOL-04 and WB-09 reworded), with a stated live check of the broker's search and watchlists run the same day (note B, addendum 2026-12-19) and the session's plan approved, placed by the coordinating session the same day (section 4; the briefs in section 8, "From the session on the scope of WP-1.8"): **part 1 (the broker's side) built 2026-12-19** in one session, in the backend alone, the plan approved by the owner with four decisions, two of them not as proposed (requirements, section 3, "WP-1.8, part 1"; section 8, "From WP-1.8, part 1"): the search of symbols, the person's lists and the published lists' names and sizes as neutral calls, three entries of the allow-list, the fake's documents, the recording and the replay, the broker's IV rank in the market metrics, 14 more requests in `tools/broker_check.py`. `make check` twice (2,399 backend tests and 620 of the frontend each time; load average 2.6 to 3.1 and 3.3 to 1.7), `make properties` twice (46 passed each time; load average 1.7 to 2.1 and 2.1), `make e2e` once in full (512 of 512, none run again; load average 2.1 to 3.3): nothing of the page changed, and the known 503 of a page that has left its symbol did not show. No live call in the build. **The owner ran the check the same day (32 requests, all answered) and it settled what was open:** the published lists state a size under `watchlist-entry-count`, a share class is read under its name `BRK/B`, the broker's fund mark is true or absent; the parser and the fake follow (section 8, "From WP-1.8, part 1", "The owner's run"; note B); **part 2 (the lists and the wire) built 2026-12-19 and 20** in one session, in the backend and on the wire, the page unchanged, the plan approved by the owner with its fourteen proposals and the one on the unstable test, every one as proposed (requirements, section 3, "WP-1.8, part 2"; section 8, "From WP-1.8, part 2"): migration 0005 (the lists, their entries with a kind and the mark "collect open interest", the symbols seen), the routes of the lists, of the copy from the broker and of the search with the own symbols first, the metrics of a whole list 50 symbols a request, the broker's rank and the next earnings date in a list's rows and the rank in the chain's head, the topic `watchlists`, a list shown as a subscription of `quotes` by its id, a selection that refuses a symbol the broker does not know, the wait of a grid, a probability and a save until the ticket can be valued (24 grids of 24 of tickets that no window shows were refused, and are answered), a chain route without a symbol in its path beside the old one, `PublicWatchlist.group` gone, three words of the browser suite's test control, and the unstable test of the open interest mended in its rig, its bound not widened; one `make gen`. `make check` twice (2,475 backend tests and 620 of the frontend each time; load average 1.2 to 1.3), `make properties` twice (46 passed each time; 1.0 to 1.3), `make e2e` once in full (512 passed, 1 skipped by its own rule, none run again; 1.2 to 2.2), and no 503 of a page that has left its symbol. SUB-05 is closed for the lists on the fake broker. On the fake broker and the virtual clock: nothing live, and no page reads any of it yet; sixteen details as built are proposals (section 8); part 3 (the windows) not started; part 4 (the box's pop-up) not started; part 5 (the screen "Watchlists") not started. Sized S in the plan of 2026-11-22; nothing of a watchlist or a symbol search existed (found 2026-12-18) |
 | WP-1.9 | R1 acceptance | M | not started |
 
 Later releases are planned in section 5 at a coarser grain and get their packages when the
@@ -1524,7 +1524,7 @@ part 1 cut in two as the coordinating session proposed)
   | Part | Builds | Side | Needs | Size | Model (suggested) | Status |
   |---|---|---|---|---|---|---|
   | 1 | The broker's side: the search of symbols and the reading of the broker's lists as neutral calls, their entries of the allow-list, the fake's documents, the recording and the replay, the broker's IV rank in the market metrics | backend | nothing: the live check is done | M | Fable 5.2 | **done 2026-12-19**, with the owner's run of the check and what followed from it |
-  | 2 | The lists and the wire: migration 0005, the routes of the lists, the copy and the search, the metrics of a whole list, the rank and the earnings date on the wire, a selection that refuses an unknown symbol, the wait of `grid`, `below` and `save` until the ticket can be valued | backend, wire | part 1 | M | Fable 5.2 | not started |
+  | 2 | The lists and the wire: migration 0005, the routes of the lists, the copy and the search, the metrics of a whole list, the rank and the earnings date on the wire, a selection that refuses an unknown symbol, the wait of `grid`, `below` and `save` until the ticket can be valued | backend, wire | part 1 | M | Fable 5.2 | **done 2026-12-20**; the exact list for parts 3 to 5 is in section 8, "From WP-1.8, part 2" |
   | 3 | The windows: the symbol followed, the link in the address, `ticket=ID`, the hidden window, the two faults of two windows carried from WP-1.7R, the requests ended when the page leaves a ticket, a wrong symbol said at the box | page | part 2 | M | Opus 5.5 | not started |
   | 4 | The box's pop-up: the matches while typing, the chosen list with its rows, the broker's rank in the top line | page | parts 2 and 3 | M | Opus 5.5 | not started |
   | 5 | The screen "Watchlists": new, rename, add, remove, reorder, delete, the copy from the broker | page | part 4 | S to M | Opus 5.5 | not started |
@@ -6755,6 +6755,200 @@ Found but not planned into a package yet.
     the market is open; a list with an option or a crypto pair among its entries. The rank's scale and stamp rest on 173 stored documents of November, not on a live
     read. The published schemas were read through a summary. Nothing of the page: no route serves
     any of this yet.
+- From WP-1.8, part 2 (2026-12-19 and 20): the lists and the wire. Built in the backend and on the
+  wire, in one session, on Fable 5.2; **the page is not changed** (under `frontend/` only the
+  generated files of `src/gen/`), and **no live call.** The decisions are in the requirements,
+  section 3, "WP-1.8, part 2": the plan's fourteen proposals and the one on the unstable test,
+  approved by the owner with the plan, every one as proposed.
+  - **The unstable test, before anything else** (the block above). *Measured* (2026-12-19, load
+    average 0.8 to 1.0; `docs/measurements.md`): of 30 runs all passed; from the drop to the return
+    of the stream 3.06 to 10.12 s, from the return to the sweep's end 3.13 s every time. **The 20 s
+    rested on no rule.** They counted two things that are not the sweep's. *The reconnect's wait:*
+    a random draw, since the rig gives the fake broker no seeded source; computed, it alone passes
+    the bound in 0.68 % of runs. *The write of the state file on a real thread,* while `until`
+    moves the virtual clock: 100 ms of real time were read as about 8 s, and 200 ms failed the
+    test alone. **The rig was at fault, twice; not the rule of 2026-12-15 and not part 1.** Which
+    of the two it was in the two failures cannot be said: their timeline is gone.
+    - *Built, the bound not widened:* the two tests that counted from the drop count from the
+      return of the stream, against the rule: under 10 s for two batches (3.0 to 3.5 s in 12 runs),
+      under 5 s for one (1.5 to 2.0 s). `SurfaceRig.until` (`tests/analysis/conftest.py`) waits
+      for the store's thread after each step of the clock.
+    - *My first form of it was wrong, and a test showed it:* `until` waited for the store before
+      its first look, so a call that needs no time returned with the clock unmoved, and
+      `test_a_newly_chosen_date_has_its_probability_without_the_timer`, which asks in a loop,
+      never ended. The wait now comes after the step. Every test that uses `until` gets it.
+    - *Checked:* the three tests of the block with the write slowed by 200 ms and by 400 ms
+      pass. The three tests 200 times on the final tree: none failed (load average 2.2 falling
+      to 1.2). A first loop of 200 was stopped and is void: it ran while the tree was being
+      edited, and five of its runs met the backend half-built.
+  - **Built.**
+    - *E, the wait of a question about a ticket* (`s3t.analysis.tickets`, `_valued`; `ticket.py`,
+      `not_valued`). A grid, a probability below a price, a save and a tool's evaluation wait
+      until every leg that counts has its price and its IV and every expiration its forward, at
+      most `READY_WAIT_S` (5 s) from when the service began to hold the ticket. A deleted ticket
+      is 404 at once, also when deleted during the wait. *Seen to fail first:* 24 grids of 24 of
+      tickets that no window shows refused ("no price for the 591 put of SPY:2026-12-11" the
+      first); a save with legs without a price. *After:* 24 of 24 answered, each within a second
+      of the virtual clock; a ticket of an expiration that is gone refused after 5.0 to 6.0 s with
+      its reason, and at once when a window has shown it for 6 s. `tools/timings.py grid` before
+      and after: no difference (`docs/measurements.md`).
+    - *A, the store:* migration `0005_watchlist.sql` and `s3t.store.watchlists`. A state file at
+      version 4 with a ticket, a saved copy, the selection and open interest opens at version 5
+      with every row, and a copy of it is made before (`tests/store/test_watchlists.py`); a copy
+      taken while the store runs holds the lists and passes the check of the foreign key.
+    - *B, the services and the routes:* `s3t.analysis.symbols` (seen, the check of a chosen
+      symbol, the search), `s3t.analysis.watchlists` (the lists, their order, the copy, a number
+      that rises with every change), `s3t.api.watchlist_routes`. The chain service tells of an
+      instrument whose documents it has read (`seen`).
+    - *D, the selection:* `TicketService.select` asks the check for a symbol without a ticket.
+    - *F:* `GET /api/chain?underlying=&expiration=`; the old route is marked deprecated.
+    - *C:* `Metrics.many` (50 symbols a request, every request at once, each record the latest
+      one of its symbol); one rule of the next report for the head and the rows (`next_report`);
+      the rank in the chain's head; the topic `watchlists`; a subscription of `quotes` by a list.
+    - *G:* one `make gen`. `watchlist.proto` is new; `channel.proto` and `chain.proto` got fields.
+    - *`PublicWatchlist.group` is gone:* the interface, the parser, the check tool and their
+      tests. The fake's whole document keeps the key, as the broker's does.
+    - *The test control of `tools/e2e_backend.py`* has three more words (below), with a test.
+  - **For parts 3 to 5, the exact list.** Every record and type is generated
+    (`frontend/src/gen/api.ts`, `s3t/wire/v1/`). An answer that refuses is `{code, message}`.
+    - **REST, the lists** (no feature: read and edited while the broker is away).
+      `GET /api/watchlists` (`watchlist_list`): `WatchlistList {lists}` of `WatchlistSummary {id,
+      name, revision, count, updated_at}`, in their order. `POST /api/watchlists`
+      (`watchlist_create`), `{name, entries = []}`: 201 `WatchlistRecord {id, name, revision,
+      entries, created_at, updated_at}`; 409 `name`; 422 `invalid`. `PUT /api/watchlists`
+      (`watchlist_order`), `{order: [id]}`: `WatchlistList`; 422 unless the ids are exactly the
+      lists. `GET /api/watchlists/{list_id}` (`watchlist_read`): 404 `watchlist`.
+      `PUT /api/watchlists/{list_id}` (`watchlist_replace`), `{revision, name, entries}`: the
+      record; 404; 409 `conflict` (the message names the revision it is at) or `name`; 422.
+      `DELETE /api/watchlists/{list_id}` (`watchlist_delete`): 204; 404.
+    - **`EntryRecord {symbol, kind, collect_open_interest = null}`.** `kind` is one of `equity`,
+      `index`, `future`, `option`, `crypto`, `unknown`, and is required: who adds an entry has it
+      from a match or from a list. An answer always states the mark; **a page that does not show
+      the mark sends none, and the stored one stays.** A list has 100 entries at most, a name of 1
+      to 64 characters, one name once (the case counts); there are 50 lists at most.
+    - **REST, the broker's lists.** `GET /api/broker-watchlists` (`broker_watchlists`):
+      `BrokerLists {lists: [{name, count, quoted}], most}`, one read of the broker, in its order;
+      `most` is 100; 503 `unavailable`. `POST /api/watchlists/copy` (`watchlist_copy`), `{name,
+      into = null, replace = false}`: 201 `CopyRecord {watchlist, listed, copied}`; 404
+      `watchlist` (the broker has no list of this name); 409 `name` (an own list of that name:
+      ask, then `replace: true` or `into`); 422; 503. `listed` above `copied` is to be said.
+    - **REST, the search.** `GET /api/symbols?text=&broker=true` (`symbol_search`):
+      `SymbolSearch {own, broker, broker_note}` of `SymbolRecord {symbol, name, kind, options,
+      fund, lists, seen}`. `own` without a request, the exact symbol first, 20 at most. `broker`
+      is null with a `broker_note` while the broker cannot be asked, null without one when it was
+      not asked (`broker=false`, or no text), and a list, also an empty one, when it answered.
+      `options` and `fund` are null for what is not known. No text: the symbols seen last. 422
+      above 64 characters.
+    - **REST, the selection.** `PUT /api/selection` is as it was for `{ticket}`. With `{symbol}`
+      alone it can now answer 404 with the code `symbol` and 503 with the code `unavailable`;
+      nothing is set and nothing is told then. **The page never sent a symbol alone:** part 3
+      does, and says the refusal at the box.
+    - **REST, a whole expiration.** `GET /api/chain?underlying=&expiration=` (`chain_rows`), the
+      same answer as the old route. **Part 3 moves `lib/api.ts` (`CHAIN_TABLE`), `e2e/madeup.ts`
+      (its route pattern) and the paths that `chain.spec.ts` and `shell.spec.ts` name; then the
+      old route goes:** `chain_expiration` in `s3t/api/routes.py`, its lines in
+      `tests/api/test_chain.py`, `test_security.py` (`SYMBOL_IN_ITS_PATH` becomes empty) and
+      `test_health.py` (`BULK`), and one `make gen`.
+    - **REST, the questions about a ticket** (`grid`, `below`, `save`): no field changed. A
+      question about a ticket that the service has just begun to hold is answered up to 5 s later
+      instead of refused. **Part 3 still ends the page's requests when it leaves a ticket**
+      (decision 10: both sides).
+    - **The wire, the lists.** `Subscribe.watchlists = 8` (`WatchlistsTopic {}`) and
+      `ServerMessage.watchlists = 12`: `Watchlists {list}` of `WatchlistSummary {id, name,
+      revision, count}`, every message the whole, at once and at every change; it goes on in a
+      hidden window.
+    - **The wire, a list that is shown.** `QuotesTopic.list = 2` (the id; empty by default, and
+      then the topic is as it was). Symbols and a list together are refused. `Quotes.list = 3`
+      (`Watchlist {id, name, revision, entry}` of `WatchlistEntry {symbol, kind}`), in every
+      snapshot; `Quotes.metrics = 4` (`MetricRows`), in every snapshot and when the figures were
+      read again. **`rows` and `metrics` hold the quoted entries alone, in the list's order: an
+      entry of another kind has no row, no note and no figure, and the page draws it muted from
+      `list.entry`.** `MetricRows {symbol, broker_iv_rank, broker_iv_rank_at_us, earnings,
+      earnings_time, problem}`: columns; a rank or a time that is missing is NaN, a date an empty
+      text, and `problem` says why figures are missing (empty where they were read). An edit of
+      the list, in any window, gives a new snapshot; a deleted list ends the subscription as
+      `INVALID` ("the list was deleted"); a hidden page ends it as `HIDDEN`, as any `quotes`.
+    - **The wire, the rank.** `ChainHead.broker_iv_rank = 15` and `broker_iv_rank_at_us = 16`,
+      both unset where the broker states none. The same figure as a row's. It can be above 100
+      (AAPL on the fake). To be named as the broker's, with its time (decision 11). The Arrow
+      answer of a whole expiration does not carry it.
+    - **Fixtures** (`proto/fixtures/`): `watchlists.json`, `list_subscribe.json` and
+      `list_quotes.json` are new, and no test of the page reads them yet; `chain_full.json` has
+      the two fields of the head.
+    - **The test control** (`tools/e2e_backend.py`): `POST /rest-fail?n=&status=` (the fake's next
+      `n` REST requests fail, 503 unless given), `POST /rest-throttle?n=&retry_after=` (429),
+      `DELETE /rest-fail` (none fails any more). The client tries a read five times, so `n=5`
+      fails one read. **No method was added to `frontend/e2e/app.ts`:** it is a file of the page.
+    - **The fake for the tests.** Its lists and its search are as part 1 left them. `BRK/B` is
+      found by the search and has no instrument: a list with it shows the note "the broker does
+      not know this symbol". `FakeTastytrade.mend()` is new.
+  - **The pairs of a list (SUB-05), held by tests on the fake's lists** (`tests/api/test_quotes.py`):
+    "Core" shown asks 9 pairs, the quote, the trade and the summary of SPY, SPX and AAPL, and
+    reads 3 instruments, none for its future and its option; closed, its demand is none at once
+    and the feed's held pairs go after the hold. "Odd lots" asks 3 pairs, for T, and reads 2
+    instruments. Two windows with one symbol hold it once at the server (9 pairs where each
+    window wants 6). The first 100 of "Long list": the two requests of the metrics are the first
+    two, then 100 instruments one at a time, 12 pairs; shown for an hour
+    it makes 12 requests of the metrics in all, 2 at first and 10 as figures fall due, and reads no
+    instrument again. A hidden page gives the pairs up.
+  - **As built, for the owner to decide** (each proposed as built):
+    1. *A tool's evaluation of a ticket (`TicketService.evaluation`) waits the same way.* The
+       brief named a grid, a probability and a save. It has the same fault and the same helper.
+    2. *A save evaluates the ticket again after its wait,* with the context of that moment: the
+       last evaluation can be of before the quotes.
+    3. *A symbol that is seen is written beside the chain's read,* once a day a symbol in one
+       process: a chain does not wait for the state file. A read of a whole expiration over REST
+       counts as a read of the chain.
+    4. *The symbol that is followed already is taken without a check.* So a wrong symbol that
+       the settings hold from before part 2 can be chosen again; it moves nothing.
+    5. *The requests of the metrics of a list go out together,* so that both stand before the
+       first instrument at the client's limit.
+    6. *A list that is shown looks every 60 s whether metrics are due* (`METRICS_LOOK_S`, a
+       constant): a look asks the broker only for the symbols that are.
+    7. *A snapshot of a list always has `metrics`,* also before they were read: rows without
+       values.
+    8. *A row's metrics have no mark "estimated" for the earnings date.* The chain's head has it.
+    9. *`GET /broker-watchlists` states `most`,* so that the page can say "the first 100".
+    10. *A copy that replaces keeps the marks of the entries that stay,* as an edit does.
+    11. *The name of a list is unique as written* (the case counts), per source of the data.
+    12. *The broker has no list of the name: 404 with the code `watchlist`,* as for an own list
+        that is not there.
+    13. *Three fixtures of the new messages now,* before a test of the page reads them.
+    14. *`FakeTastytrade.mend()`* for the control's `DELETE /rest-fail` and one test.
+    15. *The services have no tests of their own beside their routes* (`tests/analysis/
+        test_watchlists.py` and `test_symbols.py` of the plan were not written): 20 tests of the
+        routes and 10 of the store's functions hold them.
+    16. *Tests of other packages changed, each for the new schema or the new routes:* the store's
+        version in `test_health.py` (5) and in the ticket service's test of a state file of
+        2026-12-09 (at least 4); the lists of routes in `test_security.py`, `test_features.py`
+        and `test_health.py`; `group-name` out of the keys of `test_repo.py`; the Arrow
+        metadata in `test_columns.py` without the two fields of the rank.
+  - **Found, not built.**
+    - *An instrument that the broker does not know is read again at every showing of a list:*
+      the registry keeps no failed read. The 96 unknown names of "Long list" are 96 requests, 48 s
+      of the client's rate, each time it is shown. A real list has few such entries. Proposed, not
+      decided: the registry keeps "not found" for the day.
+    - *The API tests' rig runs the surface's fits in the real process pool against the virtual
+      clock* (`tests/api/conftest.py`): a fit that takes real time is read as many seconds. E's
+      test of 24 grids failed for 4 of SPX on it, and passes with the fits in place (the fixture
+      `steady`). The same kind of fault as the unstable test's. Not looked for elsewhere.
+    - *The reconnect's wait of the fake is a random draw in every test with a drop.* Not seeded:
+      a seed with a long draw would fail the same test every run.
+    - *The health record says nothing of the lists.* The Status screen is not changed.
+  - **The close.** `make check` twice, each with 2,475 backend tests and 620 of the frontend
+    (load average 1.20 to 1.34 and 1.23 to 1.19); `make properties` twice, 46 passed each time (0.97
+    to 1.27 and 1.27 to 1.23); `make e2e` once in full, 512 passed and 1 skipped by its own rule
+    (Firefox writes no refusal to its console), none run again, in 14.5 minutes (1.19 at its start,
+    2.16 at its end). **No 503 in the log of any of the suite's three backends:** the refused grid of
+    a page that has left its symbol did not show. Before these, at the split point, the whole
+    backend suite once: 2,456 passed and 3 failed, each for the new schema or the new routes (16
+    above). Under `frontend/` the tree differs in `src/gen/` alone.
+  - **Not verified:** nothing live: no search, no copy and no metrics of many against the broker,
+    and no list of the owner's was read by this session. The wait of a ticket's question in real
+    time (the tests hold it on the virtual clock, with the fits in place). No page reads any of
+    this yet: the muted rows, the search's two calls and the refusals at the box are parts 3 to
+    5. The request counts of a list are the fake's; the broker's limit of 50 symbols a request
+    for the metrics is note B's, not measured again.
 
 ## 9. Starting a package in a fresh session
 

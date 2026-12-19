@@ -199,12 +199,11 @@ class BrokerWatchlist:
 @dataclass(frozen=True, slots=True)
 class PublicWatchlist:
     """One of the lists that a broker publishes for everybody: its name and its size, not its
-    entries (decided 2026-12-19: Tastytrade has 65 with 14,030 entries, and R1 shows none)."""
+    entries (decided 2026-12-19: Tastytrade has 65 with 14,030 entries, and R1 shows none). It
+    had a heading too, ``group``, until 2026-12-19 (WP-1.8, part 2): Tastytrade states none
+    with the sizes, and nothing read it."""
 
     name: str
-    group: str
-    """The heading the broker files it under; empty where it states none. Tastytrade states
-    none with the sizes (measured 2026-12-19), so it is empty there."""
     count: int | None
     """How many entries it has; None where the broker does not say. Tastytrade says it."""
 

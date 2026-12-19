@@ -536,9 +536,8 @@ async def run(client: TastytradeRest, market: SyntheticMarket) -> int:
         public = await parsed("public watchlists", lambda: parse_public_watchlists(data))
         if public is not None:
             sized = [one.count for one in public if one.count is not None]
-            groups = len({one.group for one in public})
             print(
-                f"  model: {len(public)} lists in {groups} groups; a size read for {len(sized)}"
+                f"  model: {len(public)} lists; a size read for {len(sized)}"
                 f" of them, {sum(sized)} entries in all"
             )
 

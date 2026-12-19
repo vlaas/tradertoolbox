@@ -4,6 +4,51 @@
  */
 
 export interface paths {
+    "/api/broker-watchlists": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Broker Lists
+         * @description The person's own lists at the broker, to choose one to copy: one read of the broker, at
+         *     this ask.
+         */
+        get: operations["broker_watchlists"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/chain": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Chain Rows
+         * @description A whole expiration (API-06): every listed strike with the values the backend holds, the
+         *     rows of the ``chain`` topic as Arrow. It subscribes nothing. ``expiration`` is the key of the
+         *     expiration, its root and date: ``SPXW:2026-12-18``. The underlying is a parameter and not a
+         *     part of the path: a symbol is the broker's name of the instrument and can hold a slash
+         *     (``BRK/B``, ``/ES``; decided 2026-12-19, WP-1.8).
+         */
+        get: operations["chain_rows"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/chain/{underlying}/{expiration}": {
         parameters: {
             query?: never;
@@ -13,9 +58,9 @@ export interface paths {
         };
         /**
          * Chain Expiration
-         * @description A whole expiration (API-06): every listed strike with the values the backend holds, the
-         *     rows of the ``chain`` topic as Arrow. It subscribes nothing. ``expiration`` is the key of the
-         *     expiration, its root and date: ``SPXW:2026-12-18``.
+         * @deprecated
+         * @description The same as ``GET /chain``, with the underlying in the path, where a symbol with a slash
+         *     cannot be asked. The page asks here until part 3 of WP-1.8 moves it; the route goes then.
          */
         get: operations["chain_expiration"];
         put?: never;
@@ -161,7 +206,9 @@ export interface paths {
         get: operations["selection_read"];
         /**
          * Select
-         * @description Set what the windows follow. With a ticket, the symbol is its underlying.
+         * @description Set what the windows follow. With a ticket, the symbol is its underlying, and it is not
+         *     asked about. A symbol without a ticket has to be one that the broker knows: a wrong one
+         *     is refused, nothing is set and no window is told (decided 2026-12-19, WP-1.8).
          */
         put: operations["selection_set"];
         post?: never;
@@ -207,6 +254,29 @@ export interface paths {
          *     by itself (decided 2026-11-29, WP-1.3R part 3).
          */
         post: operations["use_session"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/symbols": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Search
+         * @description Find a symbol (WB-09): the application's own first, from its lists and the symbols
+         *     seen, without a request; the broker's matches under them, one request. ``broker=false``
+         *     asks the own ones alone. Without a text: the symbols seen last. The broker's part is
+         *     missing, and said to be, while the broker cannot be asked: the own part is still there.
+         */
+        get: operations["symbol_search"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -344,6 +414,78 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/watchlists": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Lists
+         * @description The lists in their order, without their entries (WB-09).
+         */
+        get: operations["watchlist_list"];
+        /**
+         * Order
+         * @description Put the lists into an order.
+         */
+        put: operations["watchlist_order"];
+        /**
+         * Create
+         * @description A new list, after the others.
+         */
+        post: operations["watchlist_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/watchlists/copy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Copy
+         * @description Copy one of the person's lists at the broker into an own one (WB-09). The broker is
+         *     read; nothing is written to it.
+         */
+        post: operations["watchlist_copy"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/watchlists/{list_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read */
+        get: operations["watchlist_read"];
+        /**
+         * Replace
+         * @description Put a name and entries in place of those of the revision named: a rename, an entry more
+         *     or less, another order. Every window that shows the list gets it.
+         */
+        put: operations["watchlist_replace"];
+        post?: never;
+        /** Delete */
+        delete: operations["watchlist_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -465,6 +607,25 @@ export interface components {
             /** Text */
             text: string;
         };
+        /**
+         * BrokerListRecord
+         * @description One of the person's lists at the broker.
+         */
+        BrokerListRecord: {
+            /** Count */
+            count: number;
+            /** Name */
+            name: string;
+            /** Quoted */
+            quoted: number;
+        };
+        /** BrokerLists */
+        BrokerLists: {
+            /** Lists */
+            lists: components["schemas"]["BrokerListRecord"][];
+            /** Most */
+            most: number;
+        };
         /** @enum {string} */
         BrokerState: "ready" | "retrying" | "refused";
         /**
@@ -580,11 +741,42 @@ export interface components {
             /** On */
             on: boolean;
         };
+        /** CopyRecord */
+        CopyRecord: {
+            /** Copied */
+            copied: number;
+            /** Listed */
+            listed: number;
+            watchlist: components["schemas"]["WatchlistRecord"];
+        };
+        /** CopyRequest */
+        CopyRequest: {
+            /** Into */
+            into?: string | null;
+            /** Name */
+            name: string;
+            /**
+             * Replace
+             * @default false
+             */
+            replace: boolean;
+        };
         /** CreateRequest */
         CreateRequest: {
             body?: components["schemas"]["BodyRecord"] | null;
             /** Underlying */
             underlying: string;
+        };
+        /**
+         * EntryRecord
+         * @description An entry of a list.
+         */
+        EntryRecord: {
+            /** Collect Open Interest */
+            collect_open_interest?: boolean | null;
+            kind: components["schemas"]["Kind"];
+            /** Symbol */
+            symbol: string;
         };
         /**
          * EventType
@@ -771,6 +963,8 @@ export interface components {
             /** Waiting */
             waiting: number;
         };
+        /** @enum {string} */
+        Kind: "equity" | "index" | "future" | "option" | "crypto" | "unknown";
         /**
          * Knot
          * @description One point of the curve and where it comes from.
@@ -1130,6 +1324,34 @@ export interface components {
             /** Watched */
             watched: components["schemas"]["WatchedStatus"][];
         };
+        /**
+         * SymbolRecord
+         * @description A symbol that a search found.
+         */
+        SymbolRecord: {
+            /** Fund */
+            fund: boolean | null;
+            kind: components["schemas"]["Kind"];
+            /** Lists */
+            lists: string[];
+            /** Name */
+            name: string;
+            /** Options */
+            options: boolean | null;
+            /** Seen */
+            seen: boolean;
+            /** Symbol */
+            symbol: string;
+        };
+        /** SymbolSearch */
+        SymbolSearch: {
+            /** Broker */
+            broker: components["schemas"]["SymbolRecord"][] | null;
+            /** Broker Note */
+            broker_note: string | null;
+            /** Own */
+            own: components["schemas"]["SymbolRecord"][];
+        };
         /** TicketList */
         TicketList: {
             /** Tickets */
@@ -1304,6 +1526,72 @@ export interface components {
              */
             whole: number;
         };
+        /** WatchlistCreate */
+        WatchlistCreate: {
+            /** Entries */
+            entries?: components["schemas"]["EntryRecord"][];
+            /** Name */
+            name: string;
+        };
+        /** WatchlistList */
+        WatchlistList: {
+            /** Lists */
+            lists: components["schemas"]["WatchlistSummary"][];
+        };
+        /** WatchlistOrder */
+        WatchlistOrder: {
+            /** Order */
+            order: string[];
+        };
+        /** WatchlistRecord */
+        WatchlistRecord: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Entries */
+            entries: components["schemas"]["EntryRecord"][];
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Revision */
+            revision: number;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /** WatchlistReplace */
+        WatchlistReplace: {
+            /** Entries */
+            entries: components["schemas"]["EntryRecord"][];
+            /** Name */
+            name: string;
+            /** Revision */
+            revision: number;
+        };
+        /**
+         * WatchlistSummary
+         * @description A list without its entries.
+         */
+        WatchlistSummary: {
+            /** Count */
+            count: number;
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Revision */
+            revision: number;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
     };
     responses: never;
     parameters: never;
@@ -1313,6 +1601,103 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    broker_watchlists: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BrokerLists"];
+                };
+            };
+            /** @description There is no session. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The broker's lists could not be read now. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    chain_rows: {
+        parameters: {
+            query: {
+                underlying: string;
+                expiration: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Every strike of the expiration as one Arrow IPC stream. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/vnd.apache.arrow.stream": unknown;
+                };
+            };
+            /** @description There is no session. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The broker knows no such underlying, or it has no such open expiration. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The request cannot be read. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The broker could not be asked, or the option chain is unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     chain_expiration: {
         parameters: {
             query?: never;
@@ -1776,7 +2161,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description There is no such ticket, or it is of another source of data. */
+            /** @description There is no such ticket, or it is of another source of data (code `ticket`); or the broker knows no stock, ETF or index of the symbol (code `symbol`). */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -1787,6 +2172,15 @@ export interface operations {
             };
             /** @description The request cannot be read, or is no ticket. */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The broker cannot be asked now, and the symbol was not opened here before. */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -1854,6 +2248,47 @@ export interface operations {
             };
             /** @description The page is not of this backend. */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    symbol_search: {
+        parameters: {
+            query?: {
+                text?: string;
+                broker?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SymbolSearch"];
+                };
+            };
+            /** @description There is no session. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The request cannot be read, or is no list. */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -2455,6 +2890,400 @@ export interface operations {
             };
             /** @description The broker's data is not there. */
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    watchlist_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WatchlistList"];
+                };
+            };
+            /** @description There is no session. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    watchlist_order: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WatchlistOrder"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WatchlistList"];
+                };
+            };
+            /** @description There is no session. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The page is not of this backend. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The request cannot be read, or is no list. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    watchlist_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WatchlistCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WatchlistRecord"];
+                };
+            };
+            /** @description There is no session. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The page is not of this backend. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description A list of this name exists. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The request cannot be read, or is no list. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    watchlist_copy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CopyRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CopyRecord"];
+                };
+            };
+            /** @description There is no session. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The page is not of this backend. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The broker has no list of this name. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description A list of this name exists. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The request cannot be read, or is no list. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The broker's lists could not be read now. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    watchlist_read: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                list_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WatchlistRecord"];
+                };
+            };
+            /** @description There is no session. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description There is no such list, or it is of another source of data. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The request cannot be read, or is no list. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    watchlist_replace: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                list_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WatchlistReplace"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WatchlistRecord"];
+                };
+            };
+            /** @description There is no session. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The page is not of this backend. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description There is no such list, or it is of another source of data. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The list was changed since the revision named, or its name is taken. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The request cannot be read, or is no list. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    watchlist_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                list_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description There is no session. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The page is not of this backend. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description There is no such list, or it is of another source of data. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The request cannot be read, or is no list. */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

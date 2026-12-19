@@ -16,6 +16,7 @@ from typing import Any, Literal
 from fastapi import APIRouter
 from pydantic import BaseModel, ConfigDict, Field
 
+from s3t.analysis.symbols import SymbolUnasked, SymbolUnknown
 from s3t.analysis.ticket import (
     BelowRequest,
     Body,
@@ -507,11 +508,26 @@ async def selection(backend: BackendDep) -> SelectionRecord:
 @router.put(
     "/selection",
     operation_id="selection_set",
-    responses=UNAUTHENTICATED | BAD_ORIGIN | _UNKNOWN | _INVALID,
+    responses=UNAUTHENTICATED
+    | BAD_ORIGIN
+    | _INVALID
+    | {
+        404: error(
+            "There is no such ticket, or it is of another source of data (code `ticket`); or "
+            "the broker knows no stock, ETF or index of the symbol (code `symbol`)."
+        ),
+        503: error("The broker cannot be asked now, and the symbol was not opened here before."),
+    },
 )
 async def select(body: SelectionRecord, backend: BackendDep) -> SelectionRecord:
-    """Set what the windows follow. With a ticket, the symbol is its underlying."""
+    """Set what the windows follow. With a ticket, the symbol is its underlying, and it is not
+    asked about. A symbol without a ticket has to be one that the broker knows: a wrong one
+    is refused, nothing is set and no window is told (decided 2026-12-19, WP-1.8)."""
     try:
         return _selection(await backend.tickets.select(body.symbol, body.ticket))
+    except SymbolUnknown as e:
+        raise Failure(404, "symbol", str(e)) from None
+    except SymbolUnasked as e:
+        raise Failure(503, "unavailable", str(e)) from None
     except _ERRORS as e:
         raise _failure(e) from None

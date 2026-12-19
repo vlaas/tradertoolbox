@@ -42,22 +42,32 @@ slack, then 5 and 15 minutes later).
 The first read of the day is the day's record too: one call. Nothing here reads by itself: the
 one who keeps a record asks :meth:`Metrics.current` and then :meth:`Metrics.latest` (the chain
 service does, for an underlying with an open view).
+
+**The records of many** (:meth:`Metrics.many`, 2026-12-19, WP-1.8). A watchlist shows the
+broker's IV rank and the next earnings date of each row (decided 2026-12-19, owner), and the
+broker gives the metrics of 50 symbols in one request. So the symbols of a list are read
+together: what is held and not due is given, the rest is asked in batches of
+:data:`MANY`, and each record that comes becomes the latest record of its symbol, under the
+rule above. One store serves the chain and the lists, so a figure is the same wherever it is
+shown, and a symbol that a list has read is not read again for its chain.
 """
 
 import asyncio
 import logging
-from collections.abc import Callable, Coroutine
+from collections.abc import Callable, Coroutine, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from s3t.broker.interface import Broker, BrokerError, MarketMetrics
+from s3t.broker.interface import Broker, BrokerError, EarningsFacts, MarketMetrics
 
 _NY = ZoneInfo("America/New_York")
 IV_PERIOD_S = 1800.0
 IV_SLACK_S = 120.0
 IV_RECHECK_S = 300.0
+MANY = 50
+"""The symbols of one request for the metrics of many: what the broker takes (note B)."""
 
 LOG = logging.getLogger(__name__)
 
@@ -164,6 +174,80 @@ class Metrics:
         today = self._broker.data_time().astimezone(_NY).date()
         return today == self._day and not self._is_due(symbol)
 
+    async def many(self, symbols: Sequence[str]) -> tuple[dict[str, MarketMetrics | None], bool]:
+        """The latest metrics of many symbols, by symbol, and whether a read failed. A record
+        that is held and not due is given without a call; the others are asked :data:`MANY` a
+        request, all requests at once, and become the latest record of their symbols: the
+        chain of such a symbol has it without a read of its own. None for a symbol that the
+        broker has no metrics of. After a failed read a symbol has the record held before, and
+        is missing where there was none: it is asked again with the next call, a held one not
+        before the recheck time."""
+        self._roll()
+        found: dict[str, MarketMetrics | None] = {}
+        ask: list[str] = []
+        under_way: list[tuple[str, _Reading]] = []
+        for symbol in dict.fromkeys(symbols):
+            pending = self._latest.get(symbol)
+            if pending is None or (_read_done(pending) and self._is_due(symbol)):
+                ask.append(symbol)
+            elif pending.done():
+                found[symbol] = pending.result()
+            else:
+                under_way.append((symbol, pending))  # a chain reads it now
+        batches = [ask[first : first + MANY] for first in range(0, len(ask), MANY)]
+        read = await asyncio.gather(
+            *(self._broker.market_metrics(batch) for batch in batches), return_exceptions=True
+        )
+        failed = False
+        for batch, answer in zip(batches, read, strict=True):
+            if isinstance(answer, BrokerError):
+                failed = True
+                LOG.warning(
+                    "metrics: those of %d symbols could not be read (%s)", len(batch), answer
+                )
+                for symbol in batch:
+                    held = self._latest.get(symbol)
+                    if held is not None and _read_done(held):
+                        self._failed += 1
+                        self._due[symbol] = self._broker.data_time() + self._recheck
+                        found[symbol] = held.result()
+                continue
+            if isinstance(answer, BaseException):
+                raise answer
+            records = {record.symbol: record for record in answer}
+            for symbol in batch:
+                found[symbol] = self._take(symbol, records.get(symbol))
+        for symbol, pending in under_way:
+            try:
+                found[symbol] = await asyncio.shield(pending)
+            except BrokerError:
+                failed = True
+        return found, failed
+
+    def _take(self, symbol: str, record: MarketMetrics | None) -> MarketMetrics | None:
+        """A record that was read with others becomes the latest one of its symbol, as one read
+        alone does (:meth:`_first`, :meth:`_again`). The record held is given, as the same
+        object, where the read brought the same: the one who keeps it sees no change."""
+        before = self._latest.get(symbol)
+        if before is None or not _read_done(before):
+            if symbol not in self._held:
+                self._held[symbol] = _done(record)  # the first read of the day
+            self._latest[symbol] = _done(record)
+            self._set_due(symbol, record, new=True)
+            return record
+        held = before.result()
+        self._reads_again += 1
+        if record == held:
+            self._set_due(symbol, held, new=False)
+            return held
+        old = None if held is None else held.iv_updated_at
+        fresh = record is not None and record.iv_updated_at != old
+        self._set_due(symbol, record, new=fresh or record is None or record.iv_updated_at is None)
+        self._latest[symbol] = _done(record)
+        self._renewed += 1
+        self._last_renewed_at = self._broker.data_time()
+        return record
+
     def _hold(self, symbol: str, reading: Coroutine[Any, Any, MarketMetrics | None]) -> _Reading:
         pending = self._latest[symbol] = asyncio.ensure_future(reading)
         pending.add_done_callback(lambda done: _drop_a_failure(self._latest, symbol, done))
@@ -230,8 +314,27 @@ class Metrics:
         return None
 
 
+def next_report(metrics: MarketMetrics | None, at: datetime) -> EarningsFacts | None:
+    """The next earnings report that the broker states, at an instant; None where it states
+    none ahead. The broker states one date, the coming report or the one before (REF-03): it is
+    the next one where it does not lie before the New York day of ``at``. One rule for the head
+    of a chain and for the row of a watchlist."""
+    if metrics is None or metrics.earnings is None:
+        return None
+    if metrics.earnings.report_date < at.astimezone(_NY).date():
+        return None  # the report before
+    return metrics.earnings
+
+
 def _closed(instant: datetime) -> bool:
     return False
+
+
+def _done(record: MarketMetrics | None) -> _Reading:
+    """A read that is over, for a record that came with others."""
+    reading: _Reading = asyncio.get_running_loop().create_future()
+    reading.set_result(record)
+    return reading
 
 
 def _read_done(pending: _Reading) -> bool:

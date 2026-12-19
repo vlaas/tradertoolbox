@@ -103,7 +103,11 @@ SYSTEM_ROUTES = {"/api/login", "/api/logout", "/api/session", "/api/health", "/a
 SYSTEM_ROUTES |= {"/api/session/use"}  # the page's report of a touch: of the login, no data
 SYSTEM_ROUTES |= {"/api/ws"}  # its topics state their own
 SYSTEM_ROUTES |= {"/api/selection"}  # what the windows follow is a state of the application
-SYSTEM_TOPICS = {"status", "selection"}
+# The watchlists and the search of symbols (WP-1.8): a state of the application too. They are
+# read and edited while the broker is away; the routes that read the broker say so themselves.
+SYSTEM_ROUTES |= {"/api/watchlists", "/api/watchlists/{list_id}", "/api/watchlists/copy"}
+SYSTEM_ROUTES |= {"/api/broker-watchlists", "/api/symbols"}
+SYSTEM_TOPICS = {"status", "selection", "watchlists"}
 
 
 def test_every_route_and_topic_names_its_feature() -> None:

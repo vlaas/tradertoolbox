@@ -130,6 +130,13 @@ class FakeTastytrade:
     def fail(self, n: int = 1, status: int = 503) -> None:
         self._scenario.fail.extend([status] * n)
 
+    def mend(self) -> None:
+        """No request is throttled, failed or cut any more: what :meth:`throttle`, :meth:`fail`
+        and :meth:`disconnect` had still to do is dropped."""
+        self._scenario.throttle.clear()
+        self._scenario.fail.clear()
+        self._scenario.disconnect = 0
+
     def renew_metrics(self, at: datetime, shift: float = 0.0) -> None:
         """From now on the market metrics state IV figures computed at ``at``: the IV index and
         the IV of every expiration moved by ``shift`` from the market's own, which stay as they

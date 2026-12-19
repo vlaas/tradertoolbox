@@ -101,6 +101,10 @@ def head_message(head: Head) -> ChainHead:
         most_windows=head.most_windows,
         most_strikes=head.most_strikes,
         most_listed=head.most_listed,
+        broker_iv_rank=head.broker_iv_rank,
+        broker_iv_rank_at_us=(
+            None if head.broker_iv_rank_at is None else micros(head.broker_iv_rank_at)
+        ),
     )
 
 

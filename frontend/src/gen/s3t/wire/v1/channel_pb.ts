@@ -31,13 +31,15 @@ import type { Status } from "./status_pb";
 import { file_s3t_wire_v1_status } from "./status_pb";
 import type { Selection, Ticket } from "./ticket_pb";
 import { file_s3t_wire_v1_ticket } from "./ticket_pb";
+import type { MetricRows, Watchlist, Watchlists } from "./watchlist_pb";
+import { file_s3t_wire_v1_watchlist } from "./watchlist_pb";
 import type { Message } from "@bufbuild/protobuf";
 
 /**
  * Describes the file s3t/wire/v1/channel.proto.
  */
 export const file_s3t_wire_v1_channel: GenFile = /*@__PURE__*/
-  fileDesc("ChlzM3Qvd2lyZS92MS9jaGFubmVsLnByb3RvEgtzM3Qud2lyZS52MSK/AQoNQ2xpZW50TWVzc2FnZRIrCglzdWJzY3JpYmUYASABKAsyFi5zM3Qud2lyZS52MS5TdWJzY3JpYmVIABIvCgt1bnN1YnNjcmliZRgCIAEoCzIYLnMzdC53aXJlLnYxLlVuc3Vic2NyaWJlSAASJQoGY2hhbmdlGAMgASgLMhMuczN0LndpcmUudjEuQ2hhbmdlSAASIQoEcGFnZRgEIAEoCzIRLnMzdC53aXJlLnYxLlBhZ2VIAEIGCgRib2R5IpMCCglTdWJzY3JpYmUSCgoCaWQYASABKA0SKgoGc3RhdHVzGAIgASgLMhguczN0LndpcmUudjEuU3RhdHVzVG9waWNIABIqCgZxdW90ZXMYAyABKAsyGC5zM3Qud2lyZS52MS5RdW90ZXNUb3BpY0gAEigKBWNoYWluGAQgASgLMhcuczN0LndpcmUudjEuQ2hhaW5Ub3BpY0gAEioKBnRpY2tldBgFIAEoCzIYLnMzdC53aXJlLnYxLlRpY2tldFRvcGljSAASMAoJc2VsZWN0aW9uGAYgASgLMhsuczN0LndpcmUudjEuU2VsZWN0aW9uVG9waWNIABIRCglzdGF0ZW1lbnQYByABKA1CBwoFdG9waWMiGQoLVW5zdWJzY3JpYmUSCgoCaWQYASABKA0iWgoGQ2hhbmdlEgoKAmlkGAEgASgNEigKBWNoYWluGAQgASgLMhcuczN0LndpcmUudjEuQ2hhaW5Ub3BpY0gAEhEKCXN0YXRlbWVudBgHIAEoDUIHCgV0b3BpYyIWCgRQYWdlEg4KBmhpZGRlbhgBIAEoCCINCgtTdGF0dXNUb3BpYyIdCgtRdW90ZXNUb3BpYxIOCgZzeW1ib2wYASADKAkiagoKQ2hhaW5Ub3BpYxISCgp1bmRlcmx5aW5nGAEgASgJEigKBndpbmRvdxgCIAMoCzIYLnMzdC53aXJlLnYxLkNoYWluV2luZG93Eg4KBmxpc3RlZBgDIAMoCRIOCgZleHRyYXMYBCABKAgiVwoLQ2hhaW5XaW5kb3cSEgoKZXhwaXJhdGlvbhgBIAEoCRIQCgNsb3cYAiABKAFIAIgBARIRCgRoaWdoGAMgASgBSAGIAQFCBgoEX2xvd0IHCgVfaGlnaCIZCgtUaWNrZXRUb3BpYxIKCgJpZBgBIAEoCSIQCg5TZWxlY3Rpb25Ub3BpYyKGAwoNU2VydmVyTWVzc2FnZRIKCgJpZBgBIAEoDRIQCghzbmFwc2hvdBgCIAEoCBIlCgZzdGF0dXMYAyABKAsyEy5zM3Qud2lyZS52MS5TdGF0dXNIABIlCgZxdW90ZXMYBCABKAsyEy5zM3Qud2lyZS52MS5RdW90ZXNIABInCgdyZWZ1c2VkGAUgASgLMhQuczN0LndpcmUudjEuUmVmdXNlZEgAEisKCWhlYXJ0YmVhdBgGIAEoCzIWLnMzdC53aXJlLnYxLkhlYXJ0YmVhdEgAEh8KA2J5ZRgHIAEoCzIQLnMzdC53aXJlLnYxLkJ5ZUgAEiMKBWNoYWluGAggASgLMhIuczN0LndpcmUudjEuQ2hhaW5IABIlCgZ0aWNrZXQYCSABKAsyEy5zM3Qud2lyZS52MS5UaWNrZXRIABIrCglzZWxlY3Rpb24YCiABKAsyFi5zM3Qud2lyZS52MS5TZWxlY3Rpb25IABIRCglzdGF0ZW1lbnQYCyABKA1CBgoEYm9keSJRCgZRdW90ZXMSJAoEcm93cxgBIAEoCzIWLnMzdC53aXJlLnYxLlF1b3RlUm93cxIhCgVub3RlcxgCIAEoCzISLnMzdC53aXJlLnYxLk5vdGVzIqgBCgVDaGFpbhIkCgRoZWFkGAEgASgLMhYuczN0LndpcmUudjEuQ2hhaW5IZWFkEjAKCmV4cGlyYXRpb24YAiADKAsyHC5zM3Qud2lyZS52MS5DaGFpbkV4cGlyYXRpb24SJAoEcm93cxgDIAEoCzIWLnMzdC53aXJlLnYxLkNoYWluUm93cxIhCgVub3RlcxgEIAEoCzISLnMzdC53aXJlLnYxLk5vdGVzIigKBU5vdGVzEh8KBG5vdGUYASADKAsyES5zM3Qud2lyZS52MS5Ob3RlIkkKBE5vdGUSDgoGc3ltYm9sGAEgASgJEiMKBGtpbmQYAiABKA4yFS5zM3Qud2lyZS52MS5Ob3RlS2luZBIMCgR0ZXh0GAMgASgJIkEKB1JlZnVzZWQSJgoEa2luZBgBIAEoDjIYLnMzdC53aXJlLnYxLlJlZnVzYWxLaW5kEg4KBnJlYXNvbhgCIAEoCSIhCglIZWFydGJlYXQSFAoMZGF0YV90aW1lX3VzGAEgASgBIjkKA0J5ZRIiCgRraW5kGAEgASgOMhQuczN0LndpcmUudjEuQnllS2luZBIOCgZyZWFzb24YAiABKAkqmAEKCE5vdGVLaW5kEhkKFU5PVEVfS0lORF9VTlNQRUNJRklFRBAAEhUKEU5PVEVfS0lORF9VTktOT1dOEAESEQoNTk9URV9LSU5EX0NVVBACEhkKFU5PVEVfS0lORF9VTlJFQUNIQUJMRRADEhYKEk5PVEVfS0lORF9MRUZUX09VVBAEEhQKEE5PVEVfS0lORF9XSU5ET1cQBSq1AQoLUmVmdXNhbEtpbmQSHAoYUkVGVVNBTF9LSU5EX1VOU1BFQ0lGSUVEEAASGAoUUkVGVVNBTF9LSU5EX0lOVkFMSUQQARIeChpSRUZVU0FMX0tJTkRfVU5LTk9XTl9UT1BJQxACEhwKGFJFRlVTQUxfS0lORF9VTkFWQUlMQUJMRRADEhcKE1JFRlVTQUxfS0lORF9GQUlMRUQQBBIXChNSRUZVU0FMX0tJTkRfSElEREVOEAUqVgoHQnllS2luZBIYChRCWUVfS0lORF9VTlNQRUNJRklFRBAAEhoKFkJZRV9LSU5EX1NFU1NJT05fRU5ERUQQARIVChFCWUVfS0lORF9QUk9UT0NPTBACYgZwcm90bzM", [file_s3t_wire_v1_chain, file_s3t_wire_v1_market, file_s3t_wire_v1_status, file_s3t_wire_v1_ticket]);
+  fileDesc("ChlzM3Qvd2lyZS92MS9jaGFubmVsLnByb3RvEgtzM3Qud2lyZS52MSK/AQoNQ2xpZW50TWVzc2FnZRIrCglzdWJzY3JpYmUYASABKAsyFi5zM3Qud2lyZS52MS5TdWJzY3JpYmVIABIvCgt1bnN1YnNjcmliZRgCIAEoCzIYLnMzdC53aXJlLnYxLlVuc3Vic2NyaWJlSAASJQoGY2hhbmdlGAMgASgLMhMuczN0LndpcmUudjEuQ2hhbmdlSAASIQoEcGFnZRgEIAEoCzIRLnMzdC53aXJlLnYxLlBhZ2VIAEIGCgRib2R5IscCCglTdWJzY3JpYmUSCgoCaWQYASABKA0SKgoGc3RhdHVzGAIgASgLMhguczN0LndpcmUudjEuU3RhdHVzVG9waWNIABIqCgZxdW90ZXMYAyABKAsyGC5zM3Qud2lyZS52MS5RdW90ZXNUb3BpY0gAEigKBWNoYWluGAQgASgLMhcuczN0LndpcmUudjEuQ2hhaW5Ub3BpY0gAEioKBnRpY2tldBgFIAEoCzIYLnMzdC53aXJlLnYxLlRpY2tldFRvcGljSAASMAoJc2VsZWN0aW9uGAYgASgLMhsuczN0LndpcmUudjEuU2VsZWN0aW9uVG9waWNIABIyCgp3YXRjaGxpc3RzGAggASgLMhwuczN0LndpcmUudjEuV2F0Y2hsaXN0c1RvcGljSAASEQoJc3RhdGVtZW50GAcgASgNQgcKBXRvcGljIhkKC1Vuc3Vic2NyaWJlEgoKAmlkGAEgASgNIloKBkNoYW5nZRIKCgJpZBgBIAEoDRIoCgVjaGFpbhgEIAEoCzIXLnMzdC53aXJlLnYxLkNoYWluVG9waWNIABIRCglzdGF0ZW1lbnQYByABKA1CBwoFdG9waWMiFgoEUGFnZRIOCgZoaWRkZW4YASABKAgiDQoLU3RhdHVzVG9waWMiKwoLUXVvdGVzVG9waWMSDgoGc3ltYm9sGAEgAygJEgwKBGxpc3QYAiABKAkiagoKQ2hhaW5Ub3BpYxISCgp1bmRlcmx5aW5nGAEgASgJEigKBndpbmRvdxgCIAMoCzIYLnMzdC53aXJlLnYxLkNoYWluV2luZG93Eg4KBmxpc3RlZBgDIAMoCRIOCgZleHRyYXMYBCABKAgiVwoLQ2hhaW5XaW5kb3cSEgoKZXhwaXJhdGlvbhgBIAEoCRIQCgNsb3cYAiABKAFIAIgBARIRCgRoaWdoGAMgASgBSAGIAQFCBgoEX2xvd0IHCgVfaGlnaCIZCgtUaWNrZXRUb3BpYxIKCgJpZBgBIAEoCSIQCg5TZWxlY3Rpb25Ub3BpYyIRCg9XYXRjaGxpc3RzVG9waWMitQMKDVNlcnZlck1lc3NhZ2USCgoCaWQYASABKA0SEAoIc25hcHNob3QYAiABKAgSJQoGc3RhdHVzGAMgASgLMhMuczN0LndpcmUudjEuU3RhdHVzSAASJQoGcXVvdGVzGAQgASgLMhMuczN0LndpcmUudjEuUXVvdGVzSAASJwoHcmVmdXNlZBgFIAEoCzIULnMzdC53aXJlLnYxLlJlZnVzZWRIABIrCgloZWFydGJlYXQYBiABKAsyFi5zM3Qud2lyZS52MS5IZWFydGJlYXRIABIfCgNieWUYByABKAsyEC5zM3Qud2lyZS52MS5CeWVIABIjCgVjaGFpbhgIIAEoCzISLnMzdC53aXJlLnYxLkNoYWluSAASJQoGdGlja2V0GAkgASgLMhMuczN0LndpcmUudjEuVGlja2V0SAASKwoJc2VsZWN0aW9uGAogASgLMhYuczN0LndpcmUudjEuU2VsZWN0aW9uSAASLQoKd2F0Y2hsaXN0cxgMIAEoCzIXLnMzdC53aXJlLnYxLldhdGNobGlzdHNIABIRCglzdGF0ZW1lbnQYCyABKA1CBgoEYm9keSKhAQoGUXVvdGVzEiQKBHJvd3MYASABKAsyFi5zM3Qud2lyZS52MS5RdW90ZVJvd3MSIQoFbm90ZXMYAiABKAsyEi5zM3Qud2lyZS52MS5Ob3RlcxIkCgRsaXN0GAMgASgLMhYuczN0LndpcmUudjEuV2F0Y2hsaXN0EigKB21ldHJpY3MYBCABKAsyFy5zM3Qud2lyZS52MS5NZXRyaWNSb3dzIqgBCgVDaGFpbhIkCgRoZWFkGAEgASgLMhYuczN0LndpcmUudjEuQ2hhaW5IZWFkEjAKCmV4cGlyYXRpb24YAiADKAsyHC5zM3Qud2lyZS52MS5DaGFpbkV4cGlyYXRpb24SJAoEcm93cxgDIAEoCzIWLnMzdC53aXJlLnYxLkNoYWluUm93cxIhCgVub3RlcxgEIAEoCzISLnMzdC53aXJlLnYxLk5vdGVzIigKBU5vdGVzEh8KBG5vdGUYASADKAsyES5zM3Qud2lyZS52MS5Ob3RlIkkKBE5vdGUSDgoGc3ltYm9sGAEgASgJEiMKBGtpbmQYAiABKA4yFS5zM3Qud2lyZS52MS5Ob3RlS2luZBIMCgR0ZXh0GAMgASgJIkEKB1JlZnVzZWQSJgoEa2luZBgBIAEoDjIYLnMzdC53aXJlLnYxLlJlZnVzYWxLaW5kEg4KBnJlYXNvbhgCIAEoCSIhCglIZWFydGJlYXQSFAoMZGF0YV90aW1lX3VzGAEgASgBIjkKA0J5ZRIiCgRraW5kGAEgASgOMhQuczN0LndpcmUudjEuQnllS2luZBIOCgZyZWFzb24YAiABKAkqmAEKCE5vdGVLaW5kEhkKFU5PVEVfS0lORF9VTlNQRUNJRklFRBAAEhUKEU5PVEVfS0lORF9VTktOT1dOEAESEQoNTk9URV9LSU5EX0NVVBACEhkKFU5PVEVfS0lORF9VTlJFQUNIQUJMRRADEhYKEk5PVEVfS0lORF9MRUZUX09VVBAEEhQKEE5PVEVfS0lORF9XSU5ET1cQBSq1AQoLUmVmdXNhbEtpbmQSHAoYUkVGVVNBTF9LSU5EX1VOU1BFQ0lGSUVEEAASGAoUUkVGVVNBTF9LSU5EX0lOVkFMSUQQARIeChpSRUZVU0FMX0tJTkRfVU5LTk9XTl9UT1BJQxACEhwKGFJFRlVTQUxfS0lORF9VTkFWQUlMQUJMRRADEhcKE1JFRlVTQUxfS0lORF9GQUlMRUQQBBIXChNSRUZVU0FMX0tJTkRfSElEREVOEAUqVgoHQnllS2luZBIYChRCWUVfS0lORF9VTlNQRUNJRklFRBAAEhoKFkJZRV9LSU5EX1NFU1NJT05fRU5ERUQQARIVChFCWUVfS0lORF9QUk9UT0NPTBACYgZwcm90bzM", [file_s3t_wire_v1_chain, file_s3t_wire_v1_market, file_s3t_wire_v1_status, file_s3t_wire_v1_ticket, file_s3t_wire_v1_watchlist]);
 
 /**
  * @generated from message s3t.wire.v1.ClientMessage
@@ -122,6 +124,12 @@ export type Subscribe = Message<"s3t.wire.v1.Subscribe"> & {
      */
     value: SelectionTopic;
     case: "selection";
+  } | {
+    /**
+     * @generated from field: s3t.wire.v1.WatchlistsTopic watchlists = 8;
+     */
+    value: WatchlistsTopic;
+    case: "watchlists";
   } | { case: undefined; value?: undefined };
 
   /**
@@ -231,7 +239,7 @@ export const ChangeSchema: GenMessage<Change> = /*@__PURE__*/
  *   `quotes`, `chain` and `ticket` subscriptions ended as `HIDDEN`, and a new one is refused the
  *   same way. The feed holds their subscriptions for its own time after that (SUB-04).
  * - When the page is shown again the client subscribes anew, under new numbers.
- * - `status` and `selection` go on: they ask the broker for nothing.
+ * - `status`, `selection` and `watchlists` go on: they ask the broker for nothing.
  * - A connection that never says it counts as shown.
  *
  * @generated from message s3t.wire.v1.Page
@@ -268,6 +276,13 @@ export const StatusTopicSchema: GenMessage<StatusTopic> = /*@__PURE__*/
 /**
  * The latest values of some instruments. The rows come in this order.
  *
+ * With `list` in place of symbols it is a watchlist that is shown (WB-09, SUB-05; WP-1.8): the
+ * backend asks the quote, the trade and the summary of each entry whose kind it quotes, and
+ * nothing for any other entry. Every snapshot carries the list as it is and the figures of the
+ * broker's market metrics for its rows (`Quotes.list`, `Quotes.metrics`). When the list is
+ * edited, here or in another window, the subscription sends a new snapshot; when it is deleted
+ * the subscription ends as `INVALID`. Symbols and a list together are refused.
+ *
  * @generated from message s3t.wire.v1.QuotesTopic
  */
 export type QuotesTopic = Message<"s3t.wire.v1.QuotesTopic"> & {
@@ -275,6 +290,13 @@ export type QuotesTopic = Message<"s3t.wire.v1.QuotesTopic"> & {
    * @generated from field: repeated string symbol = 1;
    */
   symbol: string[];
+
+  /**
+   * The id of a watchlist.
+   *
+   * @generated from field: string list = 2;
+   */
+  list: string;
 };
 
 /**
@@ -403,6 +425,21 @@ export const SelectionTopicSchema: GenMessage<SelectionTopic> = /*@__PURE__*/
   messageDesc(file_s3t_wire_v1_channel, 10);
 
 /**
+ * The watchlists, without their entries (WB-09; watchlist.proto). They are edited over REST.
+ *
+ * @generated from message s3t.wire.v1.WatchlistsTopic
+ */
+export type WatchlistsTopic = Message<"s3t.wire.v1.WatchlistsTopic"> & {
+};
+
+/**
+ * Describes the message s3t.wire.v1.WatchlistsTopic.
+ * Use `create(WatchlistsTopicSchema)` to create a new message.
+ */
+export const WatchlistsTopicSchema: GenMessage<WatchlistsTopic> = /*@__PURE__*/
+  messageDesc(file_s3t_wire_v1_channel, 11);
+
+/**
  * @generated from message s3t.wire.v1.ServerMessage
  */
 export type ServerMessage = Message<"s3t.wire.v1.ServerMessage"> & {
@@ -467,6 +504,12 @@ export type ServerMessage = Message<"s3t.wire.v1.ServerMessage"> & {
      */
     value: Selection;
     case: "selection";
+  } | {
+    /**
+     * @generated from field: s3t.wire.v1.Watchlists watchlists = 12;
+     */
+    value: Watchlists;
+    case: "watchlists";
   } | { case: undefined; value?: undefined };
 
   /**
@@ -484,7 +527,7 @@ export type ServerMessage = Message<"s3t.wire.v1.ServerMessage"> & {
  * Use `create(ServerMessageSchema)` to create a new message.
  */
 export const ServerMessageSchema: GenMessage<ServerMessage> = /*@__PURE__*/
-  messageDesc(file_s3t_wire_v1_channel, 11);
+  messageDesc(file_s3t_wire_v1_channel, 12);
 
 /**
  * @generated from message s3t.wire.v1.Quotes
@@ -505,6 +548,22 @@ export type Quotes = Message<"s3t.wire.v1.Quotes"> & {
    * @generated from field: s3t.wire.v1.Notes notes = 2;
    */
   notes?: Notes | undefined;
+
+  /**
+   * Of a subscription to a watchlist (`QuotesTopic.list`), in every snapshot: the list as it
+   * is. Unset in a message that is no snapshot, and for a subscription by symbols.
+   *
+   * @generated from field: s3t.wire.v1.Watchlist list = 3;
+   */
+  list?: Watchlist | undefined;
+
+  /**
+   * Of a subscription to a watchlist: the broker's IV rank and the next earnings date of its
+   * rows, in a snapshot and when they were read again. Unset: as they were.
+   *
+   * @generated from field: s3t.wire.v1.MetricRows metrics = 4;
+   */
+  metrics?: MetricRows | undefined;
 };
 
 /**
@@ -512,7 +571,7 @@ export type Quotes = Message<"s3t.wire.v1.Quotes"> & {
  * Use `create(QuotesSchema)` to create a new message.
  */
 export const QuotesSchema: GenMessage<Quotes> = /*@__PURE__*/
-  messageDesc(file_s3t_wire_v1_channel, 12);
+  messageDesc(file_s3t_wire_v1_channel, 13);
 
 /**
  * @generated from message s3t.wire.v1.Chain
@@ -556,7 +615,7 @@ export type Chain = Message<"s3t.wire.v1.Chain"> & {
  * Use `create(ChainSchema)` to create a new message.
  */
 export const ChainSchema: GenMessage<Chain> = /*@__PURE__*/
-  messageDesc(file_s3t_wire_v1_channel, 13);
+  messageDesc(file_s3t_wire_v1_channel, 14);
 
 /**
  * @generated from message s3t.wire.v1.Notes
@@ -573,7 +632,7 @@ export type Notes = Message<"s3t.wire.v1.Notes"> & {
  * Use `create(NotesSchema)` to create a new message.
  */
 export const NotesSchema: GenMessage<Notes> = /*@__PURE__*/
-  messageDesc(file_s3t_wire_v1_channel, 14);
+  messageDesc(file_s3t_wire_v1_channel, 15);
 
 /**
  * @generated from message s3t.wire.v1.Note
@@ -604,7 +663,7 @@ export type Note = Message<"s3t.wire.v1.Note"> & {
  * Use `create(NoteSchema)` to create a new message.
  */
 export const NoteSchema: GenMessage<Note> = /*@__PURE__*/
-  messageDesc(file_s3t_wire_v1_channel, 15);
+  messageDesc(file_s3t_wire_v1_channel, 16);
 
 /**
  * The subscription has ended.
@@ -628,7 +687,7 @@ export type Refused = Message<"s3t.wire.v1.Refused"> & {
  * Use `create(RefusedSchema)` to create a new message.
  */
 export const RefusedSchema: GenMessage<Refused> = /*@__PURE__*/
-  messageDesc(file_s3t_wire_v1_channel, 16);
+  messageDesc(file_s3t_wire_v1_channel, 17);
 
 /**
  * Sent every few seconds, so that silence means a lost connection.
@@ -647,7 +706,7 @@ export type Heartbeat = Message<"s3t.wire.v1.Heartbeat"> & {
  * Use `create(HeartbeatSchema)` to create a new message.
  */
 export const HeartbeatSchema: GenMessage<Heartbeat> = /*@__PURE__*/
-  messageDesc(file_s3t_wire_v1_channel, 17);
+  messageDesc(file_s3t_wire_v1_channel, 18);
 
 /**
  * The backend ends the connection.
@@ -671,7 +730,7 @@ export type Bye = Message<"s3t.wire.v1.Bye"> & {
  * Use `create(ByeSchema)` to create a new message.
  */
 export const ByeSchema: GenMessage<Bye> = /*@__PURE__*/
-  messageDesc(file_s3t_wire_v1_channel, 18);
+  messageDesc(file_s3t_wire_v1_channel, 19);
 
 /**
  * @generated from enum s3t.wire.v1.NoteKind

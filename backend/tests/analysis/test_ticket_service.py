@@ -1200,7 +1200,9 @@ async def test_the_tickets_of_a_state_file_written_before_the_flag_open(tmp_path
     rows = json.loads(ROWS_OF_TODAY.read_text())
     async with tickets(tmp_path) as rig:
         service, store = rig.service, rig.surface.api.backend.store
-        assert (await store.status()).version == rows["schema_version"]
+        # The rows are of schema version 4. A later migration that leaves the two tables of the
+        # tickets as they were (0005 adds the watchlists) does not make them older.
+        assert (await store.status()).version >= rows["schema_version"] == 4
 
         def put(conn: Any) -> None:
             for r in rows["ticket"]:

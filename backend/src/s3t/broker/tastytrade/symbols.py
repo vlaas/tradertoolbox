@@ -29,7 +29,8 @@ that costs a line:**
   which is the only way the client asks (decided 2026-12-19: names and sizes), it has three
   keys:** ``id``, ``name`` and ``watchlist-entry-count``, a number. No group, no index, no
   entries; 65 lists in about 5 KB (measured 2026-12-19, the owner's run). So a public list has no
-  group here, and the lists stay in the order of the answer.
+  group here, and the lists stay in the order of the answer. The record of the interface has no
+  field for one since 2026-12-19: ``group-name`` is not read.
 
 **The identifier of the person is not read and not named here,** nor is the list's ``id``: no
 record, log line or recording can hold what this file never takes out of the document. A list is
@@ -149,15 +150,10 @@ def parse_public_watchlists(data: Any) -> list[PublicWatchlist]:
     what = "public watchlists"
     found: list[PublicWatchlist] = []
     for doc in _ordered(_items(data, what, "name")):
-        group = doc.get("group-name")
         count = doc.get("watchlist-entry-count")
         if not isinstance(count, int) or isinstance(count, bool) or count < 0:
             # Not the answer that was seen: the size is what the answer itself holds.
             entries = _entries(doc, what)
             count = None if entries is None else len(entries)
-        found.append(
-            PublicWatchlist(
-                _text(doc, "name", what), group if isinstance(group, str) else "", count
-            )
-        )
+        found.append(PublicWatchlist(_text(doc, "name", what), count))
     return found

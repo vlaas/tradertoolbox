@@ -366,6 +366,51 @@ TICKET_VALUES: dict[str, Any] = {
 }
 SELECTION_VALUES: dict[str, Any] = {"id": 12, "snapshot": True, "selection": {"symbol": "SPX"}}
 
+# The watchlists (watchlist.proto; WP-1.8, part 2): the lists as the topic `watchlists` tells
+# them, a subscription of `quotes` that names a list, and its snapshot with the list and the
+# figures of the market metrics beside the rows. The names and symbols are made up. No test of
+# the page reads them yet: parts 4 and 5 of WP-1.8 state the same values by hand.
+WATCHLISTS_VALUES: dict[str, Any] = {
+    "id": 14,
+    "snapshot": True,
+    "watchlists": {
+        "list": [
+            {"id": "0a1b2c3d4e5f", "name": "Made up", "revision": 3, "count": 4},
+            {"id": "f5e4d3c2b1a0", "name": "Empty", "revision": 1},
+        ]
+    },
+}
+LIST_SUBSCRIBE_VALUES: dict[str, Any] = {
+    "subscribe": {"id": 15, "quotes": {"list": "0a1b2c3d4e5f"}}
+}
+LIST_QUOTES_VALUES: dict[str, Any] = {
+    "id": 15,
+    "snapshot": True,
+    "quotes": {
+        "rows": QUOTE_ROWS_VALUES,
+        "notes": {"note": []},
+        "list": {
+            "id": "0a1b2c3d4e5f",
+            "name": "Made up",
+            "revision": 3,
+            "entry": [
+                {"symbol": "SPY", "kind": "equity"},
+                {"symbol": "/ESH7", "kind": "future"},
+                {"symbol": "SPX", "kind": "index"},
+                {"symbol": "BRK/B", "kind": "unknown"},
+            ],
+        },
+        "metrics": {
+            "symbol": ["SPY", "SPX"],
+            "broker_iv_rank": [104.6, math.nan],
+            "broker_iv_rank_at_us": [1795186680000000.0, math.nan],
+            "earnings": ["2026-12-03", ""],
+            "earnings_time": ["after_close", ""],
+            "problem": "the broker could not be asked for the market metrics; it is tried again",
+        },
+    },
+}
+
 
 # A chain and a ticket with a value of its own in every field (2026-11-29, WP-1.3R: the review
 # found that the fixtures above prove the encoding and not the columns: the put side all NaN, no
@@ -393,6 +438,8 @@ CHAIN_FULL_VALUES: dict[str, Any] = {
             "most_windows": 8,
             "most_strikes": 120,
             "most_listed": 40,
+            "broker_iv_rank": 104.6,
+            "broker_iv_rank_at_us": 1795186680000000.0,
         },
         "expiration": [
             {
@@ -805,6 +852,9 @@ def fixtures(out: Path) -> None:
         ("ticket_subscribe", channel_pb2.ClientMessage(**TICKET_SUBSCRIBE_VALUES)),
         ("ticket", channel_pb2.ServerMessage(**TICKET_VALUES)),
         ("selection", channel_pb2.ServerMessage(**SELECTION_VALUES)),
+        ("watchlists", channel_pb2.ServerMessage(**WATCHLISTS_VALUES)),
+        ("list_subscribe", channel_pb2.ClientMessage(**LIST_SUBSCRIBE_VALUES)),
+        ("list_quotes", channel_pb2.ServerMessage(**LIST_QUOTES_VALUES)),
         ("chain_full", channel_pb2.ServerMessage(**CHAIN_FULL_VALUES)),
         ("ticket_full", channel_pb2.ServerMessage(**TICKET_FULL_VALUES)),
     ):

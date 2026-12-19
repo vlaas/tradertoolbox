@@ -20,6 +20,7 @@ ROUTES = {
     ("POST", "/api/session/use"): "needs a session",
     ("GET", "/api/health"): "needs a session",
     ("GET", "/api/features"): "needs a session",
+    ("GET", "/api/chain"): "needs a session",
     ("GET", "/api/chain/{underlying}/{expiration}"): "needs a session",
     ("WEBSOCKET", "/api/ws"): "needs a session",
     # The tickets (WP-1.3).
@@ -37,9 +38,21 @@ ROUTES = {
     ("DELETE", "/api/saved-tickets/{saved_id}"): "needs a session",
     ("GET", "/api/selection"): "needs a session",
     ("PUT", "/api/selection"): "needs a session",
+    # The watchlists and the search of symbols (WP-1.8).
+    ("GET", "/api/watchlists"): "needs a session",
+    ("POST", "/api/watchlists"): "needs a session",
+    ("PUT", "/api/watchlists"): "needs a session",
+    ("POST", "/api/watchlists/copy"): "needs a session",
+    ("GET", "/api/watchlists/{list_id}"): "needs a session",
+    ("PUT", "/api/watchlists/{list_id}"): "needs a session",
+    ("DELETE", "/api/watchlists/{list_id}"): "needs a session",
+    ("GET", "/api/broker-watchlists"): "needs a session",
+    ("GET", "/api/symbols"): "needs a session",
 }
 CLOSED = sorted(route for route, why in ROUTES.items() if why == "needs a session")
 EXAMPLES = {
+    "/api/chain": "/api/chain?underlying=SPY&expiration=SPY:2026-12-18",
+    "/api/watchlists/{list_id}": "/api/watchlists/000000000000",
     "/api/chain/{underlying}/{expiration}": "/api/chain/SPY/SPY:2026-12-18",
     "/api/tickets": "/api/tickets?underlying=SPY",
     "/api/tickets/{ticket_id}": "/api/tickets/000000000000",
@@ -64,6 +77,12 @@ WITH_A_SESSION = {
     ("GET", "/api/saved-tickets/000000000000"): 404,
     ("DELETE", "/api/saved-tickets/000000000000"): 404,
     ("PUT", "/api/selection"): 422,
+    ("POST", "/api/watchlists"): 422,
+    ("PUT", "/api/watchlists"): 422,
+    ("POST", "/api/watchlists/copy"): 422,
+    ("GET", "/api/watchlists/000000000000"): 404,
+    ("PUT", "/api/watchlists/000000000000"): 422,
+    ("DELETE", "/api/watchlists/000000000000"): 404,
 }
 """What a request without a body, or for a ticket that is not there, is answered once it is let
 in. The others answer 200 or 204."""
@@ -77,6 +96,19 @@ def routes() -> set[tuple[str, str]]:
         for method in ["WEBSOCKET"] if websocket else sorted(context.methods or ["?"]):
             found.add((method, context.path or "?"))
     return found
+
+
+SYMBOL_IN_ITS_PATH = {"/api/chain/{underlying}/{expiration}"}
+"""It goes when the page has moved to `GET /api/chain` (WP-1.8, part 3)."""
+
+
+def test_no_route_has_a_symbol_in_its_path() -> None:
+    """Decided 2026-12-19 (WP-1.8, part 1, decision 4): a symbol is the broker's name of an
+    instrument, `/ES` and `BRK/B` among them, and travels as a parameter of the query or a field
+    of a body. A parameter of a path is an id that the application made."""
+    for _, path in routes() - {(m, p) for m, p in routes() if p in SYMBOL_IN_ITS_PATH}:
+        names = [part[1:-1] for part in path.split("/") if part.startswith("{")]
+        assert all(name.endswith("_id") for name in names), path
 
 
 def test_every_route_is_named_here() -> None:

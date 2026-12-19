@@ -40,7 +40,9 @@ from argon2 import PasswordHasher
 from s3t.analysis.chain import ChainService
 from s3t.analysis.interest import OpenInterest
 from s3t.analysis.surface import SurfaceService
+from s3t.analysis.symbols import Symbols
 from s3t.analysis.tickets import TicketService
+from s3t.analysis.watchlists import Watchlists
 from s3t.broker.fake.broker import FakeBroker
 from s3t.broker.interface import Broker
 from s3t.broker.limits import Clock, Sleep
@@ -110,6 +112,8 @@ class Backend:
     interest: OpenInterest
     chain: ChainService
     tickets: TicketService
+    symbols: Symbols
+    watchlists: Watchlists
 
 
 async def _calendar(config: Config, at: datetime) -> ExchangeCalendar:
@@ -257,6 +261,13 @@ async def open_backend(
         )
         await interest.load()
         closing.push_async_callback(interest.aclose)
+        # The symbols seen and the lists (WP-1.8): a state of the application, no subscription
+        # and no task but a write of a symbol that the chain has read.
+        symbols = Symbols(
+            source=source.kind, store=store, broker=broker, instruments=instruments, now=clocks.now
+        )
+        closing.push_async_callback(symbols.aclose)
+        watchlists = Watchlists(source=source.kind, store=store, broker=broker, now=clocks.now)
         # Closed before the surface, whose watches it holds (WP-1.2).
         chain = ChainService(
             config.chain,
@@ -270,6 +281,7 @@ async def open_backend(
             calendar=calendar,
             curve=rates.curve,
             sleep=clocks.sleep,
+            seen=symbols.saw,
         )
         closing.push_async_callback(chain.aclose)
         # Closed before the chain, whose views it holds (WP-1.3).
@@ -286,6 +298,7 @@ async def open_backend(
             replica=config.replica,
             implied=config.implied,
             calendar=calendar,
+            known=symbols.check,
         )
         closing.push_async_callback(tickets.aclose)
 
@@ -316,6 +329,8 @@ async def open_backend(
             interest=interest,
             chain=chain,
             tickets=tickets,
+            symbols=symbols,
+            watchlists=watchlists,
         )
 
 

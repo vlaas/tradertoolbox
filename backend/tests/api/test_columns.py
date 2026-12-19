@@ -70,6 +70,8 @@ HEAD = Head(
     most_windows=8,
     most_strikes=120,
     most_listed=40,
+    broker_iv_rank=104.6,
+    broker_iv_rank_at=AT - timedelta(minutes=2),
 )
 EXPIRATION = ExpirationInfo(
     key="SPY:2026-12-18",
@@ -171,7 +173,9 @@ def test_what_a_chain_does_not_have_is_unset_or_nan_and_never_a_number() -> None
     quiet = side("put", 0)._replace(bid=nan, quote_at=None, source="none", received_at=None)
     row = Row(0, 6000.0, nan, None, quiet)
     message = chain_message(Part(True, head, ((0, bare),), (row,), None))
-    for name in ("spot", "earnings_estimated", "spot_received_us"):
+    for name in ("spot", "earnings_estimated", "spot_received_us", "broker_iv_rank"):
+        assert not message.head.HasField(name), name
+    for name in ("broker_iv_rank_at_us",):
         assert not message.head.HasField(name), name
     (e,) = message.expiration
     for name in ("settles_at_us", "forward", "atm_iv", "expected_move", "broker_iv", "smile_rmse"):
@@ -262,6 +266,9 @@ def test_every_column_and_every_entry_of_the_arrow_table() -> None:
         "smile_not_live": "3",
     }
     of_head = {f.name for f in chain_pb2.ChainHead.DESCRIPTOR.fields}
+    # The broker's rank is in the topic's head alone (decided 2026-12-19, WP-1.8, part 2): the
+    # page reads the head from the topic, and a browser test counts the entries of this answer.
+    of_head -= {"broker_iv_rank", "broker_iv_rank_at_us"}
     of_expiration = {f.name for f in chain_pb2.ChainExpiration.DESCRIPTOR.fields} - {"index"}
     of_expiration = (of_expiration - {"kind"}) | {"expiration_kind"}  # `kind` is the head's
     assert set(meta) == of_head | of_expiration
