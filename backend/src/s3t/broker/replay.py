@@ -11,6 +11,11 @@ How it behaves (decided 2026-11-23):
   before it, or the first one of the recording (changed 2026-11-29, WP-1.4: until then the last
   read stood for the whole recording, so the broker's IV figures of the afternoon were served
   in the morning). A call that was not recorded raises :class:`NotFound`.
+- **The search of symbols and the lists** (2026-12-19, WP-1.8, part 1) are answered the same
+  way where the recording holds them: a search by its text as it was asked. Where it does not,
+  they raise :class:`BrokerUnavailable` and not :class:`NotFound`: a live search never says
+  "not found" (it gives an empty list), so the true word is that this broker cannot be asked,
+  and a caller treats it as it treats the live broker out of reach.
 - **The stream** emits the recorded items in their order, with new sequence numbers and the
   recorded receipt times. Of a batch it keeps the events of the pairs that are subscribed
   now. Recorded states, gaps and notices pass through, so a recorded drop is replayed as a
@@ -49,6 +54,8 @@ from s3t.broker.interface import (
     BrokerError,
     BrokerProtocolError,
     BrokerStatus,
+    BrokerUnavailable,
+    BrokerWatchlist,
     CandlePeriod,
     DataSource,
     EventBatch,
@@ -56,6 +63,7 @@ from s3t.broker.interface import (
     Gap,
     MarketMetrics,
     NotFound,
+    PublicWatchlist,
     StreamItem,
     StreamNotice,
     StreamPhase,
@@ -64,6 +72,7 @@ from s3t.broker.interface import (
     StreamState,
     StreamStatus,
     Sub,
+    SymbolMatch,
 )
 from s3t.broker.limits import Sleep
 from s3t.broker.recording import (
@@ -409,6 +418,25 @@ class ReplayBroker:
             if not held:
                 raise
             return [held[s] for s in symbols if s in held]
+
+    def _held(self, call: str, *args: Any) -> Any:
+        """A read that the recording holds, or the word that this broker cannot be asked."""
+        try:
+            return self._read(call, *args)
+        except NotFound:
+            raise BrokerUnavailable(
+                f"{call}: not in the recording {self.directory.name}, and a recording cannot "
+                "be asked anything new"
+            ) from None
+
+    async def search_symbols(self, text: str) -> list[SymbolMatch]:
+        return self._held("search_symbols", text)
+
+    async def watchlists(self) -> list[BrokerWatchlist]:
+        return self._held("watchlists")
+
+    async def public_watchlists(self) -> list[PublicWatchlist]:
+        return self._held("public_watchlists")
 
     def status(self) -> BrokerStatus:
         """A recording answers every read it holds: ready, with no limit in use."""

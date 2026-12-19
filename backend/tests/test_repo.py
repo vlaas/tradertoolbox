@@ -143,15 +143,20 @@ def _keys(path: Path) -> set[str]:
 
 def test_broker_document_keys_stay_in_the_broker_module() -> None:
     """GEN-09, for the documents that are typed: instruments and chains (WP-0.5), and the
-    market metrics (WP-1.1 and WP-1.2, as far as their keys are read). The words without a hyphen
-    (``symbol``, ``strikes``) are ordinary words and are left to review."""
+    market metrics (WP-1.1 and WP-1.2, as far as their keys are read), and the search of symbols
+    and the lists (WP-1.8, part 1). The words without a hyphen (``symbol``, ``strikes``) are
+    ordinary words and are left to review."""
     src = REPO / "backend" / "src" / "s3t"
     keys = _keys(src / "broker" / "tastytrade" / "instruments.py")
     keys |= _keys(src / "broker" / "tastytrade" / "metrics.py")
+    keys |= _keys(src / "broker" / "tastytrade" / "symbols.py")
     assert {"streamer-symbol", "strike-price", "option-chains", "expires-at"} <= keys
     assert {"dividend-ex-date", "dividend-rate-per-share", "dividend-pay-date"} <= keys
     assert {"expected-report-date", "time-of-day", "option-expiration-implied-volatilities"} <= keys
     assert {"implied-volatility-index", "implied-volatility-updated-at"} <= keys  # WP-1.4
+    # WP-1.8, part 1: the rank, and the documents of the search and the lists.
+    assert {"implied-volatility-index-rank", "implied-volatility-index-rank-source"} <= keys
+    assert {"instrument-type", "watchlist-entries", "order-index", "group-name"} <= keys
     inside = (src / "broker" / "tastytrade", src / "broker" / "fake")
     leaks = {
         str(path.relative_to(src)): sorted(found)

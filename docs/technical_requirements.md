@@ -5558,6 +5558,66 @@ that the broker knows, so that a wrong one moves no window; a wrong symbol is no
 browser's last one; the windows are built before the lists on the page. **Proposed, for the plans of
 the parts to decide:** the list in section 8 of the plan, "Left to the plans of the parts".
 
+**WP-1.8, part 1 (2026-12-19): the broker's side.** Built in the backend alone: no route, no wire,
+no page, no state file, and no live call. What was built and what part 2 can lean on are in the
+plan, section 8, "From WP-1.8, part 1". Decided by the owner in the part's plan, each put as a
+question with a proposal; decisions 1 and 2 are not as proposed.
+
+1. **A symbol of a search or of a list has one of six kinds, and a match has a fund mark**
+   (GEN-09): `equity` (a stock or an ETF, not told apart), `index`, `future`, `option` (on
+   anything), `crypto`, `unknown` (the broker says none, or one the broker module does not know:
+   never an error). A match also says whether the broker marks it as a fund, where the broker
+   says it. A list's entry has no such mark: the broker's lists never say stock or ETF. Proposed
+   was the six kinds without the mark, since what the broker's `etf` means where it is false was
+   not checked. Not taken: stock and ETF as two kinds, which would call every fund of a copied
+   list a stock.
+2. **The published lists of the broker are read for their names and sizes only** (GEN-01, GEN-09):
+   one more entry of the allow-list, always asked with the broker's `counts-only`, and a neutral
+   call. R1 shows nothing of them. Proposed was not to read them at all. Not taken: read whole,
+   636 KB a read. **Not known:** how the broker states a size there (note B); the owner's run of
+   the check shows it.
+3. **A search that cannot be asked raises** the broker's error, as every read does. An empty answer
+   means only that the broker knows no match, so a route can say that the broker's matches are
+   missing. Nothing is kept in the broker module. Not taken: the last answers kept and given
+   again, unmarked as old; an empty answer for a failure.
+4. **A symbol is the broker's name of the instrument, an opaque key** (GEN-09): `/ES`, `BRK/B`.
+   Nothing outside the broker module reads or composes one; what an instrument is says its kind,
+   never its slash. To the broker it goes as one encoded segment of a path. **Inside the
+   application a symbol never travels as a segment of a path:** a query parameter or a field of a
+   message. One route has a symbol in its path today (`/chain/{underlying}/{expiration}`); it is
+   part 2's. Not taken: a neutral name with a point (`BRK.B`) turned into the slash and back in
+   every read and record, which would rest on reads that were never checked live.
+5. **The allow-list has three more entries, each with the owner's word** (GEN-01):
+   `GET /symbols/search/{symbol}`, `GET /watchlists`, `GET /public-watchlists` with the query
+   `counts-only`. The broker has calls that create, replace and delete a list; none has an entry,
+   and no entry names one list. The word `watchlist` left the fragments that no entry may hold;
+   a test of its own took its place.
+
+Proposed in the plan and approved with it (2026-12-19, owner):
+
+- **The names.** `search_symbols(text)`, `watchlists()`, `public_watchlists()`; the records
+  `SymbolMatch` (symbol, name, kind, options, fund), `BrokerWatchlist` (name, entries),
+  `WatchlistEntry` (symbol, kind), `PublicWatchlist` (name, group, count). No identifier of a list
+  and none of the person: a list is known by its name.
+- **The broker's IV rank in `MarketMetrics`** (decision 11 of the scope): `broker_iv_rank` on the
+  scale of 0 to 100, which it can pass and is not cut at, and `broker_iv_rank_updated_at`, the
+  rank's own stamp. That Tastytrade states a fraction stays in its module. The scale and the stamp
+  rest on a count of 173 stored documents (note B, addendum "WP-1.8, part 1"), not on a live read.
+- **A text that cannot be asked gives no match and no request:** an empty one, and one with a
+  character that the allow-list refuses in a path (`&`, more than 64 characters). So an empty
+  answer has two meanings there, and the second is the same to a person: nothing to find.
+- **A replay answers a search or a list that its recording holds, and raises "cannot be asked" for
+  another,** not "not found": a live search never says that.
+- **The format of a recording stays 3.** It gets three more reads and two more fields of the
+  metrics; an older recording has neither and reads as before. **A recording made while the
+  person's lists are read holds their names and symbols:** it is local data, as every recording.
+- **A match is not cut at 20 by the application.** The limit is the broker's, and inferred.
+
+Verified by tests: GEN-01 for the lists (the frozen allow-list, no entry that names one list,
+`match` refusing the paths that write, the interface's calls frozen and none whose name writes);
+GEN-09 for the three documents (no key of them outside the broker module; the recording holds none
+of them and nothing of the lists' owner). **Not verified:** anything live.
+
 ## 4. Requirements
 
 ### 4.1 General

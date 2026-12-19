@@ -35,6 +35,10 @@ Changed in the port (2026-11-22, WP-0.3):
   (``instruments.py``, WP-0.5). The market metrics are still the broker's JSON.
 - Bodies are never logged. `tt`'s ``--wire`` mode, the dry-run and the account reads are not
   ported.
+
+Added 2026-12-19 (WP-1.8, part 1), not from `tt`: the search of symbols and the reading of the
+broker's lists (``symbols.py``). The lists are read and never written (GEN-01): the client has no
+method that creates, changes or deletes one, and the allow-list no entry for it.
 """
 
 import asyncio
@@ -63,14 +67,17 @@ from s3t.broker.interface import (
     BrokerState,
     BrokerStatus,
     BrokerUnavailable,
+    BrokerWatchlist,
     ForbiddenCall,
     JsonObject,
     MarketMetrics,
     NotFound,
+    PublicWatchlist,
     RateLimited,
+    SymbolMatch,
 )
 from s3t.broker.limits import Backoff, Clock, Sleep, TokenBucket, parse_retry_after
-from s3t.broker.tastytrade.endpoints import BY_NAME, Endpoint, match
+from s3t.broker.tastytrade.endpoints import BY_NAME, Endpoint, is_symbol, match
 from s3t.broker.tastytrade.instruments import (
     parse_equity_option,
     parse_future,
@@ -81,6 +88,7 @@ from s3t.broker.tastytrade.instruments import (
 )
 from s3t.broker.tastytrade.metrics import parse_metrics
 from s3t.broker.tastytrade.session import QuoteToken, RestStatus, detail
+from s3t.broker.tastytrade.symbols import parse_matches, parse_public_watchlists, parse_watchlists
 from s3t.secrets import REDACTOR, BrokerSecrets, redact
 
 API_URL = "https://api.tastyworks.com"
@@ -226,6 +234,26 @@ class TastytradeRest:
             items.extend(found)
         return items
 
+    async def search_symbols(self, text: str) -> list[SymbolMatch]:
+        """The text goes as typed, without the blanks around it, as one encoded segment of the
+        path, so a slash in it stays a part of the text (``/ES``, ``BRK/B``). The broker finds
+        by name without regard to case (seen 2026-12-19). A text that the allow-list would
+        refuse is no programming error here, since a person typed it: no match, no request. Nor
+        is a text of dots alone asked, which a path would read as a step."""
+        wanted = text.strip()
+        if not is_symbol(wanted) or not wanted.strip("."):
+            return []
+        return parse_matches(await self._read_data("symbol_search", symbol=wanted))
+
+    async def watchlists(self) -> list[BrokerWatchlist]:
+        return parse_watchlists(await self._read_data("watchlists"))
+
+    async def public_watchlists(self) -> list[PublicWatchlist]:
+        """Always with ``counts-only``: without it the answer was 636 KB with 14,030 entries
+        (measured 2026-12-19). The answer with it was not seen (``symbols.py``)."""
+        data = await self._read_data("public_watchlists", query={"counts-only": "true"})
+        return parse_public_watchlists(data)
+
     def rest_status(self) -> RestStatus:
         mono, wall = self._clock(), self._now()
 
@@ -309,6 +337,17 @@ class TastytradeRest:
         if not isinstance(data, dict):
             raise BrokerProtocolError(f"{endpoint.name}: the response has no data object")
         return data
+
+    async def _read_data(
+        self, name: str, *, query: Mapping[str, str] | None = None, **path: str
+    ) -> Any:
+        """The ``data`` of an answer whatever it is: an object, or a list. For the documents
+        whose live shape and published shape differ; their parser says what it takes."""
+        endpoint = BY_NAME[name]
+        body = await self._send(endpoint, endpoint.path(**path), query=query)
+        if "data" not in body:
+            raise BrokerProtocolError(f"{endpoint.name}: the response has no data")
+        return body["data"]
 
     async def _send(
         self,

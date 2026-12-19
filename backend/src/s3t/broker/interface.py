@@ -11,6 +11,10 @@ can be judged against this list. The list grows with the packages that need it:
   application's own records, the connection state. Candles come over the stream. Also
   ``source()`` and ``data_time()``, which say what kind of data the broker serves and which
   instant it belongs to (GEN-11).
+- WP-1.8, part 1, here: the search of symbols and the reading of the broker's own lists
+  (:class:`SymbolMatch`, :class:`BrokerWatchlist`, :class:`PublicWatchlist`), and the broker's
+  IV rank in the market metrics. All are reads: a list is read and never written, changed or
+  deleted at the broker (GEN-01; decided 2026-12-19).
 - R5: the account reads (positions, balances, transactions).
 
 Nothing in the interface places, changes or cancels an order or changes account state, and
@@ -105,7 +109,7 @@ class ExpirationIV:
 class MarketMetrics:
     """The market metrics of one underlying, as far as they are typed (WP-1.1: dividends;
     WP-1.2: the earnings and the IV per expiration; WP-1.4: the IV index and the time of the IV
-    figures)."""
+    figures; WP-1.8: the broker's IV rank and its time)."""
 
     symbol: str
     dividend: DividendFacts | None = None
@@ -123,6 +127,82 @@ class MarketMetrics:
     minutes in the regular session (40 stamps in the 173 documents that ``tt`` holds, counted
     2026-11-29). Its entries per expiration carry no time of their own; that this one is theirs
     too is assumed. None where the broker states none."""
+    broker_iv_rank: float | None = None
+    """The broker's IV rank: where its IV of the underlying stands in the range of the last
+    year, 0 at the low and 100 at the high, as the broker's platform shows it. **It can be above
+    100** and is not cut (Tastytrade: 12 of the 173 documents that ``tt`` holds, counted
+    2026-12-19). It is the broker's figure, named as the broker's wherever it is shown (decided
+    2026-12-19), and never mixed with the application's own rank, which comes with R3 (VOL-04).
+    None where the broker states none."""
+    broker_iv_rank_updated_at: datetime | None = None
+    """When the broker computed that rank. Tastytrade stamps the rank itself, within a minute
+    after its IV figures in 172 of the 173 documents and up to 35 minutes after in one. None
+    where the broker states none."""
+
+
+type SymbolKind = Literal["equity", "index", "future", "option", "crypto", "unknown"]
+"""What a symbol of a search or of a list is, as far as the broker says (decided 2026-12-19):
+
+- ``equity``: a stock or an ETF. The two are not told apart here: a list's entry never says
+  which, and a match only sometimes (:attr:`SymbolMatch.fund`). The instrument itself says it
+  (:class:`s3t.broker.instruments.Security`).
+- ``index``, ``future`` (a product or one contract), ``crypto``.
+- ``option``: an option on anything.
+- ``unknown``: the broker does not say, or says a kind that the broker module does not know.
+  Never an error.
+
+The kind is how the application tells what it can quote. It never reads a symbol for that:
+a symbol is the broker's name of the instrument, an opaque key, with whatever marks the broker
+writes into it (``/ES``, ``BRK/B``)."""
+
+
+@dataclass(frozen=True, slots=True)
+class SymbolMatch:
+    """One match of a search of symbols (WB-09)."""
+
+    symbol: str
+    """The broker's name of the instrument: what its other reads take."""
+    name: str
+    """The broker's description: a company, a fund, an index, a product. Empty where the broker
+    states none."""
+    kind: SymbolKind
+    options: bool | None
+    """Whether the broker says that options are listed on it; None where it does not say. The
+    broker's mark, not checked: a reader shows it and hides no match for it (Tastytrade said
+    false for a share class on 2026-12-19, which was not looked into)."""
+    fund: bool | None = None
+    """Whether the broker marks an ``equity`` as a fund (an ETF); None where it does not say,
+    which was about half of Tastytrade's matches on 2026-12-19."""
+
+
+@dataclass(frozen=True, slots=True)
+class WatchlistEntry:
+    symbol: str
+    kind: SymbolKind
+
+
+@dataclass(frozen=True, slots=True)
+class BrokerWatchlist:
+    """One of the person's own lists at the broker, whole. The application copies it into a list
+    of its own when the person asks (decided 2026-12-19); it never writes one back. What
+    identifies the person or the list at the broker is not here: a list is known by its name."""
+
+    name: str
+    entries: tuple[WatchlistEntry, ...]
+    """In the broker's order. Anything can be among them: a future, an option, a kind the
+    application does not quote."""
+
+
+@dataclass(frozen=True, slots=True)
+class PublicWatchlist:
+    """One of the lists that a broker publishes for everybody: its name and its size, not its
+    entries (decided 2026-12-19: Tastytrade has 65 with 14,030 entries, and R1 shows none)."""
+
+    name: str
+    group: str
+    """The heading the broker files it under; empty where it states none."""
+    count: int | None
+    """How many entries it has; None where the broker does not say."""
 
 
 type BrokerState = Literal["ready", "retrying", "refused"]
@@ -630,7 +710,27 @@ class Broker(Protocol):
         (WP-1.1), the earnings and the IV per expiration (WP-1.2), the IV index and the time of
         the IV figures (WP-1.4). A broker's document may hold more (ranks and percentiles of
         the IV, historical volatility, liquidity, beta); it joins the record with the packages
-        that use it."""
+        that use it. Since WP-1.8 also the broker's IV rank and its time."""
+        ...
+
+    async def search_symbols(self, text: str) -> list[SymbolMatch]:
+        """The broker's matches for a symbol, a part of one or a name, in the broker's order,
+        the exact symbol first. As many as the broker gives: Tastytrade gives 20 at most
+        (inferred 2026-12-19), so one letter can be asked. An empty list means that the broker
+        knows no match, and so does a text that the broker cannot be asked for (an empty one, a
+        character no symbol and no search takes), for which no request is made. While the broker
+        cannot be asked the call raises as every read does (decided 2026-12-19): the caller
+        says that the broker's matches are missing."""
+        ...
+
+    async def watchlists(self) -> list[BrokerWatchlist]:
+        """The person's own lists at the broker, each whole, in the broker's order. Asked when
+        the person asks for them and not through the day."""
+        ...
+
+    async def public_watchlists(self) -> list[PublicWatchlist]:
+        """The names and the sizes of the lists the broker publishes, in the broker's order.
+        Never their entries."""
         ...
 
     def status(self) -> BrokerStatus:

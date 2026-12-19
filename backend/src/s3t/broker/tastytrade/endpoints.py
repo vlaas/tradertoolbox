@@ -5,6 +5,9 @@ every outgoing request against it once more. Every entry is a read (GET), except
 token renewal, which is a POST that changes nothing in the account.
 
 There is no entry for orders, the order dry-run, the margin dry-run, transfers or any write.
+The broker's lists are read whole (``watchlists``) and by their names and sizes
+(``public_watchlists``); the paths that create, replace or delete a list, and every path that
+names one list, have no entry (WP-1.8, part 1; decided 2026-12-19).
 ``tests/broker/test_allow_list.py`` holds a frozen copy of the table and fails when an entry
 is added, changed or matches a state-changing path. A new entry is a decision for the
 review, not a side effect.
@@ -25,6 +28,12 @@ _PARAM = re.compile(r"\{([a-z_]+)\}")
 # Symbols as Tastytrade writes them: letters, digits, space (OCC), '.', '/', ':' (streamer and
 # futures symbols), '_' and '-'. Anything else is refused before it reaches a path.
 _SYMBOL = re.compile(r"[A-Za-z0-9 ./:_-]{1,64}")
+
+
+def is_symbol(text: str) -> bool:
+    """Whether a text can be a parameter of a path: what a symbol can hold. A caller that takes a
+    typed text (the search) asks first; any other text is refused where the path is built."""
+    return _SYMBOL.fullmatch(text) is not None
 
 
 @dataclass(frozen=True)
@@ -71,6 +80,9 @@ ENDPOINTS: tuple[Endpoint, ...] = (
     Endpoint("future_option", "GET", "/instruments/future-options/{symbol}"),
     Endpoint("futures_option_chain", "GET", "/futures-option-chains/{symbol}/nested"),
     Endpoint("market_metrics", "GET", "/market-metrics", frozenset({"symbols"})),
+    Endpoint("symbol_search", "GET", "/symbols/search/{symbol}"),
+    Endpoint("watchlists", "GET", "/watchlists"),
+    Endpoint("public_watchlists", "GET", "/public-watchlists", frozenset({"counts-only"})),
 )
 
 BY_NAME: dict[str, Endpoint] = {e.name: e for e in ENDPOINTS}

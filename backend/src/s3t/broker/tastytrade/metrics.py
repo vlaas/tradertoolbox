@@ -35,9 +35,26 @@ What it states of its IV figures, read from the 173 documents that ``tt`` holds 
   11:00 and 16:00 New York, also in documents read at a weekend. Successive stamps of a symbol
   and day lie 30 minutes apart, or a multiple of it. It is never the document's ``updated-at``.
 
+What it states of its IV rank, counted in the same 173 documents on 2026-12-19 (note B, addendum
+"WP-1.8, part 1"; counts, no values):
+
+- ``implied-volatility-index-rank`` is in every document, a fraction as text. It equals
+  ``tos-implied-volatility-index-rank`` in all 173, and ``implied-volatility-index-rank-source``
+  says ``tos`` in all 173. It is above 1 in 12 and below 0 in none. The platform shows it times
+  100: ``tt`` compares its screen with this field times 100, and read 125.6 off the screen.
+- ``tw-implied-volatility-index-rank`` equals the main field in none; where the main field is
+  above 1 it is exactly 1 (12 of 12). It is not read.
+- ``tos-implied-volatility-index-rank-updated-at`` is in every document, an instant with ``Z``:
+  after ``implied-volatility-updated-at`` by less than a minute in 172 and by 1 to 35 minutes in
+  one, on the same day in all. No document has such a stamp for ``tw``.
+
+So the rank of the record is the main field times 100, not cut at 100, and its time is the stamp
+of the field that the source names. A source without a stamp that was seen gives no time.
+
 Not typed yet: everything else in the document.
 """
 
+import math
 from collections.abc import Callable, Mapping
 from datetime import date, datetime
 from typing import Any
@@ -146,11 +163,30 @@ def _instant(doc: JsonObject, key: str) -> datetime | None:
     return instant if instant.tzinfo is not None else None
 
 
+_RANK_STAMPS = {"tos": "tos-implied-volatility-index-rank-updated-at"}
+"""By the source that the document names for its main rank: the stamp of that rank."""
+
+
+def parse_rank(doc: JsonObject) -> tuple[float | None, datetime | None]:
+    """The broker's IV rank on the scale of 0 to 100, which it can pass, and when the broker
+    computed it. A rank that cannot be read is no rank: it is a figure to show, and does not cost
+    the dividends of the same document."""
+    try:
+        stated = _number(doc, "implied-volatility-index-rank")
+    except BrokerProtocolError:
+        stated = None
+    if stated is None or not math.isfinite(stated):
+        return None, None
+    stamp = _RANK_STAMPS.get(str(doc.get("implied-volatility-index-rank-source")))
+    return 100.0 * stated, None if stamp is None else _instant(doc, stamp)
+
+
 def parse_metrics(doc: JsonObject) -> MarketMetrics:
     symbol = doc.get("symbol")
     if not isinstance(symbol, str) or not symbol:
         raise BrokerProtocolError("market metrics: a document without a symbol")
     iv_index = _number(doc, "implied-volatility-index")
+    rank, rank_at = parse_rank(doc)
     return MarketMetrics(
         symbol,
         parse_dividend(doc),
@@ -158,6 +194,8 @@ def parse_metrics(doc: JsonObject) -> MarketMetrics:
         parse_expiration_ivs(doc),
         iv_index if iv_index is not None and iv_index > 0 else None,
         _instant(doc, "implied-volatility-updated-at"),
+        rank,
+        rank_at,
     )
 
 

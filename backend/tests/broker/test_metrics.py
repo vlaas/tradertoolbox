@@ -251,3 +251,94 @@ def test_the_fakes_documents_state_the_iv_figures(market: SyntheticMarket) -> No
         parsed = parse_metrics(market.market_metrics(symbol) or {})
         assert parsed.iv_index is not None and 0.05 < parsed.iv_index < 1.0, symbol
         assert parsed.iv_updated_at == market.asof - timedelta(minutes=29), symbol
+
+
+# ------------------------------------------------- WP-1.8, part 1: the broker's IV rank
+# The shapes of the same 173 documents (counted 2026-12-19; note B, addendum "WP-1.8, part 1"):
+# the main rank is a fraction as text and equals the one named ``tos`` in every one, the source
+# says ``tos`` in every one, and that rank has a stamp of its own. Invented values.
+
+RANK = {
+    "implied-volatility-index-rank": "0.386123456",
+    "tos-implied-volatility-index-rank": "0.386123456",
+    "tw-implied-volatility-index-rank": "0.412",
+    "implied-volatility-index-rank-source": "tos",
+    "tos-implied-volatility-index-rank-updated-at": "2026-11-27T17:25:58.456Z",
+}
+
+
+def test_the_brokers_iv_rank_and_its_time() -> None:
+    """The platform shows the main field times 100; the stamp is the rank's own, seconds after
+    the one of the IV figures."""
+    parsed = parse_metrics({**PAYER, **IV_FIGURES, **RANK})
+    assert parsed.broker_iv_rank == pytest.approx(38.6123456)
+    assert parsed.broker_iv_rank_updated_at == datetime(
+        2026, 11, 27, 17, 25, 58, 456000, tzinfo=UTC
+    )
+    assert parsed.iv_updated_at == datetime(2026, 11, 27, 17, 25, 41, 123000, tzinfo=UTC)
+    assert parsed.dividend == parse_metrics(PAYER).dividend
+
+
+def test_a_rank_above_100_is_kept() -> None:
+    """12 of the 173 documents; the field named ``tw`` is exactly 1 there, and is not read."""
+    above = {
+        **RANK,
+        "implied-volatility-index-rank": "1.256",
+        "tos-implied-volatility-index-rank": "1.256",
+        "tw-implied-volatility-index-rank": "1.0",
+    }
+    assert parse_metrics({**PAYER, **above}).broker_iv_rank == pytest.approx(125.6)
+    # The main field is the rank, whatever the two beside it say.
+    other = {
+        **RANK,
+        "tos-implied-volatility-index-rank": "0.9",
+        "tw-implied-volatility-index-rank": "0.1",
+    }
+    assert parse_metrics({**PAYER, **other}).broker_iv_rank == pytest.approx(38.6123456)
+    assert (
+        parse_metrics({**PAYER, **RANK, "implied-volatility-index-rank": "0.0"}).broker_iv_rank
+        == 0.0
+    )
+
+
+@pytest.mark.parametrize(
+    ("change", "ranked", "stamped"),
+    [
+        ({"implied-volatility-index-rank": None}, False, False),  # no rank, so no time of one
+        ({"implied-volatility-index-rank": ""}, False, False),
+        ({"implied-volatility-index-rank": "high"}, False, False),
+        ({"implied-volatility-index-rank": "NaN"}, False, False),
+        ({"implied-volatility-index-rank": "inf"}, False, False),
+        ({"tos-implied-volatility-index-rank-updated-at": None}, True, False),
+        ({"tos-implied-volatility-index-rank-updated-at": "today"}, True, False),
+        ({"implied-volatility-index-rank-source": "tw"}, True, False),  # no stamp of it was seen
+        ({"implied-volatility-index-rank-source": None}, True, False),
+        ({}, True, True),
+    ],
+)
+def test_a_rank_that_is_not_stated(change: dict[str, object], ranked: bool, stamped: bool) -> None:
+    """A rank that cannot be read is no rank: it is a figure to show, and does not cost the
+    dividend of the same document."""
+    doc = {k: v for k, v in {**PAYER, **RANK, **change}.items() if v is not None}
+    parsed = parse_metrics(doc)
+    assert (parsed.broker_iv_rank is not None) == ranked
+    assert (parsed.broker_iv_rank_updated_at is not None) == stamped
+    assert parsed.dividend == parse_metrics(PAYER).dividend
+    assert parse_metrics(PAYER).broker_iv_rank is None
+
+
+def test_the_fakes_documents_state_the_rank_as_the_live_ones_do(market: SyntheticMarket) -> None:
+    ranks = {}
+    for symbol in ("SPY", "SPX", "AAPL", "T"):
+        doc = market.market_metrics(symbol) or {}
+        assert doc["implied-volatility-index-rank"] == doc["tos-implied-volatility-index-rank"]
+        assert doc["implied-volatility-index-rank-source"] == "tos"
+        assert float(doc["tw-implied-volatility-index-rank"]) <= 1.0
+        assert "tw-implied-volatility-index-rank-updated-at" not in doc
+        assert doc["tos-implied-volatility-index-rank-updated-at"].endswith("Z")
+        parsed = parse_metrics(doc)
+        assert parsed.broker_iv_rank is not None and parsed.iv_updated_at is not None
+        assert parsed.broker_iv_rank_updated_at == parsed.iv_updated_at + timedelta(seconds=20)
+        ranks[symbol] = parsed.broker_iv_rank
+    assert all(0 <= ranks[s] <= 100 for s in ("SPY", "SPX", "T"))
+    assert 100 < ranks["AAPL"] <= 125  # above 100, for what the place in the top line does with it

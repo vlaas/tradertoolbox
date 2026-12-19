@@ -37,7 +37,7 @@ import time
 from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from urllib.parse import parse_qsl, unquote
 
@@ -145,11 +145,16 @@ class FakeTastytrade:
         def moved(text: Any) -> str:
             return f"{float(text) + shift:.4f}"
 
+        def stamp(instant: datetime) -> str:
+            return instant.astimezone(UTC).isoformat().replace("+00:00", "Z")
+
         ivs = "option-expiration-implied-volatilities"
         return {
             **doc,
             "implied-volatility-index": moved(doc["implied-volatility-index"]),
-            "implied-volatility-updated-at": at.astimezone(UTC).isoformat().replace("+00:00", "Z"),
+            "implied-volatility-updated-at": stamp(at),
+            # The rank is computed with the IV figures, seconds after them (WP-1.8).
+            "tos-implied-volatility-index-rank-updated-at": stamp(at + timedelta(seconds=20)),
             ivs: [{**e, "implied-volatility": moved(e["implied-volatility"])} for e in doc[ivs]],
         }
 
@@ -284,6 +289,14 @@ class FakeTastytrade:
             symbols = dict(record.query).get("symbols", "")
             items = [self._metrics(s) for s in symbols.split(",") if s]
             doc = {"items": [i for i in items if i is not None]}
+        elif len(parts) == 3 and parts[:2] == ["symbols", "search"]:
+            # Live, 2026-12-19: 200 also for a text that matches nothing, and no `context`.
+            return httpx.Response(200, json={"data": {"items": self.market.search(parts[2])}})
+        elif record.path == "/watchlists":
+            doc = {"items": self.market.watchlists()}
+        elif record.path == "/public-watchlists":
+            counts_only = dict(record.query).get("counts-only") == "true"
+            doc = {"items": self.market.public_watchlists(counts_only)}
         elif len(parts) == 3 and parts[:2] == ["instruments", "equities"]:
             doc = self.market.equity(parts[2])
         elif len(parts) == 3 and parts[:2] == ["instruments", "equity-options"]:

@@ -108,7 +108,9 @@ cd backend && uv run python -m s3t --config ../config/s3t.toml
 # the page's address makes its WebSocket speak readable JSON
 cd frontend && S3T_BACKEND=http://<listen address>:<port> npm run dev
 
-# live read-only check of the broker client: a stated check, 18 requests at 1 per second
+# live read-only check of the broker client: a stated check, 32 requests at 1 per second. Since
+# WP-1.8 it also searches 9 texts and reads the owner's lists and the published lists' sizes; of
+# the owner's lists it prints counts and key names only
 cd backend && uv run python tools/broker_check.py --config ../config/s3t.toml
 
 # live read-only check of the stream: a stated check, one session, 9 subscriptions, 90 seconds;

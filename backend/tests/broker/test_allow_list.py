@@ -3,12 +3,17 @@
 The frozen copy below is the reviewed table. Adding, removing or changing an entry makes
 the first test fail on purpose: a new broker call is a decision for review. The account
 reads of R5 will change ``test_no_entry_touches_the_account`` deliberately.
+
+The last three entries came with WP-1.8, part 1, each with the owner's word (2026-12-19): the
+search of symbols, the person's lists read whole, and the names and sizes of the published lists.
+The lists are read only (GEN-01): the tests below hold that no entry, no method of the client
+and no call of the interface writes, changes or deletes one.
 """
 
 import pytest
 
 from s3t.broker.fake.rest import FakeTastytrade
-from s3t.broker.interface import ForbiddenCall
+from s3t.broker.interface import Broker, ForbiddenCall
 from s3t.broker.tastytrade.endpoints import BY_NAME, ENDPOINTS, Endpoint, match
 from s3t.broker.tastytrade.rest import TastytradeRest
 
@@ -24,6 +29,9 @@ FROZEN = (
     ("future_option", "GET", "/instruments/future-options/{symbol}", ()),
     ("futures_option_chain", "GET", "/futures-option-chains/{symbol}/nested", ()),
     ("market_metrics", "GET", "/market-metrics", ("symbols",)),
+    ("symbol_search", "GET", "/symbols/search/{symbol}", ()),
+    ("watchlists", "GET", "/watchlists", ()),
+    ("public_watchlists", "GET", "/public-watchlists", ("counts-only",)),
 )
 
 # Fragments of Tastytrade paths that place or change orders, move money or change settings.
@@ -35,7 +43,6 @@ STATE_CHANGING = (
     "withdraw",
     "deposit",
     "ach-",
-    "watchlist",
     "password",
     "session",
     "customers",
@@ -58,9 +65,38 @@ def test_no_entry_touches_the_account() -> None:
         assert not [f for f in STATE_CHANGING if f in path], endpoint
 
 
+def test_the_lists_are_read_whole_and_never_by_name() -> None:
+    """The word left the fragments above on 2026-12-19 (owner). In its place: the entries that
+    name the broker's lists are these two, each a GET of the whole collection. The broker's paths
+    that replace and delete a list name one list (``/watchlists/{name}``), and the one that
+    creates a list is a POST: neither can match an entry without a parameter."""
+    lists = [e for e in ENDPOINTS if "watchlist" in e.template.lower()]
+    assert [(e.method, e.template, e.params) for e in lists] == [
+        ("GET", "/watchlists", ()),
+        ("GET", "/public-watchlists", ()),
+    ]
+
+
 @pytest.mark.parametrize(
     ("method", "path", "query"),
     [
+        ("PUT", "/watchlists/Core", ()),
+        ("PATCH", "/watchlists/Core", ()),
+        ("DELETE", "/watchlists/Core", ()),
+        ("GET", "/watchlists/Core", ()),
+        ("PUT", "/watchlists", ()),
+        ("DELETE", "/watchlists", ()),
+        ("GET", "/watchlists", ("counts-only",)),
+        ("POST", "/public-watchlists", ()),
+        ("GET", "/public-watchlists/1", ()),
+        ("GET", "/public-watchlists", ("counts-only", "name")),
+        ("GET", "/pairs-watchlists", ()),
+        ("GET", "/symbols/search", ()),
+        ("GET", "/symbols/search/", ()),
+        ("GET", "/symbols/search/SPY/extra", ()),
+        ("GET", "/symbols/search/BRK/B", ()),  # a slash that was not encoded is a second segment
+        ("POST", "/symbols/search/SPY", ()),
+        ("GET", "/symbols/search/SPY", ("limit",)),
         ("POST", f"/accounts/{ACCOUNT}/orders", ()),
         ("POST", f"/accounts/{ACCOUNT}/orders/dry-run", ()),
         ("POST", f"/margin/accounts/{ACCOUNT}/dry-run", ()),
@@ -137,7 +173,70 @@ def test_the_client_has_only_reads() -> None:
         "granted_scopes",
         "market_metrics",
         "option_chain",
+        "public_watchlists",  # WP-1.8, part 1: names and sizes
         "quote_token",
         "rest_status",
+        "search_symbols",  # WP-1.8, part 1
         "status",  # the neutral state of the interface, beside the client's own (WP-1.3R)
+        "watchlists",  # WP-1.8, part 1: read whole, never written
     }
+
+
+WRITES = (
+    "add",
+    "append",
+    "change",
+    "copy",
+    "create",
+    "delete",
+    "edit",
+    "insert",
+    "make",
+    "move",
+    "new",
+    "post",
+    "put",
+    "remove",
+    "rename",
+    "reorder",
+    "replace",
+    "save",
+    "set",
+    "store",
+    "update",
+    "write",
+)
+"""Words of a call that would write, change or delete something at the broker."""
+
+
+def test_the_interface_is_the_reviewed_one() -> None:
+    """Everything the application asks of a broker; a new call is a decision for review."""
+    asked = {n for n in vars(Broker) if not n.startswith("_")}
+    assert asked == {
+        "aclose",
+        "data_time",
+        "equity",
+        "equity_option",
+        "future",
+        "future_option",
+        "futures_option_chain",
+        "market_metrics",
+        "option_chain",
+        "public_watchlists",
+        "search_symbols",
+        "source",
+        "status",
+        "stream",
+        "watchlists",
+    }
+
+
+def test_no_call_writes_changes_or_deletes() -> None:
+    """GEN-01, and decision 2 of the scope of WP-1.8: the broker's lists are copied by reading
+    them. Neither the interface nor the client has a call whose name says anything else, and
+    the calls of the lists are the two that read."""
+    names = {n for n in vars(Broker) if not n.startswith("_")}
+    names |= {n for n in dir(TastytradeRest) if not n.startswith("_")}
+    words = {word for name in names for word in name.split("_")}
+    assert not words & set(WRITES)
+    assert {n for n in names if "list" in n} == {"watchlists", "public_watchlists"}

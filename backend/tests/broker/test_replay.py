@@ -19,11 +19,12 @@ from backports import zstd
 
 from s3t.broker.fake.broker import FakeBroker
 from s3t.broker.fake.clock import VirtualClock
-from s3t.broker.fake.market import SyntheticMarket
+from s3t.broker.fake.market import WATCHLIST_USER_ID, SyntheticMarket
 from s3t.broker.interface import (
     Broker,
     BrokerError,
     BrokerProtocolError,
+    BrokerUnavailable,
     CandlePeriod,
     EventBatch,
     EventType,
@@ -100,6 +101,10 @@ async def recorded(tmp_path: Path) -> Recorded:
         "equity": await broker.equity("SPY"),
         "chain": await broker.option_chain("AAPL"),
         "metrics": await broker.market_metrics(["SPY", "SPX"]),
+        "search": await broker.search_symbols("/ES"),
+        "nothing": await broker.search_symbols("ZZZZQQ"),
+        "lists": await broker.watchlists(),
+        "public": await broker.public_watchlists(),
     }
     with pytest.raises(NotFound):
         await broker.equity("NOSUCH")
@@ -144,6 +149,16 @@ async def test_the_recording_holds_no_secret_and_no_broker_key(recorded: Recorde
     assert '"ex_date":"2026-09-21"' in rest
     # The IV index and the time of the IV figures, under the application's names (WP-1.4).
     assert '"iv_index":0.' in rest and '"iv_updated_at":"2026-11-20T' in rest
+    # The broker's rank and its time too (WP-1.8, part 1).
+    assert '"broker_iv_rank":' in rest and '"broker_iv_rank_updated_at":"2026-11-20T' in rest
+    # The search and the lists are records from the start: none of the broker's keys, and
+    # nothing of who owns a list (GEN-09; WP-1.8, part 1).
+    for word in ("instrument-type", "watchlist-entries", "order-index", "is-automated", '"etf":'):
+        assert word not in rest, word
+    for word in (WATCHLIST_USER_ID, "user-id", "user_id", "7001"):
+        assert word not in text, word
+    assert '"call":"search_symbols","args":["/ES"]' in rest and '"kind":"future"' in rest
+    assert '"call":"watchlists","args":[]' in rest and '"name":"Core"' in rest
     # The stream file holds the application's records: no dxFeed name, no NaN as text.
     for word in ("eventSymbol", "bidPrice", "eventFlags", "NaN", "{=m}", '"Quote"'):
         assert word not in stream_text, word
@@ -183,6 +198,14 @@ async def test_replay_gives_what_was_seen(recorded: Recorded) -> None:
     assert await broker.equity("SPY") == docs["equity"]
     assert await broker.option_chain("AAPL") == docs["chain"]
     assert await broker.market_metrics(["SPY", "SPX"]) == docs["metrics"]
+    # The search by its text, and the lists (WP-1.8, part 1). A text that the recording does not
+    # hold is not "nothing found": this broker cannot be asked.
+    assert await broker.search_symbols("/ES") == docs["search"] != []
+    assert await broker.search_symbols("ZZZZQQ") == docs["nothing"] == []
+    assert await broker.watchlists() == docs["lists"] and len(docs["lists"]) == 4
+    assert await broker.public_watchlists() == docs["public"] != []
+    with pytest.raises(BrokerUnavailable, match="cannot be asked"):
+        await broker.search_symbols("SPY")
     for missing in (broker.equity("NOSUCH"), broker.equity("AAPL"), broker.future("/ESZ6")):
         with pytest.raises(NotFound, match="not in the recording"):
             await missing

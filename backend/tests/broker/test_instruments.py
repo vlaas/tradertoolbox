@@ -28,6 +28,11 @@ from s3t.broker.tastytrade.instruments import (
     parse_security,
 )
 from s3t.broker.tastytrade.metrics import parse_metrics
+from s3t.broker.tastytrade.symbols import (
+    parse_matches,
+    parse_public_watchlists,
+    parse_watchlists,
+)
 
 TODAY = date(2026, 11, 20)
 
@@ -352,6 +357,20 @@ def test_records_survive_a_recording(market: SyntheticMarket, es: dict[str, Any]
     records["market_metrics"] = [
         parse_metrics(doc_of(market.market_metrics(symbol))) for symbol in ("SPY", "SPX")
     ]
+    # The search and the lists (WP-1.8, part 1): every kind, a match with a mark and without.
+    records["search_symbols"] = parse_matches(market.search("SP") + market.search("/ES"))
+    records["watchlists"] = parse_watchlists(market.watchlists())
+    records["public_watchlists"] = parse_public_watchlists(
+        market.public_watchlists() + market.public_watchlists(counts_only=True)
+    )
+    assert {e.kind for w in records["watchlists"] for e in w.entries} == {
+        "equity",
+        "index",
+        "future",
+        "option",
+        "crypto",
+        "unknown",
+    }
     assert set(records) == set(RESULTS)
     for call, record in records.items():
         again = decode_result(call, encode_result(call, record))

@@ -5,7 +5,11 @@ import json
 from datetime import date, timedelta
 
 from s3t.broker.fake.market import (
+    LONG_LIST,
+    SEARCH_LIMIT,
+    SEARCH_ONLY,
     UNDERLYINGS,
+    WATCHLIST_USER_ID,
     SyntheticMarket,
     occ_symbol,
     parse_occ,
@@ -213,3 +217,75 @@ def test_an_option_settles_at_the_close_and_expires_when_the_broker_says(
     am = next(r for r in spx.roots if r.settlement == "AM" and r.monthlies_only)
     monthly = dates(market, "SPX", "SPX")[0]
     assert market.settles_at(am, monthly) == market.session(monthly)[0]
+
+
+# ---------------------------------------------------------------------- WP-1.8, part 1
+
+
+def test_the_matches_have_the_keys_that_the_live_check_saw(market: SyntheticMarket) -> None:
+    """Note B, addendum 2026-12-19: an index has no `listed-market`; stocks and ETFs also have
+    `price-increments` and `trading-hours`, and about half of them `etf`."""
+    base = {"symbol", "description", "instrument-type", "options"}
+    traded = base | {"listed-market", "price-increments", "trading-hours"}
+    by_symbol = {doc["symbol"]: doc for doc in market._searchable()}
+    assert set(by_symbol["SPX"]) == base and by_symbol["SPX"]["instrument-type"] == "Index"
+    assert set(by_symbol["/ES"]) == base | {"listed-market"}
+    assert set(by_symbol["SPY"]) == traded | {"etf"} and by_symbol["SPY"]["etf"] is True
+    assert set(by_symbol["AAPL"]) == traded | {"etf"} and by_symbol["AAPL"]["etf"] is False
+    assert set(by_symbol["T"]) == traded
+    assert all(isinstance(doc["options"], bool) for doc in by_symbol.values())
+    marked = sum("etf" in doc for doc in by_symbol.values())
+    assert len(by_symbol) / 3 < marked < len(by_symbol) * 2 / 3
+    assert len(by_symbol) == len(market._searchable())  # no symbol twice
+
+
+def test_the_search_only_names_are_known_to_nothing_else(market: SyntheticMarket) -> None:
+    for name in SEARCH_ONLY:
+        assert market.equity(name.symbol) is None and market.option_chain(name.symbol) is None
+        assert market.market_metrics(name.symbol) is None
+    assert market.search("BRK.B") == market.search("BRK/B") == market.search("brk/b")
+    assert market.search("BRK.B")[0]["options"] is False
+    assert (
+        len(market.search("SP")) == SEARCH_LIMIT < len([n for n in SEARCH_ONLY if "SP" in n.symbol])
+    )
+    assert market.search("") == [] and market.search("  ") == [] and market.search("ZZZZQQ") == []
+    assert market.search("spdr")[0]["symbol"] == "SPAB"  # by name, and SPY among them
+    assert "SPY" in [doc["symbol"] for doc in market.search("SPDR S")]
+
+
+def test_the_lists_of_the_fake(market: SyntheticMarket) -> None:
+    lists = market.watchlists()
+    assert [(w["name"], w["order-index"]) for w in lists] == [
+        ("Core", 2),
+        ("Odd lots", 1),
+        ("Empty", 3),
+        ("Long list", 9999),
+    ]
+    for doc in lists:  # the keys that the live check saw, no more
+        assert set(doc) == {
+            "id",
+            "name",
+            "order-index",
+            "is-automated",
+            "user-id",
+            "watchlist-entries",
+        }
+        assert doc["user-id"] == WATCHLIST_USER_ID
+    core = lists[0]["watchlist-entries"]
+    assert [e["instrument-type"] for e in core] == [
+        "Equity",
+        "Index",
+        "Equity",
+        "Future",
+        "Equity Option",
+    ]
+    assert market.future(core[3]["symbol"]) is not None  # the front future
+    assert market.equity_option(core[4]["symbol"]) is not None  # a listed option of SPY
+    long = lists[3]["watchlist-entries"]
+    assert len(long) == LONG_LIST == len({e["symbol"] for e in long})
+    assert [e["symbol"] for e in long[:4]] == list(UNDERLYINGS)
+    public, counted = market.public_watchlists(), market.public_watchlists(counts_only=True)
+    assert [p["name"] for p in public] == [c["name"] for c in counted]
+    assert all("watchlist-entries" in p and "group-name" in p for p in public)
+    assert all("watchlist-entries" not in c for c in counted)  # assumed: never seen live
+    assert WATCHLIST_USER_ID not in json.dumps(public)

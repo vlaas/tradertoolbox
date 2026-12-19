@@ -24,6 +24,27 @@ app marks every screen as synthetic when it runs on this market (GEN-11):
   last of the list, so that the ids of the instruments before it stay what they were.
 - /ES: three quarterly futures with standard (AM) and weekly (PM) options.
 
+The search of symbols and the lists (2026-12-19, WP-1.8, part 1; shapes as the live check of that
+day saw them, note B):
+
+- The search finds the instruments above, the product /ES with its contracts, and the names of
+  :data:`SEARCH_ONLY`, which nothing else here knows: no instrument, no chain, no quote. They are
+  for a match that cannot be opened, and there are enough in ``SP`` that the answer is cut at 20
+  with SPY and SPX beyond the cut, as live. A share class is among them, written with the
+  broker's slash. The order is the exact symbol, the symbols that begin with the text, those that
+  hold it, the names that hold it; within each by symbol. How the broker orders what is not exact
+  was not measured.
+- The lists are made up: :meth:`SyntheticMarket.watchlists`. One holds a future and an option,
+  one a share class, a crypto pair and an entry without a kind, one is empty, and one has 120
+  entries, more than the application copies. Each states an identifier of its owner, as live,
+  which is :data:`WATCHLIST_USER_ID` here: the tests look for it where it must not be.
+- The public lists: two. **Assumed:** under ``counts-only`` they come without their entries; that
+  answer was never seen.
+
+The IV rank (2026-12-19, WP-1.8, part 1; counted in the 173 documents that ``tt`` holds): the main
+rank equals the one named ``tos``, whose stamp follows the stamp of the IV figures by seconds, and
+the one named ``tw`` is never above 1. AAPL's is above 1, which the platform shows as above 100.
+
 Expiration rules: every trading day up to 14 days ahead, every Friday up to 63 days, the third
 Friday of each month up to a year, and the December third Friday two years ahead (a LEAPS).
 SPX AM has the third Fridays only; AAPL has no dailies. The last trading day of a month is an
@@ -162,6 +183,60 @@ UNDERLYINGS: dict[str, Underlying] = {
         ),
     )
 }
+
+
+@dataclass(frozen=True)
+class Listed:
+    """A name that the search finds and nothing else here knows."""
+
+    symbol: str
+    description: str
+    etf: bool | None = None
+    """Live, about half of the matches state it and the others have no such key."""
+    options: bool = True
+    market: str = "XNYS"
+
+
+SEARCH_ONLY: tuple[Listed, ...] = (
+    Listed("BRK/B", "BERKSHIRE HATHAWAY INC CLASS B", options=False),  # live: false, 2026-12-19
+    Listed("SPAB", "SPDR PORTFOLIO AGGREGATE BOND ETF", etf=True, market="ARCX"),
+    Listed("SPB", "SPECTRUM BRANDS HOLDINGS INC"),
+    Listed("SPCE", "VIRGIN GALACTIC HOLDINGS INC", etf=False),
+    Listed("SPDW", "SPDR PORTFOLIO DEVELOPED WORLD EX-US ETF", etf=True, market="ARCX"),
+    Listed("SPEM", "SPDR PORTFOLIO EMERGING MARKETS ETF", etf=True, market="ARCX"),
+    Listed("SPG", "SIMON PROPERTY GROUP INC", etf=False),
+    Listed("SPGI", "S&P GLOBAL INC", etf=False),
+    Listed("SPH", "SUBURBAN PROPANE PARTNERS LP"),
+    Listed("SPHD", "INVESCO S&P 500 HIGH DIVIDEND LOW VOLATILITY ETF", etf=True, market="ARCX"),
+    Listed("SPHQ", "INVESCO S&P 500 QUALITY ETF", etf=True, market="ARCX"),
+    Listed("SPIB", "SPDR PORTFOLIO INTERMEDIATE TERM CORPORATE BOND ETF", market="ARCX"),
+    Listed("SPLG", "SPDR PORTFOLIO S&P 500 ETF", etf=True, market="ARCX"),
+    Listed("SPLV", "INVESCO S&P 500 LOW VOLATILITY ETF", market="ARCX"),
+    Listed("SPMD", "SPDR PORTFOLIO S&P 400 MID CAP ETF", etf=True, market="ARCX"),
+    Listed("SPOT", "SPOTIFY TECHNOLOGY SA", etf=False),
+    Listed("SPR", "SPIRIT AEROSYSTEMS HOLDINGS INC"),
+    Listed("SPSC", "SPS COMMERCE INC", market="XNAS"),
+    Listed("SPSM", "SPDR PORTFOLIO S&P 600 SMALL CAP ETF", etf=True, market="ARCX"),
+    Listed("SPT", "SPROUT SOCIAL INC", market="XNAS"),
+    Listed("SPTL", "SPDR PORTFOLIO LONG TERM TREASURY ETF", etf=True, market="ARCX"),
+    Listed("SPTN", "SPARTANNASH CO", market="XNAS"),
+    Listed("SPTS", "SPDR PORTFOLIO SHORT TERM TREASURY ETF", market="ARCX"),
+    Listed("SPWH", "SPORTSMANS WAREHOUSE HOLDINGS INC", options=False, market="XNAS"),
+    Listed("SPXC", "SPX TECHNOLOGIES INC", etf=False),
+    Listed("SPXL", "DIREXION DAILY S&P 500 BULL 3X SHARES", etf=True, market="ARCX"),
+    Listed("SPXS", "DIREXION DAILY S&P 500 BEAR 3X SHARES", etf=True, market="ARCX"),
+    Listed("SPXU", "PROSHARES ULTRAPRO SHORT S&P500", market="ARCX"),
+    Listed("SPYD", "SPDR PORTFOLIO S&P 500 HIGH DIVIDEND ETF", etf=True, market="ARCX"),
+    Listed("SPYG", "SPDR PORTFOLIO S&P 500 GROWTH ETF", etf=True, market="ARCX"),
+    Listed("SPYV", "SPDR PORTFOLIO S&P 500 VALUE ETF", market="ARCX"),
+)
+"""Real tickers and names, and nothing behind them."""
+
+SEARCH_LIMIT = 20
+"""Live, 20 matches came at most (2026-12-19)."""
+WATCHLIST_USER_ID = "fake-user-id-4c81d6e2"
+"""What the fake's lists state as their owner. Made up; the real one identifies a person."""
+LONG_LIST = 120
 
 FUTURE_PRODUCT = "ES"
 FUTURE_SPOT = 6030.0
@@ -730,11 +805,158 @@ class SyntheticMarket:
             }
         return None
 
+    # ------------------------------------------------------------------ search and lists
+
+    def _searchable(self) -> list[Doc]:
+        """Everything the search knows, as its matches."""
+        found: list[Doc] = []
+        for u in UNDERLYINGS.values():
+            doc: Doc = {
+                "symbol": u.symbol,
+                "description": u.description,
+                "instrument-type": "Index" if u.kind == "index" else "Equity",
+                "options": True,
+            }
+            if u.kind != "index":  # live: an index has none of these
+                doc["listed-market"] = "ARCX" if u.kind == "etf" else "XNAS"
+                doc["price-increments"] = "0.0001 below 1.0, 0.01 from there"
+                doc["trading-hours"] = "09:30 to 16:00 New York"
+                if u.symbol != "T":  # live: about half of the matches have the key
+                    doc["etf"] = u.kind == "etf"
+            found.append(doc)
+        future: Doc = {
+            "description": "E-Mini S&P 500 (synthetic)",
+            "instrument-type": "Future",
+            "options": True,
+            "listed-market": "XCME",
+        }
+        found.append({"symbol": f"/{FUTURE_PRODUCT}", **future})
+        found.extend({"symbol": symbol, **future} for symbol, _ in self._futures())
+        for name in SEARCH_ONLY:
+            doc = {
+                "symbol": name.symbol,
+                "description": name.description,
+                "instrument-type": "Equity",
+                "options": name.options,
+                "listed-market": name.market,
+                "price-increments": "0.0001 below 1.0, 0.01 from there",
+                "trading-hours": "09:30 to 16:00 New York",
+            }
+            if name.etf is not None:
+                doc["etf"] = name.etf
+            found.append(doc)
+        return found
+
+    def search(self, text: str) -> list[Doc]:
+        """The matches of a text, :data:`SEARCH_LIMIT` at most. No case; a point finds the slash
+        of a share class, as live (``BRK.B`` found ``BRK/B``)."""
+        wanted = text.strip().upper()
+        if not wanted:
+            return []
+        forms = {wanted, wanted.replace(".", "/")}
+
+        def rank(doc: Doc) -> int | None:
+            symbol, name = doc["symbol"], doc["description"].upper()
+            if symbol in forms:
+                return 0
+            if any(symbol.startswith(form) for form in forms):
+                return 1
+            if any(form in symbol for form in forms):
+                return 2
+            return 3 if wanted in name else None
+
+        ranked = [(rank(doc), doc) for doc in self._searchable()]
+        found = sorted(
+            ((r, doc) for r, doc in ranked if r is not None),
+            key=lambda pair: (pair[0], pair[1]["symbol"]),
+        )
+        return [doc for _, doc in found[:SEARCH_LIMIT]]
+
+    def watchlists(self) -> list[Doc]:
+        """The lists of the fake's one person, not in the order of their index."""
+        spy = UNDERLYINGS["SPY"]
+        first, _ = self.expirations(spy.roots[0])[0]
+        option = occ_symbol("SPY", first, "C", spy.spot)
+        front, _ = self._futures()[0]
+
+        def entry(symbol: str, kind: str | None = "Equity") -> Doc:
+            return (
+                {"symbol": symbol} if kind is None else {"symbol": symbol, "instrument-type": kind}
+            )
+
+        known = [
+            entry(u.symbol, "Index" if u.kind == "index" else "Equity")
+            for u in UNDERLYINGS.values()
+        ]
+        named = [entry(name.symbol) for name in SEARCH_ONLY if "/" not in name.symbol]
+        filler = [entry(f"X{n:03d}") for n in range(1, LONG_LIST - len(known) - len(named) + 1)]
+        lists: list[tuple[str, int, list[Doc]]] = [
+            (
+                "Core",
+                2,
+                [
+                    entry("SPY"),
+                    entry("SPX", "Index"),
+                    entry("AAPL"),
+                    entry(front, "Future"),
+                    entry(option, "Equity Option"),
+                ],
+            ),
+            (
+                "Odd lots",
+                1,
+                [
+                    entry("T"),
+                    entry("BRK/B"),
+                    entry("BTC/USD", "Cryptocurrency"),
+                    entry("ZVZZT", None),
+                ],
+            ),
+            ("Empty", 3, []),
+            ("Long list", 9999, [*known, *named, *filler]),
+        ]
+        return [
+            {
+                "id": 7001 + i,
+                "name": name,
+                "order-index": index,
+                "is-automated": False,
+                "user-id": WATCHLIST_USER_ID,
+                "watchlist-entries": entries,
+            }
+            for i, (name, index, entries) in enumerate(lists)
+        ]
+
+    def public_watchlists(self, counts_only: bool = False) -> list[Doc]:
+        """The lists for everybody. **Assumed:** with ``counts_only`` they come without their
+        entries and with nothing in their place; that answer was never seen."""
+        funds = [n.symbol for n in SEARCH_ONLY if n.etf]
+        futures = [f"/{FUTURE_PRODUCT}", *(symbol for symbol, _ in self._futures())]
+        lists = [
+            ("Synthetic funds", 1, [{"symbol": s, "instrument-type": "Equity"} for s in funds]),
+            ("Synthetic futures", 2, [{"symbol": s, "instrument-type": "Future"} for s in futures]),
+        ]
+        found: list[Doc] = []
+        for i, (name, index, entries) in enumerate(lists):
+            doc: Doc = {
+                "id": 9001 + i,
+                "name": name,
+                "group-name": "Made up",
+                "order-index": index,
+                "is-automated": False,
+            }
+            if not counts_only:
+                doc["watchlist-entries"] = entries
+            found.append(doc)
+        return found
+
     # ------------------------------------------------------------------ metrics
 
     def market_metrics(self, symbol: str) -> Doc | None:
         """Units as `tt` saw them live in 2026-11. The IV index, its rank and percentile are
-        fractions. The 30-day IV and the historical volatilities are percent."""
+        fractions. The 30-day IV and the historical volatilities are percent. The main rank is
+        the one named ``tos``, and it can be above 1 (AAPL's is, before its earnings); the one
+        named ``tw`` stops at 1 (counted 2026-12-19, WP-1.8)."""
         u = UNDERLYINGS.get(symbol)
         if u is None:
             return None
@@ -752,13 +974,19 @@ class SyntheticMarket:
                 )
         iv30 = self.atm_vol(u.atm_vol, self.today + timedelta(days=30))
         hv = [iv30 * (0.8 + 0.4 * rng.random()) for _ in range(3)]
+        # Four draws in the order they always had, so that no other value of the document moves.
+        change, rank, _, tw = rng.uniform(-0.02, 0.02), rng.random(), rng.random(), rng.random()
+        if u.earnings_in_days is not None:
+            rank, tw = 1.0 + rank / 4, 1.0
+        ranked_at = self.asof - timedelta(minutes=29) + timedelta(seconds=20)
         doc: Doc = {
             "symbol": u.symbol,
             "implied-volatility-index": _dec(iv30, 4),
-            "implied-volatility-index-5-day-change": _dec(rng.uniform(-0.02, 0.02), 4),
-            "implied-volatility-index-rank": _dec(rng.random(), 4),
-            "tos-implied-volatility-index-rank": _dec(rng.random(), 4),
-            "tw-implied-volatility-index-rank": _dec(rng.random(), 4),
+            "implied-volatility-index-5-day-change": _dec(change, 4),
+            "implied-volatility-index-rank": _dec(rank, 4),
+            "tos-implied-volatility-index-rank": _dec(rank, 4),
+            "tw-implied-volatility-index-rank": _dec(tw, 4),
+            "tos-implied-volatility-index-rank-updated-at": _iso(ranked_at).replace("+00:00", "Z"),
             "implied-volatility-index-rank-source": "tos",
             "implied-volatility-percentile": _dec(rng.random(), 4),
             "implied-volatility-30-day": _dec(100 * iv30, 2),

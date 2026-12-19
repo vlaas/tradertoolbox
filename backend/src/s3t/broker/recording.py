@@ -11,7 +11,10 @@ the typed records of the instruments and chains where version 1 wrote the broker
 (2026-11-24, WP-0.5); no recording of version 1 existed. Version 3 writes the market metrics as
 their record too (2026-11-27, WP-1.1). A recording of version 2 is still read: its metrics are
 its broker's own documents, and the replay parses them with the decoder that the composition
-hands it (:func:`decode_result`, :data:`BROKERS_OWN`). The files:
+hands it (:func:`decode_result`, :data:`BROKERS_OWN`). Version 3 it stays with WP-1.8, part 1
+(2026-12-19), which added three reads (the search of symbols, the person's lists, the published
+lists) and two fields of the market metrics: an older recording of version 3 has no line of
+those reads and no such field, and reads as before. The files:
 
 - ``meta.json``: the format version, the name, the kind of broker recorded, the start in
   UTC and the New York date of the start (for the "REPLAY" mark, GEN-11). It is written at
@@ -40,7 +43,10 @@ third of the compression (``docs/measurements.md``; decided 2026-11-24).
 
 The recording is at the interface level, not the wire level: it holds what the application
 saw, the application's own records, whichever broker gave them. The streaming token is
-never written. The account is not in any of these documents.
+never written. The account is not in any of these documents, and neither is what identifies
+the person at the broker: the records of the lists have no field for it. **A recording made
+while the person's lists are read holds their names and symbols,** as the application saw them:
+one more reason why a recording is local data.
 
 Writing never holds up the stream. Items go to a bounded queue and a thread encodes and
 writes them. A full queue loses the item, counts it and says so in the file. An item that
@@ -73,18 +79,21 @@ from s3t.broker.interface import (
     BrokerError,
     BrokerProtocolError,
     BrokerStatus,
+    BrokerWatchlist,
     CandlePeriod,
     DataSource,
     EventBatch,
     EventType,
     Gap,
     MarketMetrics,
+    PublicWatchlist,
     Stream,
     StreamItem,
     StreamSink,
     StreamState,
     StreamStatus,
     Sub,
+    SymbolMatch,
 )
 from s3t.instants import to_micros
 
@@ -127,6 +136,9 @@ RESULTS: dict[str, TypeAdapter[Any]] = {
     "future_option": TypeAdapter(OptionContract),
     "futures_option_chain": TypeAdapter(OptionChain),
     "market_metrics": TypeAdapter(list[MarketMetrics]),
+    "search_symbols": TypeAdapter(list[SymbolMatch]),
+    "watchlists": TypeAdapter(list[BrokerWatchlist]),
+    "public_watchlists": TypeAdapter(list[PublicWatchlist]),
 }
 """How the result of a typed REST read is written and read back. A call that is not here has
 a result that is JSON already."""
@@ -419,6 +431,15 @@ class RecordingBroker:
 
     async def market_metrics(self, symbols: Sequence[str]) -> list[MarketMetrics]:
         return await self._read("market_metrics", list(symbols))
+
+    async def search_symbols(self, text: str) -> list[SymbolMatch]:
+        return await self._read("search_symbols", text)
+
+    async def watchlists(self) -> list[BrokerWatchlist]:
+        return await self._read("watchlists")
+
+    async def public_watchlists(self) -> list[PublicWatchlist]:
+        return await self._read("public_watchlists")
 
     def status(self) -> BrokerStatus:
         return self._inner.status()

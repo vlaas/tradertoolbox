@@ -996,3 +996,74 @@ read the same day (`developer.tastytrade.com/openapi/symbol-search.json` and `wa
   have `etf`; an index is of the kind `Index`; the entries of a list are an array and not an object.
 - No header about a rate or a limit came with any answer. Not covered: an index or a future by its
   name, a search during the session, a text of two words, other grants.
+
+## Addendum 2026-12-19 (WP-1.8, part 1): the scale and the time of the IV rank, and the published schemas of the search and the lists
+
+No live call was made. Two readings, both of 2026-12-19.
+
+**The IV rank, counted in the 173 `market_metrics.json` documents that `tt` holds** (nine symbols,
+captures of 11 to 28 November 2026). Read-only; types and counts, no values.
+
+- **`implied-volatility-index-rank`** is in every document, a fraction as text with 7 to 9
+  decimals. It equals `tos-implied-volatility-index-rank` in all 173, and
+  `implied-volatility-index-rank-source` says `tos` in all 173.
+- **It is above 1 in 12 documents and below 0 in none.** So a rank is not a number between 0 and 1:
+  it is the place of the IV in the range of a year, and the IV can stand above that range.
+- **`tw-implied-volatility-index-rank`** equals the main field in none of the 173. Where the main
+  field is above 1 it is exactly 1 (12 of 12); in the other 161 it lies between 0 and 1. It is the
+  rank held at 1, by another computation. It is not read.
+- **The scale of the platform is the main field times 100.** `tt` checks the rank that it reads off
+  the platform's screen against this field times 100, within 5 points (`tt_capture.py`, the check
+  `iv_rank_vs_api`). That the screen showed 125.6 is what the session on the scope wrote down; it
+  was not read again here.
+- **The rank has a stamp of its own:** `tos-implied-volatility-index-rank-updated-at` is in all 173,
+  an instant with `Z` and milliseconds, 40 distinct ones, as many as there are stamps of the IV
+  figures. It is later than `implied-volatility-updated-at` by less than a minute in 172 and by 1
+  to 35 minutes in one, on the same day in all, and equal to it in none. No document has a key
+  `tw-implied-volatility-index-rank-updated-at`.
+- `implied-volatility-percentile` lies between 0 and 1 in all 173. It is not typed.
+- This settles what the addenda "WP-0.3" and "WP-1.1" left open for the rank: whichever symbol the
+  document printed then was of, the count holds for nine symbols.
+- **Typed since this part:** `MarketMetrics.broker_iv_rank`, the main field times 100 and not cut
+  at 100, and `broker_iv_rank_updated_at`, the stamp of the field that the source names. A rank
+  that cannot be read is no rank and does not cost the dividend of its document.
+- **Not measured:** a rank below 0; a source other than `tos`; whether the platform rounds what it
+  shows; anything live. `tools/broker_check.py` prints the fields of SPY and the counts over 50
+  symbols at its next run.
+
+**The published schemas, read again** (`developer.tastytrade.com/openapi/symbol-search.json`,
+version 1.0.0, and `watchlists.json`, version 2.2.0). Fetched as documents: no call of the broker's
+API. Read through a summary of the two files, not quoted.
+
+- **The search:** one path, `GET /symbols/search/{symbol}`, no query. It describes its parameter as
+  a symbol or a fragment of one: a search by name is not promised, and was seen live. Its answers
+  are 200, 401, 403 and 429. The schema calls `data` one object, though its own text says an
+  array, and requires `context`. A match has `symbol`, `description`, `listed-market`,
+  `price-increments`, `trading-hours`, `options` and `instrument-type`, a text without a fixed set
+  of values; it names Equity, Equity Option, Future, Future Option and Cryptocurrency. No `etf`.
+- **The lists:** `GET /public-watchlists` with the query `counts-only` (a boolean, false by
+  default); `GET /public-watchlists/{name}`; `GET` and **`POST /watchlists`**; `GET`,
+  **`PUT`** (a full replacement) and **`DELETE /watchlists/{name}`**; `GET /pairs-watchlists` and
+  `/pairs-watchlists/{name}`. A list has `name`, `watchlist-entries` (an object whose inside is not
+  described), `cms-id`, `group-name` and `order-index`. The schema has no `id`, no identifier of
+  the person and no `is-automated`, which the live answer has.
+- **The broker has three calls that write a list.** None is on the allow-list, and no entry names
+  one list, so a list's name is never in a path. Tests hold both (`tests/broker/test_allow_list.py`).
+- **`counts-only` belongs to the public lists alone, and the schema does not say what the answer
+  holds with it.** It was never tried live.
+
+**What the application asks since this part** (the allow-list, three entries with the owner's
+word): `GET /symbols/search/{symbol}`, `GET /watchlists`, and `GET /public-watchlists` always with
+`counts-only=true`. The parsers take the live shapes of the addendum above, and the published ones
+where they differ (`s3t.broker.tastytrade.symbols`).
+
+**Open until the owner's run of `tools/broker_check.py`** (32 requests, 14 of them new):
+
+- **How the public lists state a size under `counts-only`.** Until then the entries are counted
+  where they come, and the size is unknown where they do not; the fake leaves them out, which is
+  assumed.
+- Whether a share class is read under the name the search gives (`BRK/B`): its instrument, its
+  option chain and its metrics, 3 requests.
+- Whether a symbol in small letters is found, and a name of two words.
+- What `etf` is where it is false, by the symbols that have it.
+- Whether the person's lists come in the order of `order-index`.

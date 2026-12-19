@@ -76,7 +76,7 @@ names its split point.
 | WP-1.7 | Payoff panel | L | **done 2026-12-13.** Part A (the graph with its lines, band, marks, pointer line and controls) built 2026-12-10, the plan approved with every proposal as proposed and D1 decided after a trial: an own canvas, not ECharts (requirements, section 3, "WP-1.7, part A"). Between the parts, WP-1.7S (the workbench's vertical space, 2026-12-11 to 13). **Part B (the table, the maximised panel, PRF-02, the close) built 2026-12-13** in one session, in the frontend alone, the plan approved by the owner with its proposals P1 to P8 as proposed, a checkpoint before PRF-02 (requirements, section 3, "WP-1.7, part B"; section 8, "From WP-1.7, part B"). PRF-02 measured: every step within 96 ms in the three engines, on the loopback address, on an idle machine (`docs/measurements.md`). `make check` twice, `make properties` twice, `make e2e` in full (399 of 399); looked at by the session in three engines at three sizes, light and dark; committed on the owner's word (84c4f0c). The owner's look the same day: five points, built the same day (section 8, "From WP-1.7, part B"). Sized M in the plan; it took two sessions and WP-1.7S between them. On the fake broker: not verified live or on real quotes, nor on a LAN |
 | WP-1.7S | The workbench's vertical space | L | all five stages built: S1, S2 and S3 2026-12-11, S4 and S5 2026-12-12; S4 and S5 committed on the owner's word the same day; at the owner's look the tabs of S5 were replaced by panels the person collapses (decided and built 2026-12-13; section 8, "From WP-1.7S, S5 changed"), looked at by the owner ("Collapsable windows look good") and committed on the owner's word the same day. Decided as a package on 2026-12-11 (owner): the five stages of the session on vertical space, between the two parts of WP-1.7, in the frontend alone. What is built is decided (product definition 6.3, "Decided 2026-12-11"); the stages are in section 4 and their briefs in section 8, "From the session on vertical space". **S1 (the top line and the chain) and S2 (the payoff's rows) built 2026-12-11** in one session, in the frontend alone, with four decisions of the owner on its plan (product definition 6.3); at 1440 by 900 the plot is 268 px high (204 before; measured); `make check` twice and `make e2e` in full (336 of 336) on the final tree, looked at by the session in three engines at three sizes; committed (706cddf). The owner looked the same day (Safari too): ten points, then one more at a second look, built after it in the same session and committed (section 8, "From WP-1.7S, S1 and S2"); **S3 (the ticket and the probabilities) built 2026-12-11** in a session of its own, in the frontend alone, with three decisions of the owner on its plan (product definition 6.3); at 1440 by 900 the ticket is 293 px high (399 before) and the plot 374 px (268; measured); looked at by the session in three engines at three sizes, then by the owner the same day: the compact row became boxes, built the same day ("otherwise the decisions made are good"); not committed (section 8, "From WP-1.7S, S3"); **S4 (the pointer window) and S5 (tabs on a narrow or short right side) built 2026-12-12** in a session of their own, in the frontend alone, the plan's proposals approved by the owner (product definition 6.3); at 1440 by 900 the plot is 432 px (374; estimated 430), at 1024 by 600 375 px on the Payoff tab (142 below the ticket; estimated 340; measured, the three engines alike); `make check` twice, `make e2e` in full (363 of 363) and `make properties` on the final tree; looked at by the session in three engines, light and dark; committed on the owner's word the same day; the owner looked at the final tree after S5 changed (2026-12-13, "Collapsable windows look good"). Part B of WP-1.7 builds on it (2026-12-13). Held in three sessions, as proposed |
 | WP-1.7R | Fixes from the review of 2026-12-14 | L | **done 2026-12-18, all five parts:** parts 1a, 1b and 2 done 2026-12-14, part 3a 2026-12-17, part 3b 2026-12-18 (below). **Decided as a package on 2026-12-14 (owner), in the parts the review and the coordinating session proposed** (section 8, "From the review of 2026-12-14"; section 4): **part 1a (the backend's numbers) done 2026-12-14** in one session, in the backend alone, the plan approved by the owner with its five proposals as proposed (requirements, section 3, "WP-1.7R, part 1a"; section 8, "From WP-1.7R, part 1a"): the margin paired by the legs' quantities (an evaluation of 1,000 condors 2.3 ms where it took 270 s, measured), the threshold of a profit carried by the line, one level over the whole line, a level compared in the logarithm, the short strikes on balance, the sums of a line with later legs on points of their own, no units and no limit without a new leg that counts, numpy's warnings as errors; ten details as built were decided by the owner the same day, every one as built but the oracle's property, which had a gap and was mended (section 8); on made-up inputs and the fake broker: not verified live or on real quotes, no page looked at; **part 1b (the backend's concurrency) done 2026-12-14** in one session, in the backend alone, the plan approved by the owner with its five proposals as proposed (requirements, section 3, "WP-1.7R, part 1b"; section 8, "From WP-1.7R, part 1b"): a set of the surface that is asked beside others judged by the values the last fit took (a newly chosen date has its probability after 1.66 s where it took 31.36 s, measured on the fake broker), a batch of a sweep that waits for its turn at the change budget waited for 90 s and not given up at 30, the fill after a return over when what was granted at the session's opening outside a share is sent, the sweeps' share refused at the load when it holds no batch with its removal; eight details as built were decided by the owner the same day, every one as built (section 8); on the fake broker and the virtual clock: nothing live, no real quotes, no page looked at; **part 2 (the wire) done 2026-12-14** in one session, in the backend, the `.proto` files and the generated trees, the plan approved by the owner with its five proposals as proposed (requirements, section 3, "WP-1.7R, part 2"; section 8, "From WP-1.7R, part 2"): a grid asked with `strikes` has the strikes of its legs among its prices, on top of the bounds (the reviewer's SPX butterfly reads −$40, $460, −$40 at its strikes at ±20 %, through the route), the grid's answer names each expiration with a leg whose shifted IV was held at the floor, the grid's bounds travel on the ticket's topic, the comment of `open_interest_unsent` names its three causes, and the fake broker has a cheap stock; every field an addition with a default that keeps the answer of before, the page unchanged and its browser suite passing as it was; six details as built were decided by the owner on 2026-12-15, every one as built (section 8); on the fake broker and made-up inputs: nothing live, no real quotes, no page looked at; part 3 (the page) in two sessions (decided 2026-12-15, owner): 3a the payoff, 3b the ticket; **part 3a (the payoff) done 2026-12-17** in one session, in `frontend/` alone, the plan approved by the owner with its seven proposals as proposed (requirements, section 3, "WP-1.7R, part 3a"; section 8, "From WP-1.7R, part 3a"): nothing of a ticket that is gone stays drawn, a collapsed payoff asks nothing, the badge says what the asking waits for, the line at expiry exact at any range (the reviewer's butterfly reads −$40, $460, −$40 at its strikes at ±20 %, with 1 and with 300 contracts a leg), a row of the table and a stop of the keys for each strike, the words "floor" and "estimated", the P/L axis whole at seven figures, the payoff's store under unit tests, a new date's probability within 10 s in the browser tests; on the fake broker: nothing live, no real quotes; PRF-02 taken again on 2026-12-17, every step within 63 ms; looked at by the owner on 2026-12-17 ("All behaves right"), with one change asked and built: long and short strikes told apart; **part 3b (the ticket) done 2026-12-18** in one session, in `frontend/` alone, the plan approved by the owner with its six proposals as proposed (requirements, section 3, "WP-1.7R, part 3b"; section 8, "From WP-1.7R, part 3b"): the limit off where no new leg counts, one rule of rounding (a mid on the half cent is one price in the row, the ticket and the limit's steps; half dollars by their size, the payoff's too), the control of stock by the keys, Save asking before it replaces a saved ticket of other legs, a ticket deleted elsewhere going from the page with a word (reproduced first with two windows), nine of the smaller findings, 90 s for the accessibility test; a load of a saved ticket deleted elsewhere no longer empties the working ticket (found); on the fake broker: nothing live, no real quotes; looked at by the owner on 2026-12-18 ("All works very well"). Each part a session of its own, and its open decisions put to the owner in its plan. Proposed, not decided: the whole package before WP-1.8 (the review named the margin's pairing, the payoff's store and a working ticket that is deleted elsewhere as what must come before it); before WP-1.9 all but what its text lets wait until after R1 |
-| WP-1.8 | Symbols, watchlists, windows | L | not started; five parts, each a session of its own. **The scope was decided by the owner on 2026-12-19** in a session that built nothing (twelve decisions: requirements, section 3, "The scope of WP-1.8"; product definition 6.3, "Decided 2026-12-19"; API-07, SUB-05, UI-01, UI-02, VOL-04 and WB-09 reworded), with a stated live check of the broker's search and watchlists run the same day (note B, addendum 2026-12-19) and the session's plan approved, placed by the coordinating session the same day (section 4; the briefs in section 8, "From the session on the scope of WP-1.8"): part 1 (the broker's side) not started; part 2 (the lists and the wire) not started; part 3 (the windows) not started; part 4 (the box's pop-up) not started; part 5 (the screen "Watchlists") not started. Sized S in the plan of 2026-11-22; nothing of a watchlist or a symbol search existed (found 2026-12-18) |
+| WP-1.8 | Symbols, watchlists, windows | L | not started; five parts, each a session of its own. **The scope was decided by the owner on 2026-12-19** in a session that built nothing (twelve decisions: requirements, section 3, "The scope of WP-1.8"; product definition 6.3, "Decided 2026-12-19"; API-07, SUB-05, UI-01, UI-02, VOL-04 and WB-09 reworded), with a stated live check of the broker's search and watchlists run the same day (note B, addendum 2026-12-19) and the session's plan approved, placed by the coordinating session the same day (section 4; the briefs in section 8, "From the session on the scope of WP-1.8"): **part 1 (the broker's side) built 2026-12-19** in one session, in the backend alone, the plan approved by the owner with four decisions, two of them not as proposed (requirements, section 3, "WP-1.8, part 1"; section 8, "From WP-1.8, part 1"): the search of symbols, the person's lists and the published lists' names and sizes as neutral calls, three entries of the allow-list, the fake's documents, the recording and the replay, the broker's IV rank in the market metrics, 14 more requests in `tools/broker_check.py`. `make check` twice (2,399 backend tests and 620 of the frontend each time; load average 2.6 to 3.1 and 3.3 to 1.7), `make properties` twice (46 passed each time; load average 1.7 to 2.1 and 2.1), `make e2e` once in full (512 of 512, none run again; load average 2.1 to 3.3): nothing of the page changed, and the known 503 of a page that has left its symbol did not show. No live call: the check is the owner's to run, and how the published lists state a size is not known until then; part 2 (the lists and the wire) not started; part 3 (the windows) not started; part 4 (the box's pop-up) not started; part 5 (the screen "Watchlists") not started. Sized S in the plan of 2026-11-22; nothing of a watchlist or a symbol search existed (found 2026-12-18) |
 | WP-1.9 | R1 acceptance | M | not started |
 
 Later releases are planned in section 5 at a coarser grain and get their packages when the
@@ -1523,7 +1523,7 @@ part 1 cut in two as the coordinating session proposed)
 
   | Part | Builds | Side | Needs | Size | Model (suggested) | Status |
   |---|---|---|---|---|---|---|
-  | 1 | The broker's side: the search of symbols and the reading of the broker's lists as neutral calls, their entries of the allow-list, the fake's documents, the recording and the replay, the broker's IV rank in the market metrics | backend | nothing: the live check is done | M | Fable 5.2 | not started |
+  | 1 | The broker's side: the search of symbols and the reading of the broker's lists as neutral calls, their entries of the allow-list, the fake's documents, the recording and the replay, the broker's IV rank in the market metrics | backend | nothing: the live check is done | M | Fable 5.2 | **built 2026-12-19**; the owner's run of the check is open |
   | 2 | The lists and the wire: migration 0005, the routes of the lists, the copy and the search, the metrics of a whole list, the rank and the earnings date on the wire, a selection that refuses an unknown symbol, the wait of `grid`, `below` and `save` until the ticket can be valued | backend, wire | part 1 | M | Fable 5.2 | not started |
   | 3 | The windows: the symbol followed, the link in the address, `ticket=ID`, the hidden window, the two faults of two windows carried from WP-1.7R, the requests ended when the page leaves a ticket, a wrong symbol said at the box | page | part 2 | M | Opus 5.5 | not started |
   | 4 | The box's pop-up: the matches while typing, the chosen list with its rows, the broker's rank in the top line | page | parts 2 and 3 | M | Opus 5.5 | not started |
@@ -6634,6 +6634,94 @@ Found but not planned into a package yet.
   - **Not verified:** nothing of the app live; the check is one run on a closed market. Firefox and
     WebKit, the dark theme and a hidden window were not looked at. The sizes of the parts are
     estimates.
+- From WP-1.8, part 1 (2026-12-19): the broker's side. Built in the backend alone, in one session,
+  on Fable 5.2: no route, no wire, no page, no state file, **no live call.** The decisions are in the
+  requirements, section 3, "WP-1.8, part 1"; what the stored documents and the published schemas
+  say is in note B, addendum "WP-1.8, part 1".
+  - **Built.**
+    - *The interface* (`s3t.broker.interface`): `search_symbols(text)`, `watchlists()`,
+      `public_watchlists()`; the records `SymbolMatch`, `BrokerWatchlist`, `WatchlistEntry`,
+      `PublicWatchlist` and the six kinds of `SymbolKind`; `MarketMetrics.broker_iv_rank` and
+      `broker_iv_rank_updated_at`.
+    - *The broker module:* three entries of the allow-list; `tastytrade/symbols.py`, which holds
+      every key of the three documents and never takes the identifier of the person out of one;
+      the three reads of the client; the rank in `tastytrade/metrics.py`.
+    - *The fake:* a search over its four underlyings, SPX, `/ES` with its contracts and 31 names
+      that nothing else knows; four lists of one made-up person; two published lists; a rank that
+      equals the one named `tos`, with its stamp, above 1 for AAPL.
+    - *The recording and the replay:* the three reads, format 3 as before.
+    - *`tools/broker_check.py`:* 14 more requests. It was run against the fake broker from a
+      scratch script, not against the broker.
+  - **For part 2, the exact list.**
+    - **`Broker.search_symbols(text) -> list[SymbolMatch]`.** One request a call. Nothing is kept
+      and nothing is held back but by the client's limit (`[broker] rest_rate`, 2 a second by
+      default, burst 4): the route or the page spaces the typing. The broker's order, the exact
+      symbol first; 20 at most at Tastytrade, and `SP` gives 20 without SPY and SPX, on the fake
+      too, so **the own symbols first is the route's work.** `[]` means that the broker knows no
+      match; it is also the answer, without a request, to an empty text and to one with a
+      character outside letters, digits, blank and `. / : _ -`, or of more than 64 characters. **It
+      raises while the broker cannot be asked:** `BrokerUnavailable`, `RateLimited`, `AuthError`
+      (a 403 of this read; the grant is not refused by it), `BrokerProtocolError`. On a replay:
+      `BrokerUnavailable` for a text that the recording does not hold.
+    - **`SymbolMatch`:** `symbol` (the broker's name: what `equity`, `option_chain` and
+      `market_metrics` take), `name` (empty where the broker states none), `kind`, `options`
+      (`bool | None`: the broker's mark, to show, never to hide a match by), `fund` (`bool | None`:
+      an ETF where the broker says so; None for about half).
+    - **`SymbolKind`:** `equity`, `index`, `future`, `option`, `crypto`, `unknown`. `equity` and
+      `index` are what the topic `quotes` takes today; every other kind is a muted row (decision
+      12). **A kind of `equity` does not say that the instrument can be read:** the fake's 31 names
+      and its share class are found and raise `NotFound` at `equity`, which is the case of "a
+      symbol counts as seen once its chain was read". No reader looks at a slash.
+    - **`Broker.watchlists() -> list[BrokerWatchlist]`.** One request for all lists, whole, in the
+      broker's order. `BrokerWatchlist`: `name`, `entries`; `WatchlistEntry`: `symbol`, `kind`. No
+      identifier: a list is chosen by its name for the copy. An entry can be a future contract, an
+      option (its symbol has blanks and 21 characters), a share class with its slash, a crypto
+      pair, or of no kind. A list can have more than 100 entries. Raises as the search does.
+    - **`Broker.public_watchlists() -> list[PublicWatchlist]`** (`name`, `group`, `count`). Nothing
+      of R1 needs it. `count` is None on the fake and may be None live until the check has shown
+      the answer.
+    - **`MarketMetrics.broker_iv_rank`** (0 to 100, **and above**; None where the broker states
+      none) and **`broker_iv_rank_updated_at`** (the rank's own time; None where there is none).
+      `s3t.refdata.metrics.Metrics.of(symbol)` gives the whole record of an underlying with an
+      open chain, so the chain's head has the rank without a request. For a list,
+      `Broker.market_metrics(symbols)` asks 50 symbols a request already and leaves out a symbol
+      that the broker does not know; `Metrics` reads one symbol at a time and has no read of many.
+      `EarningsFacts.report_date` is the date as stated: the next report only where it lies ahead.
+    - **The fake, for the tests of parts 2 to 5** (`s3t.broker.fake.market`). The search: the exact
+      symbol, the symbols that begin with the text, those that hold it, the names that hold it,
+      by symbol within each, 20 at most, no case. `T` gives T first; `apple` gives AAPL; `SP` gives
+      20 names without SPY and SPX; `/ES` the product and its contracts; `BRK.B` and `BRK/B` the
+      share class, with `options` false. The lists: "Odd lots" (T, the share class, a crypto pair,
+      an entry without a kind), "Core" (SPY, SPX, AAPL, the front future, an option of SPY),
+      "Empty", "Long list" (120: the four underlyings, 30 names, 86 symbols that nobody knows).
+      AAPL's rank is above 100. `FakeBroker.rest.fail`, `.throttle` and `.disconnect` make any of
+      the reads fail; the test control of `tools/e2e_backend.py` has no word for it yet.
+    - **A symbol in a path.** `/chain/{underlying}/{expiration}` is the one route with a symbol
+      in its path; `/ES` and `BRK/B` cannot be asked there (requirements, "WP-1.8, part 1",
+      decision 4).
+  - **Tests** (`tests/broker/`): `test_symbols.py` (new, 64 cases: the parsers on the shapes of
+    the live check and of the published schema, the reads on the fake, a 403, a 429, a document
+    that is no list, the lists' owner in no record and no log line); `test_allow_list.py` (the
+    frozen copy with the three entries, the paths that write refused, the interface's calls
+    frozen, no call whose name writes); `test_metrics.py` (the rank); `test_replay.py` (the
+    recording holds no key of the broker and nothing of the lists' owner; the replay);
+    `test_fake_market.py`; `test_instruments.py` (the new records survive a recording);
+    `tests/test_repo.py` (no key of the three documents outside the broker module).
+  - **The check that the owner runs** (`tools/broker_check.py`, a stated live check, read-only):
+    **32 requests at 1 a second, 14 of them new.** 9 searches, for `SPY`, `SP`, `aapl`,
+    `apple inc`, `SPX`, `/ES`, `BRK.B`, `BRK/B` and `ZZZZQQ`; `GET /watchlists` once, of which it
+    prints counts and key names and no name, no symbol and no value of an identifier;
+    `GET /public-watchlists?counts-only=true` once; and, if the search found the share class, its
+    instrument, its option chain and its metrics under that name. It answers what note B lists as
+    open. **After it:** the one key by which the published lists state a size, in
+    `tastytrade/symbols.py` and in the fake; small, and it belongs to the session that reads the
+    output.
+  - **The close.** `make check` twice (2,399 backend tests and 620 of the frontend each time; load average 2.6 to 3.1 and 3.3 to 1.7), `make properties` twice (46 passed each time; load average 1.7 to 2.1 and 2.1), `make e2e` once in full (512 of 512, none run again; load average 2.1 to 3.3): nothing of the page changed, and the known 503 of a page that has left its symbol did not show.
+  - **Not verified:** anything live: every shape of the search and the lists rests on the one run
+    of 2026-12-19 on a closed market, written down in note B, and the answer under `counts-only`
+    on nothing. The rank's scale and stamp rest on 173 stored documents of November, not on a live
+    read. The published schemas were read through a summary. Nothing of the page: no route serves
+    any of this yet.
 
 ## 9. Starting a package in a fresh session
 
