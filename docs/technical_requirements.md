@@ -5490,17 +5490,17 @@ notlive` was not taken again.
 
 **The scope of WP-1.8 (2026-12-19): symbols, watchlists, windows.** Decided by the owner on
 2026-12-19, each put as a question with a proposal and what the other answer would cost. **Nothing
-is built.** The plan in parts, the live check that comes first and what was seen are in the plan,
+is built.** The plan in parts, the live check of 2026-12-19 and what was seen are in the plan,
 section 8, "From the session on the scope of WP-1.8". Decisions 2, 3 and 4 are not as proposed.
 
 1. **A search gives the application's own symbols first, then the broker's** (WB-09). The own lists
-   and the symbols seen answer at once; the broker's matches stand under them. The broker's
-   published schema has a read-only search by a symbol or a part of it, with the name, the kind and
-   whether options are listed; it promises no search by name, and it was never called from here. It
-   is one neutral call of the interface, one entry of the allow-list and one document of the fake
-   (GEN-09). Not taken: the own symbols alone (no broker call, but a symbol never used is not found
-   and no name is shown before it is opened); the broker alone (every look waits for a request, and
-   nothing is found while the broker cannot be asked).
+   and the symbols seen answer at once; the broker's matches stand under them. The broker's search
+   is read-only and takes a symbol, a part of it or a company's name; it gives the name, the kind
+   and whether options are listed, 20 matches at most (measured 2026-12-19, note B). It is one
+   neutral call of the interface, one entry of the allow-list and one document of the fake (GEN-09).
+   Not taken: the own symbols alone (no broker call, but a symbol never used is not found and no
+   name is shown before it is opened); the broker alone (every look waits for a request, and nothing
+   is found while the broker cannot be asked).
 2. **The broker's watchlists are copied by a click** into an own list (WB-09). They are read through
    the neutral interface, when the person asks and not through the day. **No call that writes one
    exists** (GEN-01). Proposed was the application's own lists alone, which costs no call. Not

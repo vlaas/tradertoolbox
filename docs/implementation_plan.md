@@ -6466,8 +6466,8 @@ Found but not planned into a package yet.
     that part says which side gives: the backend's answer to a question whose view was closed,
     the page, which could end the request when it leaves, or the tests' rule.
 - From the session on the scope of WP-1.8 (2026-12-19): what is there, the owner's decisions, a plan
-  in parts and a live check to allow. **Nothing was built:** documents only, for the coordinating
-  session to place.
+  in parts, and a live check that the owner allowed and that was run the same day. **Nothing was
+  built:** documents only, for the coordinating session to place.
   - **What is there today.** *Seen* on the fake broker, in Chromium alone, light theme, with a
     scratch script against `tools/e2e_backend.py`; *read* in the code, the tests and the documents.
     - *Seen, the symbol box:* a typed symbol is made upper case, goes into this window's address and
@@ -6492,14 +6492,14 @@ Found but not planned into a package yet.
     earnings date in a row, the lists edited on a screen of their own. These three make the package
     larger than the three parts of 2026-12-18.
   - **The plan in parts (proposed; the coordinating session places it): five, each a session of its
-    own.** Other than proposed on 2026-12-18, the backend is two parts, because the live check
-    stands between them, and the windows come before the lists on the page: a click in a list means
-    "choose the shared symbol", which the windows define, and the refused grid is mended before two
-    more parts of the page close on `make e2e`.
+    own.** Other than proposed on 2026-12-18, the backend is two parts by its size, and the windows
+    come before the lists on the page: a click in a list means "choose the shared symbol", which the
+    windows define, and the refused grid is mended before two more parts of the page close on `make
+    e2e`.
 
     | Part | Side | Needs | Size | Model |
     |---|---|---|---|---|
-    | 1 The broker's side | backend | the owner's word for the live check | M | Fable 5.2: an interface that later releases and brokers build on |
+    | 1 The broker's side | backend | nothing: the live check is done | M | Fable 5.2: an interface that later releases and brokers build on |
     | 2 The lists and the wire | backend, wire | part 1 | M | Fable 5.2: a schema, and the wait of the ticket service |
     | 3 The windows | page | part 2, for a symbol that is refused | M | Opus 5.5 |
     | 4 The box's pop-up | page | parts 2 and 3 | M | Opus 5.5 |
@@ -6510,12 +6510,12 @@ Found but not planned into a package yet.
       listed; a list's name and its entries with their kind); their entries of the allow-list and
       their parsers in `s3t.broker.tastytrade`, where the broker's names stay (GEN-09); the fake's
       documents of both, with a future and an option among the entries; the recording and the
-      replay; the broker's IV rank in `MarketMetrics`; `tools/search_check.py` (below), run by the
-      owner when the tool is there and before the parsers are closed; its addendum to note B, with
-      the scale of the IV rank. *Tests:* the frozen copy of the allow-list; a test that no call
-      which writes a list exists; the parsers on the published shape and then on the keys that the
-      check saw; an answer of nothing, a 403, a 429. *Closes:* nothing alone. Without the owner's
-      word for the check it is built on the published schema and says so.
+      replay; the broker's IV rank in `MarketMetrics`; the three reads added to
+      `tools/broker_check.py`, which reads each entry of the allow-list once; an addendum to note B
+      with the scale of the IV rank. *Tests:* the frozen copy of the allow-list; a test that no call
+      which writes a list exists; the parsers on the shapes that the check saw; an answer of
+      nothing, a 403, a 429; the `user-id` of a list in no record, log or recording. *Closes:*
+      nothing alone.
     - **Part 2, the lists and the wire.** *Builds:* migration 0005 (the lists with their order; the
       entries with their kind and the mark "collect open interest", stored and not shown; the
       symbols seen), each with the mark of its source as a ticket has it; the routes of the lists,
@@ -6551,24 +6551,22 @@ Found but not planned into a package yet.
     - Each part: plan mode first, `make check` twice at its close, `make properties` for the two of
       the backend, `make e2e` in full for parts 2 to 5, and for the page a look in the three engines
       at the three sizes and then the owner's.
-  - **The live check, written and not run: the owner allows it or not.**
-    `backend/tools/search_check.py`, in the form of `tools/broker_check.py`, is part 1's to write,
-    since the client refuses a path that is not on its allow-list.
-    - *Read-only:* 10 requests (GET) at 1 a second and one renewal of the token. No stream, nothing
-      subscribed, nothing written to disk. At any time of day.
-    - *The search,* `GET /symbols/search/{symbol}`, 8 requests: `SP` (a part of a symbol: how many,
-      in what order), `SPX` (an index, its kind, and whether its other roots come), `AAPL`, `apple`
-      (a name: the schema does not promise it), `/ES` (a future, and whether an encoded slash is
-      taken), `BRK.B` (how a share class is written), `A` (the size of the largest answer), `ZZZZQQ`
-      (what nothing found looks like).
-    - *The lists,* 2 requests: `GET /watchlists` and `GET /public-watchlists`. Note B says that both
-      exist; it has no shape of them.
-    - *It prints* the statuses, the names and types of the keys, counts, the kinds of instrument,
-      sizes, times, and whether the symbol asked for is among the answers. Never the name of one of
-      the owner's lists nor a symbol in it, never the account.
-    - *What follows from it:* a 403 on the search leaves the own symbols alone (decision 1 stands
-      without its second half); a 403 on the lists drops the copy; a large answer to one letter sets
-      the least length that is asked.
+  - **The live check, run on 2026-12-19, 10:42 New York, a Saturday (the owner allowed it).** 10
+    requests at 1 a second, one attempt each, and one renewal of the token; every one answered 200.
+    It ran from a scratch script on the application's client, with three paths added to the
+    allow-list in that process alone: the repository's list is unchanged until part 1. What was
+    measured is in note B, addendum 2026-12-19. What follows from it:
+    - *Decision 1 stands, and gets more than the schema promised:* a company's name is found too
+      ("apple" gives AAPL). An answer has 20 matches at most, so one letter can be asked.
+    - *The own symbols first is needed:* "SP" gives 20 matches, all stocks and ETFs, SPY third and
+      SPX not among them.
+    - *The kind is stated,* Index and Future among the values, so a list's entries need no request
+      to tell what is quoted. The mark "has options" is shown as the broker's and hides no match:
+      BRK/B has it false.
+    - *A share class is written with a slash,* `BRK/B`, and found as `BRK.B`. Whether the instrument
+      is then read under that name was not checked.
+    - *Decision 2 stands:* the owner's lists are read whole in one answer, with stocks, indexes and
+      futures among the entries.
   - **The refused grid: reproduced, and the cause of 2026-12-18 was not the cause.** A question
     about a ticket holds a view of its own (`TicketService.grid`), so a page that closes its view
     cannot end its wait.
@@ -6592,24 +6590,27 @@ Found but not planned into a package yet.
     In the 173 stored documents the main field is the one named `tos`, above 1 in 12; the one named
     `tw` is held at 1 there (counted 2026-12-19, no values kept). Part 1 writes the addendum.
   - **Left to the plans of the parts, as proposals:**
-    - *Part 1:* the public lists of the broker can be copied too, in a group below the owner's own.
+    - *Part 1:* the public lists of the broker are not copied in R1: one read brings 65 lists with
+      14,030 entries (636 KB), and the largest has 3,384, where a list shows 100.
     - *Part 2:* a symbol counts as seen once its chain was read, so a wrong one never does. A chosen
       symbol that the broker cannot be asked about is taken where it was seen before, and else
       refused in words. The first showing of a list reads one instrument a symbol at 2 requests a
       second, about 50 s for 100 that were not read that day (computed): the metrics come first, and
-      nothing more is built for it in R1. A second copy of a list asks, as Save does: replace it, or
-      a new name. An edit of a list reaches the other windows by a small topic of its own (API-05),
-      as the selection does.
+      nothing more is built for it in R1. A list has 100 entries at most, the most of the topic
+      `quotes`; of a longer one at the broker the first 100 are copied, and that is said. A second
+      copy of a list asks, as Save does: replace it, or a new name. An edit of a list reaches the
+      other windows by a small topic of its own (API-05), as the selection does.
     - *Part 3:* an unlinked window still follows a ticket of its own symbol that is selected
       elsewhere, as every window does today; an address with `ticket=ID` in an unlinked window opens
       the ticket there and writes no selection.
     - *Part 5:* the Status screen keeps its quote list in R1, kept in the browser as now.
       "Watchlists replace them" (From WP-0.8) is then not done.
   - **The source for the broker's search and lists** is its published schema, read on 2026-12-19
-    (`developer.tastytrade.com/openapi/symbol-search.json` and `watchlists.json`). The broker's API
-    was not called.
-  - **Not verified:** nothing live. Firefox and WebKit, the dark theme and a hidden window were not
-    looked at. The sizes of the parts are estimates.
+    (`developer.tastytrade.com/openapi/symbol-search.json` and `watchlists.json`), and then the live
+    check, which differs from it in four points (note B).
+  - **Not verified:** nothing of the app live; the check is one run on a closed market. Firefox and
+    WebKit, the dark theme and a hidden window were not looked at. The sizes of the parts are
+    estimates.
 
 ## 9. Starting a package in a fresh session
 

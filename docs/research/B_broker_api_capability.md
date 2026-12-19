@@ -961,3 +961,38 @@ second, in messages of 100. Measured, 2026-12-09, 09:54 New York:
   This is one burst of 2,211 within a minute; a burst near 10,000, or several close together, was
   not tried.
 
+## Addendum 2026-12-19 (the session on the scope of WP-1.8): the search of symbols and the watchlists
+
+A stated live check, allowed by the owner: 10 GET requests at 1 a second and one renewal of the
+token, on Saturday 2026-12-19, 10:42 New York, market closed. One run, with the read-only grant.
+Measured; no name and no symbol of the owner's lists was printed or kept. The published schemas were
+read the same day (`developer.tastytrade.com/openapi/symbol-search.json` and `watchlists.json`).
+
+- **`GET /symbols/search/{symbol}`** answers with `data.items`, in 151 to 277 ms and at most 5.4 KB.
+  Every request had 200, also for a text that nothing matches (`ZZZZQQ`: an empty list, no 404).
+  - **It finds by symbol, by a part of a symbol and by name:** `apple` gave 4 matches, AAPL first,
+    none of whose symbols holds the text.
+  - **At most 20 matches came** (`SP`, `A` and `/ES` gave exactly 20; that 20 is the limit is
+    inferred). An exact symbol comes first. `SP` gave SPY third and no index at all, so SPX is not
+    found by it.
+  - A match has `symbol`, `description`, `instrument-type`, `options` (a boolean) and, but for an
+    index, `listed-market`; stocks and ETFs also `price-increments` and `trading-hours`, and about
+    half of them `etf` (a boolean, absent in the others).
+  - `instrument-type` was `Equity`, `Index` (SPX, XSP) and `Future`. SPXW, a root of options, was
+    not among the 15 matches of `SPX`.
+  - A future is found with its slash, encoded in the path: `/ES` gave the product first and then its
+    contracts.
+  - **A share class is written `BRK/B`;** `BRK.B` found it, first. Its `options` was false. Whether
+    the mark is right there was not checked, so it is no reason to hide a match.
+- **`GET /watchlists`** gives the owner's lists whole, in one answer. A list has `id`, `name`,
+  `order-index`, `is-automated`, `user-id` and `watchlist-entries`, an array of `symbol` and
+  `instrument-type`; here stocks, indexes and futures. **`user-id` is an identifier of the person**
+  and stays inside the broker module.
+- **`GET /public-watchlists`** gave 65 lists with 14,030 entries in one answer of 636 KB, the
+  longest with 3,384. The same keys and `group-name`. The kinds: `Equity` 13,459, `Unknown` 273,
+  `Future` 248, `Cryptocurrency` 30, `Index` 20. Its parameter `counts-only` (published) was not
+  tried.
+- **Other than the published schema says:** the answers of the search have no `context`; a match can
+  have `etf`; an index is of the kind `Index`; the entries of a list are an array and not an object.
+- No header about a rate or a limit came with any answer. Not covered: an index or a future by its
+  name, a search during the session, a text of two words, other grants.
