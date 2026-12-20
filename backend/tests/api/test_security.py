@@ -21,7 +21,6 @@ ROUTES = {
     ("GET", "/api/health"): "needs a session",
     ("GET", "/api/features"): "needs a session",
     ("GET", "/api/chain"): "needs a session",
-    ("GET", "/api/chain/{underlying}/{expiration}"): "needs a session",
     ("WEBSOCKET", "/api/ws"): "needs a session",
     # The tickets (WP-1.3).
     ("POST", "/api/tickets"): "needs a session",
@@ -53,7 +52,6 @@ CLOSED = sorted(route for route, why in ROUTES.items() if why == "needs a sessio
 EXAMPLES = {
     "/api/chain": "/api/chain?underlying=SPY&expiration=SPY:2026-12-18",
     "/api/watchlists/{list_id}": "/api/watchlists/000000000000",
-    "/api/chain/{underlying}/{expiration}": "/api/chain/SPY/SPY:2026-12-18",
     "/api/tickets": "/api/tickets?underlying=SPY",
     "/api/tickets/{ticket_id}": "/api/tickets/000000000000",
     "/api/tickets/{ticket_id}/save": "/api/tickets/000000000000/save",
@@ -98,15 +96,11 @@ def routes() -> set[tuple[str, str]]:
     return found
 
 
-SYMBOL_IN_ITS_PATH = {"/api/chain/{underlying}/{expiration}"}
-"""It goes when the page has moved to `GET /api/chain` (WP-1.8, part 3)."""
-
-
 def test_no_route_has_a_symbol_in_its_path() -> None:
     """Decided 2026-12-19 (WP-1.8, part 1, decision 4): a symbol is the broker's name of an
     instrument, `/ES` and `BRK/B` among them, and travels as a parameter of the query or a field
     of a body. A parameter of a path is an id that the application made."""
-    for _, path in routes() - {(m, p) for m, p in routes() if p in SYMBOL_IN_ITS_PATH}:
+    for _, path in routes():
         names = [part[1:-1] for part in path.split("/") if part.startswith("{")]
         assert all(name.endswith("_id") for name in names), path
 

@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { expect, logIn, PASSWORD, quoteRow, test } from './app.ts'
+import { Api, expect, logIn, PASSWORD, quoteRow, test } from './app.ts'
 
 // The shell in each engine (UI-01, UI-05, UI-08 base, GEN-03, GEN-11, SEC-01): the login screen,
 // the screen of the address, the marks, the status bar, the logout. Against this engine's backend.
@@ -302,6 +302,7 @@ test('the menu of the screens, by the mouse and by the keys in every engine', as
 
 test('a screen opens in a window of its own, which builds that screen and no other', async ({
   page,
+  baseURL,
 }) => {
   // UI-01 and WP-1.3R part 3: a window reads its address before it builds anything. A window,
   // not a tab (the owner, 2026-12-11). What each new page asks and subscribes is watched from its
@@ -315,6 +316,9 @@ test('a screen opens in a window of its own, which builds that screen and no oth
     seen.set(other, own)
   })
   await logIn(page, '/?wire=json#/workbench?symbol=SPX', 'Workbench')
+  // A workbench opened without a symbol shows the one that the windows share (decided 2026-12-19;
+  // until WP-1.8 it was this browser's last one).
+  await new Api(page, baseURL ?? '').follow({ symbol: 'SPX' })
   await expect(page.getByTestId('money')).toBeVisible()
 
   await page.getByTestId('screens').click()
@@ -326,7 +330,7 @@ test('a screen opens in a window of its own, which builds that screen and no oth
   await expect(status).toHaveTitle('Status · Self-3-Trader')
   await expect(quoteRow(status, 'SPY')).toHaveAttribute('data-state', 'live')
   const ofStatus = seen.get(status)
-  expect(ofStatus?.asked.filter((path) => path.startsWith('/api/chain/'))).toEqual([])
+  expect(ofStatus?.asked.filter((path) => path.startsWith('/api/chain'))).toEqual([])
   expect(ofStatus?.sent.filter((text) => text.includes('"chain"'))).toEqual([])
   // The first window is as it was.
   await expect(page.getByRole('main', { name: 'Workbench' })).toBeVisible()

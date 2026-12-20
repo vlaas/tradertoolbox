@@ -3,11 +3,15 @@
  *
  * One rule for every call (WP-1.3R part 3; the review of 2026-11-28):
  *
- * - A call has a time limit of 10 s, for the answer and for its body. A browser sets none.
+ * - A call has a time limit of 10 s, for the answer and for its body. A browser sets none. One call
+ *   has 20 s: the choice of a symbol (`symbolChoose`).
  * - An answer of 401 means this browser has no session: the app goes to the login screen, by the
  *   hook of `whenUnauthenticated`. Two calls are left out, because a 401 is their plain answer:
  *   the login (a wrong password) and the question for the session.
- * - A call that did not succeed throws `CallFailed`; nothing else is thrown. */
+ * - A call that did not succeed throws `CallFailed`; nothing else is thrown.
+ * - **A question can be ended by the one who asked** (`signal`; WP-1.8, part 3): when the page leaves a
+ *   ticket it ends what it has asked of it, and throws its own `CallFailed`, of the code `ended`, which
+ *   nobody is told. Only what reads takes a signal: a change that was cut off may have been made. */
 import type { components, paths } from '../gen/api'
 
 export type Health = components['schemas']['Health']
@@ -51,6 +55,10 @@ export class CallFailed extends Error {
 }
 
 export const CALL_MS = 10_000
+/** The limit of the choice of a symbol (decided 2026-12-20): the backend asks the broker, and its
+ * client tries five times with waits of up to 15 s in all. At 10 s the page would say that nothing
+ * was opened, and the windows could still move. */
+export const CHOICE_MS = 20_000
 
 let unauthenticated: () => void = () => {}
 
@@ -64,16 +72,24 @@ interface Call extends RequestInit {
   own401?: boolean
   /** The answer is not JSON: its bytes are given as they come (the bulk snapshots, API-06). */
   bytes?: boolean
+  /** The time limit, where it is not that of every call. */
+  ms?: number
 }
+
+/** Ends a question when it is aborted. */
+export type Leaving = AbortSignal | undefined
 
 async function call<T>(
   path: string,
-  { own401 = false, bytes = false, ...init }: Call = {},
+  { own401 = false, bytes = false, ms = CALL_MS, signal, ...init }: Call = {},
 ): Promise<T> {
   const limit = new AbortController()
-  const timer = setTimeout(() => limit.abort(), CALL_MS)
+  const timer = setTimeout(() => limit.abort(), ms)
+  const end = () => limit.abort()
+  signal?.addEventListener('abort', end)
   let status = 0
   try {
+    if (signal?.aborted) limit.abort()
     const answer = await fetch(path, { cache: 'no-store', ...init, signal: limit.signal })
     status = answer.status
     if (answer.ok) {
@@ -91,9 +107,10 @@ async function call<T>(
     const retry = Number(answer.headers.get('retry-after'))
     throw new CallFailed(answer.status, error.code, error.message, retry > 0 ? retry : null)
   } catch (e) {
+    if (signal?.aborted) throw new CallFailed(0, 'ended', 'the page has left what it asked about')
     if (e instanceof CallFailed) throw e
     if (limit.signal.aborted) {
-      throw new CallFailed(0, 'timeout', 'the backend did not answer in 10 s')
+      throw new CallFailed(0, 'timeout', `the backend did not answer in ${ms / 1000} s`)
     }
     if (status !== 0) {
       throw new CallFailed(status, 'unreadable', 'the answer of the backend could not be read')
@@ -101,6 +118,7 @@ async function call<T>(
     throw new CallFailed(0, 'unreachable', 'the backend does not answer')
   } finally {
     clearTimeout(timer)
+    signal?.removeEventListener('abort', end)
   }
 }
 
@@ -143,17 +161,19 @@ export async function probeSession(): Promise<'in' | 'out' | 'unreachable'> {
   }
 }
 
-const CHAIN_TABLE = '/api/chain/{underlying}/{expiration}' satisfies keyof paths
+const CHAIN_TABLE = '/api/chain' satisfies keyof paths
 
 /** A whole expiration of an underlying, every listed strike, as an Arrow IPC stream (API-06):
  * `lib/chain/table.ts` reads it. `expiration` is the key of the expiration, `SPXW:2026-12-18`.
- * The route asks the broker for nothing of its own. */
-export function chainTable(underlying: string, expiration: string): Promise<ArrayBuffer> {
-  const path = CHAIN_TABLE.replace('{underlying}', encodeURIComponent(underlying)).replace(
-    '{expiration}',
-    encodeURIComponent(expiration),
-  )
-  return call(path, { bytes: true })
+ * The route asks the broker for nothing of its own. Both are parameters of the query: a symbol is
+ * the broker's name of an instrument and can hold a slash (`BRK/B`; decided 2026-12-19). */
+export function chainTable(
+  underlying: string,
+  expiration: string,
+  signal?: Leaving,
+): Promise<ArrayBuffer> {
+  const asked = `underlying=${encodeURIComponent(underlying)}&expiration=${encodeURIComponent(expiration)}`
+  return call(`${CHAIN_TABLE}?${asked}`, { bytes: true, signal })
 }
 
 function sent(method: 'POST' | 'PUT', body: unknown): RequestInit {
@@ -174,8 +194,8 @@ export function ticketCreate(underlying: string, body: TicketBody): Promise<Tick
 }
 
 /** The record of a working ticket; 404 when it is gone. */
-export function ticketRead(id: string): Promise<TicketRecord> {
-  return call(ticketPath(id))
+export function ticketRead(id: string, signal?: Leaving): Promise<TicketRecord> {
+  return call(ticketPath(id), { signal })
 }
 
 /** Put a body in place of the one of `revision`. 409 when the ticket was changed since; 404 when
@@ -191,9 +211,9 @@ export function ticketReplace(
 
 /** The working tickets of an underlying, the one changed last first (WB-04; decided 2026-12-05:
  * a symbol keeps its working ticket, and the page finds it again by this list). */
-export async function ticketList(underlying: string): Promise<TicketRecord[]> {
+export async function ticketList(underlying: string, signal?: Leaving): Promise<TicketRecord[]> {
   const path = `${'/api/tickets' satisfies keyof paths}?underlying=${encodeURIComponent(underlying)}`
-  return (await call<TicketList>(path)).tickets
+  return (await call<TicketList>(path, { signal })).tickets
 }
 
 /** Delete a working ticket; 404 when it is gone already. The backend takes it out of the
@@ -224,20 +244,23 @@ const TICKET_BELOW = '/api/tickets/{ticket_id}/below' satisfies keyof paths
 
 /** The P/L of the working ticket over price and date, with the what-if shifts (PRC-09, PRB-12):
  * of its legs that count. 503 while it cannot be valued, 422 for a request out of bounds. */
-export function ticketGrid(id: string, query: GridQuery): Promise<GridRecord> {
-  return call(TICKET_GRID.replace('{ticket_id}', encodeURIComponent(id)), sent('POST', query))
+export function ticketGrid(id: string, query: GridQuery, signal?: Leaving): Promise<GridRecord> {
+  const path = TICKET_GRID.replace('{ticket_id}', encodeURIComponent(id))
+  return call(path, { ...sent('POST', query), signal })
 }
 
 /** The probability that the underlying is below each of some prices, at an expiration of the
  * ticket and at dates before it, from the model named (PRB-15). 422 for a range that does not
  * rise from above zero and for a ticket without an option leg that counts. */
-export function ticketBelow(id: string, query: BelowQuery): Promise<BelowRecord> {
-  return call(TICKET_BELOW.replace('{ticket_id}', encodeURIComponent(id)), sent('POST', query))
+export function ticketBelow(id: string, query: BelowQuery, signal?: Leaving): Promise<BelowRecord> {
+  const path = TICKET_BELOW.replace('{ticket_id}', encodeURIComponent(id))
+  return call(path, { ...sent('POST', query), signal })
 }
 
 /** The saved tickets of an underlying. */
-export async function savedList(underlying: string): Promise<SavedRecord[]> {
-  return (await call<SavedList>(`${SAVED}?underlying=${encodeURIComponent(underlying)}`)).saved
+export async function savedList(underlying: string, signal?: Leaving): Promise<SavedRecord[]> {
+  const path = `${SAVED}?underlying=${encodeURIComponent(underlying)}`
+  return (await call<SavedList>(path, { signal })).saved
 }
 
 export function savedRead(id: string): Promise<SavedRecord> {
@@ -248,9 +271,19 @@ export function savedDelete(id: string): Promise<void> {
   return call(SAVED_ONE.replace('{saved_id}', encodeURIComponent(id)), { method: 'DELETE' })
 }
 
+const SELECTION = '/api/selection' satisfies keyof paths
+
 /** Set what the windows follow (API-07). With a ticket, the symbol is its underlying. */
 export function selectionSet(selection: SelectionRecord): Promise<SelectionRecord> {
-  return call('/api/selection' satisfies keyof paths, sent('PUT', selection))
+  return call(SELECTION, sent('PUT', selection))
+}
+
+/** Set the symbol that the windows follow, without a ticket. It has to be one that the broker knows:
+ * 404 (code `symbol`) where it does not, 503 where it cannot be asked; nothing is set then and no
+ * window is told. */
+export function symbolChoose(symbol: string): Promise<SelectionRecord> {
+  const selection: SelectionRecord = { symbol }
+  return call(SELECTION, { ...sent('PUT', selection), ms: CHOICE_MS })
 }
 
 export function health(): Promise<Health> {

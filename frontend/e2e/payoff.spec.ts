@@ -1,4 +1,4 @@
-import type { Locator, Page } from '@playwright/test'
+import type { Locator, Page, Route } from '@playwright/test'
 import { Api, expect, hide, type Leg, logIn, streamSymbol, test } from './app.ts'
 
 // The payoff panel (WP-1.7; WB-07, WB-10, WB-16, WB-17): on the fake broker, against the suite's
@@ -978,6 +978,72 @@ test('a hidden page asks nothing, and asks again once shown', async ({ page, bas
   expect(asked.length).toBe(hidden)
   await hide(page, false)
   await expect.poll(() => asked.length, { timeout: 20_000 }).toBeGreaterThan(hidden)
+  expect(errors).toEqual([])
+})
+
+// The refused grid (decision 10 of 2026-12-19, the page's side; WP-1.8, part 3): the page ends what it
+// has asked of a ticket when it leaves it. Until then the answer came to nobody, and where it was a
+// refusal the browser wrote it to its console: `make e2e` failed on it now and then (2026-12-18).
+
+/** Holds the first question of the payoff that comes from now on, and lets every other through.
+ * `ended`: the questions that the page ended. */
+async function holdQuestion(page: Page) {
+  const held: Route[] = []
+  const ended: string[] = []
+  page.on('requestfailed', (request) => {
+    const { pathname } = new URL(request.url())
+    if (/\/(grid|below)$/.test(pathname)) ended.push(pathname)
+  })
+  await page.route(/\/api\/tickets\/[^/]+\/(grid|below)$/, async (route) => {
+    if (held.length > 0) return route.continue()
+    held.push(route)
+  })
+  return { held, ended }
+}
+
+test('a question that is open when the symbol is left is ended, and its refusal is said nowhere', async ({
+  page,
+  baseURL,
+  errors,
+}) => {
+  const { id } = await open(page, baseURL, CONDOR, 30)
+  const { held, ended } = await holdQuestion(page)
+  // The grid is asked again every 5 s.
+  await expect.poll(() => held.length, { timeout: 15_000 }).toBe(1)
+  await page.getByLabel('Symbol').fill('SPY')
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('treegrid', { name: 'Option chain of SPY' })).toBeVisible()
+  // The answer comes all the same, and is a refusal. (A request that was ended may take none.)
+  await held[0]
+    .fulfill({ status: 503, json: { code: 'not_valued', message: 'no IV for the 5800 put' } })
+    .catch(() => {})
+  await page.waitForTimeout(500)
+  expect(errors).toEqual([])
+  expect(ended).toHaveLength(1)
+  expect(ended[0]).toContain(`/api/tickets/${id}/`)
+  await expect(refusal(page)).toHaveCount(0)
+  await expect(page.getByTestId('ticket-said')).toHaveCount(0)
+})
+
+test('a question that is open when another ticket takes the place holds nothing up', async ({
+  page,
+  baseURL,
+  errors,
+}) => {
+  const { api } = await open(page, baseURL, CONDOR, 30)
+  const other = await api.create('SPX', [option(1, 5900, 'put')])
+  const { held, ended } = await holdQuestion(page)
+  await expect.poll(() => held.length, { timeout: 15_000 }).toBe(1)
+  // The held question is never answered: it held the queue until its limit of 10 s.
+  const asked = page.waitForRequest((request) => request.url().includes(`/${other.id}/grid`), {
+    timeout: 6000,
+  })
+  await api.select(other.id)
+  await asked
+  expect(ended).toHaveLength(1)
+  await expect(graph(page)).toHaveAttribute('data-revision', String(other.revision))
+  await expect(plot(page)).not.toHaveClass(/old/)
+  await expect(chip(page)).toHaveCount(0)
   expect(errors).toEqual([])
 })
 

@@ -6,13 +6,19 @@ import {
   CALL_MS,
   CallFailed,
   chainTable,
+  CHOICE_MS,
+  type GridQuery,
   health,
   login,
   logout,
   logoutFailure,
   probeSession,
+  symbolChoose,
+  ticketGrid,
   whenUnauthenticated,
 } from './api'
+
+const GRID: GridQuery = { low: 5900, high: 6100, prices: 2, dates: 1, shift: 0 }
 
 type Fetch = (path: string, init?: RequestInit) => Promise<Response>
 
@@ -93,6 +99,34 @@ describe('a call', () => {
     expect([e.status, e.code]).toEqual([200, 'unreadable'])
   })
 
+  it('that only reads ends when the one who asked has left, at once and without a word', async () => {
+    // WP-1.8, part 3: the page ends what it asked of a ticket that it leaves.
+    vi.stubGlobal('fetch', silent)
+    const leaving = new AbortController()
+    const failed = failure(ticketGrid('a', GRID, leaving.signal))
+    await vi.advanceTimersByTimeAsync(100)
+    leaving.abort()
+    const e = await failed
+    expect([e.status, e.code]).toEqual([0, 'ended'])
+    expect(vi.getTimerCount()).toBe(0)
+    expect(out).toBe(0)
+    // Asked after that it ends too, whatever the answer would have been.
+    vi.stubGlobal('fetch', async () => json(401, { code: 'unauthenticated', message: 'no' }))
+    expect((await failure(ticketGrid('a', GRID, leaving.signal))).code).toBe('ended')
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('with a limit of its own ends after that: the choice of a symbol, 20 s', async () => {
+    vi.stubGlobal('fetch', silent)
+    const failed = failure(symbolChoose('NOPE'))
+    let settled = false
+    void failed.then(() => (settled = true))
+    await vi.advanceTimersByTimeAsync(CHOICE_MS - 1)
+    expect(settled).toBe(false)
+    await vi.advanceTimersByTimeAsync(1)
+    expect((await failed).message).toBe('the backend did not answer in 20 s')
+  })
+
   it('answered in time leaves no timer behind', async () => {
     vi.stubGlobal('fetch', async () => json(200, { version: '0.0.1' }))
     expect(await health()).toEqual({ version: '0.0.1' })
@@ -109,8 +143,11 @@ describe('the table of an expiration', () => {
     })
     const bytes = await chainTable('SPX', 'SPXW:2026-12-18')
     expect([...new Uint8Array(bytes)]).toEqual([1, 2, 3])
-    expect(asked).toEqual(['/api/chain/SPX/SPXW%3A2026-12-18'])
+    expect(asked).toEqual(['/api/chain?underlying=SPX&expiration=SPXW%3A2026-12-18'])
     expect(vi.getTimerCount()).toBe(0)
+    // A symbol is an opaque key: its slash is no part of a path (WP-1.8).
+    await chainTable('BRK/B', 'BRKB:2026-12-18')
+    expect(asked[1]).toBe('/api/chain?underlying=BRK%2FB&expiration=BRKB%3A2026-12-18')
 
     vi.stubGlobal('fetch', async () => json(404, { code: 'chain', message: 'no such expiration' }))
     const e = await failure(chainTable('SPX', 'X:2026-12-18'))

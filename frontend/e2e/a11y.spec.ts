@@ -1,6 +1,6 @@
 import { AxeBuilder } from '@axe-core/playwright'
 import type { Page } from '@playwright/test'
-import { Api, expect, fixedQuote, logIn, quoteRow, test } from './app.ts'
+import { Api, expect, fixedQuote, type Leg, logIn, quoteRow, test } from './app.ts'
 import { nearest45, serveMadeUp, staleOf, STRIKES, UNDERLYING } from './madeup.ts'
 
 // The accessibility checks of plan 3.5, as the backtester viewer has them: WCAG 2 A and AA, with a
@@ -94,6 +94,57 @@ for (const colorScheme of ['dark', 'light'] as const) {
       await logIn(page, '/#/workbench?symbol=NOPE', 'Workbench')
       await expect(page.getByRole('status').filter({ hasText: /^NOPE: / })).toBeVisible()
       expect(await violations(page)).toEqual([])
+    })
+
+    test('the workbench: an unlinked window, and a symbol that was not opened', async ({
+      page,
+    }) => {
+      await logIn(page, '/#/workbench?symbol=SPX&link=off', 'Workbench')
+      await expect(page.getByTestId('money')).toBeVisible()
+      await expect(page.getByTestId('link')).toHaveAttribute('aria-pressed', 'false')
+      await page.getByLabel('Symbol').fill('NOPE')
+      await page.keyboard.press('Enter')
+      await expect(page.getByTestId('symbol-refused')).toBeVisible()
+      await expect(page.getByTestId('symbol-refused').getByRole('alert')).toBeVisible()
+      await expect(page.getByLabel('Symbol')).toHaveAccessibleDescription(/^NOPE was not opened: /)
+      expect(await violations(page)).toEqual([])
+    })
+
+    test('the workbench: the word of an edit that was not made', async ({ page, baseURL }) => {
+      await logIn(page)
+      const api = new Api(page, baseURL ?? '')
+      await api.clear()
+      const call = (strike: number): Leg => ({
+        quantity: 1,
+        expiration: 'SPXW:2026-12-31',
+        strike,
+        right: 'call',
+        held: false,
+      })
+      const one = await api.create('SPX', [call(6200)])
+      const other = await api.create('SPX', [call(6250)])
+      await api.select(one.id)
+      await page.goto('/#/workbench?symbol=SPX')
+      await expect(page.getByTestId('ticket-leg')).toHaveCount(1)
+      let go: () => void = () => {}
+      const gate = new Promise<void>((resolve) => (go = resolve))
+      await page.route(/\/api\/tickets\/[^/]+$/, async (route) => {
+        if (route.request().method() === 'PUT') await gate
+        await route.continue()
+      })
+      const ask = page
+        .getByTestId('chain-grid')
+        .locator('[data-expiration="SPXW:2026-12-31"][data-strike="6050"] [data-col="call.ask"]')
+      await ask.click()
+      await ask.click()
+      await api.select(other.id)
+      await expect(page.getByTestId('ticket-leg')).toHaveAttribute('data-leg', /6250/)
+      go()
+      await expect(page.getByTestId('ticket-said')).toHaveText(
+        /^Another ticket has taken the place/,
+      )
+      expect(await violations(page)).toEqual([])
+      await api.clear()
     })
 
     test('the workbench: a made-up chain of real size, its marks and missing values', async ({

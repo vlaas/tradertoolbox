@@ -5,7 +5,7 @@
 // table over REST and its topic on the connection. Playwright answers both in the wire's own
 // forms, so everything of the page that reads a chain runs as it is:
 //
-// - `GET /api/chain/MADEUP/<key>`: an Arrow stream of the columns of the backend's
+// - `GET /api/chain?underlying=MADEUP&expiration=<key>`: an Arrow stream of the columns of the backend's
 //   `arrow_stream`, with the 44 entries of its metadata.
 // - The connection in its JSON form (`?wire=json`): every message goes on to the real backend
 //   but those of a `chain` subscription of `MADEUP`. Such a subscription gets a snapshot with
@@ -518,8 +518,10 @@ export async function serveMadeUp(page: Page, options: Options = {}): Promise<Ma
     },
   }
 
-  await page.route(`**/api/chain/${UNDERLYING}/**`, async (route) => {
-    const key = decodeURIComponent(new URL(route.request().url()).pathname.split('/').pop() ?? '')
+  const ofMadeUp = (url: URL) =>
+    url.pathname === '/api/chain' && url.searchParams.get('underlying') === UNDERLYING
+  await page.route(ofMadeUp, async (route) => {
+    const key = new URL(route.request().url()).searchParams.get('expiration') ?? ''
     const e = EXPIRATIONS.find((one) => one.key === key)
     if (e === undefined) {
       await route.fulfill({

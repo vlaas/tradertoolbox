@@ -34,6 +34,7 @@
   // - **The legs scroll around their table** (WP-1.7S, S3): the area that scrolls holds the whole
   //   table, its head sticky, so that the table's rows are its own children (the fault of WP-1.6Z,
   //   `aria-required-children`, once a fifth leg made the place inside the table scroll).
+  import { untrack } from 'svelte'
   import { GreeksSource } from '../../gen/s3t/wire/v1/chain_pb'
   import { fixed, daysBetween } from '../../lib/chain/figures'
   import { staleWords, unconfirmedWords } from '../../lib/chain/cells'
@@ -256,10 +257,16 @@
     return () => document.removeEventListener('scroll', moved, true)
   })
 
-  // The control goes with its row: where the leg was removed elsewhere, or another ticket took the
-  // place of this one, its next step would make a leg that nobody asked for (WP-1.7R, part 3b).
+  // The control goes with its row: where the leg was removed elsewhere its next step would make a leg
+  // that nobody asked for (WP-1.7R, part 3b). It goes with its ticket too: another one that takes the
+  // place can have a leg of the same contract (decided 2026-12-19, WP-1.8). So does the box of a
+  // purchase price.
+  let place = untrack(() => ticket.place)
   $effect(() => {
-    if (controlled !== null && controlledRow === undefined) control?.close()
+    const moved = ticket.place !== place
+    place = ticket.place
+    if (controlled !== null && (moved || controlledRow === undefined)) control?.dismiss()
+    if (moved && costBox?.matches(':popover-open')) costBox.hidePopover()
   })
 
   function openControl(row: Row, event: MouseEvent): void {

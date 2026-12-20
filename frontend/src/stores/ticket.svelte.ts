@@ -1,8 +1,9 @@
 /** The working ticket of the workbench (WB-04; decided 2026-12-04, items 18 and 19, and
  * 2026-12-05): the ticket that the selection names for the underlying, or the symbol's newest
  * one, read from the topics `selection` and `ticket`, and changed over REST. The rules are in
- * `lib/ticket/working.ts`; this store wraps them in runes and holds the two subscriptions, each
- * on the base of the topic stores (`stores/topic.svelte.ts`).
+ * `lib/ticket/working.ts`; this store wraps them in runes and holds the subscription of its ticket,
+ * on the base of the topic stores (`stores/topic.svelte.ts`). The selection is the window's, one for
+ * every symbol it shows, and is handed to this store (`stores/following.svelte.ts`; WP-1.8).
  *
  * - The chain reads `marks` and `counts`: what the ticket holds of each contract and of each
  *   expiration. They follow the record, which the answer of an edit and the topic both tell.
@@ -72,7 +73,7 @@ import {
 } from '../lib/ticket/working'
 import type { Reader } from '../lib/topic'
 import { liveBasis } from './basis'
-import { SelectionStore } from './selection.svelte'
+import type { Selections } from './following.svelte'
 import { TopicStore } from './topic.svelte'
 
 const CALLS: Calls = {
@@ -108,6 +109,9 @@ export class TicketStore {
   said = $state<string | null>(null)
   /** Edits, loads, saves and deletes under way or waiting. */
   pending = $state(0)
+  /** Rises when another ticket takes the place of the one shown, or none does, and not by an edit of
+   * this window: what stands open on the ticket closes then (`Working.place`). */
+  place = $state(0)
 
   /** The quantities of the new and the held legs, by the contract (`contractId`), and whether
    * each counts. */
@@ -116,16 +120,32 @@ export class TicketStore {
   counts = $derived(legCounts(this.record?.body.legs ?? []))
 
   private readonly working: Working
-  private readonly selection: SelectionStore
+  /** Ends the listening to the selection. */
+  private readonly unlisten: () => void
   /** The subscription of the working ticket; null while there is none. */
   private feed = $state.raw<TopicStore<Ticket | null> | null>(null)
   private fed: string | null = null
   private closed = false
 
-  constructor(underlying: string, calls: Calls = CALLS) {
+  /** `selections`: what the window follows, which outlives this store (`stores/following.svelte.ts`).
+   * `open`: the ticket that the address of the window named. `word`: what is to be said of the ticket
+   * from the start. */
+  constructor(
+    underlying: string,
+    selections: Selections,
+    { open = null, word = null }: { open?: string | null; word?: string | null } = {},
+    calls: Calls = CALLS,
+  ) {
     this.underlying = underlying
-    this.working = new Working(underlying, calls, () => this.sync())
-    this.selection = new SelectionStore((selection) => this.working.follow(selection))
+    this.working = new Working(
+      underlying,
+      calls,
+      () => this.sync(),
+      () => selections.linked,
+    )
+    if (open !== null) this.working.open(open)
+    if (word !== null) this.working.tell(word)
+    this.unlisten = selections.listen((selection) => this.working.follow(selection))
   }
 
   /** The ticket with its evaluation, as its topic told it last; null before that. */
@@ -300,22 +320,25 @@ export class TicketStore {
     this.working.hush()
   }
 
-  close(): void {
+  /** True where something that the person did still waited, and is not made. */
+  close(): boolean {
     this.closed = true
-    this.working.close()
-    this.selection.close()
+    const waited = this.working.close()
+    this.unlisten()
     this.feed?.close()
     this.feed = null
     this.fed = null
+    return waited
   }
 
   private sync(): void {
     // Nothing is opened for a store that was closed, whatever answer comes late.
     if (this.closed) return
-    const { record, said, pending, id } = this.working
+    const { record, said, pending, place, id } = this.working
     if (this.record !== record) this.record = record
     if (this.said !== said) this.said = said
     if (this.pending !== pending) this.pending = pending
+    if (this.place !== place) this.place = place
     if (id === this.fed) return
     this.feed?.close()
     this.fed = id

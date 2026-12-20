@@ -1424,7 +1424,10 @@ for (const [selection, hidden] of [
       await panel(second).getByRole('button', { name: /^\+S/ }).click()
       await expect.poll(() => api.selected()).not.toBeNull()
     } else await second.goto('/#/workbench?symbol=SPX')
-    await page.goto('/#/workbench?symbol=SPX')
+    // Beside the ticket of another symbol that is selected this window stays where it is: it is
+    // unlinked there (decided 2026-12-19, WP-1.8).
+    const alone = selection === 'the ticket of another symbol' ? '&link=off' : ''
+    await page.goto(`/#/workbench?symbol=SPX${alone}`)
     await expect(rows(page)).toHaveCount(2)
     await expect(panel(page).getByTestId('ticket-mid')).toHaveText(PRICE)
     // Collapsed, the payoff asks nothing: no question of it is under way at the deletion.

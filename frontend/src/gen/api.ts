@@ -49,28 +49,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/chain/{underlying}/{expiration}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Chain Expiration
-         * @deprecated
-         * @description The same as ``GET /chain``, with the underlying in the path, where a symbol with a slash
-         *     cannot be asked. The page asks here until part 3 of WP-1.8 moves it; the route goes then.
-         */
-        get: operations["chain_expiration"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/features": {
         parameters: {
             query?: never;
@@ -1647,65 +1625,6 @@ export interface operations {
             };
             header?: never;
             path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Every strike of the expiration as one Arrow IPC stream. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/vnd.apache.arrow.stream": unknown;
-                };
-            };
-            /** @description There is no session. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-            /** @description The broker knows no such underlying, or it has no such open expiration. */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-            /** @description The request cannot be read. */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-            /** @description The broker could not be asked, or the option chain is unavailable. */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-        };
-    };
-    chain_expiration: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                underlying: string;
-                expiration: string;
-            };
             cookie?: never;
         };
         requestBody?: never;

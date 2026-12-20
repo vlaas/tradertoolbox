@@ -23,11 +23,17 @@
   //   The person's collapses hold again after. The panel's view, Graph or Table, is kept in the
   //   browser, as the model is.
   // - The address says what the window shows (UI-01): `#/workbench?symbol=SPX&open=SPXW:2026-12-18`,
-  //   the underlying and the open expirations. Without a symbol it is the one used last in this
-  //   browser. The width of the chain is kept in the browser, as a choice of the person.
+  //   the underlying and the open expirations. Without a symbol it is the one that the windows
+  //   share. The width of the chain is kept in the browser, as a choice of the person.
+  // - **The window follows the shared symbol** unless it is unlinked, `link=off` in its address
+  //   (API-07; WP-1.8, part 3). What moves it is `stores/following.svelte.ts`, one for the life of
+  //   this screen; the box and the link button are `SymbolBox`.
   // - A change of the symbol is another chain, with a subscription of its own, and another
-  //   working ticket: the one the selection names when it is of that symbol, else none until the
-  //   first click. The symbol itself does not follow the selection yet (WP-1.8).
+  //   working ticket: the one the selection names when it is of that symbol, else the symbol's own,
+  //   else none until the first click.
+  // - **A hidden window changes its address and its box at once, and asks for nothing** until it is
+  //   shown (SUB-04; decided 2026-12-19): the stores of the symbol it leaves close, and those of the
+  //   new one are made when the page is shown.
   // - At laptop size the window does not scroll and the chain scrolls inside its area; below
   //   1024 by 600 the areas stack and the page scrolls (UI-08).
   // - **Its controls stand in the top line** (WP-1.7S, S1; decided 2026-12-11): the symbol box,
@@ -35,12 +41,13 @@
   //   state when it is not live. The chain's state is not repeated while the top line says that
   //   the connection is lost (the owner, 2026-12-11). The word "Symbol" is the box's placeholder
   //   and its name (the owner, 2026-12-11: its room went to the line's states).
-  import { untrack } from 'svelte'
+  import { onDestroy, untrack } from 'svelte'
   import Chain from '../components/chain/Chain.svelte'
   import Divider from '../components/Divider.svelte'
   import LendTopLine from '../components/LendTopLine.svelte'
   import PayoffPanel from '../components/payoff/PayoffPanel.svelte'
   import type { View } from '../lib/payoff/table'
+  import SymbolBox from '../components/SymbolBox.svelte'
   import ProbabilitiesPanel from '../components/probabilities/ProbabilitiesPanel.svelte'
   import TicketPanel from '../components/ticket/TicketPanel.svelte'
   import { MARKET_IMPLIED, type Model, REPLICA } from '../lib/ticket/numbers'
@@ -56,6 +63,7 @@
   import { connectionLost } from '../lib/statusline'
   import { ChainStore } from '../stores/chain.svelte'
   import { connection } from '../stores/connection.svelte'
+  import { Following } from '../stores/following.svelte'
   import { route, setParams } from '../stores/route.svelte'
   import { shownZone } from '../stores/settings.svelte'
   import { TicketStore } from '../stores/ticket.svelte'
@@ -65,7 +73,6 @@
   const MODEL_KEY = 's3t.workbench.model'
   const COLLAPSED_KEY = 's3t.workbench.collapsed'
   const VIEW_KEY = 's3t.workbench.payoff-view'
-  const DEFAULT_SYMBOL = 'SPY'
   /** px, as the mock-up has them: the width of the chain as it opens, the least the divider
    * gives it, what the right side keeps, and the divider itself. */
   const CHAIN = 540
@@ -95,20 +102,19 @@
     }
   }
 
-  function symbolOf(text: string | null | undefined): string {
-    return (text ?? '').trim().toUpperCase().slice(0, 32)
-  }
+  // What the window follows: one for the life of the screen, over every change of the symbol.
+  const following = new Following(() => saved(SYMBOL_KEY))
+  onDestroy(() => following.close())
+  $effect(() => following.open())
 
-  const symbol = $derived(
-    symbolOf(route.params.symbol) || symbolOf(saved(SYMBOL_KEY)) || DEFAULT_SYMBOL,
-  )
-  let typed = $state('')
+  /** The symbol that the stores are made for; empty while none is known, and for one that came
+   * while the page was hidden. */
+  let symbol = $state('')
   $effect(() => {
-    const now = symbol
-    typed = now
-    save(SYMBOL_KEY, now)
+    const next = following.symbol
+    const hidden = connection.hidden
     untrack(() => {
-      if (route.params.symbol !== now) setParams({ symbol: now })
+      if (next !== symbol) symbol = hidden ? '' : next
     })
   })
 
@@ -130,18 +136,40 @@
       : '',
   )
   $effect(() => {
+    if (symbol === '') {
+      store = undefined
+      return
+    }
     const opened = untrack(() => (route.params.open ?? '').split(',').filter((key) => key !== ''))
     const one = new ChainStore(symbol, opened)
     store = one
     return () => one.close()
   })
 
+  // The browser's last symbol, for a window that finds none shared: one that the broker knows.
+  $effect(() => {
+    if (store?.head?.kind) save(SYMBOL_KEY, store.underlying)
+  })
+
   // One working ticket per symbol.
   let ticket = $state.raw<TicketStore>()
   $effect(() => {
-    const one = new TicketStore(symbol)
+    if (symbol === '') {
+      ticket = undefined
+      return
+    }
+    const of = symbol
+    const one = untrack(
+      () =>
+        new TicketStore(of, following, {
+          open: following.ticketToOpen(of),
+          word: following.wordToSay(of),
+        }),
+    )
     ticket = one
-    return () => one.close()
+    return () => {
+      if (one.close()) following.leftUndone(one.underlying)
+    }
   })
 
   // The open expirations go into the address, once the chain has chosen its first.
@@ -152,16 +180,6 @@
       if ((route.params.open ?? '') !== open) setParams({ open })
     })
   })
-
-  function submit(event: SubmitEvent): void {
-    event.preventDefault()
-    const next = symbolOf(typed)
-    if (next === '' || next === symbol) {
-      typed = symbol
-      return
-    }
-    setParams({ symbol: next, open: '' })
-  }
 
   let areas = $state<HTMLDivElement>()
   /** The width that the chain, the divider and the right side share; 0 before it is known. */
@@ -228,18 +246,7 @@
 </script>
 
 <LendTopLine>
-  <form class="bar" onsubmit={submit} aria-label="Underlying">
-    <input
-      class="symbol"
-      bind:value={typed}
-      aria-label="Symbol"
-      placeholder="Symbol"
-      autocomplete="off"
-      autocapitalize="characters"
-      spellcheck="false"
-      maxlength="32"
-    />
-  </form>
+  <SymbolBox {following} />
   {#if store?.head}
     <!-- Muted with the chain, and by its own receipt (UI-05; WP-1.5R). -->
     <span
@@ -343,10 +350,6 @@
     height: 100%;
   }
   /* The controls in the top line (WP-1.7S, S1): drawn there, styled here. */
-  .bar {
-    display: flex;
-    flex: none;
-  }
   .last {
     display: inline-flex;
     flex: none;
@@ -356,12 +359,6 @@
   }
   .kind {
     flex: none;
-  }
-  .symbol {
-    width: 168px;
-    height: 26px;
-    font-size: 15px;
-    font-weight: 600;
   }
   .last .mono {
     font-size: 15px;

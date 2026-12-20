@@ -415,21 +415,26 @@ test('the working ticket is the one of the selection, and follows what is done e
   await expect(cell(page, low, 'put.quantity')).toHaveText('−2')
   await second.close()
 
-  // A selection of another underlying: the symbol keeps its working ticket (decided 2026-12-05;
-  // before, this workbench then had none, and its next click made another).
+  // A selection of another underlying, beside a window that stays where it is: it is unlinked, since
+  // a linked one follows the symbol (decided 2026-12-19; `windows.spec.ts`). The symbol keeps its
+  // working ticket (decided 2026-12-05; before, this workbench then had none, and its next click
+  // made another).
+  await page.getByTestId('link').click()
+  await expect(page.getByTestId('link')).toHaveAttribute('aria-pressed', 'false')
   const other = await api.create('SPY', [])
   await api.select(other.id)
   await expect.poll(() => api.selected()).toBe(other.id)
   await page.waitForTimeout(500)
   await expect(cell(page, low, 'put.quantity')).toHaveText('−2')
   await expect(cell(page, high, 'call.quantity')).toHaveAttribute('title', /held \+3/)
-  // The next click adds to it, and selects it.
+  // The next click adds to it, and selects nothing: an unlinked window moves no other. (In a linked
+  // one it selects its ticket: the next test.)
   await cell(page, low, 'call.ask').click()
   await expect(cell(page, low, 'call.quantity')).toHaveText('+1')
-  const own = await api.working(other.id)
-  expect(own.id).toBe(ticket.id)
+  const own = await api.ticket(ticket.id)
   expect(legs(own)).toHaveLength(4)
   expect(legs(own)).toContain(`1 ${low} call`)
+  expect(await api.selected()).toBe(other.id)
   expect(await api.list('SPX')).toHaveLength(1)
   expect(errors).toEqual([])
 })

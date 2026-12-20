@@ -1,4 +1,4 @@
-import type { Locator, Page } from '@playwright/test'
+import type { Locator, Page, Route } from '@playwright/test'
 import { tableFromIPC } from 'apache-arrow'
 import { expect, logIn, test } from './app.ts'
 import { EXPIRATIONS, nearest45, serveMadeUp, STRIKES, UNDERLYING } from './madeup.ts'
@@ -321,7 +321,9 @@ test('a scroll states the rows in view, and their values come without a snapshot
   ])
   // The rows in view and a margin of one view each way, which is the backend's setting
   // (`[chain] margin_views`, 1 by default): the rows under the head are within it.
-  const answer = await page.request.get(`/api/chain/SPX/${encodeURIComponent(FIRST)}`)
+  const answer = await page.request.get(
+    `/api/chain?underlying=SPX&expiration=${encodeURIComponent(FIRST)}`,
+  )
   const strikes = [
     ...(tableFromIPC(await answer.body())
       .getChild('strike')
@@ -380,13 +382,16 @@ test('a scroll states the rows in view, and their values come without a snapshot
 test('the workbench builds its own screen and no other', async ({ page }) => {
   const seen = frames(page)
   const asked: string[] = []
-  page.on('request', (request) => asked.push(new URL(request.url()).pathname))
+  page.on('request', (request) => {
+    const { pathname, search } = new URL(request.url())
+    asked.push(pathname + search)
+  })
   await openSpx(page, '?wire=json')
   // The Status screen asks the health and the features and subscribes its quote list.
   expect(asked.filter((path) => /\/api\/(health|features)/.test(path))).toEqual([])
   expect(seen.sent.filter((text) => text.includes('"quotes"'))).toEqual([])
-  expect(asked.filter((path) => path.startsWith('/api/chain/'))).toEqual([
-    '/api/chain/SPX/SPXW%3A2026-12-31',
+  expect(asked.filter((path) => path.startsWith('/api/chain'))).toEqual([
+    '/api/chain?underlying=SPX&expiration=SPXW%3A2026-12-31',
   ])
   await expect(page).toHaveTitle('Workbench · Self-3-Trader')
 })
@@ -496,7 +501,7 @@ test('the grid is one stop of the Tab key, and the arrow keys move in it', async
 
 test('the table of the backend reads as the page shows it', async ({ page }) => {
   await openSpx(page)
-  const answer = await page.request.get('/api/chain/SPX/SPXW%3A2026-12-31')
+  const answer = await page.request.get('/api/chain?underlying=SPX&expiration=SPXW%3A2026-12-31')
   expect(answer.status()).toBe(200)
   expect(answer.headers()['content-type']).toContain('application/vnd.apache.arrow.stream')
   const table = tableFromIPC(await answer.body())
@@ -560,6 +565,30 @@ test('the table of the backend reads as the page shows it', async ({ page }) => 
     element.scrollTop = group.offsetTop + group.offsetHeight - element.clientHeight + 60
   })
   await expect.poll(async () => (await strikesInView(page, FIRST)).at(-1)).toBe(strikes.at(-1))
+})
+
+test('a table that is on its way when the chain is left is ended', async ({ page, errors }) => {
+  // With the questions of the payoff (WP-1.8, part 3; decision 10 of 2026-12-19).
+  const held: Route[] = []
+  const ended: string[] = []
+  page.on('requestfailed', (request) => ended.push(new URL(request.url()).search))
+  await page.route(
+    (url) => url.pathname === '/api/chain' && url.searchParams.get('underlying') === 'SPX',
+    (route) => void held.push(route),
+  )
+  await openWorkbench(page, 'SPX')
+  await expect.poll(() => held.length).toBe(1)
+  await page.getByLabel('Symbol').fill('SPY')
+  await page.keyboard.press('Enter')
+  await expect(page.getByTestId('money')).toBeVisible()
+  // At once, and not at the limit of 10 s that every call has.
+  await expect
+    .poll(() => ended, { timeout: 4000 })
+    .toEqual(['?underlying=SPX&expiration=SPXW%3A2026-12-31'])
+  await held[0].fulfill({ status: 503, json: { code: 'chain', message: 'away' } }).catch(() => {})
+  await page.waitForTimeout(300)
+  await expect(page.getByText('did not come')).toHaveCount(0)
+  expect(errors).toEqual([])
 })
 
 test('a symbol that the broker does not know says so', async ({ page, errors }) => {

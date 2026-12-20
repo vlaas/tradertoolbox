@@ -548,7 +548,8 @@ Workbench:
     and short.
 - Decided 2026-12-19 (owner, the session on the scope of WP-1.8; technical requirements, section 3,
   "The scope of WP-1.8"; implementation plan, section 8, "From the session on the scope of WP-1.8").
-  Not built:
+  The windows are built (2026-12-20, part 3; the next entry); the lists and the search are not on a
+  screen yet (parts 4 and 5):
   - **The symbol box finds a symbol.** It opens one pop-up. Without a typed text it shows the chosen
     watchlist; with one, the matches: the application's own lists and the symbols seen at once, the
     broker's matches under them. A symbol typed whole and entered opens as today.
@@ -580,6 +581,24 @@ Workbench:
   - **The place of the IV rank in the top line is filled in WP-1.8** with the broker's figure, "IVR
     31", named as the broker's in its title with the time of its figures. It can be above 100. The
     application's own rank comes with R3.
+- Decided 2026-12-20 (owner, with the plan of WP-1.8, part 3; technical requirements, section 3,
+  "WP-1.8, part 3"). Built that day, the windows of the list above: one symbol followed, the link, the
+  address, the ticket of an address, the hidden window, the edit that is not made:
+  - **The link button** stands right of the symbol box, which gave it its room: the top line is as wide
+    as before. Linked it is a chain; unlinked a broken chain, tinted and edged. Linked again, a window
+    shows the shared symbol at once.
+  - **A wrong symbol, and a broker that cannot be asked, are said in a small pop-up under the box.**
+    Nothing moves for it, the text stays to be mended, and Esc or leaving the box gives the window's
+    symbol back.
+  - **An unlinked window** shows a ticket of its own symbol that is selected elsewhere, opens the ticket
+    of its address without selecting it, checks a typed symbol as a linked one does, and finds its
+    workbench again after another screen.
+  - **What was not made is said in the ticket's line,** in one sentence for each case. The question of
+    Save closes with the quantity control when another ticket takes the place.
+  - **A symbol gets one ticket,** also from two windows of which one is unlinked: the page looks at the
+    list once more before it makes the first.
+  - **To come: a link by the ticket** (owner, at the look the same day), so that an unlinked window can work
+    on another ticket of the same symbol. A part of its own, which begins with a brainstorm.
 
 Chart:
 

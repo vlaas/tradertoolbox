@@ -168,7 +168,8 @@ async def test_the_arrow_table_of_an_expiration_has_the_reference_values(
         api = rig.surface.api
         await api.log_in()
         await rig.rows(symbol)  # a view, so that the expiration has the forward of a fit
-        answer = await settled(api, api.http.get(f"/api/chain/{symbol}/{key}"))
+        asked = api.http.get("/api/chain", params={"underlying": symbol, "expiration": key})
+        answer = await settled(api, asked)
         assert answer.status_code == 200, answer.text
         now = rig.seconds()
         table = pa.ipc.open_stream(answer.content).read_all()

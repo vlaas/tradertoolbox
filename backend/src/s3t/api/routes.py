@@ -207,14 +207,6 @@ _CHAIN_ROWS: dict[int | str, dict[str, Any]] = {
 }
 
 
-async def _chain_rows(backend: Backend, underlying: str, expiration: str) -> Response:
-    try:
-        snapshot = await backend.chain.expiration(underlying, expiration)
-    except ChainUnavailable as e:
-        raise Failure(404 if e.unknown else 503, "chain", str(e)) from None
-    return Response(arrow_stream(snapshot), media_type=ARROW_TYPE)
-
-
 @router.get(
     "/chain",
     operation_id="chain_rows",
@@ -232,21 +224,11 @@ async def chain_rows(
     expiration, its root and date: ``SPXW:2026-12-18``. The underlying is a parameter and not a
     part of the path: a symbol is the broker's name of the instrument and can hold a slash
     (``BRK/B``, ``/ES``; decided 2026-12-19, WP-1.8)."""
-    return await _chain_rows(backend, underlying, expiration)
-
-
-@router.get(
-    "/chain/{underlying}/{expiration}",
-    operation_id="chain_expiration",
-    response_class=Response,
-    dependencies=[needs(CHAIN)],
-    responses=UNAUTHENTICATED | _CHAIN_ROWS,
-    deprecated=True,
-)
-async def chain_expiration(underlying: str, expiration: str, backend: BackendDep) -> Response:
-    """The same as ``GET /chain``, with the underlying in the path, where a symbol with a slash
-    cannot be asked. The page asks here until part 3 of WP-1.8 moves it; the route goes then."""
-    return await _chain_rows(backend, underlying, expiration)
+    try:
+        snapshot = await backend.chain.expiration(underlying, expiration)
+    except ChainUnavailable as e:
+        raise Failure(404 if e.unknown else 503, "chain", str(e)) from None
+    return Response(arrow_stream(snapshot), media_type=ARROW_TYPE)
 
 
 async def _failure(_: Request, error: Exception) -> Response:

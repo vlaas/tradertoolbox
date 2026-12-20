@@ -3,8 +3,10 @@
   // 2026-12-11); the payoff's Graph, Table, Maximise and Restore (WP-1.7, part B; the plan of
   // 2026-12-13). Drawn here as paths, no icon package (the licence policy); the stroke is the
   // text's colour, so one drawing serves both themes. Clear is an eraser, not the bin that removes
-  // a leg in the quantity control. The button that holds an icon keeps its word as its name.
-  type Name = 'load' | 'save' | 'clear' | 'graph' | 'table' | 'maximise' | 'restore'
+  // a leg in the quantity control. The button that holds an icon keeps its word as its name. The
+  // window's link (WP-1.8, part 3): two halves of a chain with their bar, and the same struck out.
+  type Name =
+    'load' | 'save' | 'clear' | 'graph' | 'table' | 'maximise' | 'restore' | 'link' | 'unlink'
   let { name, size = 15 }: { name: Name; size?: number } = $props()
 
   const PATHS: Record<typeof name, string[]> = {
@@ -26,6 +28,13 @@
     maximise: ['M4 9V4h5', 'M15 4h5v5', 'M20 15v5h-5', 'M9 20H4v-5'],
     // Four corners pointing in.
     restore: ['M9 4v5H4', 'M20 9h-5V4', 'M15 20v-5h5', 'M4 15h5v5'],
+    link: ['M10 7.5H7a4.5 4.5 0 0 0 0 9h3', 'M14 7.5h3a4.5 4.5 0 0 1 0 9h-3', 'M8 12h8'],
+    unlink: [
+      'M10 7.5H7a4.5 4.5 0 0 0 0 9h3',
+      'M14 7.5h3a4.5 4.5 0 0 1 0 9h-3',
+      'M8 12h8',
+      'M4 3l16 18',
+    ],
   }
 </script>
 

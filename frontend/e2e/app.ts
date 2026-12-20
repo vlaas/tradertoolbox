@@ -77,6 +77,18 @@ export class Control {
       ? this.send('DELETE', '/summary-day')
       : this.send('POST', `/summary-day?day=${day}`)
   }
+
+  /** The fake broker answers its next `n` REST requests with 503: it cannot be asked. The client
+   * tries a read five times. What the backend holds of the day is not asked again. (Not the
+   * control's `rest-throttle` with a long time: every later request of the backend waits for it.) */
+  restFail(n: number): Promise<void> {
+    return this.send('POST', `/rest-fail?n=${n}`)
+  }
+
+  /** No request fails any more. */
+  restMend(): Promise<void> {
+    return this.send('DELETE', '/rest-fail')
+  }
 }
 
 /** The stream's name of an option of the fake broker: `.SPXW261231C6000`. `key` is the key of
@@ -203,6 +215,12 @@ export interface SavedCopy {
   body: Ticket['body']
 }
 
+/** What the windows share (API-07). */
+export interface Selection {
+  symbol: string | null
+  ticket: string | null
+}
+
 /** The symbols whose tickets the tests make. */
 const SYMBOLS = ['SPX', 'SPY', 'AAPL', 'T', 'MADEUP']
 
@@ -244,18 +262,28 @@ export class Api {
     }
   }
 
-  async select(ticket: string | null): Promise<void> {
+  /** Select a ticket, and its symbol with it; `null`: nothing is selected, and no symbol shared. */
+  select(ticket: string | null): Promise<void> {
+    return this.follow({ ticket })
+  }
+
+  /** Set what the windows follow: a symbol or a ticket. */
+  async follow({ symbol = null, ticket = null }: Partial<Selection>): Promise<void> {
     await this.ok(
       await this.page.request.put('/api/selection', {
-        data: { symbol: null, ticket },
+        data: { symbol, ticket },
         headers: this.headers,
       }),
     )
   }
 
-  async selected(): Promise<string | null> {
+  async selection(): Promise<Selection> {
     const answer = await this.ok(await this.page.request.get('/api/selection'))
-    return ((await answer.json()) as { ticket: string | null }).ticket
+    return (await answer.json()) as Selection
+  }
+
+  async selected(): Promise<string | null> {
+    return (await this.selection()).ticket
   }
 
   async ticket(id: string): Promise<Ticket> {

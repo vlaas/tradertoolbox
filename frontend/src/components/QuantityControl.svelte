@@ -140,6 +140,13 @@
     if (box?.matches(':popover-open')) box.hidePopover()
   }
 
+  /** Close it for a ticket that is no longer shown: what is being typed goes with it. Left to the
+   * field, it would be sent to the ticket that took the place. */
+  export function dismiss(): void {
+    drop()
+    close()
+  }
+
   function toggled(event: ToggleEvent): void {
     if (event.newState === 'closed') onclose?.()
   }

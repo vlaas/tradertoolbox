@@ -1055,7 +1055,8 @@ fields are in note B, addendum "WP-1.2". PRF-03 is in `docs/measurements.md`.
     settlement instant: before the open at 09:30, after the close at 16:00, an unknown time at the
     start of the day. A report date in the past is not shown.
 13. **Arrow** (API-06). `pyarrow` 26.0.1 (Apache-2.0; released 2026-11-03; 135 MB installed) is a
-    runtime dependency. `GET /api/chain/{underlying}/{expiration}` sends every listed strike of the
+    runtime dependency. `GET /api/chain/{underlying}/{expiration}` (since
+    2026-12-20 `GET /api/chain?underlying=&expiration=`) sends every listed strike of the
     expiration as one Arrow IPC stream, with the columns of the topic's rows and the expiration's
     figures as the schema's metadata. Values are filled where the backend holds them, NaN
     elsewhere, never null. The route takes no subscription and no watch. The frontend's reader
@@ -5806,6 +5807,85 @@ the start of a worker, half a second, was read as 42 to 45 s of that clock, and 
   of `tests/analysis/conftest.py`, on the virtual clock, as before. The browser suite's backends
   (`tools/e2e_backend.py`) use the real pool, in real time, as before.
 
+**WP-1.8, part 3 (2026-12-20): the windows.** Built in the page; of the backend one thing, the old
+route of the chain taken out. What was built, the tests and what parts 4 and 5 can lean on are in the
+plan, section 8, "From WP-1.8, part 3". Decided by the owner with the part's plan on 2026-12-20, each
+put as a proposal; every one as proposed. They fill in what decisions 5 to 10 of the scope left open.
+
+1. **An unlinked window follows a ticket of its own symbol that is selected elsewhere** (API-07), as
+   every window did before. Not taken: standing still for tickets too.
+2. **`ticket=ID` in an unlinked window opens the ticket there and writes no selection** (UI-02). With
+   it a rule for every window: **a look at the symbol's list keeps the ticket that is shown while it
+   is in the list.** Until then the symbol's newest took its place at the next word of the selection.
+3. **The link button** stands right of the symbol box, 26 px wide. The box gave it its room (138 px
+   where it had 168), so the top line is as wide as before. Linked: a chain, with a plain edge;
+   unlinked: a broken chain on an accent tint, with an accent edge (UI-10: a state is a tint or an
+   edge). Its name is "Follow the other windows", pressed while the window is linked. Not taken: 30 px
+   from the states of the line; the button inside the box.
+4. **The address says `link=off`;** a linked window has no such parameter (UI-01). **Linked again by the
+   button, a window shows the shared symbol at once.** Not taken: staying until the next choice, where
+   the button would say "linked" beside another symbol.
+5. **What moves a linked window** (API-07): the selection names another symbol, or another ticket,
+   than when it was told last. A ticket that was deleted, a selection of nothing and the same one told
+   again after a reconnect move nobody. A symbol chosen at the box that is shared already is shown
+   there without a request, so that the ticket that is selected stays so.
+6. **A wrong symbol is said in a small pop-up under the box:** "NOPE was not opened: the broker knows no
+   stock, ETF or index of this symbol." Nothing moves for it; the box has an error edge and keeps the
+   text to be mended. Esc, a click elsewhere or leaving the box gives the window's symbol back. A
+   symbol that another window chooses does not overwrite what is being typed. Not taken: a word
+   among the states of the line, which is cut at 1024 wide.
+7. **A broker that cannot be asked is said in the same place:** "... : the broker cannot be asked now,
+   and this symbol was not opened here before." **The choice of a symbol waits 20 s,** where every other
+   call of the page waits 10: the broker's client tries five times with waits of up to 15 s in all
+   (computed from its settings), and a page that gave up at 10 would say "not opened" while the windows
+   could still move. The box is muted meanwhile.
+8. **A symbol typed in an unlinked window is checked by the topic `chain`.** Such a window writes no
+   selection, so the route that refuses a wrong symbol is not for it. The page asks the chain of the
+   symbol beside the one it shows, and moves when the broker knows it. No change of the backend. One
+   limit: the chain takes a "not found" that is kept for the day (part 2b), which the box of a linked
+   window asks again. Not taken: opening at once, with the chain saying that the symbol is wrong.
+9. **What the person did belongs to the ticket it was done on** (WB-04; decision 7 of the scope). An
+   edit, a load or a save that still waited when another ticket took the place is not made, and the
+   ticket's line says so: "Another ticket has taken the place of the one shown: a change that still
+   waited was not made."; after a deletion elsewhere its sentence and then "A change that still waited
+   was not made."; where the window followed another symbol "This window moved from SPX to SPY: a change
+   of the SPX ticket that still waited was not made."; for a save "The ticket was not saved: another
+   ticket has taken its place." An edit that meets the 404 of its own ticket is made anew, as decided
+   on 2026-12-17.
+10. **The page looks at the symbol's list once more before it makes the symbol's first ticket.** An
+    unlinked window selects nothing, so nobody is told of the ticket that its first click made, and a
+    click in another window made a second one that nothing led back from. One that is found is shown,
+    and the click is not made and said (9).
+11. **A ticket of an address that is gone is said** ("The ticket of this address is not there any
+    more."), the window shows the address's symbol or the shared one, and the id leaves the address.
+    For any other failure the id stays, so a reload tries again.
+12. **An unlinked window finds its workbench as it left it** when it comes back from another screen by
+    the menu. A linked one takes the shared symbol.
+13. **The page ends what it only reads** when it leaves a ticket or a symbol (decision 10 of the
+    scope): the grid, the probability below a price, the lists, the read of a ticket, the table of an
+    expiration. **A change is never ended:** one that was cut off may have been made.
+
+With them: the browser's last symbol is kept only once the broker knew it, and is used only where the
+windows share none; then SPY.
+
+**At the owner's look (2026-12-20):** the link by the symbol "works very well". The sentence of 9 stays as
+it is, though the ticket's line cuts it before its end (the whole is in its title and its pop-up).
+**Decided the same day: a link by the ticket is a part of its own (3b), with a brainstorm first,** so that
+an unlinked window can work on another ticket of the symbol that the others show. It will change
+decision 1, and may change 10 and decision 8 of the scope; what is open is in the plan, section 8, "From
+WP-1.8, part 3", "For part 3b". Nothing of it is designed yet.
+
+**As built: five details, decided by the owner on 2026-12-20, every one as built.**
+
+1. **An unlinked window whose symbol cannot be asked about says "NOPE was not opened: the broker cannot be
+   asked now."**, and not the rest of 7: it cannot know whether the symbol was opened here before.
+2. **Esc closes a refusal at the box before it leaves a maximised payoff:** the key is the box's.
+3. **A browser's window that loses the focus keeps what is being typed in the box;** leaving the box
+   itself drops it.
+4. **Enter on the symbol that is shown tells it to the other windows** where they share another one; where
+   they share it, nothing is asked.
+5. **The box of a purchase price closes with the quantity control** when another ticket takes the place.
+
 ## 4. Requirements
 
 ### 4.1 General
@@ -6177,7 +6257,11 @@ State after WP-0.7 (2026-11-25):
   selection and one ticket. The windows of the app follow with WP-1.6 and WP-1.8. Since WP-1.8,
   part 2 (2026-12-19) a symbol that the broker does not know is not selected and moves no window,
   and every way of selecting a ticket works whatever the broker says
-  (`tests/api/test_ticket.py`).
+  (`tests/api/test_ticket.py`). **Closed for the app since WP-1.8, part 3 (2026-12-20)** by
+  `frontend/e2e/windows.spec.ts` in the three engines, with two and three windows: a symbol chosen and a
+  ticket clicked in one are shown by every linked window, and an unlinked one neither follows nor
+  writes the selection, by a choice or by an edit; and by `src/lib/following.test.ts`. On the fake
+  broker.
 - **SEC-02**: the login and the files of the built frontend are public, as they must be (decided
   2026-11-27, section 3).
 
@@ -6197,6 +6281,16 @@ State after WP-0.7 (2026-11-25):
 | UI-10 | Gaps between panels and margins at the window edges are small and come from one spacing scale. | R1 | R |
 | UI-11 | Instructions and explanations open from an information icon in the header of their panel, one component used everywhere. A legend needed to read a view stays visible and follows the view (graph or table). Amended 2026-12-11 (owner): a panel without a title has the icon in its first row (built 2026-12-11 for the chain and the payoff, WP-1.7S S1 and S2, and for the ticket and the probabilities, S3); the legend of the payoff graph's lines is shown in its pointer window with the values it explains and behind its icon (built 2026-12-12, WP-1.7S S4), and the table keeps its legend line (built 2026-12-13, WP-1.7 part B) (implementation plan, section 8, "From the session on vertical space" and "From WP-1.7S, S4 and S5"). | R1 | T, R |
 | UI-12 | A time is shown by default in the exchange time of its instrument. The user can choose local time, UTC or a time zone by its name instead, and every time says its zone. Times are compared as instants, never as written. Decided 2026-11-27 (owner, WP-0.8 review). | R0 | T |
+
+State after WP-1.8, part 3 (2026-12-20), on the fake broker, in the three engines:
+
+- **UI-01** is met. The screens, their addresses and their windows by `frontend/e2e/shell.spec.ts`; the
+  symbol of an address at the opening and after a reload, that it moves no other window, the shared
+  symbol where an address has none, and `link=off` by `frontend/e2e/windows.spec.ts`.
+- **UI-02** is met by the same spec: the ticket of an address with its symbol, once, selected in a
+  linked window and not in an unlinked one, and a ticket that is gone.
+- **SUB-04 for a window that follows while it is hidden** by the same spec: no subscription and no
+  request until it is shown, and then none for the symbol it has left.
 
 ### 4.13 Trade workbench
 
@@ -6320,6 +6414,9 @@ three browsers, looked at by the session and by the owner (2026-12-17).
 
 State after WP-1.7R, part 3b (2026-12-18; section 3, "WP-1.7R, part 3b"): on the fake broker, in
 three browsers, looked at by the session and by the owner (2026-12-18).
+- WB-04, since WP-1.8, part 3 (2026-12-20): what the person did belongs to the ticket it was done on. An
+  open quantity control closes when another ticket takes the place, and an edit that waited is not made
+  and that is said (`frontend/e2e/windows.spec.ts`, two windows; `src/lib/ticket/working.test.ts`).
 - WB-04: a working ticket deleted elsewhere goes from the page with a word, in every case of the
   selection; tested with two windows.
 - WB-09: Save asks before it replaces a saved ticket of other legs; tested.

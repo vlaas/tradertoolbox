@@ -9,7 +9,6 @@ from urllib.parse import quote
 import pyarrow as pa
 import pytest
 
-from s3t.api.app import create_api
 from s3t.api.chain_rows import ARROW_TYPE
 from s3t.broker.interface import AuthError
 from s3t.wire.v1.chain_pb2 import GREEKS_SOURCE_OWN, ChainRows, ChainSide
@@ -28,6 +27,8 @@ from .conftest import ApiRig, Socket
 pytestmark = pytest.mark.anyio
 
 KEY = "SPY:2026-12-18"  # a third Friday that the fake lists on ASOF
+ROWS = f"/api/chain?underlying=SPY&expiration={KEY}"
+"""The bulk route of that expiration (API-06)."""
 SIDE = [f.name for f in ChainSide.DESCRIPTOR.fields]
 
 
@@ -375,7 +376,7 @@ async def test_the_topic_is_unavailable_without_its_data(rig: ApiRig) -> None:
     (message,) = socket.of(number)
     assert message.refused.kind == REFUSAL_KIND_UNAVAILABLE
     assert message.refused.reason.startswith("the broker refuses its data: ")
-    answer = await rig.http.get(f"/api/chain/SPY/{KEY}")
+    answer = await rig.http.get(ROWS)
     assert answer.status_code == 503 and answer.json()["code"] == "unavailable"
     await socket.close()
 
@@ -393,7 +394,7 @@ async def get(rig: ApiRig, path: str):
 
 async def test_a_whole_expiration_as_arrow(rig: ApiRig) -> None:
     await rig.log_in()
-    answer = await get(rig, f"/api/chain/SPY/{KEY}")
+    answer = await get(rig, ROWS)
     assert answer.status_code == 200 and answer.headers["content-type"] == ARROW_TYPE
     table = pa.ipc.open_stream(answer.content).read_all()
     meta = {k.decode(): v.decode() for k, v in (table.schema.metadata or {}).items()}
@@ -413,7 +414,7 @@ async def test_a_whole_expiration_as_arrow(rig: ApiRig) -> None:
     socket = await rig.socket()
     socket.subscribe(chain={"underlying": "SPY", "window": [{"expiration": KEY}]})
     await rig.pass_time(10)
-    table = pa.ipc.open_stream((await get(rig, f"/api/chain/SPY/{KEY}")).content).read_all()
+    table = pa.ipc.open_stream((await get(rig, ROWS)).content).read_all()
     sources = table.column("call_source").to_pylist()
     assert sources.count("own") >= 30
     await socket.close()
@@ -421,17 +422,9 @@ async def test_a_whole_expiration_as_arrow(rig: ApiRig) -> None:
 
 async def test_the_bulk_route_takes_its_symbol_as_a_parameter(rig: ApiRig) -> None:
     """Decided 2026-12-19 (WP-1.8): a symbol is the broker's name of an instrument and can hold
-    a slash, so it never travels as a segment of a path. Both routes answer the same until the
-    page has moved to the new one (part 3); the old one is marked in the schema."""
+    a slash, so it never travels as a segment of a path. The route that had it there went when the
+    page had moved (2026-12-20, part 3)."""
     await rig.log_in()
-    old = await get(rig, f"/api/chain/SPY/{KEY}")
-    new = await get(rig, f"/api/chain?underlying=SPY&expiration={KEY}")
-    assert new.status_code == 200 and new.headers["content-type"] == ARROW_TYPE
-    one, two = (pa.ipc.open_stream(a.content).read_all() for a in (old, new))
-    assert one.schema.names == two.schema.names and one.num_rows == two.num_rows > 100
-    assert one.column("strike").to_pylist() == two.column("strike").to_pylist()
-    assert one.column("call_symbol").to_pylist() == two.column("call_symbol").to_pylist()
-
     # A symbol with a slash reaches the service whole: the broker is asked for it, by its name.
     for symbol in ("BRK/B", "/ES"):
         before = len(rig.fake.rest.requests)
@@ -441,12 +434,10 @@ async def test_the_bulk_route_takes_its_symbol_as_a_parameter(rig: ApiRig) -> No
         assert "the broker knows no stock, ETF or index" in answer.json()["message"]
         asked = [r.path for r in rig.fake.rest.requests[before:]]
         assert len(asked) == 1 and asked[0].endswith(f"/equities/{symbol}"), asked
-        # In a path it is another route, or none.
-        assert (await get(rig, f"/api/chain/{symbol}/{KEY}")).json()["code"] == "http"
 
-    schema = create_api().openapi()
-    assert schema["paths"]["/api/chain/{underlying}/{expiration}"]["get"]["deprecated"] is True
-    assert "deprecated" not in schema["paths"]["/api/chain"]["get"]
+    # In a path there is no route for any symbol.
+    gone = await get(rig, f"/api/chain/SPY/{KEY}")
+    assert (gone.status_code, gone.json()["code"]) == (404, "http")
     for bad in (
         "/api/chain",
         "/api/chain?underlying=SPY",
@@ -459,8 +450,6 @@ async def test_the_bulk_route_takes_its_symbol_as_a_parameter(rig: ApiRig) -> No
 @pytest.mark.parametrize(
     ("path", "status", "code"),
     [
-        ("/api/chain/NOPE/NOPE:2026-12-18", 404, "chain"),
-        ("/api/chain/SPY/SPY:2020-01-17", 404, "chain"),
         ("/api/chain?underlying=NOPE&expiration=NOPE:2026-12-18", 404, "chain"),
         ("/api/chain?underlying=SPY&expiration=SPY:2020-01-17", 404, "chain"),
     ],

@@ -1,0 +1,693 @@
+import type { BrowserContext, Locator, Page } from '@playwright/test'
+import { Api, expect, hide, type Leg, logIn, type Selection, test } from './app.ts'
+
+// The windows of the workbench (WP-1.8, part 3; API-07, UI-01, UI-02; decisions 5 to 9 of
+// 2026-12-19 and the plan of 2026-12-20): two and three windows of one session, against the suite's
+// real backend. `page` is one window; the others are opened by a test and close with it.
+//
+// The backend of an engine keeps its tickets and its selection from test to test: every test starts
+// from none, with nothing shared.
+
+const FIRST = 'SPXW:2026-12-31'
+const option = (quantity: number, strike: number, right: 'call' | 'put'): Leg => ({
+  quantity,
+  expiration: FIRST,
+  strike,
+  right,
+  held: false,
+})
+const shares = (quantity: number): Leg => ({ quantity, held: false })
+
+const box = (page: Page): Locator => page.getByLabel('Symbol', { exact: true })
+const link = (page: Page): Locator => page.getByTestId('link')
+const refused = (page: Page): Locator => page.getByTestId('symbol-refused')
+const legs = (page: Page): Locator => page.getByTestId('ticket').getByTestId('ticket-leg')
+const said = (page: Page): Locator => page.getByTestId('ticket-said')
+const params = (page: Page) => new URLSearchParams(page.url().split('#')[1]?.split('?')[1] ?? '')
+
+/** The window shows the chain of a symbol, its box and its address say so. */
+async function shows(page: Page, symbol: string): Promise<void> {
+  await expect(box(page)).toHaveValue(symbol)
+  await expect(page.getByRole('treegrid', { name: `Option chain of ${symbol}` })).toBeVisible()
+  await expect(page.getByTestId('money').first()).toBeVisible()
+  expect(params(page).get('symbol')).toBe(symbol)
+}
+
+async function choose(page: Page, symbol: string): Promise<void> {
+  await box(page).fill(symbol)
+  await page.keyboard.press('Enter')
+}
+
+/** Buys one contract by a click on the first ask in view. */
+async function buyOne(page: Page): Promise<void> {
+  await page
+    .getByTestId('chain-grid')
+    .locator('[data-col="call.ask"]')
+    .filter({ hasText: /^\d+\.\d\d$/ })
+    .first()
+    .click()
+}
+
+/** Buys one call of a strike of SPX by a click on its ask: the same leg in every window. */
+async function buyAt(page: Page, strike: number): Promise<void> {
+  await page
+    .getByTestId('chain-grid')
+    .locator(`[data-expiration="${FIRST}"][data-strike="${strike}"] [data-col="call.ask"]`)
+    .click()
+}
+
+async function windowAt(context: BrowserContext, address: string): Promise<Page> {
+  const other = await context.newPage()
+  await other.goto(address)
+  return other
+}
+
+/** The selections that a page sets over REST, as it sends them. */
+function choices(page: Page): unknown[] {
+  const sent: unknown[] = []
+  page.on('request', (request) => {
+    if (request.method() === 'PUT' && new URL(request.url()).pathname === '/api/selection') {
+      sent.push(request.postDataJSON())
+    }
+  })
+  return sent
+}
+
+/** Logged in, with no ticket and nothing selected. `shared`: what the windows follow. */
+async function start(page: Page, baseURL: string | undefined, shared?: Partial<Selection>) {
+  await logIn(page)
+  const api = new Api(page, baseURL ?? '')
+  await api.clear()
+  if (shared !== undefined) await api.follow(shared)
+  return api
+}
+
+test.afterEach(async ({ page, baseURL }) => {
+  await new Api(page, baseURL ?? '').clear().catch(() => {})
+})
+
+test('a symbol chosen in one window is shown by every window that follows, and not by an unlinked one', async ({
+  page,
+  baseURL,
+  context,
+  errors,
+}) => {
+  const api = await start(page, baseURL)
+  await page.goto('/#/workbench?symbol=SPX')
+  const second = await windowAt(context, '/#/workbench?symbol=SPX')
+  const alone = await windowAt(context, '/#/workbench?symbol=SPX&link=off')
+  for (const one of [page, second, alone]) await shows(one, 'SPX')
+  await expect(link(page)).toHaveAttribute('aria-pressed', 'true')
+  await expect(link(alone)).toHaveAttribute('aria-pressed', 'false')
+
+  await choose(page, 'spy')
+  await shows(page, 'SPY')
+  await shows(second, 'SPY')
+  expect(await api.selection()).toEqual({ symbol: 'SPY', ticket: null })
+  // And the other way round.
+  await choose(second, 'AAPL')
+  await shows(second, 'AAPL')
+  await shows(page, 'AAPL')
+  await shows(alone, 'SPX')
+  expect(params(alone).get('link')).toBe('off')
+  expect(params(page).has('link')).toBe(false)
+  expect(errors).toEqual([])
+})
+
+test('a click on a ticket in one window brings its symbol and its ticket to every window that follows', async ({
+  page,
+  baseURL,
+  context,
+  errors,
+}) => {
+  const api = await start(page, baseURL, { symbol: 'SPX' })
+  await page.goto('/#/workbench?symbol=SPX')
+  const alone = await windowAt(context, '/#/workbench?symbol=SPX&link=off')
+  // Opened by its address beside them: it moves nobody.
+  const second = await windowAt(context, '/#/workbench?symbol=SPY')
+  for (const [one, symbol] of [
+    [page, 'SPX'],
+    [alone, 'SPX'],
+    [second, 'SPY'],
+  ] as const) {
+    await shows(one, symbol)
+  }
+  expect(await api.selection()).toEqual({ symbol: 'SPX', ticket: null })
+
+  await buyOne(second)
+  await expect(legs(second)).toHaveCount(1)
+  await shows(page, 'SPY')
+  await expect(legs(page)).toHaveCount(1)
+  const made = await api.working()
+  expect(made.underlying).toBe('SPY')
+  // The next click, in the window that followed, is on the same ticket.
+  await buyOne(page)
+  await expect(page.getByTestId('chain-grid').getByTestId('quantity')).toHaveText('+2')
+  await expect(second.getByTestId('chain-grid').getByTestId('quantity')).toHaveText('+2')
+  expect(await api.list('SPY')).toHaveLength(1)
+  await shows(alone, 'SPX')
+  await expect(legs(alone)).toHaveCount(0)
+  expect(errors).toEqual([])
+})
+
+test('an unlinked window stands on its own: it moves no other, keeps its link over a reload, and is linked again', async ({
+  page,
+  baseURL,
+  context,
+  errors,
+}) => {
+  const api = await start(page, baseURL, { symbol: 'SPX' })
+  await page.goto('/#/workbench?symbol=SPX')
+  const second = await windowAt(context, '/#/workbench?symbol=SPX')
+  await shows(page, 'SPX')
+  await shows(second, 'SPX')
+  const sent = choices(page)
+  await link(page).click()
+  await expect(link(page)).toHaveAttribute('aria-pressed', 'false')
+  await expect(link(page)).toHaveAttribute('title', /^Unlinked: /)
+  expect(params(page).get('link')).toBe('off')
+
+  // Neither its symbol nor an edit of its ticket writes the selection.
+  await choose(page, 'AAPL')
+  await shows(page, 'AAPL')
+  await buyOne(page)
+  await expect(legs(page)).toHaveCount(1)
+  await expect.poll(async () => (await api.list('AAPL')).length).toBe(1)
+  await page.waitForTimeout(500)
+  expect(sent).toEqual([])
+  expect(await api.selection()).toEqual({ symbol: 'SPX', ticket: null })
+  await shows(second, 'SPX')
+
+  // It does not follow, also not after a reload and not after another screen.
+  await choose(second, 'SPY')
+  await shows(second, 'SPY')
+  await shows(page, 'AAPL')
+  await page.reload()
+  await shows(page, 'AAPL')
+  await expect(legs(page)).toHaveCount(1)
+  await page.getByTestId('screens').click()
+  await page.getByRole('menuitem', { name: 'Status', exact: true }).click()
+  await expect(page.getByRole('main', { name: 'Status' })).toBeVisible()
+  await page.getByTestId('screens').click()
+  await page.getByRole('menuitem', { name: 'Workbench', exact: true }).click()
+  await shows(page, 'AAPL')
+  await expect(link(page)).toHaveAttribute('aria-pressed', 'false')
+
+  // Linked again it shows the shared symbol at once, and tells nobody anything.
+  await link(page).click()
+  await shows(page, 'SPY')
+  expect(params(page).has('link')).toBe(false)
+  expect(sent).toEqual([])
+  await choose(second, 'SPX')
+  await shows(page, 'SPX')
+  // A linked window comes back from another screen to the shared symbol.
+  await page.goto('/#/status')
+  await expect(page.getByRole('main', { name: 'Status' })).toBeVisible()
+  await choose(second, 'SPY')
+  await shows(second, 'SPY')
+  await page.getByTestId('screens').click()
+  await page.getByRole('menuitem', { name: 'Workbench', exact: true }).click()
+  await shows(page, 'SPY')
+  expect(errors).toEqual([])
+})
+
+test('an unlinked window still shows a ticket of its own symbol that is selected elsewhere', async ({
+  page,
+  baseURL,
+  errors,
+}) => {
+  const api = await start(page, baseURL)
+  await page.goto('/#/workbench?symbol=SPX&link=off')
+  await shows(page, 'SPX')
+  const ticket = await api.create('SPX', [option(1, 6200, 'call'), option(-1, 6250, 'call')])
+  await api.select(ticket.id)
+  await expect(legs(page)).toHaveCount(2)
+  await api.follow({ symbol: 'SPY' })
+  await page.waitForTimeout(500)
+  await shows(page, 'SPX')
+  await expect(legs(page)).toHaveCount(2)
+  expect(errors).toEqual([])
+})
+
+test('a window shows the symbol of its address, opened or loaded again, and follows from the next choice on', async ({
+  page,
+  baseURL,
+  context,
+  errors,
+}) => {
+  const api = await start(page, baseURL, { symbol: 'SPX' })
+  await page.goto('/#/workbench?symbol=SPX')
+  await shows(page, 'SPX')
+  const second = await context.newPage()
+  const sent = choices(second)
+  await second.goto('/#/workbench?symbol=SPY')
+  await shows(second, 'SPY')
+  await second.reload()
+  await shows(second, 'SPY')
+  await page.waitForTimeout(500)
+  await shows(page, 'SPX')
+  expect(sent).toEqual([])
+  expect(await api.selection()).toEqual({ symbol: 'SPX', ticket: null })
+
+  // Without a symbol it is the shared one, and the address says so then; not the one that this
+  // browser had last (SPY here).
+  const third = await windowAt(context, '/#/workbench')
+  await shows(third, 'SPX')
+  // The next choice moves all of them.
+  await choose(page, 'AAPL')
+  for (const one of [page, second, third]) await shows(one, 'AAPL')
+  // Where nothing is shared it is the browser's last one, and nobody is told.
+  await api.select(null)
+  await page.waitForTimeout(300)
+  await shows(page, 'AAPL')
+  const fourth = await windowAt(context, '/#/workbench')
+  await shows(fourth, 'AAPL')
+  expect(await api.selection()).toEqual({ symbol: null, ticket: null })
+  expect(errors).toEqual([])
+})
+
+test('an address with a ticket opens that ticket with its symbol, once, and selects it', async ({
+  page,
+  baseURL,
+  context,
+  errors,
+}) => {
+  const api = await start(page, baseURL, { symbol: 'SPX' })
+  const older = await api.create('SPY', [shares(300)])
+  await api.create('SPY', [shares(100), { ...shares(200), held: true, cost: 1 }])
+  await page.goto('/#/workbench?symbol=SPX')
+  await shows(page, 'SPX')
+  const second = await windowAt(context, `/#/workbench?symbol=AAPL&ticket=${older.id}`)
+  // The ticket's symbol, whatever the address says beside it, and that ticket, not the newest.
+  await shows(second, 'SPY')
+  await expect(legs(second)).toHaveCount(1)
+  expect(params(second).has('ticket')).toBe(false)
+  expect(await api.selection()).toEqual({ symbol: 'SPY', ticket: older.id })
+  await shows(page, 'SPY')
+  await expect(legs(page)).toHaveCount(1)
+  // Then it follows as any other.
+  await choose(page, 'SPX')
+  await shows(second, 'SPX')
+  expect(errors).toEqual([])
+})
+
+test('an address with a ticket in an unlinked window opens it there and writes no selection', async ({
+  page,
+  baseURL,
+  context,
+  errors,
+}) => {
+  const api = await start(page, baseURL, { symbol: 'SPX' })
+  const older = await api.create('SPY', [shares(300)])
+  await api.create('SPY', [shares(100), { ...shares(200), held: true, cost: 1 }])
+  await page.goto('/#/workbench?symbol=SPX')
+  await shows(page, 'SPX')
+  const second = await windowAt(context, `/#/workbench?link=off&ticket=${older.id}`)
+  await shows(second, 'SPY')
+  await expect(legs(second)).toHaveCount(1)
+  expect([...params(second).keys()].sort()).toEqual(['link', 'open', 'symbol'])
+  expect(await api.selection()).toEqual({ symbol: 'SPX', ticket: null })
+  // What is selected elsewhere does not put the symbol's newest ticket in its place.
+  await choose(page, 'AAPL')
+  await shows(page, 'AAPL')
+  await second.waitForTimeout(500)
+  await shows(second, 'SPY')
+  await expect(legs(second)).toHaveCount(1)
+  expect(errors).toEqual([])
+})
+
+test('an address with a ticket that is gone says so, and shows its symbol or the shared one', async ({
+  page,
+  baseURL,
+  errors,
+}) => {
+  await start(page, baseURL, { symbol: 'SPX' })
+  const gone = 'The ticket of this address is not there any more.'
+  await page.goto('/#/workbench?symbol=SPY&ticket=000000000000')
+  await shows(page, 'SPY')
+  await expect(said(page)).toHaveText(gone)
+  expect(params(page).has('ticket')).toBe(false)
+  for (const address of ['/#/workbench?ticket=000000000000', '/#/workbench?link=off&ticket=0']) {
+    await page.goto(address)
+    await shows(page, 'SPX')
+    await expect(said(page)).toHaveText(gone)
+    expect(params(page).has('ticket')).toBe(false)
+  }
+  // The browser reports the 404 itself: the answer that was looked for.
+  expect(errors.filter((text) => !/404/.test(text))).toEqual([])
+})
+
+test('a hidden window changes at once, and asks for nothing until it is shown', async ({
+  page,
+  baseURL,
+  context,
+  errors,
+}) => {
+  const api = await start(page, baseURL, { symbol: 'SPX' })
+  const ticket = await api.create('SPX', [option(1, 6200, 'call')])
+  await api.select(ticket.id)
+  await page.goto('/#/workbench?symbol=SPX')
+  const second = await context.newPage()
+  const asked: string[] = []
+  second.on('request', (request) => {
+    const { pathname, search } = new URL(request.url())
+    if (pathname.startsWith('/api/')) asked.push(`${request.method()} ${pathname}${search}`)
+  })
+  second.on('websocket', (ws) =>
+    ws.on('framesent', ({ payload }) => {
+      if (/"(subscribe|change)"/.test(String(payload))) asked.push(String(payload))
+    }),
+  )
+  await second.goto('/?wire=json#/workbench?symbol=SPX')
+  await shows(second, 'SPX')
+  await expect(legs(second)).toHaveCount(1)
+  await hide(second, true)
+  // The suite's backend ends what a hidden page shows after 2 s.
+  await second.waitForTimeout(3000)
+  asked.length = 0
+  await choose(page, 'SPY')
+  await shows(page, 'SPY')
+  await expect(box(second)).toHaveValue('SPY')
+  expect(params(second).get('symbol')).toBe('SPY')
+  await second.waitForTimeout(1500)
+  expect(asked).toEqual([])
+
+  await hide(second, false)
+  await shows(second, 'SPY')
+  // The symbol it left is not asked for again.
+  expect(asked.filter((what) => what.includes('SPX'))).toEqual([])
+  expect(asked.some((what) => what.includes('"chain":{"underlying":"SPY"}'))).toBe(true)
+  expect(errors).toEqual([])
+})
+
+for (const linked of [true, false]) {
+  test(`a wrong symbol is said at the box and moves no window: ${linked ? 'linked' : 'unlinked'}`, async ({
+    page,
+    baseURL,
+    context,
+    errors,
+  }) => {
+    const api = await start(page, baseURL, { symbol: 'SPX' })
+    await page.goto(`/#/workbench?symbol=SPX${linked ? '' : '&link=off'}`)
+    const second = await windowAt(context, '/#/workbench?symbol=SPX')
+    await shows(page, 'SPX')
+    await shows(second, 'SPX')
+    const sent = choices(page)
+    const height = async () => (await page.locator('header.topbar').boundingBox())?.height
+    const before = await height()
+    const wrong = ['NOPE', '/ES', 'BRK/B']
+    for (const symbol of wrong) {
+      await choose(page, symbol.toLowerCase())
+      await expect(refused(page)).toHaveText(
+        `${symbol} was not opened: the broker knows no stock, ETF or index of this symbol.`,
+      )
+      await expect(refused(page)).toBeInViewport({ ratio: 1 })
+      // What was typed stays, to be mended.
+      await expect(box(page)).toHaveValue(symbol)
+      await expect(box(page)).toHaveAttribute('aria-invalid', 'true')
+      await expect(box(page)).toBeFocused()
+    }
+    // A symbol is a field of the message, as it is named: one request a choice, also for one that
+    // was refused before. An unlinked window sends none.
+    await choose(page, 'NOPE')
+    if (linked) await expect.poll(() => sent.length).toBe(4)
+    await expect(refused(page)).toBeVisible()
+    expect(sent).toEqual(linked ? [...wrong, 'NOPE'].map((symbol) => ({ symbol })) : [])
+    expect(await height()).toBe(before)
+
+    // No window has moved, and the browser keeps no wrong one.
+    expect(await api.selection()).toEqual({ symbol: 'SPX', ticket: null })
+    for (const one of [page, second]) {
+      await expect(one.getByRole('treegrid', { name: 'Option chain of SPX' })).toBeVisible()
+      expect(params(one).get('symbol')).toBe('SPX')
+    }
+    expect(await page.evaluate(() => localStorage.getItem('s3t.workbench.symbol'))).toBe('SPX')
+
+    // Esc gives the window's symbol back; so does leaving the box.
+    await page.keyboard.press('Escape')
+    await expect(refused(page)).toBeHidden()
+    await expect(box(page)).toHaveValue('SPX')
+    await expect(box(page)).toHaveAttribute('aria-invalid', 'false')
+    await choose(page, 'NOPE')
+    await expect(refused(page)).toBeVisible()
+    await page.getByTestId('ticket-name').click({ force: true })
+    await expect(refused(page)).toBeHidden()
+    await expect(box(page)).toHaveValue('SPX')
+    // A right one opens as ever, and the typing takes the word away.
+    await choose(page, 'NOPE')
+    await expect(refused(page)).toBeVisible()
+    await box(page).fill('SP')
+    await expect(refused(page)).toBeHidden()
+    await choose(page, 'SPY')
+    await shows(page, 'SPY')
+    await shows(second, linked ? 'SPY' : 'SPX')
+    expect(errors.filter((text) => !/404/.test(text))).toEqual([])
+  })
+
+  test(`a symbol while the broker cannot be asked is said at the box: ${linked ? 'linked' : 'unlinked'}`, async ({
+    page,
+    baseURL,
+    control,
+    errors,
+  }) => {
+    test.setTimeout(60_000)
+    const api = await start(page, baseURL, { symbol: 'SPX' })
+    await page.goto(`/#/workbench?symbol=SPX${linked ? '' : '&link=off'}`)
+    await shows(page, 'SPX')
+    // The broker's client tries five times, with waits of up to 15 s in all: more than the 10 s of
+    // every other call of the page.
+    await control.restFail(50)
+    try {
+      const unseen = linked ? 'AWAYA' : 'AWAYB'
+      await choose(page, unseen)
+      await expect(box(page)).toHaveAttribute('aria-busy', 'true')
+      await expect(box(page)).toHaveValue(unseen)
+      await expect(refused(page)).toContainText(`${unseen} was not opened: the broker`, {
+        timeout: 20_000,
+      })
+      await expect(refused(page)).toContainText(
+        linked
+          ? 'the broker cannot be asked now, and this symbol was not opened here before.'
+          : 'the broker cannot be asked now.',
+      )
+      await expect(box(page)).toHaveAttribute('aria-busy', 'false')
+      expect(await api.selection()).toEqual({ symbol: 'SPX', ticket: null })
+      expect(params(page).get('symbol')).toBe('SPX')
+    } finally {
+      await control.restMend()
+    }
+    expect(errors.filter((text) => !/503/.test(text))).toEqual([])
+  })
+}
+
+test('what is being typed stays while another window moves this one', async ({
+  page,
+  baseURL,
+  context,
+  errors,
+}) => {
+  await start(page, baseURL, { symbol: 'SPX' })
+  await page.goto('/#/workbench?symbol=SPX')
+  const second = await windowAt(context, '/#/workbench?symbol=SPX')
+  await shows(page, 'SPX')
+  await shows(second, 'SPX')
+  await box(page).fill('AAP')
+  await choose(second, 'SPY')
+  await expect(page.getByRole('treegrid', { name: 'Option chain of SPY' })).toBeVisible()
+  await expect(box(page)).toHaveValue('AAP')
+  await box(page).press('End')
+  await page.keyboard.type('L')
+  await page.keyboard.press('Enter')
+  await shows(page, 'AAPL')
+  await shows(second, 'AAPL')
+  await box(page).fill('x')
+  await page.keyboard.press('Escape')
+  await expect(box(page)).toHaveValue('AAPL')
+  expect(errors).toEqual([])
+})
+
+// What stands open on a ticket, and what still waits, when another ticket takes its place (decision 7
+// of 2026-12-19; WB-04). The first two are the faults of two windows carried from WP-1.7R, part 3b.
+
+test('an open quantity control closes when another ticket takes the place, also where that has the same leg', async ({
+  page,
+  baseURL,
+  errors,
+}) => {
+  const api = await start(page, baseURL)
+  const one = await api.create('SPX', [option(1, 6200, 'call')])
+  const other = await api.create('SPX', [option(-3, 6200, 'call')])
+  await api.select(one.id)
+  await page.goto('/#/workbench?symbol=SPX')
+  await shows(page, 'SPX')
+  await expect(legs(page)).toHaveCount(1)
+
+  // In the ticket: the row of the other ticket is of the same contract, so the row alone does not say
+  // that the control is another ticket's.
+  const inTicket = page.getByTestId('ticket-quantity-control')
+  await legs(page).getByTestId('ticket-quantity').click()
+  await expect(inTicket).toBeVisible()
+  await api.select(other.id)
+  await expect(legs(page).getByTestId('ticket-quantity')).toHaveText('−3')
+  await expect(inTicket).toBeHidden()
+
+  // In the chain, on a contract that neither ticket has: at 0, where a step makes a leg.
+  const inChain = page.getByTestId('quantity-control')
+  await page
+    .getByTestId('chain-grid')
+    .locator(`[data-expiration="${FIRST}"][data-strike="6050"] [data-col="call.quantity"]`)
+    .click()
+  await expect(inChain).toBeVisible()
+  await api.select(one.id)
+  await expect(legs(page).getByTestId('ticket-quantity')).toHaveText('+1')
+  await expect(inChain).toBeHidden()
+  expect((await api.ticket(one.id)).revision).toBe(1)
+  expect((await api.ticket(other.id)).revision).toBe(1)
+  await expect(said(page)).toHaveCount(0)
+  expect(errors).toEqual([])
+})
+
+for (const how of ['selected', 'deleted'] as const) {
+  test(`a quantity that is being typed is sent to no ticket when another one takes the place: ${how} elsewhere`, async ({
+    page,
+    baseURL,
+    errors,
+  }) => {
+    const api = await start(page, baseURL)
+    const other = await api.create('SPY', [shares(300)])
+    const one = await api.create('SPY', [shares(100)])
+    await api.select(one.id)
+    await page.goto('/#/workbench?symbol=SPY')
+    await expect(legs(page).getByTestId('ticket-quantity')).toHaveText('+100')
+    // Collapsed, the payoff asks nothing of the ticket that goes.
+    await page.getByTestId('payoff').getByTestId('collapse').click()
+    const control = page.getByTestId('ticket-quantity-control')
+    await legs(page).getByTestId('ticket-quantity').click()
+    await control.getByLabel('Quantity', { exact: true }).fill('250')
+    // After a deletion the next ticket comes in one step, with a row of shares as this one had.
+    if (how === 'selected') await api.select(other.id)
+    else await api.delete(one.id)
+    await expect(legs(page).getByTestId('ticket-quantity')).toHaveText('+300')
+    await expect(control).toBeHidden()
+    await page.waitForTimeout(500)
+    if (how === 'selected') expect((await api.ticket(one.id)).revision).toBe(1)
+    const now = await api.ticket(other.id)
+    expect([now.revision, now.body.legs[0].quantity]).toEqual([1, 300])
+    expect(errors).toEqual([])
+  })
+}
+
+/** The first edit of a page waits at the door until it is let through: what is clicked after it
+ * waits for its turn. */
+async function holdEdit(page: Page): Promise<{ come: Promise<void>; go: () => void }> {
+  let go: () => void = () => {}
+  let came: () => void = () => {}
+  const come = new Promise<void>((resolve) => (came = resolve))
+  const gate = new Promise<void>((resolve) => (go = resolve))
+  let first = true
+  await page.route(/\/api\/tickets\/[^/]+$/, async (route) => {
+    if (route.request().method() === 'PUT' && first) {
+      first = false
+      came()
+      await gate
+    }
+    await route.continue()
+  })
+  return { come, go }
+}
+
+test('an edit that still waited when another ticket took the place is made on neither, and that is said', async ({
+  page,
+  baseURL,
+  errors,
+}) => {
+  const api = await start(page, baseURL)
+  const one = await api.create('SPX', [option(1, 6200, 'call')])
+  const other = await api.create('SPX', [option(-1, 5800, 'put')])
+  await api.select(one.id)
+  await page.goto('/#/workbench?symbol=SPX')
+  await shows(page, 'SPX')
+  await expect(legs(page)).toHaveCount(1)
+  const held = await holdEdit(page)
+  await buyOne(page)
+  await held.come
+  await buyOne(page)
+  await buyOne(page)
+  await api.select(other.id)
+  await expect(legs(page).getByTestId('ticket-quantity')).toHaveText('−1')
+  held.go()
+  await expect(said(page)).toHaveText(
+    'Another ticket has taken the place of the one shown: a change that still waited was not made.',
+  )
+  // The first had gone out: it is made on its own ticket. The two that waited are nowhere.
+  await expect.poll(async () => (await api.ticket(one.id)).revision).toBe(2)
+  await page.waitForTimeout(500)
+  expect((await api.ticket(one.id)).body.legs.map((leg) => leg.quantity)).toEqual([1, 1])
+  expect((await api.ticket(other.id)).revision).toBe(1)
+  // The next click is of the ticket that is shown.
+  await buyOne(page)
+  await expect(legs(page)).toHaveCount(2)
+  await expect(said(page)).toHaveCount(0)
+  expect((await api.ticket(other.id)).revision).toBe(2)
+  expect(errors).toEqual([])
+})
+
+test('an edit that still waited when the window followed another symbol is not made, and that is said there', async ({
+  page,
+  baseURL,
+  context,
+  errors,
+}) => {
+  const api = await start(page, baseURL)
+  const one = await api.create('SPX', [option(1, 6200, 'call')])
+  await api.select(one.id)
+  await page.goto('/#/workbench?symbol=SPX')
+  const second = await windowAt(context, '/#/workbench?symbol=SPX')
+  await shows(page, 'SPX')
+  await shows(second, 'SPX')
+  await expect(legs(page)).toHaveCount(1)
+  const held = await holdEdit(page)
+  await buyOne(page)
+  await held.come
+  await buyOne(page)
+  await choose(second, 'SPY')
+  await shows(page, 'SPY')
+  held.go()
+  await expect(said(page)).toHaveText(
+    'This window moved from SPX to SPY: a change of the SPX ticket that still waited was not made.',
+  )
+  await expect(said(second)).toHaveCount(0)
+  await expect.poll(async () => (await api.ticket(one.id)).revision).toBe(2)
+  await page.waitForTimeout(500)
+  expect((await api.ticket(one.id)).body.legs.map((leg) => leg.quantity)).toEqual([1, 1])
+  expect(await api.list('SPY')).toEqual([])
+  expect(errors).toEqual([])
+})
+
+test('a symbol gets one ticket from two windows, also where one of them is unlinked', async ({
+  page,
+  baseURL,
+  context,
+  errors,
+}) => {
+  // Found with the plan (2026-12-20): an unlinked window's first click makes a ticket that no other
+  // window is told of, and a click in another made a second one, which nothing led back from.
+  const api = await start(page, baseURL)
+  await page.goto('/#/workbench?symbol=SPX')
+  const alone = await windowAt(context, '/#/workbench?symbol=SPX&link=off')
+  await shows(page, 'SPX')
+  await shows(alone, 'SPX')
+  await buyAt(alone, 6050)
+  await expect(legs(alone)).toHaveCount(1)
+  await expect(legs(page)).toHaveCount(0)
+  await buyAt(page, 6050)
+  await expect(legs(page)).toHaveCount(1)
+  await expect(said(page)).toHaveText(
+    'Another ticket has taken the place of the one shown: a change that still waited was not made.',
+  )
+  expect(await api.list('SPX')).toHaveLength(1)
+  await buyAt(page, 6050)
+  await expect(legs(page).getByTestId('ticket-quantity')).toHaveText('+2')
+  await expect(legs(alone).getByTestId('ticket-quantity')).toHaveText('+2')
+  expect(errors).toEqual([])
+})

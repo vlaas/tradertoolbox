@@ -114,6 +114,8 @@ export class ChainStore extends TopicStore<Book> {
   /** The expiration that the chain opens at, until its table has come or failed. */
   private first: string | null = null
   private closed = false
+  /** Aborted when the chain is left: nobody waits for its tables then. */
+  private readonly leaving = new AbortController()
   /** The mend of a refused view: `snapshot` while the underlying alone is asked and its snapshot
    * has not come; then the number of the view that was stated anew, until a message names it. */
   private mending: 'snapshot' | number | null = null
@@ -233,6 +235,7 @@ export class ChainStore extends TopicStore<Book> {
 
   override close(): void {
     this.closed = true
+    this.leaving.abort()
     clearTimeout(this.rest)
     clearTimeout(this.again)
     if (this.frame !== null) cancelAnimationFrame(this.frame)
@@ -295,7 +298,7 @@ export class ChainStore extends TopicStore<Book> {
     try {
       const [{ readColumns }, bytes] = await Promise.all([
         import('../lib/arrow'),
-        chainTable(this.underlying, key),
+        chainTable(this.underlying, key, this.leaving.signal),
       ])
       const table = tableOf(readColumns(bytes))
       this.reading.delete(key)

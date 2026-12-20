@@ -33,6 +33,15 @@ interface Gate {
   open(): void
 }
 
+/** A call that reads ends when the store leaves its ticket, as `lib/api.ts` has it. */
+function ended(signal: AbortSignal | undefined): Promise<never> {
+  return new Promise((_, reject) =>
+    signal?.addEventListener('abort', () =>
+      reject(new CallFailed(0, 'ended', 'the page has left what it asked about')),
+    ),
+  )
+}
+
 /** The backend's tickets, in memory, with the routes' answers. */
 class Backend implements Calls {
   tickets = new Map<string, TicketRecord>()
@@ -60,14 +69,14 @@ class Backend implements Calls {
 
   /** Every call comes through here: it is logged, held where a gate says so, and refused where
    * a failure waits for it. */
-  private async came(name: string, line: string): Promise<void> {
+  private async came(name: string, line: string, signal?: AbortSignal): Promise<void> {
     this.log.push(line)
     const count = (this.calls.get(name) ?? 0) + 1
     this.calls.set(name, count)
     const gate = this.gates.get(name)
     if (gate !== undefined && gate.at === count) {
       gate.come()
-      await gate.wait
+      await Promise.race([gate.wait, ended(signal)])
     }
     const next = this.fail.get(name)?.shift()
     if (next !== undefined) throw next
@@ -101,8 +110,8 @@ class Backend implements Calls {
     return structuredClone(record)
   }
 
-  async read(id: string): Promise<TicketRecord> {
-    await this.came('read', `read ${id}`)
+  async read(id: string, signal?: AbortSignal): Promise<TicketRecord> {
+    await this.came('read', `read ${id}`, signal)
     return structuredClone(this.have(id))
   }
 
@@ -116,8 +125,8 @@ class Backend implements Calls {
     return structuredClone(record)
   }
 
-  async list(underlying: string): Promise<TicketRecord[]> {
-    await this.came('list', `list ${underlying}`)
+  async list(underlying: string, signal?: AbortSignal): Promise<TicketRecord[]> {
+    await this.came('list', `list ${underlying}`, signal)
     return [...this.tickets.values()]
       .filter((record) => record.underlying === underlying)
       .sort((a, b) => b.updated_at.localeCompare(a.updated_at))
@@ -151,8 +160,8 @@ class Backend implements Calls {
   /** The saved copies, by their id. */
   copies = new Map<string, SavedRecord>()
 
-  async savedList(underlying: string): Promise<SavedRecord[]> {
-    await this.came('savedList', `saved ${underlying}`)
+  async savedList(underlying: string, signal?: AbortSignal): Promise<SavedRecord[]> {
+    await this.came('savedList', `saved ${underlying}`, signal)
     return [...this.copies.values()].filter((copy) => copy.underlying === underlying)
   }
 
@@ -180,9 +189,9 @@ class Backend implements Calls {
     return { symbol: 'SPX', ticket: this.selected }
   }
 
-  async grid(id: string, query: GridQuery): Promise<GridRecord> {
+  async grid(id: string, query: GridQuery, signal?: AbortSignal): Promise<GridRecord> {
     const revision = this.tickets.get(id)?.revision
-    await this.came('grid', `grid ${id} at ${revision} from ${query.low}`)
+    await this.came('grid', `grid ${id} at ${revision} from ${query.low}`, signal)
     this.have(id)
     return {
       at: '2026-12-05T15:00:00Z',
@@ -195,8 +204,8 @@ class Backend implements Calls {
     }
   }
 
-  async below(id: string, query: BelowQuery): Promise<BelowRecord> {
-    await this.came('below', `below ${id} shown ${query.shown}`)
+  async below(id: string, query: BelowQuery, signal?: AbortSignal): Promise<BelowRecord> {
+    await this.came('below', `below ${id} shown ${query.shown}`, signal)
     this.have(id)
     return {
       model: query.model,
@@ -217,10 +226,15 @@ async function settled(): Promise<void> {
 
 /** `spoken`: the selection has said that it names nothing, and the symbol's ticket was looked
  * for. Most tests begin there. */
-async function setUp(underlying = 'SPX', spoken = true) {
+async function setUp(underlying = 'SPX', spoken = true, linked = true) {
   const backend = new Backend()
   let changes = 0
-  const working = new Working(underlying, backend, () => (changes += 1))
+  const working = new Working(
+    underlying,
+    backend,
+    () => (changes += 1),
+    () => linked,
+  )
   if (spoken) {
     working.follow(NOTHING)
     await settled()
@@ -230,6 +244,10 @@ async function setUp(underlying = 'SPX', spoken = true) {
 }
 
 const legsOf = (working: Working) => working.record?.body.legs ?? []
+
+/** What is said of an edit whose ticket is no longer the one shown (decided 2026-12-20). */
+const NOT_MADE =
+  'Another ticket has taken the place of the one shown: a change that still waited was not made.'
 
 describe('which ticket', () => {
   it('is the one of the selection when its underlying is the symbol of the workbench', async () => {
@@ -278,6 +296,25 @@ describe('which ticket', () => {
     expect(backend.log).toEqual(['list SPX'])
     expect(working.id).toBe('a')
     expect(legsOf(working)).toHaveLength(1)
+  })
+
+  it('is the one that the address named, also when the symbol has a newer one', async () => {
+    // Decided 2026-12-20 (WP-1.8, part 3): `ticket=ID` in an unlinked window selects nothing, so the
+    // next word of the selection looked for the symbol's newest and put it in the place of this one.
+    const { backend, working } = await setUp('SPX', false, false)
+    backend.put('old', [{ ...PUT, quantity: 1, held: false, out: false }])
+    backend.put('new', [{ ...CALL, quantity: -2, held: false, out: false }])
+    working.open('old')
+    expect(working.id).toBe('old')
+    working.follow({ symbol: 'AAPL', ticket: 'x' })
+    await settled()
+    expect(working.id).toBe('old')
+    expect(legsOf(working)).toEqual([{ ...PUT, quantity: 1, held: false, out: false }])
+    expect(working.place).toBe(0)
+    // A ticket of the symbol that is selected elsewhere is followed, in an unlinked window too.
+    working.follow({ symbol: 'SPX', ticket: 'new' })
+    expect(working.id).toBe('new')
+    expect(working.place).toBe(1)
   })
 
   it('is looked for once, however often the selection speaks meanwhile', async () => {
@@ -367,11 +404,14 @@ describe('which ticket', () => {
   })
 })
 
+// Since WP-1.8, part 3, the list of the symbol is looked at once more before its first ticket is made:
+// another window may have made one, and an unlinked one tells nobody (decided 2026-12-20). So `list SPX`
+// stands before every `create SPX` of these tests that came after an earlier look.
 describe('the first click', () => {
   it('makes a ticket with its leg and selects it', async () => {
     const { backend, working } = await setUp()
     await working.edit(sell(CALL))
-    expect(backend.log).toEqual(['create SPX', 'select t1'])
+    expect(backend.log).toEqual(['list SPX', 'create SPX', 'select t1'])
     expect(working.id).toBe('t1')
     expect(legsOf(working)).toEqual([{ ...CALL, quantity: -1, held: false, out: false }])
     expect(working.said).toBeNull()
@@ -403,7 +443,7 @@ describe('the first click', () => {
     const { backend, working } = await setUp()
     await working.edit(buy(CALL))
     await working.edit(buy(CALL))
-    expect(backend.log).toEqual(['create SPX', 'select t1', 'replace t1 at 1'])
+    expect(backend.log).toEqual(['list SPX', 'create SPX', 'select t1', 'replace t1 at 1'])
   })
 
   it('a selection that failed is a word of its own, and the next edit makes it', async () => {
@@ -508,7 +548,7 @@ describe('an edit', () => {
   it('of the body alone makes no ticket where there is none', async () => {
     const { backend, working } = await setUp()
     await working.edit((body) => ({ ...body, limit: 2.5 }))
-    expect(backend.log).toEqual([])
+    expect(backend.log).toEqual(['list SPX'])
     expect(working.id).toBeNull()
     expect(working.said).toBeNull()
   })
@@ -518,7 +558,13 @@ describe('an edit', () => {
     const all = [working.edit(buy(CALL)), working.edit(buy(CALL)), working.edit(sell(PUT))]
     expect(working.pending).toBe(3)
     await Promise.all(all)
-    expect(backend.log).toEqual(['create SPX', 'select t1', 'replace t1 at 1', 'replace t1 at 2'])
+    expect(backend.log).toEqual([
+      'list SPX',
+      'create SPX',
+      'select t1',
+      'replace t1 at 1',
+      'replace t1 at 2',
+    ])
     expect(legsOf(working)).toEqual([
       { ...CALL, quantity: 2, held: false, out: false },
       { ...PUT, quantity: -1, held: false, out: false },
@@ -645,14 +691,40 @@ describe('a ticket that was deleted elsewhere (WP-1.7R, part 3b)', () => {
     expect(working.said).toBeNull()
   })
 
-  it('a click that waited lands on the next ticket, and the word stands after it', async () => {
-    const { working } = await shown(true)
+  // Until WP-1.8, part 3, the click that waited landed on the next ticket, and the word stood after
+  // it. Changed by decision 7 of 2026-12-19: an edit belongs to the ticket it was made on.
+  it('a click that waited is not made on the next ticket, and that is said', async () => {
+    const { backend, working } = await shown(true)
     working.ended('a')
     await working.edit(buy(CALL))
-    expect(legsOf(working)).toEqual([leg(PUT, 1), leg(CALL, 1)])
-    expect(working.said).toBe(`${GONE}; this is the last changed of the others`)
+    expect(working.id).toBe('b')
+    expect(legsOf(working)).toEqual([leg(PUT, 1)])
+    expect(backend.log).toEqual(['list SPX'])
+    expect(working.said).toBe(
+      `${GONE}; this is the last changed of the others. A change that still waited was not made.`,
+    )
     await working.edit(buy(CALL))
+    expect(legsOf(working)).toEqual([leg(PUT, 1), leg(CALL, 1)])
     expect(working.said).toBeNull()
+  })
+
+  it('a click that waited makes no new ticket where none is left', async () => {
+    const { backend, working } = await shown(false)
+    working.ended('a')
+    await working.edit(buy(CALL))
+    expect(working.id).toBeNull()
+    expect(backend.tickets.size).toBe(0)
+    expect(working.said).toBe(`${GONE}. A change that still waited was not made.`)
+  })
+
+  it('a save that waited does not save the next ticket', async () => {
+    const { backend, working } = await shown(true)
+    working.ended('a')
+    expect(await working.save()).toBeNull()
+    expect(backend.saved).toEqual([])
+    expect(working.said).toBe(
+      `${GONE}; this is the last changed of the others. The deleted ticket was not saved.`,
+    )
   })
 
   it('a topic that ends while its ticket is there changes nothing', async () => {
@@ -680,6 +752,124 @@ describe('a ticket that was deleted elsewhere (WP-1.7R, part 3b)', () => {
     expect(legsOf(working)).toEqual([leg(CALL, 2)])
     expect(backend.tickets.size).toBe(1)
     expect(working.said).toBe('The ticket was not changed: there is no such saved ticket')
+  })
+})
+
+// Decision 7 of 2026-12-19 (WP-1.8): what the person did belongs to the ticket it was done on.
+describe('another ticket takes the place of the one shown', () => {
+  /** `a` is shown, and its edit is under way: what comes after it waits. */
+  async function busy() {
+    const rig = await setUp('SPX', false)
+    rig.backend.put('a', [])
+    rig.backend.put('b', [])
+    rig.working.follow({ symbol: 'SPX', ticket: 'a' })
+    const gate = rig.backend.hold('replace')
+    const first = rig.working.edit(buy(CALL))
+    await gate.reached
+    return { ...rig, gate, first }
+  }
+
+  it('an edit that waited is not made on either, and that is said', async () => {
+    const { backend, working, gate, first } = await busy()
+    const waited = [working.edit(buy(PUT)), working.load('s7')]
+    working.follow({ symbol: 'SPX', ticket: 'b' })
+    gate.open()
+    await Promise.all([first, ...waited])
+    expect(working.id).toBe('b')
+    // The edit whose call had gone out was made on its own ticket; the others nowhere.
+    expect(backend.tickets.get('a')?.body.legs).toHaveLength(1)
+    expect(backend.tickets.get('b')?.body.legs).toEqual([])
+    expect(working.said).toBe(NOT_MADE)
+    expect(working.pending).toBe(0)
+    // The next click is of the ticket that is shown now, and takes the word away.
+    await working.edit(buy(PUT))
+    expect(backend.tickets.get('b')?.body.legs).toHaveLength(1)
+    expect(working.said).toBeNull()
+  })
+
+  it('a save that waited saves neither', async () => {
+    const { backend, working, gate, first } = await busy()
+    const saved = working.save()
+    working.follow({ symbol: 'SPX', ticket: 'b' })
+    gate.open()
+    await first
+    expect(await saved).toBeNull()
+    expect(backend.saved).toEqual([])
+    expect(working.said).toBe('The ticket was not saved: another ticket has taken its place.')
+  })
+
+  it('nothing is said where nothing waited', async () => {
+    const { working, gate, first } = await busy()
+    working.follow({ symbol: 'SPX', ticket: 'b' })
+    gate.open()
+    await first
+    expect(working.said).toBeNull()
+  })
+
+  it('the place rises then, and not by what this window does itself', async () => {
+    const { backend, working } = await setUp('SPX', false)
+    working.follow(NOTHING)
+    await settled()
+    expect(working.place).toBe(0) // the first look: nobody's place is taken
+    await Promise.all([working.edit(buy(CALL)), working.edit(buy(CALL))])
+    expect(legsOf(working)[0].quantity).toBe(2) // the second click is on the ticket of the first
+    working.follow({ symbol: 'SPX', ticket: 't1' })
+    expect(working.place).toBe(0)
+    // Its own edit meets a 404 and makes the ticket anew (decided 2026-12-17).
+    backend.tickets.delete('t1')
+    await working.edit(sell(PUT))
+    expect(working.id).toBe('t2')
+    expect(working.place).toBe(0)
+    backend.put('other', [])
+    working.follow({ symbol: 'SPX', ticket: 'other' })
+    expect(working.place).toBe(1)
+    backend.tickets.delete('other')
+    working.ended('other')
+    await settled()
+    expect(working.id).toBe('t2')
+    expect(working.place).toBe(2)
+  })
+
+  it('a store that is closed says whether something waited', async () => {
+    const { working, gate, first } = await busy()
+    expect(working.close()).toBe(false) // the one under way has gone out
+    gate.open()
+    await first
+    const other = await busy()
+    void other.working.edit(buy(PUT))
+    expect(other.working.close()).toBe(true)
+    const idle = await setUp()
+    await idle.working.edit(buy(CALL))
+    expect(idle.working.close()).toBe(false)
+  })
+})
+
+describe('an unlinked window (API-07)', () => {
+  it('selects nothing by its edits', async () => {
+    const { backend, working } = await setUp('SPX', true, false)
+    await working.edit(buy(CALL))
+    await working.edit(buy(CALL))
+    expect(backend.log).toEqual(['list SPX', 'create SPX', 'replace t1 at 1'])
+    expect(backend.selected).toBeNull()
+    expect(working.said).toBeNull()
+  })
+
+  it('makes a ticket that nobody is told of: another window finds it before it makes a second', async () => {
+    // Decided 2026-12-20: two windows on one symbol without a ticket, one of them unlinked.
+    const alone = await setUp('SPX', true, false)
+    const linked = new Working('SPX', alone.backend, () => {})
+    linked.follow(NOTHING)
+    await settled()
+    expect(linked.id).toBeNull()
+    await alone.working.edit(buy(CALL))
+    await linked.edit(buy(PUT))
+    expect(alone.backend.tickets.size).toBe(1)
+    expect(linked.id).toBe('t1')
+    expect(legsOf(linked)).toEqual([{ ...CALL, quantity: 1, held: false, out: false }])
+    expect(linked.said).toBe(NOT_MADE)
+    expect(linked.place).toBe(1)
+    await linked.edit(buy(PUT))
+    expect(legsOf(linked)).toHaveLength(2)
   })
 })
 
@@ -788,7 +978,7 @@ describe('load, save and delete', () => {
   it('a load without a working ticket makes an empty one for it, and selects it', async () => {
     const { backend, working } = await setUp()
     await working.load('s7')
-    expect(backend.log).toEqual(['create SPX', 'load s7 into t1 at 1', 'select t1'])
+    expect(backend.log).toEqual(['list SPX', 'create SPX', 'load s7 into t1 at 1', 'select t1'])
     expect(working.id).toBe('t1')
     expect(working.record?.body.name).toBe('s7')
   })
@@ -875,6 +1065,20 @@ describe('load, save and delete', () => {
       expect(backend.saved).toEqual([])
     })
 
+    it('a save that waits for the name of a ticket that is left says that it was not saved', async () => {
+      const { backend, working } = await unnamed()
+      await working.edit(buy(CALL)) // its name has not come
+      backend.put('other', [])
+      const saved = working.save()
+      await vi.advanceTimersByTimeAsync(100)
+      working.follow({ symbol: 'SPX', ticket: 'other' })
+      // At once, and not after the time the name has.
+      await vi.advanceTimersByTimeAsync(0)
+      expect(await saved).toBeNull()
+      expect(backend.saved).toEqual([])
+      expect(working.said).toBe('The ticket was not saved: another ticket has taken its place.')
+    })
+
     it('a save whose name does not come says so, and saves nothing', async () => {
       const { backend, working } = await unnamed()
       const saved = working.save()
@@ -906,7 +1110,7 @@ describe('load, save and delete', () => {
     expect(working.record).toBeNull()
     backend.log = []
     await working.edit(buy(CALL))
-    expect(backend.log).toEqual(['create SPX', 'select t1'])
+    expect(backend.log).toEqual(['list SPX', 'create SPX', 'select t1'])
   })
 
   it('a delete of a ticket that is gone already is a delete', async () => {
@@ -1079,7 +1283,9 @@ describe('an answer that comes after the store has moved on', () => {
       expect(working.said).toBeNull()
     } else {
       expect(backend.log.slice(logged)).toEqual([])
-      expect(working.said).toBeNull()
+      // An edit whose call had not gone out, or was refused as of an older revision, was not made:
+      // that is said since WP-1.8, part 3 (decision 7 of 2026-12-19).
+      expect(working.said).toBe(call === 'read' ? NOT_MADE : null)
     }
   })
 
@@ -1092,7 +1298,7 @@ describe('an answer that comes after the store has moved on', () => {
     gate.open()
     await done
     await settled()
-    expect(rig.backend.log).toEqual(['create SPX'])
+    expect(rig.backend.log).toEqual(['list SPX', 'create SPX'])
     // The workbench of the symbol, opened again.
     const again = new Working('SPX', rig.backend, () => {})
     again.follow(NOTHING)
@@ -1113,7 +1319,7 @@ describe('an answer that comes after the store has moved on', () => {
     working.follow({ symbol: 'SPX', ticket: 't1' })
     gate.open()
     await Promise.all(all)
-    expect(backend.log).toEqual(['create SPX', 'select t1', 'replace t1 at 1'])
+    expect(backend.log).toEqual(['list SPX', 'create SPX', 'select t1', 'replace t1 at 1'])
     expect(legsOf(working)).toEqual([{ ...CALL, quantity: 2, held: false, out: false }])
   })
 })
@@ -1215,6 +1421,28 @@ describe('a question of a panel (WP-1.7)', () => {
     working.close()
     gate.open()
     expect(await asked).toBeNull()
+  })
+
+  it('is ended when the store leaves its ticket, and what waits behind it goes on at once', async () => {
+    // Decision 10 of 2026-12-19 (WP-1.8): the answer of a ticket that is left may be a refusal, which
+    // the browser writes to its console; and a held answer kept the queue for up to 10 s.
+    for (const leave of ['another ticket', 'closed'] as const) {
+      const { backend, working } = await setUp()
+      await working.edit(buy(CALL))
+      backend.put('other', [], 1)
+      backend.log = []
+      await backend.hold('grid') // never opened
+      const asked = working.ask(grid())
+      await settled()
+      if (leave === 'closed') working.close()
+      else working.follow({ symbol: 'SPX', ticket: 'other' })
+      expect(await asked).toBeNull()
+      expect(working.said).toBeNull()
+      if (leave === 'closed') continue
+      await working.edit(buy(PUT))
+      expect(backend.log).toEqual(['grid t1 at 1 from 5900', 'read other', 'replace other at 1'])
+      expect(await working.ask(grid())).toMatchObject({ id: 'other', revision: 2 })
+    }
   })
 
   it('an edit that comes while a question is under way waits for it, and is then made', async () => {

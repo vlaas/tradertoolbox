@@ -2,8 +2,7 @@
  * follow. It is set over REST (`lib/api.ts`, `selectionSet`) and told to every window; the topic
  * asks the broker for nothing, so it goes on while the page is hidden.
  *
- * The workbench reads its working ticket from it (decided 2026-12-04). Nothing follows the symbol
- * yet: that comes with the windows (WP-1.8). */
+ * A window reads it once, for every symbol it shows (`stores/following.svelte.ts`; WP-1.8). */
 import { create } from '@bufbuild/protobuf'
 import { SelectionTopicSchema } from '../gen/s3t/wire/v1/channel_pb'
 import type { Selection } from '../gen/s3t/wire/v1/ticket_pb'

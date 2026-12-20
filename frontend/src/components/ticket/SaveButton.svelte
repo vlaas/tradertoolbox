@@ -9,6 +9,7 @@
   //   another name, or leave it (Esc, a click outside). The same legs are replaced as before.
   // - The focus goes to the answer that loses nothing. The question is of one saved ticket: where
   //   the name has changed meanwhile, the answer "replace" asks again.
+  import { untrack } from 'svelte'
   import type { SavedRecord } from '../../lib/api'
   import { placeAt } from '../../lib/place'
   import type { TicketStore } from '../../stores/ticket.svelte'
@@ -49,6 +50,14 @@
   function close(): void {
     if (box?.matches(':popover-open')) box.hidePopover()
   }
+
+  // The question is of the ticket it was asked for: it closes when another one takes the place.
+  let place = untrack(() => ticket.place)
+  $effect(() => {
+    if (ticket.place === place) return
+    place = ticket.place
+    close()
+  })
 
   function replace(): void {
     const which = taken?.id

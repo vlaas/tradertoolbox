@@ -254,6 +254,15 @@
     if (focus === null || focus === document.body) elementAt(was.at)?.focus({ preventScroll: true })
   }
 
+  // The control is of the ticket it was opened on (decided 2026-12-19, WP-1.8): when another one takes
+  // the place, its next step would make a leg there that nobody asked for.
+  let place = untrack(() => ticket.place)
+  $effect(() => {
+    if (ticket.place === place) return
+    place = ticket.place
+    control?.dismiss()
+  })
+
   function pointerdown(): void {
     if (controlled === null) pressed = null
     else {

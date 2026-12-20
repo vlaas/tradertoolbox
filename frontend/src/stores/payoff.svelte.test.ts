@@ -311,6 +311,27 @@ describe('the answers of a ticket', () => {
     expect(store.plain?.revision).toBe(3)
   })
 
+  it('of a question that ended with its ticket are none, and nothing is left under way', async () => {
+    // WP-1.8, part 3: another ticket takes the place, and the page ends the question it had asked.
+    await edited(CONDOR)
+    ticket.hold = 'below'
+    store.setDate(20)
+    await pass()
+    const asked = ticket.asked.length
+    ticket.refuse.below = new CallFailed(0, 'ended', 'the page has left what it asked about')
+    ticket.record = { id: 't2', revision: 1, body: { legs: COVERED } } as unknown as Held
+    ticket.hold = null
+    ticket.release()
+    await pass(0)
+    delete ticket.refuse.below
+    ticket.tell(NOW_US)
+    await pass()
+    // The other ticket's questions went out at once, and no word of the one that was ended.
+    expect(kinds().slice(asked)).toEqual(['plain', 'below'])
+    expect(store.refused).toBeNull()
+    expect([store.gridState, store.oddsState]).toEqual(['current', 'current'])
+  })
+
   it('keep no probability of a covered call whose call is left out', async () => {
     await edited(COVERED)
     expect(store.below).not.toBeNull()

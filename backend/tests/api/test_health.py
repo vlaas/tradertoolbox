@@ -258,7 +258,7 @@ async def test_every_text_is_redacted(rig: ApiRig, monkeypatch: pytest.MonkeyPat
     assert secret not in answer.text and "with ***" in answer.text and "of ***" in answer.text
 
 
-BULK = {("/api/chain", "200"), ("/api/chain/{underlying}/{expiration}", "200")}
+BULK = {("/api/chain", "200")}
 """Answers that are Arrow and no record (API-06, WP-1.2). Their columns are those of a wire
 message, which has generated types of its own (chain.proto)."""
 

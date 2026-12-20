@@ -1,6 +1,7 @@
 /** The screen of the address and its parameters (UI-01 base). An address that names no screen is
  * replaced by the default one, without a step in the history. The address is read before anything
  * is built, so a window builds the screen of its address and no other (WP-1.3R part 3). */
+import { isLinked } from '../lib/following'
 import { hashOf, type Params, paramsOf, screenOf } from '../lib/route'
 
 class RouteStore {
@@ -12,11 +13,23 @@ class RouteStore {
 
 export const route = new RouteStore()
 
+/** The parameters of each screen as this window left it. */
+const left = new Map<string, Params>()
+
+/** What the menu of the screens leads back to: an unlinked window stands on its own also after it
+ * showed another screen (decided 2026-12-20). A linked one has no parameters there, and takes the
+ * symbol that is shared by then. */
+export function backTo(screen: string): Params {
+  const params = left.get(screen) ?? {}
+  return isLinked(params) ? {} : params
+}
+
 /** Reads the address now, and again whenever it changes. Returns what ends that. */
 export function startRoute(known: ReadonlySet<string>, fallback: string): () => void {
   const sync = () => {
     const screen = screenOf(location.hash, known)
     if (screen === null) history.replaceState(history.state, '', hashOf(fallback))
+    if (route.screen !== '') left.set(route.screen, route.params)
     route.screen = screen ?? fallback
     route.params = screen === null ? {} : paramsOf(location.hash)
   }

@@ -20,7 +20,7 @@
   // go first, then the screen's controls.
   import { hashOf } from '../lib/route'
   import { SCREENS } from '../screens/registry'
-  import { route } from '../stores/route.svelte'
+  import { backTo, route } from '../stores/route.svelte'
   import { logOut, session } from '../stores/session.svelte'
   import { status } from '../stores/status.svelte'
   import { topLine } from '../stores/topline.svelte'
@@ -32,9 +32,10 @@
   const account = $derived(status.current?.account ?? '')
   const title = $derived(SCREENS.find((screen) => screen.id === current)?.title ?? 'Screens')
 
-  /** The address of a screen: the current one keeps its parameters, so that it shows the same. */
+  /** The address of a screen: the current one keeps its parameters, so that it shows the same, and
+   * an unlinked window finds its workbench as it left it. */
   function addressOf(id: string): string {
-    return hashOf(id, id === current ? route.params : {})
+    return hashOf(id, id === current ? route.params : backTo(id))
   }
 
   /** A window of its own at the size of this one; it builds only the screen of its address
