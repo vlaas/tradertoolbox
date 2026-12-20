@@ -1527,10 +1527,27 @@ part 1 cut in two as the coordinating session proposed)
   | 2 | The lists and the wire: migration 0005, the routes of the lists, the copy and the search, the metrics of a whole list, the rank and the earnings date on the wire, a selection that refuses an unknown symbol, the wait of `grid`, `below` and `save` until the ticket can be valued | backend, wire | part 1 | M | Fable 5.2 | **done 2026-12-20**; the exact list for parts 3 to 5 is in section 8, "From WP-1.8, part 2" |
   | 2b | A small backend session, added 2026-12-20: the registry of instruments keeps "not found" for the day (decided by the owner on 2026-12-20, to be built before part 4); a look at the API tests' rig, which runs the surface's fits in the real process pool against the virtual clock | backend | part 2 | S | Fable 5.2 | **done 2026-12-20**: both built, the second after a look and on the owner's word; section 8, "From WP-1.8, part 2b" |
   | 3 | The windows: the symbol followed, the link in the address, `ticket=ID`, the hidden window, the two faults of two windows carried from WP-1.7R, the requests ended when the page leaves a ticket, a wrong symbol said at the box | page | part 2 | M | Opus 5.5 | **done 2026-12-20**, with the chain's old route taken out of the backend; section 8, "From WP-1.8, part 3" |
-  | 3b | A link by the ticket, added 2026-12-20 (owner, at the look of part 3): an unlinked window works on a ticket of its own, also of the symbol that the others show. **A brainstorm with the owner first,** then a plan; what is known and what is open is in section 8, "From WP-1.8, part 3", "For part 3b" | page; the backend if the rule of a symbol's ticket changes | part 3 | S to M, an estimate | Opus 5.5 | not started; proposed before part 4 |
+  | 3b | A link by the ticket, added 2026-12-20 (owner, at the look of part 3): an unlinked window works on a ticket of its own, also of the symbol that the others show. **A brainstorm with the owner first,** then a plan; what is known and what is open is in section 8, "From WP-1.8, part 3", "For part 3b" | page; the backend if the rule of a symbol's ticket changes | part 3 | S to M, an estimate | Opus 5.5 | not started. Placed 2026-12-20 in two steps: the brainstorm, a session that builds nothing and ends with the owner's decisions and a plan, comes next; the build after it, before part 4 unless the brainstorm shows that part 4 need not wait (proposed, not decided) |
   | 4 | The box's pop-up: the matches while typing, the chosen list with its rows, the broker's rank in the top line | page | parts 2 and 3 | M | Opus 5.5 | not started |
   | 5 | The screen "Watchlists": new, rename, add, remove, reorder, delete, the copy from the broker | page | part 4 | S to M | Opus 5.5 | not started |
 
+- *Part 3b, as the coordinating session places it (2026-12-20; proposed, not decided).* The owner
+  asked for it at the look of part 3 and agreed to a brainstorm first. It is new scope in R1: it
+  takes back decision 1 of part 3 and decision 8 of the scope, and perhaps the rule that a symbol
+  has one working ticket for the page.
+  - *The brainstorm first, as a session of its own that builds nothing,* as the sessions on the
+    vertical space and on the scope did. Its questions are in section 8, "From WP-1.8, part 3",
+    "For part 3b", "To talk over with the owner". It also says whether part 4 has to wait.
+  - *Part 4 leans on little of it:* a match or a row that is clicked calls
+    `following.choose(symbol)`, which is there. It has to wait only if the brainstorm changes
+    what the link button says, what a choice of a symbol does to a window's ticket, or the top
+    line beside the box, where both would build. Until that is known the order of the part's
+    session stands: 3b before part 4.
+  - *With it, or with whichever part of the page is built first:* the ticket's first row, which
+    wraps for a moment at 1024 by 600 so that its buttons jump (section 8, "From WP-1.8, part 3",
+    "Found"). A click that meets the jump does nothing, and it most likely failed one browser
+    test of part 3's close in WebKit. The remedy is read and not built: the basis of the name's
+    width in `TicketPanel.svelte`. A "New ticket" in that row would make it worse.
 - *Rules of every part* (the session's, kept): plan mode first; `make check` twice at its close;
   `make properties` for the two parts of the backend; `make e2e` in full for parts 2 to 5; for
   the page a look in the three engines at the three sizes and then the owner's.
@@ -1635,7 +1652,9 @@ comes last. WP-1.8 changes the same top line as S1: after S1, and not beside a s
 which comes after both so that the wire changes once, then part 3, which needs all three. Proposed 2026-12-14, not
 decided: all of it before WP-1.8; before WP-1.9 all but what its text lets wait until after R1.
 WP-1.7R is done (2026-12-18). WP-1.8 (its scope decided 2026-12-19) is five parts in a row: part 2
-needs part 1, part 3 needs part 2, part 4 needs parts 2 and 3, part 5 needs part 4. WP-1.7R (proposed 2026-12-14, not decided) needs nothing. Proposed: of its part 1
+needs part 1, part 3 needs part 2, part 4 needs parts 2 and 3, part 5 needs part 4. Parts 2b
+(2026-12-20) and 3b (the owner, 2026-12-20) were added on the way: 2b came before part 3; 3b, a
+brainstorm and then a build, is proposed before part 4. WP-1.7R (proposed 2026-12-14, not decided) needs nothing. Proposed: of its part 1
 the margin's pairing, and of its part 3 the payoff's store and a working ticket that is deleted
 elsewhere, before WP-1.8, which opens more windows onto the one event loop and the same stores;
 the rest of its three parts before WP-1.9, which measures an evaluation, compares the
@@ -6757,6 +6776,36 @@ Found but not planned into a package yet.
     the market is open; a list with an option or a crypto pair among its entries. The rank's scale and stamp rest on 173 stored documents of November, not on a live
     read. The published schemas were read through a summary. Nothing of the page: no route serves
     any of this yet.
+- From the coordinating session's check after WP-1.8, part 1 (2026-12-19):
+  - **The suites on the final tree (`c4c7b69`):** `make check`: every check passed but one
+    backend test, **1 failed and 2,399 passed** (load average 2.1 at its start, 2.8 at its end);
+    `make properties` passed twice (46 tests; 1.9 to 2.3). `make e2e` was not run: nothing of the
+    page changed.
+  - **The one failure:** `tests/analysis/test_interest.py`,
+    `test_a_batch_whose_session_is_lost_waits_for_its_send_again` (the small backend session's,
+    2026-12-15). Every figure was right: one sweep, 338 asked, none unanswered. It failed on its
+    last line, the time: 20.5 s of the virtual clock from the drop to the end of the sweep, where
+    the test allows less than 20.
+  - **Repeated the same evening:** alone, 20 passed of 20. Its file on the current tree: 1 failed
+    of 3 (load average 2.9 rising to 5.9), then 8 passed of 8 (about 2.0). Its file on the tree
+    of before part 1 (`632d552`, a copy in the scratch directory): 8 passed of 8 (5.9 falling to
+    2.1). So 2 failures in 12 runs on the current tree, both while the machine was busier, and
+    none in 8 on the tree before. **Not settled** whether part 1 moved it (the fake's market
+    changed) or the load did; the file's own text and `s3t.analysis.interest` are unchanged
+    since 2026-12-15.
+  - **Read, not shown:** the test's clock is virtual, and the state file's writes run on a real
+    thread (`s3t.store.state`), so how many steps of half a second pass before the sweep ends can
+    hang on the machine. The small backend session ran the test 20 times alone and 20 times in
+    its file without a failure, and the block of the first half of the backend session names
+    the same kind of thing ("when the flush comes varies with the store's threads").
+  - **No wrong figure, and no fault of the application is shown by it.** It makes `make check`
+    fail now and then. Proposed, not decided: part 2 of WP-1.8, the next backend session, looks
+    at it first: what the 20 s rest on (the rule gives 30 s before a batch is given up), and
+    whether the bound is the fix's own or the rig's pace.
+  - **Settled 2026-12-19 by part 2 of WP-1.8** (its block below): the rig was at fault, twice,
+    and neither part 1 nor the rule. The 20 s counted the reconnect's random wait and a write of
+    the state file on a real thread while the virtual clock ran on. The two tests count from the
+    stream's return now, and the rig waits for the store's thread after each step of the clock.
 - From WP-1.8, part 2 (2026-12-19 and 20): the lists and the wire. Built in the backend and on the
   wire, in one session, on Fable 5.2; **the page is not changed** (under `frontend/` only the
   generated files of `src/gen/`), and **no live call.** The decisions are in the requirements,
@@ -7539,3 +7588,151 @@ further; this one takes its place.
   Fable 5.2. Five sessions stand between today and the acceptance; the three decisions that were
   not as proposed (the copy of the broker's lists, the rank and the earnings date in a row, a
   screen of its own) are what made the package this size.
+- **Part 1 of WP-1.8 is done 2026-12-19** (section 8, "From WP-1.8, part 1"), with the owner's
+  run of the broker check the same day (32 of 32 answered), and checked by the coordinating
+  session that evening (section 8, "From the coordinating session's check after WP-1.8, part
+  1"): `make properties` passes; `make check` had one failure of 2,400 backend tests, a test of
+  timing of the open interest that was 0.5 s of the virtual clock over its bound, 2 times in 12
+  runs. **The next action:** part 2 of WP-1.8, the lists and the wire, on Fable 5.2. Two things
+  it takes on beside its brief: that unstable test, and the chain's route, the one route with a
+  symbol in its path, which part 1's decision 4 gives to part 2.
+- **Part 2 of WP-1.8 is done 2026-12-20** (section 8, "From WP-1.8, part 2"), its sixteen details
+  decided by the owner the same day, and checked by the coordinating session that morning on
+  the final tree (`13effd6`): `make check` passed (2,476 backend tests, 620 of the app; load
+  average 1.3 at its start, 6.1 at its end), `make properties` passed twice (46 tests), and
+  `make e2e` passed in full, 512 of 513 with the one test skipped in Firefox by its own rule, in
+  15.6 minutes (3.4 at its start, 8.7 at its end; not an idle machine). No 503 in the log of the
+  suite's backends: the refused grid of 2026-12-18 did not show. The unstable test of the open
+  interest is settled (the rig, not the code).
+- **Two things that part 2 handed to the coordinating session, placed 2026-12-20 as one small
+  backend session, part 2b of WP-1.8** (section 4, the table of the parts):
+  - *The registry keeps "not found" for the day* (decided by the owner on 2026-12-20; "built
+    with part 4", which is a session of the page, so the backend's lines come before it). Today
+    an instrument that the broker does not know is read again at every showing of a list: the
+    96 unknown names of the fake's "Long list" are 96 requests, 48 s at the client's rate. To
+    weigh in its plan: a symbol that is listed during a day is not found until the next day or
+    a restart.
+  - *A look at the API tests' rig* (decided by the owner on 2026-12-20: nothing changed in part
+    2, the coordinating session places a look). `tests/api/conftest.py` runs the surface's fits
+    in the real process pool against the virtual clock, so a fit that takes real time is read
+    as many seconds; part 2's test of 24 grids failed on it for 4 of SPX and passes with the
+    fits in place. The same kind of fault as the unstable test's. No test fails on it today.
+  - **Proposed, not decided: before part 3,** and not beside it. Part 3 is no session of the
+    page alone: when the page has moved to the chain's new route it takes the old route out of
+    the backend and runs `make gen`. And a rig that reads real time as virtual seconds is what
+    made `make check` fail on 2026-12-19; three sessions of the page close on that suite.
+- **The order as proposed now:** part 2b; part 3 (the windows); part 4 (the box's pop-up); part 5
+  (the screen "Watchlists"); WP-1.9. WP-1.4F and the owner's session in `backtester` beside any
+  of them.
+
+**Open on 2026-12-20, beside the packages of the status table.** Written by the coordinating
+session for the handover of the coordination to a fresh session. It takes the place of the list
+of 2026-12-14 and of every note after it; they are kept as they were written and need not be
+read.
+
+- **Done since 2026-12-14:** the third review (2026-12-14); WP-1.7R, its five parts and a small
+  backend session (2026-12-14 to 18); the session on the scope of WP-1.8 (2026-12-19); WP-1.8,
+  parts 1, 2, 2b and 3 (2026-12-19 and 20). R1 has no fault open that a review or a check found
+  and that is not placed below.
+- **Open packages:** WP-1.8, parts 3b, 4 and 5 (a link by the ticket, added by the owner on
+  2026-12-20; the box's pop-up; the screen "Watchlists"), each of the page on Opus 5.5, in that
+  order as proposed; WP-1.4F (a study, beside anything, wanted before WP-1.9); WP-1.9.
+- **The tree was checked on 2026-12-20 after part 2b (`b82d504`):** `make check` passed (2,486
+  backend tests, 620 of the app; load average 1.5 at its start), `make properties` passed (46
+  tests), and `make e2e` passed in full, 512 with the one test skipped in Firefox by its own
+  rule, in 14.4 minutes (1.1 at its start, 2.8 at its end); no answer 503 in the log of the
+  suite's backends.
+- **Part 3 of WP-1.8 is done 2026-12-20** (section 8, "From WP-1.8, part 3"), looked at by the
+  owner the same day. The coordinating session read its block and the list of its files and
+  ran nothing again, on the owner's word (below): the part's own close on the final tree was
+  `make check` twice, `make properties` once and `make e2e` three times in full, one of them
+  with one failure in WebKit whose trace was lost and whose likely cause is the ticket's first
+  row that wraps at 1024 by 600. Those are the part's figures.
+- **The next action:** the brainstorm of part 3b, a session that builds nothing (section 4,
+  WP-1.8, "Part 3b, as the coordinating session places it"). Then its plan is placed; then its
+  build, part 4 and part 5.
+- **Where the coordination is handed over: here, after part 3 (proposed 2026-12-20; the owner
+  decides).** The proposal of the morning was the close of WP-1.8, with three parts left. Part
+  3b adds a brainstorm to place and a build to check, and its outcome may move part 4: that is
+  more than this session should still take on, and a brainstorm whose plan is to be placed is a
+  clean first job for a fresh one. Nothing is under way and nothing is known to this session
+  alone.
+- **Before WP-1.9, for the fresh coordinating session:**
+  - *Gather what the packages left for the acceptance into the text of WP-1.9* (section 4). It
+    stands in section 8 under "For WP-1.9" in these blocks: From WP-1.4D, part 2 (the pairs of a
+    ticket), From WP-1.4G (IV and delta beyond 90 days), From WP-1.5, part 2 (the four figures to
+    judge), From the backend session, second half (the day of the open interest; a forced
+    drop), From WP-1.7, part B (PRF-02 on a LAN and in Safari, its CPU time), From the small
+    backend session (the rows of the open interest through a drop; a session that has stalled),
+    From WP-1.7R, parts 3a and 3b (the tries of a new date, "estimated", the floor, the auto
+    range on a forward that jitters; mids on the half cent), From WP-1.8, part 1
+    (`stops-trading-at` of an AM-settled index option read 17:00 the day before, where November
+    saw 16:15 and 16:00; a rank above 100; a search while the market is open), From WP-1.8, parts
+    2 and 2b (nothing of the lists was seen live), From WP-1.8, part 3 (a wrong symbol, the
+    time of a choice, several windows through a trading day), and what parts 3b to 5 will add.
+  - *A fourth review, proposed, not decided:* of the code since the review of 2026-12-14
+    (`df01812`), before the acceptance. On 2026-12-20, with parts 3 to 5 not yet built, it was
+    9,891 added lines of the backend, the app and the wire (counted with git, generated code
+    among them), 5,271 of them WP-1.8's. WP-1.7R's fixes each began with a failing test;
+    WP-1.8's code is new and unread. The three reviews so far each found faults that the
+    packages' tests could not show, and a trading day is better spent on what only a live
+    market shows.
+- **Left for after R1:** the list in section 8, "From WP-1.7R, part 3b", "What WP-1.7R as a whole
+  leaves for after R1"; from WP-1.8 so far: futures in the topic `quotes` (decision 12 of the
+  scope), the application's own IV rank (R3), the background sweep of marked symbols (R3), the
+  health record of the lists and of a kept "not found", a seed for the fake's reconnect (decided:
+  not seeded).
+- **Sessions the owner wished, none a package** (to be placed with the owner, in R1 or after it):
+  the beta-weighted figures; how the expected P/L is shown and named; the two models together on
+  the screen (2026-12-07); held positions, with the held mark that a new leg at zero hides
+  (2026-12-11); the payoff's UX and behaviour (2026-12-13), with what the parts found for it
+  (section 8, "From WP-1.7R, part 3a" and "part 3b": finer steps, the pointer window's side
+  button, three strikes close together, "IV unchanged", a pointer outside a narrowed range, a
+  move in percent).
+- **The owner's own:** a session in `backtester` on the margin's pairing
+  (`docs/notes/margin_pairing_for_backtester.md`), and after it a small one here in which the
+  port names the new commit; the comment of `ticket.proto` on the totals' Greeks (gamma is in
+  shares for a dollar; found in WP-1.7R, part 3b, it waits for the owner's word); how the strikes
+  of an index without a price are placed (RUT); the broker's API terms, not read; the licence
+  and the final name; SEC-06 on Linux.
+- **Known of the suites:** beside the owner's data job the accessibility tests of the browser
+  suite run into their time limits (a load average above about 8): look at the load before a
+  failure is called a fault, and never stop the job. The refused grid of 2026-12-18 is mended on
+  both sides (parts 2 and 3). **One thing can still fail `make e2e` now and then:** the ticket's
+  first row that wraps at 1024 by 600 (above, and section 4, WP-1.8); a click on a button of
+  that row that does nothing, in WebKit or Firefox, is that.
+
+**How the coordinating session has worked since 2026-12-08** (beside what the head of this
+section says; the owner can change any of it):
+
+- **After each part it checks before it proposes.** It reads the part's block in section 8 and
+  the diff's list of files, then runs the suites itself on the final tree (`make check`, `make
+  properties`, `make e2e`), in the background, each written to a file, with the load average.
+  That found what the parts' own runs had not: the CVaR of a flat piece (2026-12-10), the
+  refused grid (2026-12-18), the rig that read real time as virtual seconds (2026-12-19). A
+  failure is read in its log and its trace before anything is run again, then repeated alone
+  and in its file, and on the tree of before where that can tell. **Since 2026-12-20 (the
+  owner's word, to save time): it does not run again what the part's own session has just run
+  on the final tree,** unless there is doubt: a failure in the part's close that is not
+  explained, a change after its runs, or a tree that moved since. It then says that the figures
+  are the part's.
+- **It says how each thing is known:** seen, computed, read, or the part's own figure. Its own
+  reading of a cause was wrong twice (the route of `below`, 2026-12-10; the refused grid,
+  2026-12-18): a cause that was read and not reproduced is written as such, the session that
+  builds reproduces it first, and the correction stands where the error was written.
+- **It looks into the code before it writes a starting prompt:** that the places the package text
+  names exist, and that the text still holds. WP-1.8 was sized S and nothing of it existed.
+  Where a package's scope is open, a session that builds nothing comes first (the vertical
+  space, 2026-12-11; the scope of WP-1.8, 2026-12-19): it puts the decisions to the owner and
+  writes a plan in parts, and the coordinating session places it.
+- **A starting prompt** names the part, what to read and what not, what to build, then numbered
+  instructions: what the plan puts to the owner; the failing test of each finding, with the
+  reviewer's or the session's own case; what must not move (the reference market, the figures
+  of the acceptance, the replica); a split point; what is not here; the shared working tree;
+  the close with its runs and its documents. It says the mode and suggests the model.
+- **It places what a session hands over** (a staged plan, a thing found and decided for later)
+  as a row or a part in sections 2 and 4 and a note here, marked as proposed until the owner
+  has said so. A part that finds work outside its side stops and writes it down; it does not
+  build it.
+- **It edits this plan alone, and commits its own hunks on the owner's word.** Other sessions
+  commit around its uncommitted lines; before a commit it compares the diff with what it wrote.
