@@ -171,6 +171,10 @@ state_file = "../data/state.sqlite"
 # brings the same, up to the period, and never past the next slot. The doubling starts again after
 # a slot's read while the market is open. Also the wait after a read that failed.
 # iv_recheck_s = 300.0
+# Seconds between two looks of a watchlist that is shown at whether metrics of its rows (the
+# broker's IV rank, the next earnings date) are due again. A look asks the broker only for the
+# symbols that are due by the rule above, 50 a request.
+# look_s = 60.0
 
 [numerics]
 # Optional. The process pool for heavy numerics (PRF-05): the surface fits. The workers start

@@ -106,9 +106,6 @@ LOOK_EVERY_S = 1.0
 REFRESH_S = 5.0
 """How often the running figures of the status are sent."""
 RETRY_S = 30.0
-METRICS_LOOK_S = 60.0
-"""How often a list that is shown looks whether metrics of its rows are due again. A look asks
-the broker only for the symbols that are (``s3t.refdata.metrics``)."""
 MOST_SYMBOLS = MOST_ENTRIES
 """Of one subscription, and so of a watchlist."""
 LONGEST_SYMBOL = 32
@@ -493,7 +490,9 @@ class _ListView(_QuotesView):
                 if self._metric_rows() != before:
                     self._metrics_changed = True
                     self._work.wake()
-                await self._until(self._again_metrics, METRICS_LOOK_S)
+                # The next look: a setting (``[metrics] look_s``). It asks the broker only for
+                # the symbols that are due again (``s3t.refdata.metrics``).
+                await self._until(self._again_metrics, self._backend.config.metrics.look_s)
 
 
 class ChainTopic:

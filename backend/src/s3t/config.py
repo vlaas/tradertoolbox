@@ -352,6 +352,12 @@ class MetricsConfig(_Section):
     read that brings the same, up to the period, and never past the next slot. The doubling
     starts again after a slot's read while the market is open, for a document that is served
     after the slack. Also the wait after a read that failed."""
+    look_s: float = Field(default=60.0, ge=5, le=3600)
+    """Seconds between two looks of a watchlist that is shown at whether metrics of its rows
+    are due again (WP-1.8, part 2; a setting since 2026-12-20, owner). A look asks the broker
+    only for the symbols that are due by the rule above, 50 a request, so a shorter time brings
+    a renewed figure sooner and costs no request by itself. Measured on the fake at 60 s: a
+    list of 100 shown for an hour made 12 requests in all."""
 
 
 class NumericsConfig(_Section):

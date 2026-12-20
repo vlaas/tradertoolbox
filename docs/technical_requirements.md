@@ -5711,6 +5711,48 @@ at fault, not the rule of 2026-12-15. The two tests now count from the return of
 `wait_s` (5 s) a batch, and the rig's `until` lets the store's thread end its work after each step
 of the clock. What was measured is in the plan, section 8, "From WP-1.8, part 2".
 
+**As built: sixteen details of part 2, decided by the owner on 2026-12-20,** each put as a
+question with its context and what the other answer would change. Every one as built but 6.
+
+1. **A tool's evaluation of a ticket waits as a grid does** (`TicketService.evaluation`). Not
+   taken: as it was, which gives a tool legs without a price.
+2. **A save evaluates the ticket again after its wait,** always: the snapshot is of the moment of
+   saving. Not taken: only where the last evaluation is stale; never.
+3. **A symbol seen is written beside the chain's read,** as a task, once a day a symbol in one
+   process; a read of a whole expiration over REST counts as a read of the chain. Not taken: the
+   write inside the read, which puts the state file into the opening of a chain; a view only.
+4. **The symbol that is followed already is taken without a check:** it moves no window. Not
+   taken: every symbol checked, which can refuse the current one while the broker is away.
+5. **The requests of the metrics of a list go out together,** so that both stand before the first
+   instrument. Not taken: one after the other.
+6. **A list that is shown looks whether metrics of its rows are due by a setting,** `[metrics]
+   look_s`, 60 s by default. **Not as built:** it was a constant. A look asks the broker only for
+   the symbols that are due. Not taken: a timer for the earliest due time.
+7. **A snapshot of a list always has its `metrics`,** also before they were read. Not taken:
+   unset until read.
+8. **A row of a list has no mark that its earnings date is an estimate;** the chain's head has
+   it. Not taken: a column for it now.
+9. **`GET /broker-watchlists` states how many entries a copy takes** (`most`).
+10. **A copy that replaces keeps the marks of the entries that stay.** Not taken: marks cleared.
+11. **The name of a list is unique as written:** the case counts. Not taken: no case.
+12. **"The broker has no list of this name" is 404 with the code `watchlist`.** Not taken: a code
+    of its own.
+13. **The fixtures of the three new messages are written now,** before a test of the page reads
+    them.
+14. **The fake broker can take back the failures it was told to make** (`FakeTastytrade.mend`).
+15. **The two services are tested through their routes,** and the store's functions on their own.
+    Not taken: a second set of tests at the level of the services.
+16. **Seven tests of other packages were brought up to the new schema and the new routes,** as
+    they are. Not taken: the rank in the Arrow answer too (it is part 4's, since it changes what
+    the page reads); the exact schema version in the ticket service's test of stored rows.
+
+**Found in part 2 and not built, decided by the owner on 2026-12-20.** The instruments registry
+keeps "the broker does not know it" for the day, so that an unknown entry of a list is not asked
+again at every showing: built with part 4, the backend's lines before its page session. The API
+tests' rig, which runs the surface's fits in the real process pool against the virtual clock: a
+note for the coordinating session, nothing changed. The fake's reconnect draw stays unseeded.
+The health record does not state the lists in R1.
+
 ## 4. Requirements
 
 ### 4.1 General

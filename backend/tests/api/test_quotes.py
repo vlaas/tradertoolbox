@@ -740,3 +740,33 @@ async def test_metrics_that_cannot_be_read_are_said_to_be_missing(rig: ApiRig) -
     await rig.pass_time(120)
     last = [m.quotes.metrics for m in socket.of(number) if m.quotes.HasField("metrics")][-1]
     assert last.problem == "" and last.broker_iv_rank[1] > 100
+
+
+async def test_a_list_looks_for_due_metrics_by_the_setting(
+    tmp_path: Path, clock: VirtualClock
+) -> None:
+    """`[metrics] look_s` (a setting since 2026-12-20, owner): how often a list that is shown
+    looks whether metrics of its rows are due again. Here every ten minutes, where the default
+    is one: figures that could not be read are asked again at the next look and not before."""
+    config = make_config(tmp_path, 'source = "fake"\n[metrics]\nlook_s = 600\n')
+    async with running(config, clock) as rig:
+        await rig.up()
+        await rig.log_in()
+        mine = await own(rig, "Mine", "SPY", "AAPL")
+        rig.fake.rest.fail(100)
+        socket = await rig.socket()
+        number = socket.subscribe(quotes={"list": mine["id"]})
+        await rig.pass_time(40)
+        rig.fake.rest.mend()
+
+        def problem() -> str:
+            return [m.quotes.metrics for m in socket.of(number) if m.quotes.HasField("metrics")][
+                -1
+            ].problem
+
+        assert "could not be asked" in problem()
+        since = len(rig.fake.rest.requests)
+        await rig.pass_time(480)  # eight looks of the default
+        assert "could not be asked" in problem() and not read(rig, since, "market-metrics")
+        await rig.pass_time(120)
+        assert problem() == "" and len(read(rig, since, "market-metrics")) == 1
