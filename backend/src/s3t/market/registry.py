@@ -3,7 +3,16 @@
 :class:`Instruments` reads each document once per trading day and hands out the record. Two
 requests for the same one at the same time make one call. What was read is forgotten when the
 New York date of the data changes, because expirations roll off and strikes are added
-overnight. An error is not kept: the next request asks again.
+overnight. A read that could not be made is not kept: the next request asks again.
+
+**"The broker does not know it" is kept as a document is** (2026-12-20, WP-1.8, part 2b): the
+interface's :class:`~s3t.broker.interface.NotFound`, for every document, until the day
+changes. It is an answer of the broker about the symbol; a broker that was away, a rate limit, a
+refused grant or an unreadable answer say nothing about it and are dropped. Before, every reader
+of an unknown symbol asked again: a list with 96 unknown names was 96 requests at each showing.
+A symbol can be listed during a day, so the one who *chooses* a symbol asks again
+(:meth:`Instruments.security` with ``again``); every other reader takes the kept answer. When
+the broker begins to know a new symbol was not measured.
 
 **A chain document also has an age limit** (2026-11-28, WP-1.3R; the limit is a setting,
 ``[instruments] chain_max_age_s``). The day alone let one read just after New York midnight
@@ -34,7 +43,7 @@ from s3t.broker.instruments import (
     OptionContract,
     Security,
 )
-from s3t.broker.interface import Broker, BrokerError
+from s3t.broker.interface import Broker, BrokerError, NotFound
 
 _NY = ZoneInfo("America/New_York")
 CHAIN_MAX_AGE_S = 3600.0
@@ -58,9 +67,14 @@ class Instruments:
     def __repr__(self) -> str:
         return f"Instruments({len(self._held)} held)"
 
-    async def security(self, symbol: str) -> Security:
-        """A stock, an ETF or an index."""
-        return await self._get(("security", symbol), lambda: self._broker.equity(symbol))
+    async def security(self, symbol: str, *, again: bool = False) -> Security:
+        """A stock, an ETF or an index. ``again``: a "not found" that is kept for the day is
+        asked of the broker once more. For a person's choice of a symbol, one request a choice;
+        a document that is held, and a read that is under way, are taken as they are."""
+        key = ("security", symbol)
+        if again and _unknown(self._held.get(key)):
+            del self._held[key]
+        return await self._get(key, lambda: self._broker.equity(symbol))
 
     async def future(self, symbol: str) -> Future:
         return await self._get(("future", symbol), lambda: self._broker.future(symbol))
@@ -137,7 +151,7 @@ class Instruments:
     def _hold[T](self, key: _Key, reading: Awaitable[T]) -> asyncio.Future[T]:
         pending = self._held[key] = asyncio.ensure_future(reading)
         # In a callback, because every caller may have given up before the call fails.
-        pending.add_done_callback(lambda done: self._drop_a_failure(key, done))
+        pending.add_done_callback(lambda done: self._ended(key, done))
         return pending
 
     def _over_age(self, key: _Key) -> bool:
@@ -166,15 +180,30 @@ class Instruments:
         self._due[key] = self._broker.data_time() + self._chain_max_age
         return held if document == held else document
 
-    def _drop_a_failure(self, key: _Key, done: asyncio.Future[Any]) -> None:
-        failed = done.cancelled() or done.exception() is not None
-        if failed and self._held.get(key) is done:
+    def _ended(self, key: _Key, done: asyncio.Future[Any]) -> None:
+        """A read is over. One that failed is dropped, so that the next request asks again; but
+        the broker's "not found", which stays held and is raised for whoever asks that day."""
+        if _read(done) or self._held.get(key) is not done:
+            return
+        if _unknown(done):
+            LOG.info("instruments: the broker knows no %s of %s; kept for the day", *key)
+        else:
             del self._held[key]
 
 
 def _read(pending: asyncio.Future[Any]) -> bool:
     """Whether a read is over and gave its document."""
     return pending.done() and not pending.cancelled() and pending.exception() is None
+
+
+def _unknown(pending: asyncio.Future[Any] | None) -> bool:
+    """Whether a read is over and the broker said that it does not know what was asked for."""
+    return (
+        pending is not None
+        and pending.done()
+        and not pending.cancelled()
+        and isinstance(pending.exception(), NotFound)
+    )
 
 
 def _any_contract(chain: OptionChain, root: str) -> OptionContract | None:

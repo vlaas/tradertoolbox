@@ -111,10 +111,14 @@ def alive(pid: int) -> bool:
 async def test_a_watched_surface_is_fitted_in_worker_processes_and_reported(
     tmp_path: Path,
 ) -> None:
-    """The one test through the real pool (WP-1.1; PRF-05): the composed backend, a watch, the
-    fits in worker processes, and both in the health record. The clock of the data is virtual
-    and the workers take real time, so the test lets both pass."""
-    async with running(make_config(tmp_path, SURFACES), VirtualClock(ASOF)) as rig:
+    """A test through the real pool (WP-1.1; PRF-05): the composed backend, a watch, the fits in
+    worker processes, and both in the health record. The clock of the data is virtual and the
+    workers take real time, so the test lets both pass. Until 2026-12-20 this text called it the
+    one test through the real pool, and every API test that opened a chain or showed a ticket
+    went through it as well; since then the rig runs the pool's tasks in place, and this test and
+    the one of a ticket's simulation (``test_ticket.py``) ask for the pool."""
+    rigged = running(make_config(tmp_path, SURFACES), VirtualClock(ASOF), real_pool=True)
+    async with rigged as rig:
         await rig.up()
         await rig.log_in()
         backend = rig.backend

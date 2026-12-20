@@ -152,7 +152,9 @@ class Symbols:
         if await self.seen(symbol):
             return
         try:
-            await self._instruments.security(symbol)
+            # The registry keeps "not found" for the day, and a symbol can be listed during
+            # one: a choice asks again, one request each (decided 2026-12-20, WP-1.8, part 2b).
+            await self._instruments.security(symbol, again=True)
         except (NotFound, ForbiddenCall):
             raise SymbolUnknown("the broker knows no stock, ETF or index of this symbol") from None
         except BrokerError:

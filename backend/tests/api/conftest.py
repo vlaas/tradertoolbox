@@ -1,8 +1,15 @@
 """Fixtures for the API tests: the whole backend on the fake broker and a virtual clock, reached
-over ASGI inside the test's own event loop, and a WebSocket client for that."""
+over ASGI inside the test's own event loop, and a WebSocket client for that.
+
+**The tasks of the process pool run in place** (:class:`InPlace`; decided 2026-12-20, WP-1.8, part
+2b): the surface's fits and the replica's simulations. A worker of the real pool answers in real
+time, and the clock here is the test's: the start of a worker, half a second, was read as 42 to
+45 s of it, and a fit that took 200 ms more failed a test that asks five times a second apart
+(measured 2026-12-20). A test that is about the pool asks for it (``real_pool``) and waits for
+the worker in real time itself."""
 
 import asyncio
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -47,7 +54,22 @@ account_nickname = "main"
 """
 FAKE = 'source = "fake"\n[replica]\npaths = 2000\n'
 """The fake broker, and few paths for the replica's simulation: a test backend runs it for every
-ticket a window shows, in a real worker of the pool."""
+ticket a window shows."""
+
+
+class InPlace:
+    """Runs a task where it is called, as the pool does in a worker, and keeps the arguments."""
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[Any, ...]] = []
+        self.error: Exception | None = None
+        """Raised in place of the next results."""
+
+    async def run(self, fn: Callable[..., Any], /, *args: Any, **kwargs: Any) -> Any:
+        self.calls.append(args)
+        if self.error is not None:
+            raise self.error
+        return fn(*args, **kwargs)
 
 
 def make_config(tmp_path: Path, more: str = FAKE) -> Config:
@@ -222,9 +244,16 @@ async def running(
     broker: Broker | None = None,
     password: str | None = PASSWORD,
     fits: Pool | None = None,
+    real_pool: bool = False,
 ) -> AsyncIterator[ApiRig]:
     """The backend with a password set, and a client that is not logged in. Without a password the
-    one in the state file stays. ``fits`` runs the surface fits in place of the process pool."""
+    one in the state file stays. ``fits`` is a pool of the test's own for the surface's fits and
+    the replica's simulations; without one they run in place. ``real_pool`` hands them to the
+    backend's worker processes: for a test that is about the pool, which then waits for a worker
+    in real time and counts nothing of it on the clock."""
+    assert fits is None or not real_pool
+    if fits is None and not real_pool:
+        fits = InPlace()
     clocks = Time(now=clock.wall, clock=clock.monotonic, sleep=clock.sleep)
     opened = open_backend(config, clocks=clocks, broker=broker, hasher=CHEAP, fits=fits)
     async with opened as backend:
@@ -254,4 +283,4 @@ async def rig(tmp_path: Path, clock: VirtualClock) -> AsyncIterator[ApiRig]:
         yield made
 
 
-__all__ = ["ApiRig", "Refused", "Socket", "make_config", "running"]
+__all__ = ["ApiRig", "InPlace", "Refused", "Socket", "make_config", "running"]

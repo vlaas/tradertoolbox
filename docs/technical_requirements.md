@@ -5753,6 +5753,59 @@ tests' rig, which runs the surface's fits in the real process pool against the v
 note for the coordinating session, nothing changed. The fake's reconnect draw stays unseeded.
 The health record does not state the lists in R1.
 
+**WP-1.8, part 2b (2026-12-20): the registry keeps "not found".** Built in the backend alone: no
+route, no wire, no page. What was built and measured is in the plan, section 8, "From WP-1.8, part
+2b". Decided by the owner with the part's plan on 2026-12-20, each put as a proposal; every one as
+proposed.
+
+1. **"The broker does not know it" is kept for the registry's day,** as its other documents:
+   until the New York date of the data changes, and until a restart. No setting. Not taken: an
+   age, which is a setting more and lets a list with many unknown names ask them all again.
+2. **A symbol that is chosen at the box asks again** (API-07). `PUT /selection` of a symbol that
+   was not seen asks the broker at every choice, one request, as before; what the broker says
+   then takes the place of the kept answer for every reader. A row of a list, a chain, a ticket
+   and the surface take the kept answer and ask nothing. The reason: the broker's search does not
+   go through the registry, so a symbol that is listed during the day can stand among its
+   matches, and a choice of it must not be refused from a kept answer. Not taken: wait or restart
+   alone; a route or a control of its own.
+3. **A row of an unknown symbol says what it said:** the note of the kind `NOTE_KIND_UNKNOWN`, "the
+   broker does not know this symbol", now at once and without a request. No time in the text and
+   no field. A row that is on the screen keeps its note until its list is shown again.
+4. **Every document of the registry:** an instrument, a future, an option chain, a futures chain,
+   a contract. One rule in one place. An option chain that is not found has no age: the day alone
+   forgets it. Not taken: the instruments alone.
+
+**Only the broker's own answer is kept** (the brief of the part): the neutral error `NotFound` of
+the broker interface. A broker that could not be reached, a rate limit, a refused grant and an
+answer that the client does not expect say nothing about the symbol and are asked again, as
+before. A text that is no symbol is refused by the client before a request and is not kept. The
+registry and its readers test the class of the error and read neither the broker's status nor
+its text (GEN-09). **Not measured:** when the broker begins to know a symbol on its first day.
+
+**The API tests' rig runs the tasks of the process pool in place** (decided by the owner on
+2026-12-20, after the look of part 2b; QA-02, results that are repeatable). The surface's fits
+and the replica's simulations of a test on `tests/api/conftest.py` run where they are asked, as
+the rig of the services' tests always did. A worker of the real pool answers in real time while
+the test moves a virtual clock:
+the start of a worker, half a second, was read as 42 to 45 s of that clock, and a fit that took
+200 ms more failed one test (measured; the plan, section 8, "From WP-1.8, part 2b").
+
+- **The real pool where a test is about it,** asked for by a stated argument (`real_pool`), with
+  the wait for the worker in real time and nothing counted on the clock: the surface's fits
+  (`tests/api/test_health.py`, PRF-05) and, new, a ticket's simulation (`tests/api/test_ticket.py`).
+  The pool's own tests (`tests/system/test_pool.py`) and the timings of `tools/timings.py` are as
+  they were.
+- **No bound was changed.** The one assertion that allowed two outcomes ("the simulation's
+  numbers are there, or not yet") states one. The fixture `steady` of part 2 is gone: the rig does
+  for every test what it did for four.
+- **Not taken:** a rig that waits for the worker after each step of the clock. It gives the same
+  determinism, keeps the start of a process in 21 tests, and a test that moves the clock itself
+  passes it by.
+- **What it costs:** between a task and its answer nothing else of the backend runs in these
+  tests, where a warm worker takes up to 70 ms (measured). The tests that are about that order use the pool `Slow`
+  of `tests/analysis/conftest.py`, on the virtual clock, as before. The browser suite's backends
+  (`tools/e2e_backend.py`) use the real pool, in real time, as before.
+
 ## 4. Requirements
 
 ### 4.1 General

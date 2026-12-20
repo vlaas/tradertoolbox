@@ -132,6 +132,26 @@ async def test_notes_for_an_unknown_symbol_and_expiration(rig: ApiRig) -> None:
     await socket.close()
 
 
+async def test_an_unknown_underlying_is_asked_of_the_broker_once(rig: ApiRig) -> None:
+    """WP-1.8, part 2b: the registry keeps "not found" for the day, for every reader. A chain
+    of an unknown underlying that is opened again says the same and asks nothing."""
+    await rig.log_in()
+    socket = await rig.socket()
+    asked = {"underlying": "NOPE", "window": [{"expiration": "NOPE:2026-12-18"}]}
+    made = []
+    for _ in range(2):
+        since = len(rig.fake.rest.requests)
+        number = socket.subscribe(chain=asked)
+        await rig.pass_time(3)
+        notes = socket.of(number)[0].chain.notes.note
+        assert [(n.symbol, n.kind) for n in notes] == [("NOPE", NOTE_KIND_UNKNOWN)]
+        socket.unsubscribe(number)
+        await rig.pass_time(1)
+        made.append([r.path for r in rig.fake.rest.requests[since:] if "NOPE" in r.path])
+    assert len(made[0]) == 1 and made[1] == []
+    await socket.close()
+
+
 async def test_a_closed_subscription_is_held_by_the_feed(rig: ApiRig) -> None:
     """SUB-04: the feed's hold, 15 s by default, and its bound of 1,000 pairs. No consumer asks
     for the pairs in that time (until 2026-12-03 the chain's own `chain-held` did, for 60 s)."""

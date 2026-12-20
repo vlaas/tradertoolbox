@@ -14,7 +14,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from api.conftest import ASOF, ApiRig, make_config, running
+from api.conftest import ASOF, ApiRig, InPlace, make_config, running
 from s3t.analysis.surface import SurfaceFit, SurfaceService, Watch, WatchedStatus
 from s3t.broker.fake.clock import VirtualClock
 from s3t.broker.fake.market import UNDERLYINGS
@@ -81,21 +81,6 @@ def backend_steps(monkeypatch: pytest.MonkeyPatch) -> Iterator[Steps]:
         yield found
     finally:
         found.measuring = False
-
-
-class InPlace:
-    """Runs a task where it is called, as the pool does in a worker, and keeps the arguments."""
-
-    def __init__(self) -> None:
-        self.calls: list[tuple[Any, ...]] = []
-        self.error: Exception | None = None
-        """Raised in place of the next results."""
-
-    async def run(self, fn: Callable[..., Any], /, *args: Any, **kwargs: Any) -> Any:
-        self.calls.append(args)
-        if self.error is not None:
-            raise self.error
-        return fn(*args, **kwargs)
 
 
 class Slow(InPlace):

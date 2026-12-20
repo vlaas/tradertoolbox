@@ -4,7 +4,9 @@ follow (API-07), on the fake broker."""
 
 import asyncio
 import math
-from collections.abc import AsyncIterator, Callable
+import os
+from collections.abc import Callable
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -12,8 +14,8 @@ from typing import Any
 import numpy as np
 import pytest
 
-from analysis.conftest import InPlace
 from s3t.broker.fake.clock import VirtualClock
+from s3t.broker.interface import NotFound
 from s3t.store.settings import all_settings
 from s3t.store.watchlists import see_symbol
 from s3t.wire.v1 import channel_pb2 as pb
@@ -29,7 +31,9 @@ FAKE_SOURCE = "fake"
 
 
 async def call(rig: ApiRig, work: Any) -> Any:
-    """Await something that waits on the clock: a read from the broker, a wait for values."""
+    """Await something that waits on the clock: a read from the broker at the client's rate, a
+    wait for quotes. 200 s of the clock at most. Nothing of it is a worker's real time: the rig
+    runs the tasks of the pool in place (2026-12-20)."""
     task = asyncio.ensure_future(work)
     for _ in range(400):
         if task.done():
@@ -70,7 +74,11 @@ async def create(rig: ApiRig, underlying: str, legs: list[dict[str, Any]], **mor
 async def last(
     rig: ApiRig, socket: Socket, number: int, done: Callable[[wire.Ticket], bool]
 ) -> wire.Ticket:
-    """Let time pass until the latest message of a ticket subscription makes ``done`` true."""
+    """Let time pass until the latest message of a ticket subscription makes ``done`` true. 120 s
+    of the clock at most, for what the clock brings: the documents at the client's rate, the
+    quotes, the timers of the services. Until 2026-12-20 the first market-implied value came
+    after 42 to 45 of them, which were the half second a worker process takes to start; the rig
+    runs the tasks of the pool in place now."""
     for _ in range(240):
         messages = socket.of(number)
         if messages and messages[-1].WhichOneof("body") == "ticket" and done(messages[-1].ticket):
@@ -265,13 +273,60 @@ async def test_the_ticket_topic_sends_the_whole_ticket(rig: ApiRig) -> None:
     pop = numbers[wire.PROBABILITY_KIND_POP]
     assert 0 < pop.value < 100 and not pop.reason and pop.data_time_us == own.data_time_us
     assert pop.HasField("iv_time_us") and not pop.HasField("paths") and pop.assumption
-    # The simulation runs in a worker on its own time: its numbers are there, or not yet.
+    # The simulation is a task of its own, and its numbers come with the evaluation after it.
+    # Until 2026-12-20 this said "there, or not yet": the task ran in a worker process in real
+    # time, and whether it was back hung on the machine. The rig runs it in place.
+    simulated = await last(
+        rig,
+        socket,
+        number,
+        lambda t: all(
+            n.HasField("value") for n in t.probability if n.model == "tastytrade_replica"
+        ),
+    )
+    numbers = {n.kind: n for n in simulated.probability if n.model == "tastytrade_replica"}
     for kind in (wire.PROBABILITY_KIND_P50, wire.PROBABILITY_KIND_CVAR):
-        number = numbers[kind]
-        if number.HasField("value"):
-            assert number.paths == 2000 and number.data_time_us <= own.data_time_us
-        else:
-            assert number.reason == "not computed yet"
+        found = numbers[kind]
+        assert found.paths == 2000 and not found.reason
+        assert 0 < found.data_time_us <= simulated.data_time_us
+
+
+async def test_the_simulation_of_a_ticket_comes_back_from_a_worker_process(
+    tmp_path: Path, clock: VirtualClock
+) -> None:
+    """A test through the real pool, with the one of the surface's fits in ``test_health.py``:
+    the rig runs the pool's tasks in place, so only here the inputs of the simulation and the
+    replica's rules cross to a worker process and its numbers come back. The clock is the
+    test's and the worker takes real time: the test lets both pass, and its bound is of real
+    time and generous, since the machine may be loaded. Nothing is counted on the clock."""
+    async with running(make_config(tmp_path), clock, real_pool=True) as rig:
+        await rig.up()
+        await rig.log_in()
+        _, legs = await condor(rig)
+        ticket = await create(rig, "SPY", legs)
+        socket = await rig.socket()
+        number = socket.subscribe(ticket={"id": ticket["id"]})
+
+        def simulated() -> dict[Any, wire.Probability]:
+            messages = socket.of(number)
+            sent = messages[-1].ticket.probability if messages else ()
+            replica = {n.kind: n for n in sent if n.model == "tastytrade_replica"}
+            done = replica and all(n.HasField("value") for n in replica.values())
+            return replica if done else {}
+
+        async with asyncio.timeout(180):
+            while not simulated():
+                await rig.pass_time(1)
+                await asyncio.sleep(0.02)
+        numbers = simulated()
+        for kind in (wire.PROBABILITY_KIND_P50, wire.PROBABILITY_KIND_CVAR):
+            assert numbers[kind].paths == 2000 and not numbers[kind].reason
+        pool = rig.backend.pool.status()
+        assert pool.started_at is not None and pool.done >= 1
+        assert (pool.failed, pool.broken) == (0, 0)
+        pids = rig.backend.pool.pids()
+        assert pids and os.getpid() not in pids
+        await socket.close()
 
 
 async def test_two_windows_follow_one_ticket(rig: ApiRig) -> None:
@@ -589,15 +644,11 @@ async def test_a_ticket_says_the_bounds_of_its_questions(
 # ------------------------------------------------- a ticket that no window shows (WP-1.8, part 2)
 
 
-@pytest.fixture
-async def steady(tmp_path: Path, clock: VirtualClock) -> AsyncIterator[ApiRig]:
-    """The rig with the surface's fits run where they are asked, in place of the process pool.
-    A worker of the pool answers in real time, and the clock here is the test's: how many of
-    its seconds a fit takes would hang on the machine, and a wait that is counted in them
-    could not be tested."""
-    async with running(make_config(tmp_path), clock, fits=InPlace()) as made:
-        await made.up()
-        yield made
+# These four count a wait on the clock (5 s from when the service began to hold the ticket). They
+# rest on the rig running the pool's tasks in place: a worker of the real pool answers in real
+# time, and how many seconds of the test's clock a fit takes would hang on the machine (4 grids
+# of SPX of 24 were refused on it, 2026-12-19). Until 2026-12-20 they had a fixture of their own
+# for that, `steady`; the rig does it for every test now.
 
 
 async def unshown(rig: ApiRig) -> list[dict[str, Any]]:
@@ -625,12 +676,11 @@ async def at_once(rig: ApiRig, work: Any) -> Any:
     return answer
 
 
-async def test_a_grid_of_a_ticket_that_no_window_shows_waits_for_its_quotes(steady: ApiRig) -> None:
+async def test_a_grid_of_a_ticket_that_no_window_shows_waits_for_its_quotes(rig: ApiRig) -> None:
     """Decision 10 of the scope of WP-1.8. A question about a ticket begins to hold it, and
     waited for its first evaluation, which comes with the chain's first words and before the
     ticket's quotes: 24 grids of 24 were refused over REST (2026-12-19), "no price", "no IV",
     "no settlement instant or no forward yet"."""
-    rig = steady
     await rig.log_in()
     refused = []
     for ticket in await unshown(rig):
@@ -644,12 +694,11 @@ async def test_a_grid_of_a_ticket_that_no_window_shows_waits_for_its_quotes(stea
 
 
 async def test_a_save_and_a_probability_of_a_ticket_that_no_window_shows_wait_too(
-    steady: ApiRig,
+    rig: ApiRig,
 ) -> None:
     """A save kept the context of a ticket whose quotes had not come: its legs without a
     price. The probability below a price is answered when the ticket can be valued, and says
     what it still lacks then, as before."""
-    rig = steady
     await rig.log_in()
     first, second, *_ = await unshown(rig)
     saved = await call(rig, rig.http.post(f"/api/tickets/{first['id']}/save"))
@@ -663,11 +712,10 @@ async def test_a_save_and_a_probability_of_a_ticket_that_no_window_shows_wait_to
     assert found.json()["spot"] is not None
 
 
-async def test_a_ticket_that_can_never_be_valued_is_refused_after_the_wait(steady: ApiRig) -> None:
+async def test_a_ticket_that_can_never_be_valued_is_refused_after_the_wait(rig: ApiRig) -> None:
     """After 5 s, counted from when the service began to hold the ticket, with the reason. A
     ticket that a window has shown for longer is refused at once, as before: a page asks again
     at every evaluation, and each question would be held for 5 s."""
-    rig = steady
     await rig.log_in()
     stale = await create(rig, "SPY", [leg(1, "SPY:2020-01-17", 300.0, "call")])
     path = f"/api/tickets/{stale['id']}/grid"
@@ -697,8 +745,7 @@ async def test_a_ticket_that_can_never_be_valued_is_refused_after_the_wait(stead
     assert rig.clock.monotonic() - began < 5.0
 
 
-async def test_a_deleted_ticket_is_not_waited_for(steady: ApiRig) -> None:
-    rig = steady
+async def test_a_deleted_ticket_is_not_waited_for(rig: ApiRig) -> None:
     await rig.log_in()
     query = {"low": 200.0, "high": 400.0, "prices": 5, "dates": 3}
     stale = await create(rig, "SPY", [leg(1, "SPY:2020-01-17", 300.0, "call")])
@@ -934,6 +981,43 @@ async def test_a_symbol_that_the_broker_does_not_know_is_not_selected(rig: ApiRi
     assert answer.json() == {"symbol": "AAPL", "ticket": None}
     await rig.pass_time(1)
     assert [m.selection.symbol for m in two.of(second)] == ["SPX", "AAPL"]
+
+
+async def test_a_symbol_that_is_chosen_again_is_asked_of_the_broker_again(
+    rig: ApiRig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """WP-1.8, part 2b (decided 2026-12-20). The registry keeps "the broker does not know it"
+    for the day, and a symbol can be listed during a day: the broker's search does not go
+    through the registry and would show it. So a choice asks again, one request each, and what
+    the broker says then stands for every reader; a list's row reads the kept answer."""
+    await rig.log_in()
+    path = "/instruments/equities/NOPE"
+    for n in (1, 2):
+        answer = await call(rig, rig.http.put("/api/selection", json={"symbol": "NOPE"}))
+        assert (answer.status_code, answer.json()["code"]) == (404, "symbol"), answer.text
+        assert [r.status for r in rig.fake.rest.requests if r.path == path] == [404] * n
+    socket = await rig.socket()
+    number = socket.subscribe(quotes={"symbol": ["NOPE"]})
+    await rig.pass_time(2)
+    notes = socket.of(number)[-1].quotes.notes.note
+    assert [(note.symbol, note.kind) for note in notes] == [("NOPE", pb.NOTE_KIND_UNKNOWN)]
+    assert len([r for r in rig.fake.rest.requests if r.path == path]) == 2
+    with pytest.raises(NotFound):
+        await at_once(rig, rig.backend.instruments.security("NOPE"))
+
+    # The broker lists it. The next choice finds it, and no reader is told "not found" again.
+    spy = await call(rig, rig.backend.instruments.security("SPY"))
+    equity = rig.backend.broker.equity
+
+    async def listed(symbol: str) -> Any:
+        return replace(spy, symbol=symbol) if symbol == "NOPE" else await equity(symbol)
+
+    monkeypatch.setattr(rig.backend.broker, "equity", listed)
+    answer = await call(rig, rig.http.put("/api/selection", json={"symbol": "NOPE"}))
+    assert answer.status_code == 200 and answer.json() == {"symbol": "NOPE", "ticket": None}
+    found = await at_once(rig, rig.backend.instruments.security("NOPE"))
+    assert found.symbol == "NOPE"
+    await socket.close()
 
 
 async def test_every_way_to_select_a_ticket_works_whatever_the_broker_says(rig: ApiRig) -> None:

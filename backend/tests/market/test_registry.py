@@ -1,6 +1,7 @@
 """The instruments read from the broker (MKT-01): once a day, one call at a time."""
 
 import asyncio
+from collections.abc import Callable
 from dataclasses import replace
 from typing import Any
 
@@ -9,7 +10,15 @@ import pytest
 from broker.conftest import MakeClient, client, make_client, secrets  # noqa: F401
 from s3t.broker.fake.clock import FakeClock
 from s3t.broker.fake.rest import FakeTastytrade
-from s3t.broker.interface import BrokerUnavailable, NotFound
+from s3t.broker.interface import (
+    AuthError,
+    BrokerError,
+    BrokerProtocolError,
+    BrokerUnavailable,
+    ForbiddenCall,
+    NotFound,
+    RateLimited,
+)
 from s3t.broker.limits import Backoff
 from s3t.broker.tastytrade.broker import Tastytrade
 from s3t.market.registry import Instruments
@@ -19,6 +28,11 @@ pytestmark = pytest.mark.anyio
 
 def reads(fake: FakeTastytrade, part: str) -> int:  # noqa: F811
     return sum(1 for r in fake.requests if part in r.path and r.status == 200)
+
+
+def asked(fake: FakeTastytrade, part: str) -> int:  # noqa: F811
+    """The requests that reached the broker, whatever it answered."""
+    return sum(1 for r in fake.requests if part in r.path)
 
 
 async def test_each_document_is_read_once(client: Any, fake: FakeTastytrade) -> None:  # noqa: F811
@@ -52,14 +66,139 @@ async def test_a_caller_that_gives_up_does_not_end_the_call(
     assert reads(fake, "/option-chains/") == 1
 
 
-async def test_an_error_is_not_kept(make_client: MakeClient, fake: FakeTastytrade) -> None:  # noqa: F811
-    registry = Instruments(make_client(backoff=Backoff(attempts=1)))
+async def test_not_found_is_kept_for_the_day(
+    client: Any,  # noqa: F811
+    fake: FakeTastytrade,  # noqa: F811
+    clock: FakeClock,  # noqa: F811
+) -> None:
+    """WP-1.8, part 2b (decided 2026-12-20). "The broker does not know it" is an answer, and it
+    is kept as a document is: until then every reader of an unknown symbol asked again, and a
+    list with 96 unknown names was 96 requests at each showing. Every document of the registry:
+    an instrument, a future, a chain, a futures chain. A chain that is not found has no age:
+    the day alone forgets it."""
+    registry = Instruments(client)
+    reads_of = {
+        "/equities/NOSUCH": lambda: registry.security("NOSUCH"),
+        "/futures/": lambda: registry.future("/NOZ6"),
+        "/option-chains/NOSUCH": lambda: registry.chain("NOSUCH"),
+        "/futures-option-chains/": lambda: registry.futures_chain("/NO"),
+    }
+    for _ in range(3):
+        for read in reads_of.values():
+            with pytest.raises(NotFound):
+                await read()
+    assert [asked(fake, part) for part in reads_of] == [1, 1, 1, 1]
+    assert repr(registry) == "Instruments(4 held)"
+    clock.advance(13 * 3600)  # far over the age of a chain, and still the day of New York
+    for read in reads_of.values():
+        with pytest.raises(NotFound):
+            await read()
+    assert [asked(fake, part) for part in reads_of] == [1, 1, 1, 1]
+    clock.advance(2 * 3600)
+    for read in reads_of.values():
+        with pytest.raises(NotFound):
+            await read()
+    assert [asked(fake, part) for part in reads_of] == [2, 2, 2, 2]
+
+
+def away(fake: FakeTastytrade) -> None:  # noqa: F811
+    fake.fail(1)
+
+
+def throttled(fake: FakeTastytrade) -> None:  # noqa: F811
+    fake.throttle(1)
+
+
+def refused(fake: FakeTastytrade) -> None:  # noqa: F811
+    fake.expire_tokens()
+    fake.refuse_renewal()
+
+
+def unreadable(fake: FakeTastytrade) -> None:  # noqa: F811
+    fake.fail(1, status=400)
+
+
+@pytest.mark.parametrize(
+    ("arrange", "error"),
+    [
+        (away, BrokerUnavailable),
+        (throttled, RateLimited),
+        (refused, AuthError),
+        (unreadable, BrokerProtocolError),
+    ],
+)
+async def test_a_read_that_could_not_be_asked_is_not_kept(
+    make_client: MakeClient,  # noqa: F811
+    fake: FakeTastytrade,  # noqa: F811
+    arrange: Callable[[FakeTastytrade], None],
+    error: type[BrokerError],
+) -> None:
+    """Only the broker's own "not found" is kept. A broker that was away, a rate limit, a grant
+    that was refused and an answer that the client does not expect say nothing about the symbol:
+    the next request goes to the client again, as before part 2b. After a refused grant the
+    client itself makes no call until a restart: that is its rule, and not the registry's."""
+    client = make_client(backoff=Backoff(attempts=1))  # noqa: F811
+    registry = Instruments(client)
+    assert (await registry.security("AAPL")).symbol == "AAPL"  # the client has its token
+    calls: list[str] = []
+    equity = client.equity
+
+    async def counted(symbol: str) -> Any:
+        calls.append(symbol)
+        return await equity(symbol)
+
+    client.equity = counted  # type: ignore[method-assign]
+    arrange(fake)
+    with pytest.raises(error) as first:
+        await registry.security("SPY")
+    assert type(first.value) is error and repr(registry) == "Instruments(1 held)"
+    if error is AuthError:
+        with pytest.raises(AuthError):
+            await registry.security("SPY")
+    else:
+        assert (await registry.security("SPY")).symbol == "SPY"
+    assert calls == ["SPY", "SPY"]
+
+
+async def test_a_text_that_is_no_symbol_is_not_kept(client: Any, fake: FakeTastytrade) -> None:  # noqa: F811
+    """The client refuses it before a request is made (the allow-list), so there is nothing to
+    save by keeping it."""
+    registry = Instruments(client)
+    for _ in range(2):
+        with pytest.raises(ForbiddenCall):
+            await registry.security("a*b")
+    assert repr(registry) == "Instruments(0 held)" and asked(fake, "/equities/") == 0
+
+
+async def test_a_kept_not_found_is_asked_again_on_word(client: Any, fake: FakeTastytrade) -> None:  # noqa: F811
+    """A symbol that the broker lists during the day (decided 2026-12-20): the one who chooses
+    a symbol asks again, one request a choice, and what the broker says then stands for every
+    reader. Nothing else is asked again for the word: a document that is held stays."""
+    registry = Instruments(client)
+    for n in (1, 2):
+        with pytest.raises(NotFound):
+            await registry.security("NOSUCH", again=True)
+        assert asked(fake, "/equities/NOSUCH") == n
     with pytest.raises(NotFound):
         await registry.security("NOSUCH")
-    fake.fail(1)
-    with pytest.raises(BrokerUnavailable):
-        await registry.security("SPY")
-    assert (await registry.security("SPY")).symbol == "SPY"
+    assert asked(fake, "/equities/NOSUCH") == 2
+    # Two who choose it at the same time make one call.
+    both = await asyncio.gather(
+        *(registry.security("NOSUCH", again=True) for _ in range(2)), return_exceptions=True
+    )
+    assert all(isinstance(e, NotFound) for e in both) and asked(fake, "/equities/NOSUCH") == 3
+
+    spy = await registry.security("SPY")
+    assert await registry.security("SPY", again=True) is spy and reads(fake, "/equities/SPY") == 1
+
+    async def equity(symbol: str) -> Any:  # the broker has listed it
+        return replace(spy, symbol=symbol)
+
+    client.equity = equity
+    with pytest.raises(NotFound):
+        await registry.security("NOSUCH")  # a reader that does not choose: the kept answer
+    found = await registry.security("NOSUCH", again=True)
+    assert found.symbol == "NOSUCH" and await registry.security("NOSUCH") is found
 
 
 async def test_an_error_is_not_kept_when_every_caller_gave_up(client: Any) -> None:  # noqa: F811

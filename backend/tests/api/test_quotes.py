@@ -626,6 +626,34 @@ async def test_the_metrics_of_a_list_cost_two_requests_and_no_pair(rig: ApiRig) 
     assert len(rig.fake.dxlink.subscriptions()) == 12
 
 
+async def test_a_list_shown_again_asks_for_no_unknown_symbol_again(rig: ApiRig) -> None:
+    """WP-1.8, part 2b (decided 2026-12-20): the registry keeps "the broker does not know it" for
+    the day. Until then a failed read was dropped, and the 96 unknown names of this list were 96
+    requests at every showing, 48 s at the client's rate. The second showing has its notes
+    within a second: that rests on no request being made, so that nothing waits at the limiter."""
+    await rig.log_in()
+    long = await copied(rig, "Long list")
+    since = len(rig.fake.rest.requests)
+    socket = await rig.socket()
+    first = socket.subscribe(quotes={"list": long["id"]})
+    await rig.pass_time(63)
+    instruments = [r for r in rig.fake.rest.requests[since:] if "/instruments/" in r.path]
+    assert len(instruments) == 100 and sum(1 for r in instruments if r.status == 404) == 96
+    assert len(notes(socket, first)[-1]) == 96
+    socket.unsubscribe(first)
+    await rig.pass_time(1)
+
+    since = len(rig.fake.rest.requests)
+    second = socket.subscribe(quotes={"list": long["id"]})
+    await rig.pass_time(1)
+    unknown = notes(socket, second)[-1]
+    assert len(unknown) == 96 and {kind for _, kind in unknown} == {NOTE_KIND_UNKNOWN}
+    await rig.pass_time(62)
+    assert read(rig, since, "/instruments/") == []
+    assert len(notes(socket, second)[-1]) == 96
+    assert latest(socket, second)["SPY"]["bid"] > 0  # the four that are known have their rows
+
+
 async def test_the_rank_of_a_row_is_the_rank_of_the_chains_head(rig: ApiRig) -> None:
     """One store of the metrics: the broker's IV rank is the same figure in a list and in the
     top line of a chain (decision 11 of the scope), with its own time."""
