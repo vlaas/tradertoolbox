@@ -4019,6 +4019,8 @@ whatever notes and assumptions come.
    following the mid, the generated name, the basis of cost) and keeps it, so no older ticket of
    the symbol comes up in its place. Until then the page's way to start afresh was a delete
    (WP-1.5R, decision 6 of the page half); the page no longer deletes a working ticket.
+   **Changed 2026-12-20 (owner; "WP-1.8, part 3b, the brainstorm", decision 4): Clear starts a new
+   empty ticket, and the old one keeps its legs among the symbol's working tickets. Not built yet.**
 4. *Vertical space:* the controls stand above the legs; the legs have four rows and a line beneath
    that says how many there are, or how many are out of view above and below, in the accent
    colour; the boxes of the totals take the height of what they hold. "Good for a first version";
@@ -5647,7 +5649,9 @@ in the plan, section 8, "From WP-1.8, part 2". Decided by the owner with the par
    told. The broker cannot be asked and the symbol was not seen: 503, in words. **With a ticket the
    symbol is the ticket's and is not asked about:** every edit that succeeds selects its ticket, so
    a refusal there would make an edit fail. A ticket of a symbol that the broker does not know can
-   still be selected: it exists, and its chain says why it is empty.
+   still be selected: it exists, and its chain says why it is empty. **Changed 2026-12-20 (owner;
+   "WP-1.8, part 3b, the brainstorm", decision 3): a symbol without a ticket selects the ticket that
+   was selected last for it, where it is still there. Not built yet.**
 3. **The first showing of a list reads the metrics first** (2 requests for 100 symbols), then one
    instrument a symbol at the client's rate, as the topic `quotes` always did: about 50 s for 100
    symbols that were not read that day (computed). Nothing more is built for it in R1.
@@ -5885,6 +5889,104 @@ WP-1.8, part 3", "For part 3b". Nothing of it is designed yet.
 4. **Enter on the symbol that is shown tells it to the other windows** where they share another one; where
    they share it, nothing is asked.
 5. **The box of a purchase price closes with the quantity control** when another ticket takes the place.
+
+**WP-1.8, part 3b, the brainstorm (2026-12-20): a link by the ticket.** Decided by the owner on
+2026-12-20 in a session that built nothing, each put as a question with a proposal and what the other
+answer would cost. **Nothing is built.** Decision 4 is the owner's own, evaluated in the session;
+decision 8 is not as proposed; the others are as proposed. The details a to h at the end were agreed
+as proposed. What two windows do today (seen on the fake
+broker), and the plan of the build with its tests and its size, are in the plan, section 8, "From the
+brainstorm of WP-1.8, part 3b".
+
+1. **One link, by both** (API-07, UI-01). A linked window follows the shared symbol and its ticket, as
+   before. An unlinked window keeps its own symbol and its own ticket: nothing selected elsewhere moves
+   it. This takes back decision 1 of part 3. The link button keeps its place, its look and its name,
+   "Follow the other windows"; its title says that the symbol and the ticket are followed. The address
+   of an unlinked window says `link=off` and `ticket=ID`. Not taken: a link by the symbol or by the
+   ticket, by choice (three states, a memory of a ticket for each window and symbol, about twice the
+   link's tests, and part 4 would wait for the button beside its box); a link by the ticket alone,
+   which is what a linked window does already.
+2. **An unlinked window keeps the ticket it showed** (UI-02). When a window is unlinked, the ticket it
+   shows stays, and its id goes into the address. It changes only by the person: Clear, New, Copy, a
+   ticket taken from the list, an address with `ticket=ID`, or another symbol. A window unlinked to hold
+   another symbol, which works today, makes no ticket. Not taken: New without Copy; an empty ticket, or
+   a copy, at every unlink (a ticket made each time, also where the window was unlinked for its symbol
+   alone).
+3. **A linked window that comes to a symbol shows the ticket selected last for that symbol** (API-07).
+   The backend keeps that ticket for each symbol, by the source of the data. A choice of a symbol
+   without a ticket selects it, where it is still there; else no ticket is named, and a window shows
+   the symbol's newest, as before. Not taken: a map kept by the browser (no change of the backend, but
+   another browser does not know it); the newest, as today (the ticket of an unlinked window, which it
+   edits, is often the newest, so the linked windows would take it after a visit to another symbol and
+   share it again).
+4. **Clear starts a new empty ticket** (WB-04, WB-09). In a linked window the new ticket is selected,
+   so every linked window shows it; an unlinked window holds it. The old ticket keeps its legs and stays
+   among the symbol's working tickets, so a Clear can be undone from the list. Clear stays disabled on
+   an empty ticket, so it leaves no empty ticket behind. This takes back the rule of 2026-12-07 that
+   Clear empties the working ticket and keeps it ("WP-1.6", "Decided 2026-12-07", item 3). The reason
+   of that rule holds: no older ticket of the symbol comes up in its place, since the new one is shown.
+   Not taken: Clear as before, which would empty the ticket for an unlinked window that shares it.
+5. **New and Copy stand at the head of the Load menu** (WB-09). New makes an empty ticket, Copy one with
+   the legs of the ticket shown and the generated name. A linked window selects the new ticket; an
+   unlinked one selects nothing (decision 5 of the scope). Nothing is added to the ticket's first row,
+   which wraps for a moment at 1024 by 600 already, or to the top line. Not taken: an icon in the first
+   row (the row would have to be measured with it after its remedy, and could still wrap); the top line
+   beside the box (part 4 would wait, and the line's states would lose about 36 of their 231 px at
+   1024).
+6. **The symbol's working tickets are listed in that menu, above its saved ones** (WB-09), the one
+   changed last first. A row has the ticket's name, its legs in short, as the row of a saved ticket has
+   them, and when it was changed; the one the window shows is marked. A click shows it in the window,
+   and a linked window selects it. A bin deletes it after a second click in its row; there is no
+   browser dialog. A window that showed it says so, as decided on 2026-12-17. Not taken: a screen of
+   its own for the tickets (more to build; later, if the lists grow long); the strikes in the generated
+   name (the rule of WB-09, the names of Save and every saved name would change).
+7. **A working ticket that no window shows is kept until the person deletes it** (STO-05), also the one
+   that a Clear leaves behind. An unlinked window that is opened again by its address finds its ticket
+   by the id: for an unlinked window this takes back decision 8 of the scope, by which the id left the
+   address. A ticket that no window shows asks no pairs. Not taken: the backend deletes, at its start,
+   a ticket unchanged for 30 days and selected last for no symbol (work deleted unseen); the newest 10
+   of a symbol kept (an older one deleted unseen, also one that a window holds).
+8. **An unlinked window whose ticket is deleted elsewhere shows none,** and says "The ticket shown here
+   was deleted elsewhere." Its first click makes a ticket of its own, without the look of decision 10 of
+   part 3, and the id leaves its address. Not as proposed: the symbol's ticket changed last was
+   proposed, as a linked window takes today, with the sentence that says so; it could be the shared
+   ticket, which the window would then share without being asked.
+
+**What these take back, and what stays.** Decision 1 of part 3, wholly. Decision 8 of the scope for an
+unlinked window; a linked window opens `ticket=ID` once and selects it, as decided. The rule of
+2026-12-07 on Clear. Of part 2, the rule of `PUT /selection` with a symbol and no ticket ("WP-1.8, part
+2", 2), which now names the ticket selected last for the symbol. Decision 4 of part 3 grows: a window
+linked again shows the shared symbol and its ticket at once, and the id leaves its address. The rule
+that a look keeps the ticket shown (decision 2 of part 3) stays for a linked window; an unlinked window
+has no look that replaces its ticket. Decision 5 of the scope stays: an unlinked window writes no
+selection, also by Clear, New, Copy or the list. Decision 10 of part 3 stays, but for 8. UI-02, API-07
+and WB-09 are reworded, and UI-02 and API-07 are open again until the build closes them (4.10, 4.12).
+
+**The pairs of two tickets of one symbol side by side (SUB-05).** Today two windows of one symbol show
+one ticket. After the build a second ticket asks what nothing asks already: on the expiration of the
+first, its own contracts that are not among the first's legs or the chain's rows, a handful; on another
+expiration, that expiration's smile as well, about 84 to 88 pairs; a date shown between two
+expirations, the smiles of the two. **Estimated** from the counts measured on the fake broker on
+2026-12-04 and 05 (a ticket of four legs of SPY alone 84 to 88 pairs, about 80 of them its expiration's
+smile; a chain window 82; the two 126 to 130), **not measured for two tickets.** Against 10,000 it is
+small. A ticket kept in the list and shown by no window asks none. Each ticket that is shown is one
+more evaluation on the event loop (PRF-05). A copy asks nothing new until its legs differ.
+
+**The details of the build, a to h:** proposed by the session and agreed by the owner at its end, the
+same day (2026-12-20); the plan of the build applies them.
+
+- a. An unlinked window that chooses a symbol shows that symbol's newest ticket, and holds it.
+- b. An unlinked window whose address names a ticket that is gone shows none, as in 8, with the
+  sentence of decision 11 of part 3.
+- c. New on an empty ticket makes no ticket.
+- d. The ticket shown, deleted from the window's own list: in a linked window the symbol's next ticket
+  takes its place, as a delete did until 2026-12-07; in an unlinked one none, as in 8.
+- e. The menu's button is named "Tickets"; its icon stays.
+- f. A ticket taken from the list closes what stands open on the ticket shown (the quantity controls,
+  the question of Save); an edit asked before it is made on the old ticket, by the order of the queue.
+- g. The tickets kept for 3 are bounded: 500 symbols a source, the oldest choice goes first.
+- h. Decision 10 of part 3 stays, but for 8: a window that shows no ticket looks at the symbol's list
+  once more before its first click makes one.
 
 ## 4. Requirements
 
@@ -6230,7 +6332,7 @@ State after WP-1.3 (2026-11-28): STO-05 is closed by tests. Migration 0003 bring
 | API-04 | WebSocket messages are defined in `.proto` files with generated code on both sides. A development switch sends the same messages as readable JSON. | R0 | T |
 | API-05 | Topics: `chain`, `quotes`, `ticket`, `selection`, `watchlists`, `candles`, `status`; later `positions`, `alerts`. `selection` was added at WP-1.3 for API-07 (decided 2026-11-28). `watchlists` was added at WP-1.8, part 2, so that every window hears of an edit of a list (decided 2026-12-19, owner). | R0 to R6 | T |
 | API-06 | Bulk snapshots (candle history, a whole expiry) travel as Arrow over REST. | R1 | T |
-| API-07 | The selected symbol and ticket are shared through the backend, so several windows follow each other. Every window follows the shared symbol unless it is unlinked; an unlinked window neither follows it nor writes the selection, by a choice or by an edit. Reworded 2026-12-19 (owner; section 3, "The scope of WP-1.8"); the first sentence was the whole. | R1 | T |
+| API-07 | The selected symbol and ticket are shared through the backend, so several windows follow each other. Every window follows the shared symbol and its ticket unless it is unlinked; an unlinked window keeps its own symbol and its own ticket, neither follows them nor writes the selection, by a choice or by an edit. A symbol chosen without a ticket brings the ticket selected last for it. Reworded 2026-12-19 (owner; section 3, "The scope of WP-1.8"); the first sentence was the whole. Reworded 2026-12-20 (owner; section 3, "WP-1.8, part 3b, the brainstorm"): the ticket of an unlinked window, and the ticket of a chosen symbol. | R1 | T |
 | API-08 | The message layer does not depend on the carrier, so the WebSocket can be replaced later. | R0 | R |
 
 ### 4.11 Security and deployment
@@ -6261,7 +6363,9 @@ State after WP-0.7 (2026-11-25):
   `frontend/e2e/windows.spec.ts` in the three engines, with two and three windows: a symbol chosen and a
   ticket clicked in one are shown by every linked window, and an unlinked one neither follows nor
   writes the selection, by a choice or by an edit; and by `src/lib/following.test.ts`. On the fake
-  broker.
+  broker. **Open again for the app since 2026-12-20** (section 3, "WP-1.8, part 3b, the brainstorm"):
+  an unlinked window keeps its ticket, and a chosen symbol brings the ticket selected last for it; to
+  be closed by the build of part 3b.
 - **SEC-02**: the login and the files of the built frontend are public, as they must be (decided
   2026-11-27, section 3).
 
@@ -6270,7 +6374,7 @@ State after WP-0.7 (2026-11-25):
 | ID | Requirement | Release | Verify |
 |---|---|---|---|
 | UI-01 | Each screen has an address (hash route) and can run in its own browser window. The address carries the parameters of its screen, and a window builds the screen of its address and no other (2026-11-29, section 3, "WP-1.3R, part 3"). A window that is opened or loaded again shows the symbol of its address and moves no other window; without one it shows the shared symbol. That a window is unlinked is in its address. Added 2026-12-19 (owner; section 3, "The scope of WP-1.8"). | R1 | T |
-| UI-02 | A ticket is addressed by its id in the URL (`ticket=ID`). Such an address opens the ticket with its symbol once and selects it; then the window follows as any other, and the id leaves the address. Reworded 2026-12-19 (owner; section 3, "The scope of WP-1.8"); it was "A ticket is addressed by id in the URL; any screen can open it". | R1 | T |
+| UI-02 | A ticket is addressed by its id in the URL (`ticket=ID`). In a linked window such an address opens the ticket with its symbol once and selects it; then the window follows as any other, and the id leaves the address. An unlinked window keeps the id of the ticket it shows in its address, so that a reload finds it again. Reworded 2026-12-19 (owner; section 3, "The scope of WP-1.8"); it was "A ticket is addressed by id in the URL; any screen can open it". Reworded 2026-12-20 (owner; section 3, "WP-1.8, part 3b, the brainstorm"): the unlinked window. | R1 | T |
 | UI-03 | One WebSocket client module, one store per topic. | R0 | R |
 | UI-04 | The app works in current Chromium, Firefox and WebKit browsers on a laptop. Phone layouts are later. | R1 | T |
 | UI-05 | Loss of the connection is visible on every screen, and live values are marked stale until it returns. A value is live only while the subscription that brought it is current: not after the backend ended it, and not while it waits for its snapshot (2026-11-29, section 3, "WP-1.3R, part 3"). | R0 | T |
@@ -6288,7 +6392,9 @@ State after WP-1.8, part 3 (2026-12-20), on the fake broker, in the three engine
   symbol of an address at the opening and after a reload, that it moves no other window, the shared
   symbol where an address has none, and `link=off` by `frontend/e2e/windows.spec.ts`.
 - **UI-02** is met by the same spec: the ticket of an address with its symbol, once, selected in a
-  linked window and not in an unlinked one, and a ticket that is gone.
+  linked window and not in an unlinked one, and a ticket that is gone. **Open again since 2026-12-20**
+  (section 3, "WP-1.8, part 3b, the brainstorm"): an unlinked window keeps the id of its ticket in its
+  address; to be closed by the build of part 3b.
 - **SUB-04 for a window that follows while it is hidden** by the same spec: no subscription and no
   request until it is shown, and then none for the symbol it has left.
 
@@ -6306,7 +6412,7 @@ The layout is that of the product definition, section 6.3.
 | WB-06 | A ticket can mix expirations. | R1 | T |
 | WB-07 | The payoff panel shows a graph and a table over price and date, with date and volatility controls, and can be maximised to carry the ticket and probability figures. | R1 | T, S |
 | WB-08 | Earnings and ex-dividend dates that fall before an expiration are shown on that expiration and on the ticket. | R1 | T |
-| WB-09 | A ticket has one name, generated from strategy, symbol and expiration until the user edits it, with a way back to the generated name. Save stores the ticket under its name; Load lists the saved tickets of the symbol and reopens one. The symbol box finds a symbol: the application's own lists and the symbols seen first, the broker's matches under them. Watchlists are opened and chosen from the symbol box, and created and edited on a screen of their own. A row shows last, the change in percent, bid, ask, the broker's IV rank and the next earnings date. A list of the broker's can be copied into an own one; nothing is written to the broker. An entry that the application does not quote stays as a muted row. Reworded 2026-12-19 (owner; section 3, "The scope of WP-1.8"); of watchlists it said "can be created and edited". | R1 | T |
+| WB-09 | A ticket has one name, generated from strategy, symbol and expiration until the user edits it, with a way back to the generated name. Save stores the ticket under its name; Load lists the saved tickets of the symbol and reopens one. The symbol's working tickets are listed with them, told apart by their legs, and can be shown, copied and deleted; New and Clear start an empty one. The symbol box finds a symbol: the application's own lists and the symbols seen first, the broker's matches under them. Watchlists are opened and chosen from the symbol box, and created and edited on a screen of their own. A row shows last, the change in percent, bid, ask, the broker's IV rank and the next earnings date. A list of the broker's can be copied into an own one; nothing is written to the broker. An entry that the application does not quote stays as a muted row. Reworded 2026-12-19 (owner; section 3, "The scope of WP-1.8"); of watchlists it said "can be created and edited". Reworded 2026-12-20 (owner; section 3, "WP-1.8, part 3b, the brainstorm"): the working tickets of a symbol. | R1 | T |
 | WB-10 | Changing a leg, the date, the volatility shift or the model updates the panel without a full reload; the browser interpolates the grid between requests. | R1 | T, M |
 | WB-11 | Payoff values agree with OptionStrat for the same legs and inputs within a stated tolerance, on a checklist of structures. | R1 | S |
 | WB-12 | The limit price is editable by typing and by one-cent steps. Untouched, it follows the market mid of the new legs. An entered value stays fixed, is visibly marked as entered, and is the entry price for the payoff and the ticket totals. One control returns it to following the market. | R1 | T |
@@ -6361,6 +6467,8 @@ seen by the owner on the fake broker at two looks.
   and lists them; the chain's row shows them since WP-1.5.
 - WB-09 for tickets: the name generated until typed, and again when it is emptied (the way back,
   since the Auto button went on 2026-12-07), Save, Load of the symbol's saved tickets. Watchlists are WP-1.8's.
+  The list of a symbol's working tickets, New, Copy, the delete and Clear as a new ticket since 2026-12-20
+  (section 3, "WP-1.8, part 3b, the brainstorm"): not built yet.
 - WB-12 to WB-15, the frontend part: the limit typed and stepped by cents, marked when entered,
   MKT; stock as a leg; held positions entered by hand with their purchase price, which can be
   changed; the switch of cost and now.

@@ -223,6 +223,8 @@ Workbench:
 - Decided 2026-12-07 (owner, at the looks of WP-1.6; technical requirements, section 3,
   "WP-1.6"):
   - The ticket's buttons are Load, Save and Clear. Clear empties the working ticket and keeps it.
+    **Changed 2026-12-20 (owner, the brainstorm of WP-1.8, part 3b; below): Clear starts a new empty
+    ticket, and the old one stays among the symbol's working tickets.**
     Save keeps its word; a green line around it says the ticket is unchanged since it was saved.
   - A held leg is marked by the dashed line of its quantity, explained behind the information
     icon; no word "held" stands in the row.
@@ -246,7 +248,8 @@ Workbench:
     takes it back in. A step changes the quantity and never that state; a click on a bid or an ask
     in the chain is such a step.
   - A leg goes for good by the control's remove, at any quantity, and by Clear. Zero keeps it,
-    also after a click in the chain.
+    also after a click in the chain. (Since 2026-12-20 Clear leaves the old ticket with its legs in the
+    list of the symbol's working tickets; below.)
   - The row of such a leg shows what the row of any leg shows, and its quotes stay asked, so it is
     back at once.
   - A ticket in which no leg counts is an empty ticket with its rows. It can be saved.
@@ -598,7 +601,26 @@ Workbench:
   - **A symbol gets one ticket,** also from two windows of which one is unlinked: the page looks at the
     list once more before it makes the first.
   - **To come: a link by the ticket** (owner, at the look the same day), so that an unlinked window can work
-    on another ticket of the same symbol. A part of its own, which begins with a brainstorm.
+    on another ticket of the same symbol. A part of its own, which begins with a brainstorm. Decided in
+    that brainstorm the same day (below).
+- Decided 2026-12-20 (owner, the brainstorm of WP-1.8, part 3b; technical requirements, section 3,
+  "WP-1.8, part 3b, the brainstorm"). Nothing of it is built yet:
+  - **One link, by both.** A linked window follows the shared symbol and its ticket. An unlinked window
+    keeps its own symbol and its own ticket, and its address says which ticket; nothing selected
+    elsewhere moves it. The link button stays as it is; its title says "symbol and ticket".
+  - **An unlinked window keeps the ticket it showed** until the person takes another, so two windows of
+    one symbol can work on two tickets.
+  - **A linked window that comes to a symbol shows the ticket selected last for it,** not the symbol's
+    newest, which could be the unlinked window's.
+  - **Clear starts a new empty ticket.** The old one keeps its legs and stays in the list, so a Clear can
+    be undone. In a linked window every linked window shows the new ticket; an unlinked window that
+    showed the old one keeps it.
+  - **New and Copy stand at the head of the Load menu,** and under them the symbol's working tickets,
+    above its saved ones: each with its name, its legs in short and when it was changed, the one shown
+    marked. A click shows one; a bin deletes it after a second click. Nothing is added to the ticket's
+    first row or to the top line.
+  - **Working tickets are kept until the person deletes them.** An unlinked window whose ticket is
+    deleted elsewhere shows none and says so; its next click makes a ticket of its own.
 
 Chart:
 

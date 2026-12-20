@@ -7302,6 +7302,112 @@ Found but not planned into a package yet.
     was read through, not run. The 15 s of the broker client's five tries are computed from its settings;
     the browser tests of a broker that is away took 5 to 13 s each as a whole, and the limit of 20 s is
     held by a unit test.
+- From the brainstorm of WP-1.8, part 3b (2026-12-20): a link by the ticket. A session of its own that
+  built nothing, on Opus 5.5: **no code, no live call, no mock-up changed.** The owner's eight decisions
+  are in the requirements, section 3, "WP-1.8, part 3b, the brainstorm", with what each takes back, the
+  pairs and the details a to h of the build, agreed by the owner at the end; and in the product definition, 6.3, "Decided
+  2026-12-20 (owner, the brainstorm of WP-1.8, part 3b)". For the coordinating session to place: the
+  build below.
+  - **What two windows do today, seen** on the fake broker (`tools/e2e_backend.py` on port 4187, Chromium
+    at 1440 by 900, a throw-away script in the scratchpad; load average about 10, the owner's jobs: no
+    timing was taken). Window A linked and window B unlinked, both on SPX; the selection SPX and no
+    ticket; no ticket of SPX. Every case went as read in the code before.
+    - *A click in B first:* B made T1 and selected nothing; A showed no leg. A click in A then showed T1,
+      was not made, and said "Another ticket has taken the place of the one shown: a change that still
+      waited was not made." A's next click was made on T1 and selected it, and B showed it. From then on
+      both edit T1.
+    - *A click in A first:* A made T1 and selected it; B showed it, and B's click was made on it (+2 in
+      both).
+    - *`ticket=T0` in B, T0 another ticket of SPX:* while the selection named T1, **B showed T1 at once and
+      not T0** (the store opens T0 and then hears the selection, which names another ticket of its
+      symbol; part 3's suite had seen only a ticket of another symbol). With the selection on SPX and no
+      ticket, B showed T0 until A's next click selected T1, and then T1. In A the address selected T0, and
+      both showed T0. The id left both addresses.
+    - *Load in B:* the saved copy went into the one ticket that both showed, and both showed it; nothing
+      was selected.
+    - *A reload of B after `ticket=T0`:* B showed the symbol's newest; T0 was not found again. A reload of
+      A showed the same.
+    - *Read, not tried:* the page has no New ticket and no delete of a working ticket (`TicketStore.delete`
+      is there, and no control calls it); the application deletes no working ticket; a choice of a symbol
+      selects it without a ticket, so a linked window shows the symbol's newest.
+  - **The decisions, in short.** One link, by both: an unlinked window keeps its own symbol and its own
+    ticket (decision 1 of part 3 taken back). An unlinked window keeps the ticket it showed, its id in its
+    address (decision 8 of the scope taken back for it). A linked window that comes to a symbol shows the
+    ticket selected last for it, kept by the backend. Clear starts a new empty ticket, and the old one
+    stays in the list (the rule of 2026-12-07 taken back; the owner's own idea, evaluated in the session).
+    New and Copy at the head of the Load menu, the symbol's working tickets listed above its saved ones,
+    with a delete. Tickets kept until the person deletes them. An unlinked window whose ticket is deleted
+    elsewhere shows none (not as proposed).
+  - **Part 4, the box's pop-up, need not wait for the build.** The link button keeps its name, its look and
+    its place; only its title changes. Nothing new stands in the top line: New and Copy are in the Load
+    menu, and Clear keeps its place. What a choice of a symbol does to a window's ticket does change
+    (decision 3; detail a), but behind `following.choose(symbol)`, in the backend's `select` and in the
+    ticket store: part 4 only calls it. *For part 4's brief:* its tests assert the symbol after a choice,
+    not the ticket. The two parts share `SymbolBox.svelte` and `Workbench.svelte`: one after the other, in
+    either order, not side by side in the shared tree.
+  - **The ticket's first row does not get worse,** since nothing is added to it. Its remedy ("From WP-1.8,
+    part 3", "Found": the name's `flex: 1 1 120px` in `TicketPanel.svelte`) is still the build's first
+    step, with its own test: the build's browser tests click the Load menu and Clear in that row many
+    times in three engines, and the jump failed one WebKit test at part 3's close.
+  - **The build of part 3b, proposed** (the backend S with no change of the wire and no `make gen`, the page
+    M; one session, Opus 5.5, plan mode first). It applies the details a to h of the requirements'
+    block, agreed by the owner on 2026-12-20.
+    1. *The row's remedy* (one line). Test: at 1024 by 600 a ticket with the mark of notes and the DTE
+       stays one line, and the collapse button does not move when the note goes; three engines.
+    2. *The backend: the ticket selected last for each symbol* (`analysis/tickets.py`). The selection's
+       setting keeps a map of symbol to ticket, written whenever a ticket is selected, its entry dropped by
+       `delete`. `select(symbol, None)` names the map's ticket where it is still there, else none. Tests
+       (`tests/analysis/`, `tests/api/test_ticket.py`): AAPL and then SPX bring T1 back; a deleted ticket
+       brings none; the map is read again after a restart; it is per source; it is bounded (g).
+    3. *The rules* (`lib/following.ts`, unit tests): the address of an unlinked window holds its ticket; a
+       selection is no choice for it.
+    4. *`Following`* (`stores/following.svelte.ts`): the selection's ticket goes to the store of a linked
+       window's ticket only; the store of an unlinked one hears only that the selection was told (an edit
+       still waits for that). `openTicket` keeps the id in an unlinked window's address. `link(false)`
+       writes the id of the ticket shown; `link(true)` takes it away and shows the shared symbol and
+       ticket at once.
+    5. *`Working`* (`lib/ticket/working.ts`, about 25 unit tests in `working.test.ts`): an unlinked mode
+       that holds its ticket; `fresh(body)` behind Clear, New and Copy (a linked window selects the new
+       ticket, an unlinked one reports its id for the address); a ticket taken from the list; the symbol's
+       working tickets as a quiet job; a delete of any of them; decision 8 (none, and a first ticket made
+       without the look); the details a to d and f.
+    6. *`TicketStore` and `Workbench.svelte`:* the new calls wrapped; Clear is `fresh` of an empty body; an
+       unlinked window's address follows the id of its ticket.
+    7. *`LoadMenu.svelte`* becomes the menu of the symbol's tickets: New and Copy, the working tickets
+       (decision 6), the saved ones as now. `TicketPanel.svelte`: Clear's title and the information text.
+       `SymbolBox.svelte`: the link button's title.
+    8. *Browser tests* (`windows.spec.ts`, `ticket.spec.ts`; three engines).
+       - *Two windows, A linked and B unlinked on one symbol:* unlinking keeps T1 and puts its id in B's
+         address. Clear in B gives B T2, while A keeps T1 with its legs; neither window's edits move the
+         other, and the selection stays T1. A reload of B shows T2 again; B linked again shows T1, and the
+         id leaves. Clear in A selects a new T3, and B keeps T2; Clear is disabled on an empty ticket. The
+         menu lists T1, T2 and T3, told apart, the one shown marked; a click on T1 in A selects it. Copy in
+         B makes T4 with T2's legs. T2 deleted from A's list: B shows none and says so, and B's next click
+         makes a ticket of its own, not T1 or T3. A chooses AAPL and then SPX and gets T1 again, not B's
+         newest. `ticket=T1` in B while the selection names T3 shows T1 and keeps it (today's case of
+         "seen", above, turned round).
+       - *Three windows, A and C linked, B unlinked:* Clear or New in A: C follows, B does not. B's Copy
+         and B's choice of SPY move nobody; B shows SPY's newest, held in its address (a). B's ticket
+         taken from the list in C is selected, and A follows. C hidden while A clears: C changes at once
+         and asks for nothing until it is shown (SUB-04).
+       - *Changed:* "an unlinked window still shows a ticket of its own symbol that is selected elsewhere"
+         turns round; the unlinked `ticket=ID` test keeps the id in the address; Clear's tests expect a
+         new id and the old ticket in the list; the tests that use the name "Load" follow detail e; "a
+         symbol gets one ticket from two windows" stays (h).
+    9. *The close:* `make check` twice, `make properties` once (the backend changed), `make e2e` in full;
+       a look in the three engines at 1440 by 900, 1024 by 600 and 800 by 560, light and dark; then the
+       owner's look; the requirements closed again (UI-02, API-07, the list of WB-09), and a block in
+       this section.
+    - *Size, estimated:* M in context, the backend small and the page's store intricate. One session, with
+      a checkpoint after steps 1 to 5 and their unit tests where the owner runs `/context` (part 3 ended
+      at 64 %; the session's guesses err both ways). Should it not fit: steps 1 to 5, then 6 to 9.
+    - *Read first:* this block; the requirements' block "WP-1.8, part 3b, the brainstorm"; "From WP-1.8,
+      part 3" above; `lib/following.ts`, `stores/following.svelte.ts`, `lib/ticket/working.ts` with
+      `working.test.ts`, `stores/ticket.svelte.ts`, `LoadMenu.svelte`, `windows.spec.ts`.
+  - **Not verified.** The look was in Chromium alone, at one size; Firefox and WebKit have seen part 3's
+    cases only through its suite. The pairs of two tickets side by side are estimated from the counts of
+    2026-12-04 and 05, not measured. Nothing of the decisions is built or tried; the room the remedy gives
+    the first row is part 3's measurement, not measured again.
 
 ## 9. Starting a package in a fresh session
 
