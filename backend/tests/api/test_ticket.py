@@ -952,6 +952,26 @@ async def test_the_windows_follow_one_selection(rig: ApiRig) -> None:
     assert one.of(first)[-1].selection == wire.Selection(symbol="SPY")
 
 
+async def test_a_symbol_chosen_again_brings_the_ticket_selected_last_for_it(rig: ApiRig) -> None:
+    """Decided 2026-12-20 (WP-1.8, part 3b, the brainstorm, decision 3): the windows that follow
+    come back to the ticket selected last for a symbol, not to its newest, which an unlinked window
+    may hold. The route and the topic are as they were: the selection names that ticket."""
+    await rig.log_in()
+    socket = await rig.socket()
+    number = socket.subscribe(selection={})
+    chosen = await create(rig, "SPX", [])
+    await call(rig, rig.http.put("/api/selection", json={"ticket": chosen["id"]}))
+    await create(rig, "SPX", [])
+    answer = await call(rig, rig.http.put("/api/selection", json={"symbol": "AAPL"}))
+    assert answer.json() == {"symbol": "AAPL", "ticket": None}
+    answer = await call(rig, rig.http.put("/api/selection", json={"symbol": "SPX"}))
+    assert answer.json() == {"symbol": "SPX", "ticket": chosen["id"]}
+    await rig.pass_time(1)
+    heard = [(m.selection.symbol, m.selection.ticket) for m in socket.of(number)]
+    assert heard == [("", ""), ("SPX", chosen["id"]), ("AAPL", ""), ("SPX", chosen["id"])]
+    await socket.close()
+
+
 async def test_a_symbol_that_the_broker_does_not_know_is_not_selected(rig: ApiRig) -> None:
     """Approved with the scope of WP-1.8 (2026-12-19): the shared selection takes only a symbol
     that the broker knows, so that a wrong one moves no window. Until then any text was taken,
@@ -1043,9 +1063,11 @@ async def test_every_way_to_select_a_ticket_works_whatever_the_broker_says(rig: 
             answer = await at_once(rig, rig.http.put("/api/selection", json=body))
             assert answer.status_code == 200, answer.text
             assert answer.json() == {"symbol": symbol, "ticket": body["ticket"]}
-        # The symbol that is followed already moves nothing, and nobody is asked for it.
+        # The symbol that is followed already moves nothing, and nobody is asked for it. Its ticket
+        # stays selected: it is the one selected last for the symbol (decided 2026-12-20, WP-1.8,
+        # part 3b; until then the ticket was dropped).
         answer = await at_once(rig, rig.http.put("/api/selection", json={"symbol": "NOPE"}))
-        assert answer.json() == {"symbol": "NOPE", "ticket": None}
+        assert answer.json() == {"symbol": "NOPE", "ticket": odd["id"]}
         assert len(rig.fake.rest.requests) == before
     # While the broker cannot be asked: a symbol seen before is taken, without a request ...
     answer = await at_once(rig, rig.http.put("/api/selection", json={"symbol": "AAPL"}))

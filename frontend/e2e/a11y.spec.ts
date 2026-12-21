@@ -279,8 +279,8 @@ for (const colorScheme of ['dark', 'light'] as const) {
 
         await ticket.getByRole('button', { name: 'Save' }).click()
         await expect(ticket.getByRole('button', { name: 'Save', exact: true })).toHaveClass(/saved/)
-        await ticket.getByRole('button', { name: 'Load' }).click()
-        await expect(page.getByRole('dialog', { name: 'Saved tickets of SPX' })).toContainText(
+        await ticket.getByRole('button', { name: 'Tickets', exact: true }).click()
+        await expect(page.getByRole('dialog', { name: 'Tickets of SPX' })).toContainText(
           '4 legs, 1 not counted',
         )
         expect(await violations(page)).toEqual([])

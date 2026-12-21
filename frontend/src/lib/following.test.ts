@@ -1,6 +1,14 @@
 // What a window follows (API-07; decisions 5, 6 and 8 of 2026-12-19, and the plan of WP-1.8, part 3).
 import { describe, expect, it } from 'vitest'
-import { choiceOf, isLinked, notOpened, openingSymbol, symbolOf } from './following'
+import {
+  choiceFor,
+  choiceOf,
+  heldTicket,
+  isLinked,
+  notOpened,
+  openingSymbol,
+  symbolOf,
+} from './following'
 import { hashOf, paramsOf } from './route'
 
 const told = (symbol: string, ticket = '') => ({ symbol, ticket })
@@ -25,6 +33,20 @@ describe('the next choice', () => {
     expect(choiceOf(told('SPX', 'a'), told('SPX'))).toBeNull()
     expect(choiceOf(told('SPX', 'a'), told(''))).toBeNull()
     expect(choiceOf(told('SPX', 'a'), told('SPX', 'a'))).toBeNull()
+  })
+})
+
+describe('an unlinked window (decided 2026-12-20, WP-1.8, part 3b, decision 1)', () => {
+  it('takes no selection as a choice: neither another symbol nor another ticket of its own', () => {
+    expect(choiceFor(false, told('SPX', 'a'), told('SPY'))).toBeNull()
+    expect(choiceFor(false, told('SPX', 'a'), told('SPX', 'b'))).toBeNull()
+    expect(choiceFor(true, told('SPX', 'a'), told('SPX', 'b'))).toBe('SPX')
+  })
+
+  it('holds the id of its ticket in its address, and a linked window none (UI-02)', () => {
+    expect(heldTicket(false, 'a')).toBe('a')
+    expect(heldTicket(false, null)).toBe('')
+    expect(heldTicket(true, 'a')).toBe('')
   })
 })
 

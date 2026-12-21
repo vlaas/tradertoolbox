@@ -16,7 +16,16 @@ import {
   type TicketRecord,
 } from '../api'
 import { type Contract, step, without } from './step'
-import { type Calls, heldOf, NAME_MS, onLegs, SELECTION_MS, Working } from './working'
+import {
+  type Calls,
+  copied,
+  emptied,
+  heldOf,
+  NAME_MS,
+  onLegs,
+  SELECTION_MS,
+  Working,
+} from './working'
 
 const CALL: Contract = { expiration: 'SPXW:2026-12-18', strike: 6000, right: 'call' }
 const PUT: Contract = { expiration: 'SPXW:2026-12-18', strike: 6000, right: 'put' }
@@ -229,18 +238,21 @@ async function settled(): Promise<void> {
 async function setUp(underlying = 'SPX', spoken = true, linked = true) {
   const backend = new Backend()
   let changes = 0
+  const mode = { linked }
   const working = new Working(
     underlying,
     backend,
     () => (changes += 1),
-    () => linked,
+    () => mode.linked,
   )
   if (spoken) {
     working.follow(NOTHING)
     await settled()
     backend.log = []
   }
-  return { backend, working, changes: () => changes }
+  /** The window is linked, or unlinked, from now on. */
+  const link = (to: boolean) => (mode.linked = to)
+  return { backend, working, changes: () => changes, link }
 }
 
 const legsOf = (working: Working) => working.record?.body.legs ?? []
@@ -311,10 +323,12 @@ describe('which ticket', () => {
     expect(working.id).toBe('old')
     expect(legsOf(working)).toEqual([{ ...PUT, quantity: 1, held: false, out: false }])
     expect(working.place).toBe(0)
-    // A ticket of the symbol that is selected elsewhere is followed, in an unlinked window too.
+    // Nor a ticket of the symbol that is selected elsewhere (turned round 2026-12-21, WP-1.8, part
+    // 3b, decision 1: until then an unlinked window followed it).
     working.follow({ symbol: 'SPX', ticket: 'new' })
-    expect(working.id).toBe('new')
-    expect(working.place).toBe(1)
+    await settled()
+    expect(working.id).toBe('old')
+    expect(working.place).toBe(0)
   })
 
   it('is looked for once, however often the selection speaks meanwhile', async () => {
@@ -1459,5 +1473,298 @@ describe('a question of a panel (WP-1.7)', () => {
     await Promise.all([asked, edit])
     expect(backend.log).toEqual(['grid t1 at 1 from 5900', 'replace t1 at 1'])
     expect(await asked).not.toBeNull() // the answer came before the edit was made
+  })
+})
+
+// A link by the ticket (WP-1.8, part 3b; decided 2026-12-20, the brainstorm's decisions 1 to 8 and the
+// details a to h, and the plan's proposals of 2026-12-21).
+
+const GONE = 'The ticket shown here was deleted elsewhere'
+const leg = (contract: Contract, quantity = 1): TicketLeg => ({
+  ...contract,
+  quantity,
+  held: false,
+  out: false,
+})
+
+describe('an unlinked window keeps its own ticket (decisions 1 and 2)', () => {
+  it("shows the symbol's newest once, when it first hears the selection, and holds it (a)", async () => {
+    const { backend, working } = await setUp('SPX', false, false)
+    backend.put('old', [leg(PUT)])
+    backend.put('new', [leg(CALL)])
+    working.follow(NOTHING)
+    await settled()
+    expect(working.id).toBe('new')
+    backend.put('newer', [leg(CALL, 2)])
+    working.follow({ symbol: 'SPX', ticket: 'newer' })
+    working.follow(NOTHING)
+    await settled()
+    expect(working.id).toBe('new')
+    expect(backend.log).toEqual(['list SPX'])
+    expect(working.place).toBe(0)
+  })
+
+  it('is moved by no selection, of its symbol or of another, and reads its ticket in one look', async () => {
+    const { backend, working } = await setUp('SPX', false, false)
+    backend.put('a', [leg(PUT)])
+    backend.put('b', [leg(CALL)])
+    working.open('a')
+    for (const told of [{ symbol: 'SPX', ticket: 'b' }, NOTHING, { symbol: 'SPY', ticket: 'x' }]) {
+      working.follow(told)
+    }
+    await settled()
+    expect(working.id).toBe('a')
+    expect(legsOf(working)).toEqual([leg(PUT)])
+    expect(backend.log).toEqual(['list SPX'])
+  })
+
+  it('keeps the ticket it showed when the window is unlinked, and follows the selection again when linked', async () => {
+    const { backend, working, link } = await setUp()
+    await working.edit(buy(CALL))
+    expect(working.id).toBe('t1')
+    link(false)
+    backend.put('b', [leg(PUT)])
+    working.follow({ symbol: 'SPX', ticket: 'b' })
+    await settled()
+    expect(working.id).toBe('t1')
+    expect(working.place).toBe(0)
+    // Linked again: the selection told once more shows its ticket at once.
+    link(true)
+    working.follow({ symbol: 'SPX', ticket: 'b' })
+    expect(working.id).toBe('b')
+    expect(working.place).toBe(1)
+  })
+
+  it('whose ticket is deleted elsewhere shows none with the word, and its first click makes a ticket of its own without looking (decision 8)', async () => {
+    const { backend, working } = await setUp('SPX', false, false)
+    backend.put('a', [leg(PUT)])
+    working.follow(NOTHING)
+    await settled()
+    expect(legsOf(working)).toHaveLength(1)
+    backend.put('b', [leg(CALL)])
+    backend.tickets.delete('a')
+    backend.log = []
+    working.ended('a')
+    await settled()
+    expect(working.id).toBeNull()
+    expect(working.record).toBeNull()
+    expect(working.said).toBe(GONE)
+    expect(working.place).toBe(1)
+    await working.edit(buy(CALL))
+    expect(backend.log).toEqual(['list SPX', 'create SPX'])
+    expect(working.id).toBe('t1')
+    expect(backend.selected).toBeNull()
+    expect(working.said).toBeNull()
+  })
+
+  it('told to hold none, shows none and makes its first ticket without looking (detail b)', async () => {
+    const { backend, working } = await setUp('SPX', false, false)
+    backend.put('a', [leg(PUT)])
+    working.holdNone()
+    working.follow(NOTHING)
+    await settled()
+    expect(working.id).toBeNull()
+    expect(backend.log).toEqual([])
+    await working.edit(buy(CALL))
+    expect(backend.log).toEqual(['create SPX'])
+    expect(working.id).toBe('t1')
+  })
+
+  it('linked again after it held none, shows what the selection says', async () => {
+    const { backend, working, link } = await setUp('SPX', false, false)
+    backend.put('a', [leg(PUT)])
+    working.holdNone()
+    working.follow(NOTHING)
+    link(true)
+    working.follow(NOTHING)
+    await settled()
+    expect(working.id).toBe('a')
+    expect(backend.log).toEqual(['list SPX'])
+  })
+})
+
+describe("a ticket of the symbol's list (decision 6, details d and f)", () => {
+  it('is shown in its place, and a linked window selects it', async () => {
+    const { backend, working } = await setUp()
+    await working.edit(buy(CALL))
+    backend.put('b', [leg(PUT)])
+    backend.log = []
+    await working.show('b')
+    expect(backend.log).toEqual(['read b', 'select b'])
+    expect(working.id).toBe('b')
+    expect(legsOf(working)).toEqual([leg(PUT)])
+    // What stood open on the ticket shown closes (Working.place).
+    expect(working.place).toBe(1)
+  })
+
+  it('is held by an unlinked window, which selects nothing', async () => {
+    const { backend, working } = await setUp('SPX', true, false)
+    await working.edit(buy(CALL))
+    backend.put('b', [leg(PUT)])
+    await working.show('b')
+    expect(working.id).toBe('b')
+    expect(backend.selected).toBeNull()
+  })
+
+  it('takes its place after an edit asked before it, which is made on the old ticket (f)', async () => {
+    const { backend, working } = await setUp()
+    await working.edit(buy(CALL))
+    backend.put('b', [leg(PUT)])
+    const edit = working.edit(buy(PUT))
+    const shown = working.show('b')
+    await Promise.all([edit, shown])
+    expect(backend.tickets.get('t1')?.body.legs).toHaveLength(2)
+    expect(working.id).toBe('b')
+    expect(working.said).toBeNull()
+  })
+
+  it('that is gone says so, and the ticket shown stays', async () => {
+    const { working } = await setUp()
+    await working.edit(buy(CALL))
+    await working.show('nothing')
+    expect(working.id).toBe('t1')
+    expect(working.said).toBe('The ticket chosen is not there any more.')
+  })
+
+  it('is read as a quiet job, the one changed last first, or says why not', async () => {
+    const { backend, working } = await setUp()
+    backend.put('a', [leg(PUT)])
+    backend.put('b', [leg(CALL)])
+    const listed = working.tickets()
+    expect(working.pending).toBe(0)
+    const answer = await listed
+    expect(answer !== null && 'tickets' in answer && answer.tickets.map((t) => t.id)).toEqual([
+      'b',
+      'a',
+    ])
+    backend.fail.set('list', [new CallFailed(503, 'unavailable', 'away')])
+    expect(await working.tickets()).toEqual({ error: 'away' })
+  })
+
+  it('another one deleted from the list leaves the ticket shown where it is', async () => {
+    const { backend, working } = await setUp()
+    await working.edit(buy(CALL))
+    backend.put('b', [leg(PUT)])
+    backend.log = []
+    expect(await working.discard('b')).toBeNull()
+    expect(backend.log).toEqual(['remove b'])
+    expect(working.id).toBe('t1')
+    expect(working.place).toBe(0)
+    // One that is gone already is gone; another refusal is said to the one who asked.
+    expect(await working.discard('b')).toBeNull()
+    backend.put('c', [leg(PUT)])
+    backend.fail.set('remove', [new CallFailed(503, 'unavailable', 'away')])
+    expect(await working.discard('c')).toBe('away')
+    expect(backend.tickets.has('c')).toBe(true)
+  })
+
+  it("the ticket shown deleted from a linked window's list: the symbol's next one takes its place, with no word (d)", async () => {
+    const { backend, working } = await setUp('SPX', false)
+    backend.put('old', [leg(PUT)])
+    backend.put('new', [leg(CALL)])
+    working.follow(NOTHING)
+    await settled()
+    backend.log = []
+    expect(await working.discard('new')).toBeNull()
+    expect(backend.log).toEqual(['remove new', 'list SPX'])
+    expect(working.id).toBe('old')
+    expect(working.said).toBeNull()
+    expect(working.place).toBe(1)
+  })
+
+  it("the ticket shown deleted from an unlinked window's list: none, with no word, and no look before the next click (P6)", async () => {
+    const { backend, working } = await setUp('SPX', false, false)
+    backend.put('old', [leg(PUT)])
+    backend.put('new', [leg(CALL)])
+    working.follow(NOTHING)
+    await settled()
+    backend.log = []
+    expect(await working.discard('new')).toBeNull()
+    expect(working.id).toBeNull()
+    expect(working.said).toBeNull()
+    await working.edit(buy(PUT))
+    expect(backend.log).toEqual(['remove new', 'create SPX'])
+  })
+})
+
+describe('Clear, New and Copy (decisions 4 and 5, details c and f)', () => {
+  it('Clear in a linked window: a new empty ticket, selected; the old one keeps its legs', async () => {
+    const { backend, working } = await setUp()
+    await working.edit(buy(CALL))
+    backend.log = []
+    await working.fresh(emptied)
+    expect(backend.log).toEqual(['create SPX', 'select t2'])
+    expect(working.id).toBe('t2')
+    expect(working.record?.body).toEqual({ legs: [], basis: 'cost', name: null, limit: null })
+    expect(backend.tickets.get('t1')?.body.legs).toEqual([leg(CALL)])
+    expect(working.place).toBe(1)
+  })
+
+  it('in an unlinked window the new ticket is held, and nothing is selected', async () => {
+    const { backend, working } = await setUp('SPX', true, false)
+    await working.edit(buy(CALL))
+    await working.fresh(emptied)
+    expect(working.id).toBe('t2')
+    expect(backend.selected).toBeNull()
+  })
+
+  it('makes no ticket from an empty one, nor where none is shown (c)', async () => {
+    const { backend, working } = await setUp()
+    await working.fresh(emptied)
+    await working.fresh(copied)
+    expect(backend.log).toEqual([])
+    await working.edit(buy(CALL))
+    await working.edit(onLegs(() => []))
+    backend.log = []
+    await working.fresh(emptied)
+    await working.fresh(copied)
+    expect(backend.log).toEqual([])
+    expect(working.id).toBe('t1')
+  })
+
+  it('Copy has the legs and the basis of the ticket shown, the generated name and no limit (P5)', async () => {
+    const { backend, working } = await setUp('SPX', false)
+    backend.put('a', [leg(PUT, -1), leg(CALL)])
+    working.follow(NOTHING)
+    await settled()
+    await working.fresh(copied)
+    expect(working.id).toBe('t1')
+    expect(backend.tickets.get('t1')?.body).toEqual({
+      legs: [leg(PUT, -1), leg(CALL)],
+      basis: 'cost',
+      name: null,
+      limit: null,
+    })
+    expect(backend.tickets.get('a')?.body.name).toBe('kept')
+  })
+
+  it('an edit asked before is made on the old ticket and copied; one asked after it came is not made (f)', async () => {
+    const { backend, working } = await setUp()
+    await working.edit(buy(CALL))
+    const before = working.edit(buy(PUT))
+    const copy = working.fresh(copied)
+    const after = working.edit(sell(CALL))
+    await Promise.all([before, copy, after])
+    expect(backend.tickets.get('t1')?.body.legs).toEqual([leg(CALL), leg(PUT)])
+    expect(backend.tickets.get('t2')?.body.legs).toEqual([leg(CALL), leg(PUT)])
+    expect(working.id).toBe('t2')
+    expect(working.said).toBe(NOT_MADE)
+  })
+
+  it('Clear is not made where another ticket took the place before its turn (P7)', async () => {
+    const { backend, working } = await setUp()
+    await working.edit(buy(CALL))
+    backend.log = []
+    const gate = backend.hold('replace')
+    const edit = working.edit(buy(PUT))
+    await gate.reached
+    const clear = working.fresh(emptied)
+    backend.put('b', [leg(PUT)])
+    working.follow({ symbol: 'SPX', ticket: 'b' })
+    gate.open()
+    await Promise.all([edit, clear])
+    expect(backend.log).not.toContain('create SPX')
+    expect(working.id).toBe('b')
+    expect(working.said).toBe(NOT_MADE)
   })
 })

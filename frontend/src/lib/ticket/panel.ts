@@ -153,6 +153,36 @@ export function quantityWords(leg: TicketLeg): string {
   return `${text}, ${leg.out ? 'left out' : 'not counted'}`
 }
 
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+
+/** `2026-12-31` gives `31 Dec`, as the generated names write a day. */
+function dayMonth(date: string): string {
+  const [, month, day] = date.split('-')
+  return `${Number(day)} ${MONTHS[Number(month) - 1] ?? month}`
+}
+
+/** The legs that count in short, for a working ticket in the menu of tickets, where its generated
+ * name is not known (WP-1.8, part 3b; the plan's proposal 3 of 2026-12-21): by expiration, each leg's
+ * quantity, strike and right, then stock as shares. `+1 5900 P −1 6100 C · 31 Dec`. Empty without a
+ * leg that counts. */
+export function legsShort(legs: readonly TicketLeg[]): string {
+  const groups = new Map<string, string[]>()
+  const shares: string[] = []
+  for (const leg of legs.filter(counts)) {
+    const quantity = signed(leg.quantity)
+    if (!leg.expiration) {
+      shares.push(`${quantity} sh`)
+      continue
+    }
+    const text = `${quantity} ${leg.strike} ${leg.right === 'call' ? 'C' : 'P'}`
+    groups.set(leg.expiration, [...(groups.get(leg.expiration) ?? []), text])
+  }
+  const options = [...groups].map(
+    ([key, texts]) => `${texts.join(' ')} · ${dayMonth(dateOfKey(key))}`,
+  )
+  return [...options, ...shares].join(', ')
+}
+
 /** How many legs a ticket has, for the line beneath them and for a saved ticket: the legs that
  * count, and how many do not (a leg at zero, a leg left out). Empty without a leg. */
 export function legsText(legs: readonly TicketLeg[]): string {

@@ -163,6 +163,7 @@
       () =>
         new TicketStore(of, following, {
           open: following.ticketToOpen(of),
+          none: following.noneToHold(),
           word: following.wordToSay(of),
         }),
     )
@@ -170,6 +171,15 @@
     return () => {
       if (one.close()) following.leftUndone(one.underlying)
     }
+  })
+
+  // The address of an unlinked window holds the id of the ticket it shows, so that a reload finds it
+  // again (UI-02; decided 2026-12-20, WP-1.8, part 3b): also once it is unlinked.
+  $effect(() => {
+    const one = ticket
+    if (one === undefined || following.linked) return
+    const id = one.id
+    untrack(() => following.hold(id))
   })
 
   // The open expirations go into the address, once the chain has chosen its first.

@@ -14,15 +14,28 @@
  * - One choice is asked at a time, and the last one wins: two on their way could be taken in the
  *   other order.
  * - **`ticket=ID`** opens that ticket with its symbol, once (`openTicket`): a linked window selects
- *   it, an unlinked one hands it to the next store of a ticket (`ticketToOpen`). Until then the
- *   window shows no symbol, so that nothing is built for another one. */
+ *   it, and the id leaves the address; an unlinked one hands it to the next store of a ticket
+ *   (`ticketToOpen`) and keeps it in its address. Until then the window shows no symbol, so that
+ *   nothing is built for another one.
+ * - **An unlinked window keeps its own symbol and its own ticket** (decided 2026-12-20, WP-1.8, part
+ *   3b, decisions 1 and 2): no selection moves it, and the store of its ticket takes only that the
+ *   selection was told (`Working.follow`). Its address holds the id of the ticket it shows (`hold`),
+ *   so that a reload finds it again (UI-02). An address whose ticket is gone leaves it with none
+ *   (`noneToHold`, detail b). Linked again it shows the shared symbol and its ticket at once. */
 import { create } from '@bufbuild/protobuf'
 import { untrack } from 'svelte'
 import { ChainTopicSchema, NoteKind } from '../gen/s3t/wire/v1/channel_pb'
 import type { Selection } from '../gen/s3t/wire/v1/ticket_pb'
 import { CallFailed, CHOICE_MS, selectionSet, symbolChoose, ticketRead } from '../lib/api'
 import type { Handle } from '../lib/connection'
-import { choiceOf, isLinked, notOpened, openingSymbol, symbolOf } from '../lib/following'
+import {
+  choiceFor,
+  heldTicket,
+  isLinked,
+  notOpened,
+  openingSymbol,
+  symbolOf,
+} from '../lib/following'
 import { subscribe } from './connection.svelte'
 import { route, setParams } from './route.svelte'
 import { SelectionStore } from './selection.svelte'
@@ -65,6 +78,8 @@ export class Following implements Selections {
   private opening: string | null = null
   private given = $state<string | null>(null)
   private found: { id: string; symbol: string } | null = null
+  /** An unlinked window's address named a ticket that is gone: the next store holds none. */
+  private none = false
   private word: string | null = null
   /** The symbol that was left while something the person did on its ticket still waited. */
   private undone: string | null = null
@@ -125,12 +140,15 @@ export class Following implements Selections {
         const { underlying } = await ticketRead(id)
         if (over()) return
         this.found = { id, symbol: underlying }
-        setParams({ ticket: '', symbol: underlying })
+        // The id stays: the window holds its ticket (UI-02, reworded 2026-12-20).
+        this.given = id
+        setParams({ ticket: id, symbol: underlying })
       }
     } catch (e) {
       if (over() || (e instanceof CallFailed && e.status === 401)) return
       if (e instanceof CallFailed && e.status === 404) {
         this.word = 'The ticket of this address is not there any more.'
+        this.none = !this.linked
         setParams({ ticket: '' })
       } else {
         // The id stays in the address: a reload tries again.
@@ -147,6 +165,27 @@ export class Following implements Selections {
     const found = this.found
     this.found = null
     return found?.symbol === symbol ? found.id : null
+  }
+
+  /** The next store of a ticket holds none: the address of this unlinked window named a ticket that
+   * is gone (detail b). Once. */
+  noneToHold(): boolean {
+    const none = this.none
+    this.none = false
+    return none && !this.linked
+  }
+
+  /** The ticket that this window shows, from the store of its ticket: an unlinked window's address
+   * holds its id (UI-02), as one that was opened, so nothing is opened again. Nothing while an
+   * address is being opened, and nothing in a linked window. */
+  hold(id: string | null): void {
+    if (this.closed || this.linked) return
+    const { ticket } = route.params
+    if (ticket && ticket !== this.given) return
+    const held = heldTicket(false, id)
+    if ((ticket ?? '') === held) return
+    this.given = id
+    setParams({ ticket: held })
   }
 
   /** The store of a symbol's ticket was closed while something that the person did still waited. */
@@ -256,15 +295,19 @@ export class Following implements Selections {
 
   // ------------------------------------------------------------------ the link
 
-  /** Let the window stand on its own, or link it again: it then shows the shared symbol at once. */
+  /** Let the window stand on its own, with the ticket it shows (its id comes by `hold`), or link it
+   * again: it then shows the shared symbol and its ticket at once, and the id leaves its address. */
   link(to: boolean): void {
     if (!to) {
       setParams({ link: 'off' })
       return
     }
-    setParams({ link: '' })
-    const shared = this.last?.symbol
-    if (shared) this.move(shared)
+    setParams({ link: '', ticket: '' })
+    this.given = null
+    const last = this.last
+    if (last === null || (last.symbol && this.move(last.symbol))) return
+    // The same symbol: the store of its ticket hears the selection once more, now as linked.
+    for (const listener of [...this.listeners]) listener(last)
   }
 
   // ------------------------------------------------------------------ the selection
@@ -273,7 +316,7 @@ export class Following implements Selections {
     const before = this.last
     this.last = selection
     this.tellings += 1
-    const to = this.linked ? choiceOf(before, selection) : null
+    const to = choiceFor(this.linked, before, selection)
     // The store of the ticket is of the symbol that is left: it looks for nothing more.
     if (to === null || !this.move(to)) {
       for (const listener of [...this.listeners]) listener(selection)

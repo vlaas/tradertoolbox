@@ -6,6 +6,20 @@
  *   list of the symbol's tickets: a symbol keeps its working ticket, and a ticket of a symbol
  *   that was left is reached again. Looking writes no selection. Where the symbol has none, the
  *   first edit makes one.
+ * - **An unlinked window keeps its own ticket** (decided 2026-12-20, WP-1.8, part 3b, decisions 1, 2
+ *   and 8; read from `selects`, which may change). It shows the ticket its address named, or the
+ *   one it showed when it was unlinked, or else the symbol's newest, looked for once (detail a);
+ *   then nothing that is selected elsewhere moves it. It changes only by the person: Clear, New,
+ *   Copy (`fresh`), a ticket taken from the list (`show`), a deletion (`discard`). Where its ticket
+ *   is deleted elsewhere it shows none and says so, and its first click makes a ticket without a look
+ *   at the list (`holdNone`, also for an address whose ticket is gone, detail b). Linked again, it
+ *   follows the selection as soon as that is told to it once more.
+ * - **Clear, New and Copy make a new ticket** (decisions 4 and 5): a linked window selects it, an
+ *   unlinked one holds it; the old one stays among the symbol's working tickets. Nothing is made from
+ *   an empty ticket, or where none is shown (detail c).
+ * - **The symbol's working tickets** are read as a quiet job (`tickets`) and any of them is deleted
+ *   (`discard`; decision 6). The ticket shown, deleted there: in a linked window the symbol's next one
+ *   takes its place, in an unlinked one none (detail d).
  * - **The selection follows the edits.** After an edit that succeeded the ticket is selected,
  *   when the selection that was told last does not name it. So the first edit selects, and a
  *   selection that failed is made by the next edit. Not in an unlinked window, which moves no other
@@ -119,6 +133,10 @@ export interface Calls {
 /** What a look at the saved tickets gave: the list, or why there is none. */
 export type SavedAnswer = { saved: SavedRecord[] } | { error: string }
 
+/** What a look at the symbol's working tickets gave: the list, the one changed last first, or why
+ * there is none. */
+export type TicketsAnswer = { tickets: TicketRecord[] } | { error: string }
+
 /** What a save gave: the saved ticket; or, with nothing saved, the saved ticket of the same name and
  * of other legs that it would have replaced. */
 export type SaveAnswer = { saved: SavedRecord } | { taken: SavedRecord }
@@ -169,6 +187,19 @@ export function heldOf(ticket: Ticket): Held {
 }
 
 const EMPTY: TicketBody = { legs: [], basis: 'cost' }
+
+/** The body of a ticket made by Clear or New: no legs, the limit following the mid, the generated
+ * name, the basis of cost. */
+export const emptied: Edit = () => ({ legs: [], basis: 'cost', name: null, limit: null })
+
+/** The body of a copy (decision 5, and the plan's proposal 5 of 2026-12-21): the legs and the basis of
+ * the ticket shown; the generated name, and the limit following the mid. */
+export const copied: Edit = (body) => ({
+  legs: structuredClone(body.legs ?? []),
+  basis: body.basis,
+  name: null,
+  limit: null,
+})
 
 /** The word for a ticket that was deleted elsewhere. */
 const GONE = 'The ticket shown here was deleted elsewhere'
@@ -276,6 +307,9 @@ export class Working {
   private selected: string | null = null
   /** The symbol's own ticket is known: the selection named it, or it was looked for. */
   private looked = false
+  /** An unlinked window holds no ticket by what happened (decision 8, details b and d): it looks
+   * for none, and its first click makes one without a look at the list. */
+  private alone = false
   /** A look for it waits in the queue. */
   private looking = false
   /** It was known once which ticket is shown, or that there is none: from then on another one takes
@@ -343,11 +377,28 @@ export class Working {
     this.changed()
   }
 
+  /** An unlinked window holds no ticket, as its address named one that is gone (detail b). */
+  holdNone(): void {
+    if (this.closed) return
+    this.followed = null
+    this.record = null
+    this.looked = true
+    this.settled = true
+    this.alone = true
+    this.changed()
+  }
+
   /** What the selection says: the ticket it names when that is of this underlying; else the
-   * symbol's own is looked for. Null: the selection names nothing. */
+   * symbol's own is looked for. Null: the selection names nothing. An unlinked window takes only
+   * that the selection was told: its ticket is its own. */
   follow(selection: { symbol: string; ticket: string } | null): void {
     if (this.closed) return
     this.selected = selection === null || selection.ticket === '' ? null : selection.ticket
+    if (!this.selects()) {
+      this.heard()
+      return
+    }
+    this.alone = false
     const named =
       this.selected !== null && selection?.symbol === this.underlying ? this.selected : null
     if (named !== null) {
@@ -369,10 +420,23 @@ export class Working {
         if (!this.looked) await this.find()
       }, 'quiet')
     }
-    if (!this.spoken) {
-      this.spoken = true
-      for (const go of this.whenSpoken.splice(0)) go()
+    this.spoken = true
+    for (const go of this.whenSpoken.splice(0)) go()
+  }
+
+  /** An unlinked window heard the selection. The first time it looks at the symbol's list once: the
+   * ticket it holds is read there, or found gone (decision 8); where it holds none, the symbol's
+   * newest is taken and held (detail a). Not where it holds none by what happened. */
+  private heard(): void {
+    if (!this.spoken && !this.looking && !this.alone) {
+      this.looking = true
+      void this.enqueue(async () => {
+        this.looking = false
+        await this.find()
+      }, 'quiet')
     }
+    this.spoken = true
+    for (const go of this.whenSpoken.splice(0)) go()
   }
 
   /** A message of the topic `ticket`. */
@@ -455,6 +519,48 @@ export class Working {
     return got.answer ?? null
   }
 
+  /** A new ticket in place of the one shown, after what waits (Clear and New: `emptied`; Copy:
+   * `copied`): `make` gives its body from the body shown when its turn comes. A linked window selects
+   * it, an unlinked one holds it. Nothing is made where neither has a leg (detail c), and nothing
+   * where another ticket took the place before its turn: it was asked on the ticket shown. */
+  fresh(make: Edit): Promise<void> {
+    return this.enqueue(async (place) => {
+      await this.ready()
+      this.still(place)
+      if (this.record === null && this.followed !== null) {
+        try {
+          this.take(await this.routes.read(this.followed), false)
+        } catch (e) {
+          if (status(e) !== 404) throw e
+        }
+      }
+      const shown = this.record?.body ?? EMPTY
+      const body = make(shown)
+      if ((body.legs ?? []).length === 0 && (shown.legs ?? []).length === 0) return
+      this.replaced(await this.routes.create(this.underlying, body))
+      await this.choose()
+    })
+  }
+
+  /** Show a ticket of the symbol's list in place of the one shown, after what waits (decision 6,
+   * detail f): a linked window selects it. Made whatever was shown, since it names its ticket. */
+  show(id: string): Promise<void> {
+    return this.enqueue(async () => {
+      await this.ready()
+      if (id === this.followed) return
+      let record: TicketRecord
+      try {
+        record = await this.routes.read(id)
+      } catch (e) {
+        if (status(e) !== 404) throw e
+        this.say('The ticket chosen is not there any more.')
+        return
+      }
+      this.replaced(record)
+      await this.choose()
+    })
+  }
+
   /** Delete the working ticket, after what waits: the way to start afresh. The symbol's next
    * working ticket is then looked for, as when the symbol is opened. */
   remove(): Promise<void> {
@@ -509,6 +615,61 @@ export class Working {
         await this.routes.savedDelete(saved)
       } catch (e) {
         if (e !== MOVED && status(e) !== 404) got.error = why(e)
+      }
+    }, 'quiet')
+    return got.error ?? null
+  }
+
+  /** The symbol's working tickets, the one changed last first, after what waits (decision 6): the
+   * list, or why there is none; null when the store is closed. A quiet job, as `saved`. */
+  async tickets(): Promise<TicketsAnswer | null> {
+    for (let tries = 0; tries < 2; tries += 1) {
+      const got: { answer?: TicketsAnswer | typeof MOVED } = {}
+      await this.enqueue(async () => {
+        try {
+          got.answer = { tickets: await this.routes.list(this.underlying) }
+        } catch (e) {
+          got.answer = e === MOVED ? MOVED : { error: why(e) }
+        }
+      }, 'quiet')
+      if (this.closed || got.answer === undefined) return null
+      if (got.answer !== MOVED) return got.answer
+    }
+    return { error: 'another ticket was followed while the list was read' }
+  }
+
+  /** Delete a working ticket of the symbol's list, after what waits: null when it is gone, also when
+   * it was gone already (404); else why it is not. A quiet job: its answer goes to the one who asked.
+   * The ticket shown: in a linked window the symbol's next one takes its place, in an unlinked one
+   * none, with no word, since the person did it here (detail d). */
+  async discard(id: string): Promise<string | null> {
+    const got: { error?: string } = {}
+    await this.enqueue(async () => {
+      try {
+        await this.routes.remove(id)
+      } catch (e) {
+        if (e === MOVED) return
+        if (status(e) !== 404) {
+          got.error = why(e)
+          return
+        }
+      }
+      if (id !== this.followed) return
+      this.leave()
+      this.place += 1
+      this.followed = null
+      this.record = null
+      this.said = null
+      if (this.selects()) {
+        this.looked = false
+        // The next ticket comes by this job, and takes nobody's place: the place rose already.
+        this.settled = false
+        this.changed()
+        await this.find()
+      } else {
+        this.looked = true
+        this.alone = true
+        this.changed()
       }
     }, 'quiet')
     return got.error ?? null
@@ -689,7 +850,13 @@ export class Working {
    * and is not in the list was deleted elsewhere. */
   private async find(): Promise<void> {
     const tickets = await this.routes.list(this.underlying)
-    const newest = tickets.find((ticket) => ticket.id === this.followed) ?? tickets.at(0)
+    const kept = tickets.find((ticket) => ticket.id === this.followed)
+    // An unlinked window whose ticket is gone shows none (decision 8), and one that holds none by
+    // what happened looks for none.
+    const alone = !this.selects()
+    const lost = alone && this.followed !== null && kept === undefined
+    if (lost) this.alone = true
+    const newest = kept ?? (alone && this.alone ? undefined : tickets.at(0))
     this.looked = true
     const id = newest?.id ?? null
     const shown = this.record?.id
@@ -743,8 +910,8 @@ export class Working {
     const known = this.looked
     await this.ready()
     // Before the symbol's first ticket is made: another window may have made one, and an unlinked one
-    // tells nobody.
-    if (this.followed === null && known) await this.find()
+    // tells nobody. Not where an unlinked window holds none by what happened (decision 8).
+    if (this.followed === null && known && !this.alone) await this.find()
     this.still(place)
     // The ticket is known by its id, and neither its topic nor a route has told it yet: read it.
     if (this.record === null && this.followed !== null) {
@@ -812,7 +979,17 @@ export class Working {
   private adopt(made: TicketRecord): void {
     this.followed = made.id
     this.looked = true
+    this.alone = false
     this.take(made)
+  }
+
+  /** Another ticket takes the place of the one shown, by what the person did here (`fresh`, `show`):
+   * what stands open on the ticket shown closes, and what was asked of it counts for nothing. */
+  private replaced(record: TicketRecord): void {
+    this.leave()
+    if (this.settled) this.place += 1
+    this.settled = true
+    this.adopt(record)
   }
 
   /** Select the working ticket where the selection told last does not name it. */

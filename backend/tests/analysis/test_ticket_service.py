@@ -20,6 +20,7 @@ import pytest
 from scipy.stats import norm
 
 from s3t.analysis import replica_task
+from s3t.analysis import tickets as tickets_module
 from s3t.analysis.chain import ExpirationInfo, Row, Side, Window
 from s3t.analysis.probability import Probability
 from s3t.analysis.ticket import (
@@ -44,7 +45,7 @@ from s3t.broker.fake.ticks import RATE
 from s3t.broker.interface import BrokerUnavailable, EventType, Greeks
 from s3t.refdata.dividends import DividendSource
 from s3t.store.settings import get_setting
-from s3t.store.tickets import add_ticket
+from s3t.store.tickets import add_ticket, delete_ticket
 
 from .conftest import NY, SMALL, SMALL_SURFACE, InPlace, SurfaceRig, surfaces
 from .test_ticket_counted import differs
@@ -635,6 +636,89 @@ async def test_the_selection_is_shared_and_kept(tmp_path: Path) -> None:
         )
         assert await fresh.selection() == Selection("SPY", made.id)
         await fresh.aclose()
+
+
+async def test_a_symbol_chosen_again_brings_the_ticket_selected_last_for_it(tmp_path: Path) -> None:
+    """Decided 2026-12-20 (WP-1.8, part 3b, the brainstorm, decision 3): a linked window that comes
+    to a symbol shows the ticket selected last for it. Until then a symbol chosen without a ticket
+    named none, and every window took the symbol's newest, which is often an unlinked window's."""
+    async with tickets(tmp_path) as rig:
+        service = rig.service
+        chosen = await service.create("SPX")
+        newer = await service.create("SPX")
+        assert await service.select(None, chosen.id) == Selection("SPX", chosen.id)
+        assert await service.select("AAPL", None) == Selection("AAPL", None)
+        # Not the newest of the symbol: the one selected last.
+        assert await service.select("SPX", None) == Selection("SPX", chosen.id)
+        # The symbol that is followed already keeps its ticket, and nobody is told.
+        number, _ = await service.selection_after(None)
+        assert await service.select("SPX", None) == Selection("SPX", chosen.id)
+        assert (await service.selection_after(None))[0] == number
+
+        # Another ticket of the symbol selected later is the one that comes back.
+        await service.select(None, newer.id)
+        await service.select("AAPL", None)
+        assert await service.select("SPX", None) == Selection("SPX", newer.id)
+        # A deleted ticket brings none: the windows show the symbol's newest, as before.
+        await service.delete(newer.id)
+        assert await service.selection() == Selection("SPX", None)
+        await service.select("AAPL", None)
+        assert await service.select("SPX", None) == Selection("SPX", None)
+        # A ticket that is gone some other way is none as well.
+        await service.select(None, chosen.id)
+        await service.select("AAPL", None)
+        store = rig.surface.api.backend.store
+        await store.write(lambda conn: delete_ticket(conn, chosen.id))
+        assert await service.select("SPX", None) == Selection("SPX", None)
+
+
+async def test_the_tickets_selected_last_are_kept_by_source_and_bounded(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Decision 3 and detail g of 2026-12-20 (WP-1.8, part 3b): kept in the settings by the source
+    of the data, read again by a backend that starts anew, at most 500 symbols a source, the oldest
+    choice going first. The selection's own setting stays as it was."""
+    async with tickets(tmp_path) as rig:
+        service = rig.service
+        backend = rig.surface.api.backend
+
+        def fresh(source: str) -> TicketService:
+            return TicketService(
+                backend.config.ticket,
+                source=source,
+                store=backend.store,
+                chain=backend.chain,
+                market=backend.market,
+                instruments=backend.instruments,
+            )
+
+        spx = await service.create("SPX")
+        await service.select(None, spx.id)
+        await service.select("AAPL", None)
+        stored = await backend.store.read(lambda conn: get_setting(conn, "selection.fake"))
+        assert stored == {"symbol": "AAPL", "ticket": None}
+        last = await backend.store.read(lambda conn: get_setting(conn, "selection.fake.last"))
+        assert last == [["SPX", spx.id]]
+        again = fresh("fake")
+        assert await again.select("SPX", None) == Selection("SPX", spx.id)
+        await again.aclose()
+        elsewhere = fresh("other")
+        assert await elsewhere.select("SPX", None) == Selection("SPX", None)
+        await elsewhere.aclose()
+
+        assert tickets_module.KEPT_SYMBOLS == 500
+        monkeypatch.setattr(tickets_module, "KEPT_SYMBOLS", 2)
+        service = fresh("fake")
+        aapl, spy = await service.create("AAPL"), await service.create("SPY")
+        await service.select(None, aapl.id)
+        # A symbol chosen again is the newest choice: AAPL is now the oldest.
+        await service.select(None, spx.id)
+        await service.select(None, spy.id)
+        last = await backend.store.read(lambda conn: get_setting(conn, "selection.fake.last"))
+        assert last == [["SPX", spx.id], ["SPY", spy.id]]
+        assert await service.select("AAPL", None) == Selection("AAPL", None)
+        assert await service.select("SPX", None) == Selection("SPX", spx.id)
+        await service.aclose()
 
 
 # ---------------------------------------------------------------------- dividends in a ticket

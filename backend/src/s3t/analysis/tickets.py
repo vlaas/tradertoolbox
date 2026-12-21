@@ -37,6 +37,14 @@ the check (``s3t.analysis.symbols``). With a ticket the symbol is the ticket's o
 asked about: the ticket is there, and every edit that succeeds selects its ticket, so a refusal
 there would make an edit fail.
 
+**The ticket selected last for each symbol** is kept beside the selection, in a setting of its own
+per source (decided 2026-12-20, WP-1.8, part 3b, decision 3): a symbol chosen without a ticket
+selects it, where it is still there; else no ticket is named, and a window shows the symbol's
+newest. So a linked window that comes back to a symbol shows the ticket the windows had there, not
+the newest, which an unlinked window may hold. The symbol that is followed already keeps its
+ticket: it is the one selected last. A deleted ticket leaves the map; at most ``KEPT_SYMBOLS``
+symbols are kept, the oldest choice going first.
+
 **A leg that does not count** (at zero, or left out; ``s3t.analysis.ticket``, WP-1.6Z) is a leg
 of the record here: stored, saved, shown as a row, and asked of the feed as any leg, its
 contract and the smile of its expiration (decided 2026-12-09, owner), so that it is back at once.
@@ -150,6 +158,9 @@ wait was for the first evaluation, which comes with the chain's first words and 
 ticket's quotes: 24 grids of 24 of tickets that no window shows were refused over REST."""
 LOG_EVERY = 100
 LONGEST_SYMBOL = 32
+KEPT_SYMBOLS = 500
+"""The symbols whose ticket selected last is kept, a source; the oldest choice goes first (decided
+2026-12-20, WP-1.8, part 3b, detail g)."""
 DAYS = 365.0  # the day count of s3t.pricing.forward
 
 _NY = ZoneInfo("America/New_York")
@@ -420,6 +431,8 @@ class TicketService:
         self._tasks: set[asyncio.Task[None]] = set()
         self._closed = False
         self._selection: Selection | None = None
+        self._last: dict[str, str] | None = None
+        """The ticket selected last for each symbol, the oldest choice first; None until read."""
         self._selection_number = 0
         self._selection_waiters: set[asyncio.Event] = set()
         self._evaluations = self._grids = self._errors = 0
@@ -436,6 +449,11 @@ class TicketService:
     @property
     def selection_key(self) -> str:
         return f"selection.{self._source}"
+
+    @property
+    def last_key(self) -> str:
+        """The setting of the ticket selected last for each symbol: ``[symbol, ticket]`` pairs."""
+        return f"selection.{self._source}.last"
 
     # ------------------------------------------------------------------ the records
 
@@ -479,8 +497,13 @@ class TicketService:
 
     async def delete(self, ticket_id: str) -> None:
         """Raises :class:`TicketUnknown`."""
-        await self.get(ticket_id)
+        underlying = (await self.get(ticket_id)).underlying
         await self._store.write(lambda conn: delete_ticket(conn, ticket_id))
+        last = await self._kept()
+        if last.get(underlying) == ticket_id:
+            del last[underlying]
+            pairs, at = self._pairs(), self._now()
+            await self._store.write(lambda conn: set_setting(conn, self.last_key, pairs, at))
         shown = self._shown.get(ticket_id)
         if shown is not None:
             shown.gone = True
@@ -758,7 +781,8 @@ class TicketService:
         return self._selection
 
     async def select(self, symbol: str | None, ticket_id: str | None) -> Selection:
-        """Set what the windows follow. With a ticket the symbol is its underlying. Raises
+        """Set what the windows follow. With a ticket the symbol is its underlying; without one,
+        the ticket selected last for the symbol, where it is still there. Raises
         :class:`TicketUnknown` and :class:`TicketInvalid`; for a symbol without a ticket also
         what the check of the symbols raises (``SymbolUnknown``, ``SymbolUnasked``): nothing is
         set then, and nobody is told."""
@@ -776,11 +800,54 @@ class TicketService:
         if chosen and self._known is not None and symbol != (await self.selection()).symbol:
             assert symbol is not None
             await self._known(symbol)
+        if chosen:
+            assert symbol is not None
+            ticket_id = await self._last_of(symbol)
         return await self._set_selection(Selection(symbol, ticket_id))
+
+    async def _kept(self) -> dict[str, str]:
+        if self._last is None:
+            doc = await self._store.read(lambda conn: get_setting(conn, self.last_key))
+            pairs = doc if isinstance(doc, list) else []
+            self._last = {
+                p[0]: p[1]
+                for p in pairs
+                if isinstance(p, list) and len(p) == 2 and all(isinstance(v, str) for v in p)
+            }
+        return self._last
+
+    def _pairs(self) -> list[list[str]]:
+        return [[symbol, ticket] for symbol, ticket in (self._last or {}).items()]
+
+    async def _last_of(self, symbol: str) -> str | None:
+        """The ticket selected last for a symbol, where it is still there and of this source."""
+        ticket_id = (await self._kept()).get(symbol)
+        if ticket_id is None:
+            return None
+        try:
+            ticket = await self.get(ticket_id)
+        except TicketUnknown:
+            return None
+        return ticket_id if ticket.underlying == symbol else None
 
     async def _set_selection(self, selection: Selection) -> Selection:
         doc, at = {"symbol": selection.symbol, "ticket": selection.ticket}, self._now()
-        await self._store.write(lambda conn: set_setting(conn, self.selection_key, doc, at))
+        pairs: list[list[str]] | None = None
+        if selection.symbol is not None and selection.ticket is not None:
+            last = await self._kept()
+            # The newest choice last; the oldest goes first.
+            last.pop(selection.symbol, None)
+            last[selection.symbol] = selection.ticket
+            while len(last) > KEPT_SYMBOLS:
+                del last[next(iter(last))]
+            pairs = self._pairs()
+
+        def write(conn: Any) -> None:
+            set_setting(conn, self.selection_key, doc, at)
+            if pairs is not None:
+                set_setting(conn, self.last_key, pairs, at)
+
+        await self._store.write(write)
         if selection != self._selection:
             self._selection = selection
             self._selection_number += 1

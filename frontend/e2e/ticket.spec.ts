@@ -412,10 +412,11 @@ test('a ticket whose legs all do not count is an empty ticket with its rows, and
   await expect(clear).toBeEnabled()
   await clear.click()
   await expect(rows(page)).toHaveCount(0)
-  expect((await api.working()).body.legs).toEqual([])
+  // Clear makes a new ticket and selects it (WP-1.8, part 3b, decision 4).
+  expect((await api.working(made.id)).body.legs).toEqual([])
 
-  await panel(page).getByRole('button', { name: 'Load' }).click()
-  const list = page.getByRole('dialog', { name: 'Saved tickets' })
+  await panel(page).getByRole('button', { name: 'Tickets', exact: true }).click()
+  const list = page.getByRole('list', { name: 'Saved tickets of SPX' })
   await expect(list).toContainText('0 legs, 2 not counted')
   await list
     .getByRole('button', { name: /New ticket/ })
@@ -691,16 +692,16 @@ test('save keeps the ticket, load puts it back, and a saved ticket can be delete
   await expect(rows(page)).toHaveCount(5)
   await expect(save).not.toHaveClass(/saved/)
 
-  await panel(page).getByRole('button', { name: 'Load' }).click()
-  const menu = page.getByRole('dialog', { name: 'Saved tickets of SPX' })
+  await panel(page).getByRole('button', { name: 'Tickets', exact: true }).click()
+  const menu = page.getByRole('dialog', { name: 'Tickets of SPX' })
   await expect(menu).toBeVisible()
-  await expect(menu).toContainText('4 legs')
+  await expect(menu.getByRole('list', { name: 'Saved tickets of SPX' })).toContainText('4 legs')
   await menu.getByRole('button', { name: /^Iron condor SPX 31 Dec/ }).click()
   await expect(menu).toBeHidden()
   await expect(rows(page)).toHaveCount(4)
   expect((await api.working()).body.legs).toHaveLength(4)
 
-  await panel(page).getByRole('button', { name: 'Load' }).click()
+  await panel(page).getByRole('button', { name: 'Tickets', exact: true }).click()
   await menu.getByRole('button', { name: 'Delete the saved ticket Iron condor SPX 31 Dec' }).click()
   await expect(menu).toContainText('Nothing saved yet.')
   expect(await api.saved('SPX')).toEqual([])
@@ -1109,6 +1110,42 @@ test('a leg without a bid is an estimate, and says so', async ({
   expect(errors).toEqual([])
 })
 
+test('the first row stays one line at 1024 by 600 with the mark of notes and the days, and its buttons stay where they are when the note goes', async ({
+  page,
+  baseURL,
+  control,
+  errors,
+}) => {
+  // Found at the close of WP-1.8, part 3 (measured in WebKit and Firefox, not in Chromium): while the
+  // mark of notes and "DTE" both stood in the row it took a second line, and the collapse button went
+  // from the end of the first line to the second and back when the note went. A click that met the
+  // jump did nothing. A leg without a bid gives a note that stays (the estimate) until the bid is back.
+  await page.setViewportSize({ width: 1024, height: 600 })
+  const put = streamSymbol(FIRST, 'P', 5800)
+  await control.quote(put, 0, 1.5)
+  const name = panel(page).getByTestId('ticket-name')
+  const collapse = panel(page).getByTestId('collapse')
+  const middle = async (one: Locator) => {
+    const box = await one.boundingBox()
+    if (box === null) throw new Error('not drawn')
+    return { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height / 2) }
+  }
+  try {
+    await open(page, baseURL, 'SPX', CONDOR)
+    await expect(panel(page).getByTestId('ticket-noted')).toBeVisible()
+    await expect(panel(page).getByTestId('ticket-dte')).toHaveText(/^DTE: \d+$/)
+    const noted = await middle(collapse)
+    // One line: the collapse button stands level with the name.
+    expect(noted.y).toBe((await middle(name)).y)
+    await control.release(put)
+    await expect(panel(page).getByTestId('ticket-noted')).toHaveCount(0, { timeout: 15_000 })
+    expect(await middle(collapse)).toEqual(noted)
+  } finally {
+    await control.release(put)
+  }
+  expect(errors).toEqual([])
+})
+
 test('the events before an expiration are marked on its legs (WB-08)', async ({
   page,
   baseURL,
@@ -1366,7 +1403,7 @@ test('a ticket whose evaluation is behind its record says so', async ({
   expect(errors).toEqual([])
 })
 
-test('clear empties the working ticket, and no older ticket of the symbol takes its place', async ({
+test('clear starts a new empty ticket and selects it; the old one keeps its legs in the list, and comes back from it', async ({
   page,
   baseURL,
   errors,
@@ -1374,7 +1411,7 @@ test('clear empties the working ticket, and no older ticket of the symbol takes 
   await logIn(page)
   const api = new Api(page, baseURL ?? '')
   await api.clear()
-  await api.create('SPX', [option(1, 5800, 'put'), option(-1, 5900, 'put')])
+  const older = await api.create('SPX', [option(1, 5800, 'put'), option(-1, 5900, 'put')])
   const newer = await api.create('SPX', CONDOR)
   await api.select(newer.id)
   await page.goto('/#/workbench?symbol=SPX')
@@ -1384,15 +1421,24 @@ test('clear empties the working ticket, and no older ticket of the symbol takes 
   await panel(page).getByTestId('limit').press('Enter')
   await expect.poll(async () => (await api.ticket(newer.id)).body.limit).toBe(2)
 
-  // The owner, 2026-12-07: Clear empties the ticket; it is not deleted, so the older one does
-  // not come up in its place.
+  // Turned round 2026-12-21 (WP-1.8, part 3b, decision 4; the rule of 2026-12-07 taken back): Clear
+  // makes a new empty ticket. The old one keeps its legs among the symbol's working tickets, so a
+  // Clear is undone from the list; no older ticket comes up in its place.
   await panel(page).getByRole('button', { name: 'Clear' }).click()
   await expect(panel(page)).toContainText('No legs yet')
-  const cleared = await api.ticket(newer.id)
-  expect(cleared.body).toMatchObject({ legs: [], limit: null, name: null, basis: 'cost' })
-  expect(await api.selected()).toBe(newer.id)
-  expect((await api.list('SPX')).map((one) => one.id)).toContain(newer.id)
+  const fresh = await api.working(newer.id)
+  expect(fresh.body).toMatchObject({ legs: [], limit: null, name: null, basis: 'cost' })
+  expect((await api.ticket(newer.id)).body).toMatchObject({ limit: 2 })
+  expect((await api.ticket(newer.id)).body.legs).toHaveLength(4)
+  expect((await api.list('SPX')).map((one) => one.id)).toEqual([fresh.id, newer.id, older.id])
   await expect(panel(page).getByRole('button', { name: 'Clear' })).toBeDisabled()
+  await panel(page).getByRole('button', { name: 'Tickets', exact: true }).click()
+  await page
+    .getByRole('list', { name: 'Working tickets of SPX' })
+    .getByRole('button', { name: /^\+1 5800 P −1 5900 P −1 6100 C \+1 6200 C/ })
+    .click()
+  await expect(rows(page)).toHaveCount(4)
+  await expect.poll(() => api.selected()).toBe(newer.id)
   expect(errors).toEqual([])
 })
 
@@ -1446,6 +1492,26 @@ for (const [selection, hidden] of [
     await api.delete(gone.id)
     if (hidden) await hide(page, false)
 
+    if (alone) {
+      // Unlinked, it shows none (decided 2026-12-20, WP-1.8, part 3b, decision 8; until then the
+      // symbol's next ticket took the place, as in a linked window).
+      await expect(said(page)).toHaveText('The ticket shown here was deleted elsewhere')
+      await expect(rows(page)).toHaveCount(0)
+      await expect(control).toBeHidden()
+      expect((await panel(page).boundingBox())?.height).toBe(height)
+      await expect.poll(() => new URL(page.url()).hash).not.toContain('ticket=')
+      // The next click makes a ticket of its own, not the older one, and takes the word away.
+      await chainCell(page, 6050, 'call.ask').click()
+      await expect(rows(page)).toHaveCount(1)
+      await expect(said(page)).toHaveCount(0)
+      await expect.poll(async () => (await api.list('SPX')).length).toBe(2)
+      const left = await api.list('SPX')
+      expect(left.map((one) => one.body.legs.map((it) => it.strike))).toEqual([[6050], [6200]])
+      expect(left[1].id).toBe(older.id)
+      await second.close()
+      expect(errors).toEqual([])
+      return
+    }
     await expect(said(page)).toHaveText(
       'The ticket shown here was deleted elsewhere; this is the last changed of the others',
     )

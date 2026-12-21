@@ -24,6 +24,10 @@
  *   (`saved`, `forget`).
  * - The panel's own words (a limit typed without a side) stand where the edits' words stand
  *   (`say`): one place for every word to the user on the ticket.
+ * - **The symbol's tickets** (WP-1.8, part 3b; decided 2026-12-20): Clear and New make a new empty
+ *   ticket and Copy one with the legs shown; the menu of tickets lists the symbol's working tickets,
+ *   shows one (`show`) and deletes one (`discard`). An unlinked window keeps its own ticket: `id` is
+ *   what its address holds (`Workbench.svelte`).
  * - A page that was hidden loses the subscription of its ticket and gets it again when it is
  *   shown (`lib/connection.ts`); the record stays meanwhile, and an edit is made from it. */
 import { create } from '@bufbuild/protobuf'
@@ -67,8 +71,11 @@ import {
   type Edit,
   type Held,
   onLegs,
+  copied,
+  emptied,
   type SaveAnswer,
   type SavedAnswer,
+  type TicketsAnswer,
   Working,
 } from '../lib/ticket/working'
 import type { Reader } from '../lib/topic'
@@ -112,6 +119,8 @@ export class TicketStore {
   /** Rises when another ticket takes the place of the one shown, or none does, and not by an edit of
    * this window: what stands open on the ticket closes then (`Working.place`). */
   place = $state(0)
+  /** The id of the ticket shown; null for none. */
+  id = $state<string | null>(null)
 
   /** The quantities of the new and the held legs, by the contract (`contractId`), and whether
    * each counts. */
@@ -128,12 +137,17 @@ export class TicketStore {
   private closed = false
 
   /** `selections`: what the window follows, which outlives this store (`stores/following.svelte.ts`).
-   * `open`: the ticket that the address of the window named. `word`: what is to be said of the ticket
-   * from the start. */
+   * `open`: the ticket that the address of the window named. `none`: the address of an unlinked
+   * window named a ticket that is gone, and it shows none (detail b). `word`: what is to be said of
+   * the ticket from the start. */
   constructor(
     underlying: string,
     selections: Selections,
-    { open = null, word = null }: { open?: string | null; word?: string | null } = {},
+    {
+      open = null,
+      none = false,
+      word = null,
+    }: { open?: string | null; none?: boolean; word?: string | null } = {},
     calls: Calls = CALLS,
   ) {
     this.underlying = underlying
@@ -144,6 +158,7 @@ export class TicketStore {
       () => selections.linked,
     )
     if (open !== null) this.working.open(open)
+    else if (none) this.working.holdNone()
     if (word !== null) this.working.tell(word)
     this.unlisten = selections.listen((selection) => this.working.follow(selection))
   }
@@ -238,11 +253,37 @@ export class TicketStore {
     void this.working.edit(onLegs((legs) => setCost(legs, key, cost)))
   }
 
-  /** Empty the working ticket: no legs, the limit following the mid, the generated name, the
-   * basis of cost. The ticket stays, so no older ticket of the symbol takes its place (the owner,
-   * 2026-12-07: "Clear"). */
+  /** Clear: a new empty ticket in place of the one shown, which keeps its legs among the symbol's
+   * working tickets (decided 2026-12-20, WP-1.8, part 3b, decision 4; until then Clear emptied the
+   * ticket). A linked window selects it. Nothing is made from an empty ticket. */
   clear(): void {
-    void this.working.edit(() => ({ legs: [], basis: 'cost', name: null, limit: null }))
+    void this.working.fresh(emptied)
+  }
+
+  /** New: a new empty ticket, as Clear (decision 5). */
+  startNew(): void {
+    void this.working.fresh(emptied)
+  }
+
+  /** Copy: a new ticket with the legs and the basis of the one shown and the generated name. */
+  copy(): void {
+    void this.working.fresh(copied)
+  }
+
+  /** Show a working ticket of the symbol's list in place of the one shown. */
+  show(id: string): Promise<void> {
+    return this.working.show(id)
+  }
+
+  /** The symbol's working tickets, the one changed last first, or why there are none; null after
+   * `close`. */
+  tickets(): Promise<TicketsAnswer | null> {
+    return this.working.tickets()
+  }
+
+  /** Delete a working ticket of the symbol: null when it is gone, else why not. */
+  discard(id: string): Promise<string | null> {
+    return this.working.discard(id)
   }
 
   /** Remove one leg of the ticket, for good. */
@@ -339,6 +380,7 @@ export class TicketStore {
     if (this.said !== said) this.said = said
     if (this.pending !== pending) this.pending = pending
     if (this.place !== place) this.place = place
+    if (this.id !== id) this.id = id
     if (id === this.fed) return
     this.feed?.close()
     this.fed = id

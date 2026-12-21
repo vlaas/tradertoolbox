@@ -335,6 +335,14 @@ export class Api {
     )
   }
 
+  /** Keep a working ticket among the saved tickets: the saved copy. */
+  async save(id: string): Promise<SavedCopy> {
+    const answer = await this.page.request.post(`/api/tickets/${id}/save`, {
+      headers: this.headers,
+    })
+    return (await (await this.ok(answer)).json()) as SavedCopy
+  }
+
   /** The working tickets of an underlying, the one changed last first. */
   async list(underlying: string): Promise<Ticket[]> {
     const answer = await this.ok(

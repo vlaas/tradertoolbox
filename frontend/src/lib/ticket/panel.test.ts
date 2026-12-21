@@ -23,6 +23,7 @@ import {
   greeksOf,
   hasShares,
   heldLeg,
+  legsShort,
   legsText,
   legWords,
   limitStep,
@@ -40,6 +41,7 @@ import { keyOf } from './step'
 import type { Held } from './working'
 
 const DEC = 'SPXW:2026-12-31'
+const DAY = '31 Dec'
 const CALL: TicketLeg = {
   quantity: -1,
   held: false,
@@ -386,6 +388,20 @@ describe('the events of the expirations (WB-08)', () => {
       exDividend: [],
     })
     expect(events.has('SPXW:2026-11-27')).toBe(false)
+  })
+})
+
+describe('the legs in short, for the menu of tickets (WP-1.8, part 3b)', () => {
+  it('writes the legs that count by expiration, with their quantity, strike and right', () => {
+    const later = { ...PUT, expiration: 'SPXW:2027-01-15', strike: 5850 }
+    expect(legsShort([PUT, CALL])).toBe(`+1 5900 P −1 6100 C · ${DAY}`)
+    expect(legsShort([PUT, later, CALL])).toBe(`+1 5900 P −1 6100 C · ${DAY}, +1 5850 P · 15 Jan`)
+  })
+
+  it('writes stock as shares, leaves out what does not count, and is empty without a leg', () => {
+    expect(legsShort([STOCK, { ...PUT, quantity: 0 }, { ...CALL, out: true }])).toBe('+100 sh')
+    expect(legsShort([{ ...CALL, strike: 6102.5 }, STOCK])).toBe(`−1 6102.5 C · ${DAY}, +100 sh`)
+    expect(legsShort([])).toBe('')
   })
 })
 

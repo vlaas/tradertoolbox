@@ -10,7 +10,7 @@
   //   under the legs, left of a spacer and cut to one line, so nothing right of it moves either
   //   (WP-1.7S, S3). So nothing below the panel moves.
   // - **No header** (WP-1.7S, S3; decided 2026-12-11): the first row holds the name, "+H", "+S",
-  //   the days to expiry, Load, Save and Clear as icons, the mark of notes and the information icon;
+  //   the days to expiry, Tickets, Save and Clear as icons, the mark of notes and the information icon;
   //   the second the natural, the mid and the limit. The title stays for a screen reader. The
   //   ticket's state stands in the line under the legs, where the word to the user stands.
   // - **The figures are `TicketFigures`**, two rows of them, which part B of WP-1.7 shows in the
@@ -73,7 +73,7 @@
   import HeldForm from './HeldForm.svelte'
   import Icon from '../Icon.svelte'
   import LimitControl from './LimitControl.svelte'
-  import LoadMenu from './LoadMenu.svelte'
+  import TicketsMenu from './TicketsMenu.svelte'
   import SaveButton from './SaveButton.svelte'
   import TicketFigures from './TicketFigures.svelte'
 
@@ -434,13 +434,13 @@
     <span class="muted days" title="Days to the first expiration" data-testid="ticket-dte"
       >{days === '' ? '' : `DTE: ${days}`}</span
     >
-    <LoadMenu {ticket} />
+    <TicketsMenu {ticket} />
     <SaveButton {ticket} onrename={rename} />
     <button
       type="button"
       class="icon"
       aria-label="Clear"
-      title="Empty the working ticket"
+      title="A new empty ticket; this one stays among the tickets"
       disabled={ticket.record === null || rows.length === 0}
       onclick={() => ticket.clear()}><Icon name="clear" /></button
     >
@@ -459,8 +459,9 @@
         with its purchase price, and holds the switch of cost and now.
       </p>
       <p>
-        The icons: Load a saved ticket, Save this one under its name (a green edge while it is
-        unchanged since), Clear the working ticket. The bin of a quantity control removes one leg.
+        The icons: Tickets (New, Copy, the working tickets of {ticket.underlying} and its saved ones),
+        Save this one under its name (a green edge while it is unchanged since), Clear (a new empty ticket).
+        The bin of a quantity control removes one leg.
       </p>
       <p>
         <strong>Prices.</strong> A leg's bid, mid and ask are per share of its contract, as the chain
@@ -493,8 +494,11 @@
       </p>
       <p>
         Save keeps the ticket under its name; a saved ticket of the same name is replaced, and where
-        it has other legs Save asks before. Load puts a saved ticket in place of this one. Clear
-        empties the working ticket.
+        it has other legs Save asks before. In Tickets, a saved ticket chosen goes in place of this
+        one; a working ticket chosen is shown here, and its bin deletes it after a second click. New
+        and Clear start an empty ticket, Copy one with these legs; the ticket shown before stays in
+        the list. A window that follows the others shows the ticket they share; an unlinked one
+        keeps its own.
       </p>
       <dl class="legend">
         <dt><span class="swatch stale"></span></dt>
@@ -896,8 +900,10 @@
     height: 26px;
     padding: 0 var(--space-3);
   }
+  /* 120 px is its basis too (WP-1.8, part 3b): with 180 px the row broke at 1024 by 600 while the
+     mark of notes and the days both stood in it, and its buttons jumped when the note went. */
   .name {
-    flex: 1 1 180px;
+    flex: 1 1 120px;
     min-width: 120px;
     height: 26px;
     font-weight: 600;
@@ -914,7 +920,7 @@
     padding: 0 var(--space-3);
     white-space: nowrap;
   }
-  /* Clear, and as it Load and Save (LoadMenu, SaveButton): outline icons, their words their names
+  /* Clear, and as it Tickets and Save (TicketsMenu, SaveButton): outline icons, their words their names
      (decided 2026-12-11). */
   .icon {
     display: inline-flex;

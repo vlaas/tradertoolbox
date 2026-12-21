@@ -5988,6 +5988,51 @@ same day (2026-12-20); the plan of the build applies them.
 - h. Decision 10 of part 3 stays, but for 8: a window that shows no ticket looks at the symbol's list
   once more before its first click makes one.
 
+**WP-1.8, part 3b, the build (2026-12-21): a link by the ticket.** Built in one session on Opus 5.5,
+with a checkpoint after steps 1 to 5 (the owner's `/context`: 32 %). The owner approved the plan on
+2026-12-21 with its eight proposals, every one as proposed. The three existing tests it named as
+changing beyond the brief's list were approved with it. What was built, the runs, the measurement and
+what was verified are in the plan, section 8, "From WP-1.8, part 3b, the build".
+
+1. **SUB-05 for two tickets of one symbol is measured on the fake broker** (P1): a throw-away script
+   read the feed's counts from the health route with one window and then two. The figures are in
+   section 8 and `docs/measurements.md`.
+2. **A symbol chosen again while it is followed keeps its ticket** (P2). `select(symbol, None)` names
+   the ticket selected last for the symbol, which is the ticket already selected. Nothing changes and
+   nobody is told. Until then the ticket was dropped.
+3. **A working ticket in the menu is named by its own name, or by its legs in short** (P3). The list
+   route has no generated name, which comes with the evaluation, and the wire did not change. The
+   short form is `+1 6200 C −1 6250 C · 31 Dec`, with stock as `+100 sh`. The second line is a saved
+   row's, with "changed" and its time. The ticket the window shows is marked "shown here".
+4. **New and Copy are offered on a ticket with legs** (P4), as Clear is.
+5. **Copy takes the legs and the basis** (P5). The limit follows the mid, and the name is the
+   generated one.
+6. **The ticket an unlinked window shows, deleted from its own list, leaves none, with no word**
+   (P6). Its first click makes a ticket without a look at the list.
+7. **A ticket taken from the list, and Clear, New and Copy, are jobs of the one queue** (P7). Each
+   raises the place of the ticket shown, and an edit asked before it is made on the old ticket. Clear
+   and Copy are not made where another ticket took the place before their turn, with the word of
+   decision 7 of part 2. A ticket taken from the list is made whatever was shown.
+8. **The map is a setting of its own** (P8): `selection.<source>.last`, `[symbol, ticket]` pairs, the
+   oldest choice first, at most 500. `selection.<source>` is as it was. The menu's file is
+   `TicketsMenu.svelte`.
+
+**As built, not in the plan: decided by the owner on 2026-12-21, every one as built**, at the look.
+
+- a. `Working.follow` reads whether the window is linked. An unlinked window's store takes only that
+  the selection was told. `Following` hands every selection on as before; the plan had two calls.
+- b. An unlinked window's store looks at the symbol's list once, when it first hears the selection.
+  The ticket it holds is read there, or found gone (decision 8). Where it holds none, the newest is
+  taken (detail a). A store that holds none by what happened (8, b, d) looks for none. This kept the
+  assertions of an existing unit test that the plan had not named.
+- c. An edit asked after the click of Clear, New or Copy, and before its turn comes, is not made either,
+  and that is said: it was asked on the ticket shown then (decision 7 of part 2). The time between is
+  one request.
+- d. The test of the first row failed first in all three engines, not in WebKit and Firefox alone.
+  With a note that stays (a leg without a bid gives the note of an estimate), the row wrapped in
+  Chromium as well. Part 3 had measured the note of the opening, which goes. The remedy is the one
+  read in part 3: the name's basis is 120 px.
+
 ## 4. Requirements
 
 ### 4.1 General
@@ -6363,9 +6408,15 @@ State after WP-0.7 (2026-11-25):
   `frontend/e2e/windows.spec.ts` in the three engines, with two and three windows: a symbol chosen and a
   ticket clicked in one are shown by every linked window, and an unlinked one neither follows nor
   writes the selection, by a choice or by an edit; and by `src/lib/following.test.ts`. On the fake
-  broker. **Open again for the app since 2026-12-20** (section 3, "WP-1.8, part 3b, the brainstorm"):
-  an unlinked window keeps its ticket, and a chosen symbol brings the ticket selected last for it; to
-  be closed by the build of part 3b.
+  broker. **Open again for the app on 2026-12-20** (section 3, "WP-1.8, part 3b, the brainstorm"), and
+  **closed again by the build of part 3b (2026-12-21)**. In `frontend/e2e/windows.spec.ts`, in the
+  three engines, with two and three windows: an unlinked window keeps its own ticket while another of
+  its symbol is selected elsewhere, and its Clear, New, Copy and choice of a symbol move nobody. A
+  linked window follows the selection's ticket, and comes back to a symbol with the ticket selected
+  last there, not the newest. Also by `src/lib/ticket/working.test.ts` and `src/lib/following.test.ts`,
+  and in the backend by `tests/analysis/test_ticket_service.py` and `tests/api/test_ticket.py` (the
+  ticket selected last for each symbol: per source, kept over a restart, at most 500 symbols). On the
+  fake broker.
 - **SEC-02**: the login and the files of the built frontend are public, as they must be (decided
   2026-11-27, section 3).
 
@@ -6392,9 +6443,12 @@ State after WP-1.8, part 3 (2026-12-20), on the fake broker, in the three engine
   symbol of an address at the opening and after a reload, that it moves no other window, the shared
   symbol where an address has none, and `link=off` by `frontend/e2e/windows.spec.ts`.
 - **UI-02** is met by the same spec: the ticket of an address with its symbol, once, selected in a
-  linked window and not in an unlinked one, and a ticket that is gone. **Open again since 2026-12-20**
-  (section 3, "WP-1.8, part 3b, the brainstorm"): an unlinked window keeps the id of its ticket in its
-  address; to be closed by the build of part 3b.
+  linked window and not in an unlinked one, and a ticket that is gone. **Open again on 2026-12-20**
+  (section 3, "WP-1.8, part 3b, the brainstorm"), and **closed again by the build of part 3b
+  (2026-12-21)** in the same spec. An unlinked window keeps the id of its ticket in its address, also
+  after Clear, Copy and a choice of a symbol. A reload finds that ticket again, also beside another
+  one that is selected. Linked again, the id leaves. An address whose ticket is gone leaves the window
+  with no ticket and a word.
 - **SUB-04 for a window that follows while it is hidden** by the same spec: no subscription and no
   request until it is shown, and then none for the symbol it has left.
 
@@ -6467,8 +6521,13 @@ seen by the owner on the fake broker at two looks.
   and lists them; the chain's row shows them since WP-1.5.
 - WB-09 for tickets: the name generated until typed, and again when it is emptied (the way back,
   since the Auto button went on 2026-12-07), Save, Load of the symbol's saved tickets. Watchlists are WP-1.8's.
-  The list of a symbol's working tickets, New, Copy, the delete and Clear as a new ticket since 2026-12-20
-  (section 3, "WP-1.8, part 3b, the brainstorm"): not built yet.
+  The list of a symbol's working tickets, New, Copy, the delete and Clear as a new ticket, decided
+  2026-12-20 (section 3, "WP-1.8, part 3b, the brainstorm"), are **built since 2026-12-21** (part 3b,
+  the build). They are met by `frontend/e2e/windows.spec.ts` and `ticket.spec.ts` in the three engines,
+  and by `src/lib/ticket/working.test.ts` and `panel.test.ts`. The menu of tickets lists the working
+  tickets above the saved ones, told apart by their legs, with the one shown marked. A ticket is shown
+  from it, copied, and deleted by a second click in its row. Clear starts a new ticket, and the old
+  one comes back from the list.
 - WB-12 to WB-15, the frontend part: the limit typed and stepped by cents, marked when entered,
   MKT; stock as a leg; held positions entered by hand with their purchase price, which can be
   changed; the switch of cost and now.

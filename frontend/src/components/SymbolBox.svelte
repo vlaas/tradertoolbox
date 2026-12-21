@@ -105,8 +105,8 @@
     aria-label="Follow the other windows"
     aria-pressed={following.linked}
     title={following.linked
-      ? 'Linked: a symbol chosen in one window is shown in all that are linked. Click to let this one stand on its own'
-      : 'Unlinked: this window stands on its own and moves no other. Click to link it'}
+      ? 'Linked: the symbol and the ticket follow the other linked windows. Click to let this window keep its own'
+      : 'Unlinked: this window keeps its own symbol and its own ticket, and moves no other. Click to link it'}
     data-testid="link"
     onclick={() => following.link(!following.linked)}
     ><Icon name={following.linked ? 'link' : 'unlink'} size={16} /></button

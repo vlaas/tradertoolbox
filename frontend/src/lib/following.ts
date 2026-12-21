@@ -2,8 +2,10 @@
  * 8 of the scope of WP-1.8, and 2026-12-20, the plan of part 3), as plain functions;
  * `stores/following.svelte.ts` applies them.
  *
- * - **Every window follows the shared symbol, unless it is unlinked:** `link=off` in its address. An
- *   unlinked window neither follows the symbol nor writes the selection.
+ * - **Every window follows the shared symbol and its ticket, unless it is unlinked:** `link=off` in its
+ *   address. An unlinked window keeps its own symbol and its own ticket (decided 2026-12-20, WP-1.8,
+ *   part 3b, decision 1): nothing selected elsewhere moves it, and it writes no selection. Its address
+ *   holds the id of its ticket, so that a reload finds it again (UI-02).
  * - **The address wins at the opening, and it moves nobody.** What the topic tells first is how things
  *   stand, and no choice. Without a symbol in its address a window takes the shared one; where
  *   nothing is shared the one this browser had last, and then SPY.
@@ -35,6 +37,18 @@ export function choiceOf(before: Told | null, now: Told): string | null {
   if (before === null || now.symbol === '') return null
   if (now.symbol !== before.symbol) return now.symbol
   return now.ticket !== '' && now.ticket !== before.ticket ? now.symbol : null
+}
+
+/** The symbol that a selection moves a window to: none for an unlinked window, which follows
+ * nothing. */
+export function choiceFor(linked: boolean, before: Told | null, now: Told): string | null {
+  return linked ? choiceOf(before, now) : null
+}
+
+/** The ticket that the address of a window holds once its ticket is open: an unlinked window's own
+ * (`shown`, null for none); a linked window none, since it follows the selection. */
+export function heldTicket(linked: boolean, shown: string | null): string {
+  return linked ? '' : (shown ?? '')
 }
 
 /** The symbol of a window whose address names none. `kept`: the browser's last one. */
