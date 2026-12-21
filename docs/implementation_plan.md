@@ -7931,6 +7931,26 @@ read.
   session read the brainstorm's blocks and the commit, looked for the files the brief names,
   and ran no suite: the brainstorm changed documents alone. One place of the brief names a
   value that the code does not have yet (the name's basis of 120 px; the code has 180 px).
+- **Part 3b of WP-1.8 is done 2026-12-21** (`1b5a36b`; section 8, "From WP-1.8, part 3b, the
+  build"), looked at by the owner the same day. The coordinating session read its block, the
+  list of its 23 files and the backend's change (`analysis/tickets.py`), and ran nothing again:
+  the part's close on the final tree was `make check` twice, `make properties` once and `make
+  e2e` once in full (617 passed, 1 skipped by its own rule). Those are the part's figures. The
+  counts agree with the tests added, counted with git: 3 of the backend, 24 of the app, and 8
+  browser tests in three engines (the block's "1 test of the first row, and 8" counts the test
+  that turned round among the new ones). `LoadMenu` is named nowhere in the app any more.
+  - **To watch in part 4's runs:** four full runs of `make e2e` before the last had one failure
+    each. Three were an older test of `windows.spec.ts`, "a click on a ticket in one window
+    brings its symbol and its ticket to every window that follows", mended twice in the close.
+    Its cause was read in a snapshot (a window that had just moved was centred a row away);
+    alone it passed 40 times of 40, and after its second mend it has one full run, which
+    passed. A failure of it is read in its trace first and not mended a third time in passing.
+  - **The next action: part 4, the box's pop-up** (Opus 5.5), then part 5, then the review.
+    Read in the code for its starting prompt: `PopupButton.svelte`, `LendTopLine.svelte` and
+    `SymbolBox.svelte` are there; `QuoteList`, which the scope's brief lists under "Uses", is a
+    store (`stores/quotes.svelte.ts`) that asks by symbols, not a component; the page has no
+    call of the search yet and no subscription of a list by its id; "IVR —" stands in
+    `Workbench.svelte` (`.rank`, 44 px, the width of "IVR 100", and a rank can be above 100).
 - **Where the coordination is handed over: here, after part 3 (proposed 2026-12-20; the owner
   decides).** The proposal of the morning was the close of WP-1.8, with three parts left. Part
   3b adds a brainstorm to place and a build to check, and its outcome may move part 4: that is
