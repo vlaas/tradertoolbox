@@ -110,6 +110,44 @@ for (const colorScheme of ['dark', 'light'] as const) {
       expect(await violations(page)).toEqual([])
     })
 
+    // WP-1.8, part 4: the symbol box's pop-up, with the matches, with a list whose rows are muted,
+    // not quoted or say why they have no data, and with no list. The lists are copies of the fake's.
+    test("the workbench: the symbol box's pop-up, its matches and a list", async ({
+      page,
+      baseURL,
+    }) => {
+      await logIn(page, '/#/workbench?symbol=SPX', 'Workbench')
+      const api = new Api(page, baseURL ?? '')
+      await api.clearLists()
+      const box = page.getByLabel('Symbol', { exact: true })
+      const popup = page.getByTestId('symbol-popup')
+      await expect(page.getByTestId('money')).toBeVisible()
+      try {
+        await box.click()
+        await expect(page.getByTestId('no-watchlist')).toBeVisible()
+        expect(await violations(page)).toEqual([])
+        await page.keyboard.press('Escape')
+        await box.fill('es')
+        await expect(popup.getByRole('group', { name: 'Broker' })).toBeVisible()
+        await page.keyboard.press('ArrowDown')
+        expect(await violations(page)).toEqual([])
+        await page.keyboard.press('Escape')
+        await api.copyList('Core')
+        await api.copyList('Odd lots')
+        await box.click()
+        await expect(popup.locator('[data-symbol="SPY"][data-state="live"]')).toBeVisible()
+        await page.keyboard.press('ArrowDown')
+        expect(await violations(page)).toEqual([])
+        await page.getByTestId('watchlist').selectOption({ label: 'Odd lots (4)' })
+        await expect(popup.locator('[data-symbol="BRK/B"] [data-col="said"]')).toBeVisible({
+          timeout: 20_000,
+        })
+        expect(await violations(page)).toEqual([])
+      } finally {
+        await api.clearLists()
+      }
+    })
+
     test('the workbench: the word of an edit that was not made', async ({ page, baseURL }) => {
       await logIn(page)
       const api = new Api(page, baseURL ?? '')

@@ -60,6 +60,7 @@
     unconfirmedWords,
   } from '../lib/chain/cells'
   import { decimal, timeZoned } from '../lib/format'
+  import { rankWords } from '../lib/listrows'
   import { connectionLost } from '../lib/statusline'
   import { ChainStore } from '../stores/chain.svelte'
   import { connection } from '../stores/connection.svelte'
@@ -127,6 +128,18 @@
       : store.reason !== null
         ? `Not live: ${store.reason}`
         : unconfirmedWords(timeZoned(store.liveSinceUs, shownZone())),
+  )
+  /** The broker's IV rank of the underlying, named as the broker's with its time (GEN-06, UI-12;
+   * decided 2026-12-19, decision 11; its words with the plan of WP-1.8, part 4, P5). */
+  const rank = $derived(
+    store?.head
+      ? rankWords(
+          store.head.brokerIvRank,
+          store.head.brokerIvRankAtUs,
+          store.underlying,
+          shownZone(),
+        )
+      : { short: '—', whole: 'IV rank: not available yet' },
   )
   /** The chain's state in the top line: why its values are not live (UI-05), but not the loss of
    * the connection, which the top line says itself. */
@@ -274,8 +287,12 @@
     {#if store.head.kind}<span class="muted kind">{store.head.kind}</span>{/if}
   {/if}
   <!-- The place of the IV rank, near the last price (the owner, 2026-12-04), with a placeholder
-       until it comes (the owner, 2026-12-11), so that it moves nothing then. -->
-  <span class="rank muted" title="IV rank: not available yet">IVR —</span>
+       until it comes (the owner, 2026-12-11), so that it moves nothing then. Since WP-1.8, part 4
+       the broker's figure, rounded to a whole number and not cut above 100: "IVR 113" has the width
+       of "IVR 100". -->
+  <span class="rank" title={rank.whole} data-testid="rank"
+    ><span class="muted">IVR</span> {rank.short}</span
+  >
   {#if chainWords}
     <span class="chip state" title="The chain is not live: {chainWords}" data-testid="chain-state"
       >{chainWords}</span

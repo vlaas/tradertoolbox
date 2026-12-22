@@ -253,8 +253,8 @@ test('the menu of the screens, by the mouse and by the keys in every engine', as
   await expect(menu).toHaveText(/Workbench$/)
 
   // The keys. WebKit's Tab passes over a button that has no tabindex, but not over this one; the
-  // symbol box stands right after it.
-  await page.getByLabel('Symbol').focus()
+  // watchlist's button stands right after it (WP-1.8, part 4), then the symbol box.
+  await page.getByTestId('watchlist-button').focus()
   await page.keyboard.press('Shift+Tab')
   await expect(menu).toBeFocused()
   await page.keyboard.press('Enter')

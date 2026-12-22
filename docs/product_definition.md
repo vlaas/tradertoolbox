@@ -551,8 +551,9 @@ Workbench:
     and short.
 - Decided 2026-12-19 (owner, the session on the scope of WP-1.8; technical requirements, section 3,
   "The scope of WP-1.8"; implementation plan, section 8, "From the session on the scope of WP-1.8").
-  The windows are built (2026-12-20, part 3; the next entry); the lists and the search are not on a
-  screen yet (parts 4 and 5):
+  The windows are built (2026-12-20, part 3; the next entry). The search and the chosen list in the
+  box's pop-up are built (2026-12-22, part 4; its entry below); the screen "Watchlists" is part
+  5's:
   - **The symbol box finds a symbol.** It opens one pop-up. Without a typed text it shows the chosen
     watchlist; with one, the matches: the application's own lists and the symbols seen at once, the
     broker's matches under them. A symbol typed whole and entered opens as today.
@@ -621,6 +622,22 @@ Workbench:
     first row or to the top line.
   - **Working tickets are kept until the person deletes them.** An unlinked window whose ticket is
     deleted elsewhere shows none and says so; its next click makes a ticket of its own.
+- Decided 2026-12-21 and 22 (owner, with the plan of WP-1.8, part 4, and at its look; technical
+  requirements, section 3, "WP-1.8, part 4"). Built 2026-12-22, the box's pop-up of the entry of
+  2026-12-19:
+  - **The broker is asked when the typing pauses** (400 ms). The own matches come at every key under
+    "Yours", the broker's under "Broker". A match shows its symbol, its name and its kind; one that is
+    not opened (a future, an option) is muted and is no choice.
+  - **A watchlist's button stands left of the box,** an icon of a list with an eye. It, a click in the
+    empty box or ArrowDown there shows the chosen list. The box gave it its room.
+  - **The list is chosen at the pop-up's head, "Watchlist:",** and kept in the browser for every window.
+    Without a list the pop-up says so and shows the symbols opened last.
+  - **A row:** Symbol, Last, Chg %, Bid, Ask, IVR, Earnings. The earnings date is whole with the days
+    to it, "2026-11-29 (9d)".
+  - **The rank in the top line is the broker's,** "IVR 31", its title naming it so with its time.
+  - Asked at the look and left for later sessions, not decided: the top line with Last, Chg %, Bid, Ask
+    and IVR (Last and IVR larger, labels beside; the others smaller, labels above); a watchlist screen
+    with columns to add, sort and filter by.
 
 Chart:
 

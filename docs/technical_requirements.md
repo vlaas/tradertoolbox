@@ -6033,6 +6033,86 @@ what was verified are in the plan, section 8, "From WP-1.8, part 3b, the build".
   Chromium as well. Part 3 had measured the note of the opening, which goes. The remedy is the one
   read in part 3: the name's basis is 120 px.
 
+**WP-1.8, part 4 (2026-12-21 and 22): the box's pop-up.** Built in one session on Opus 5.5, in the page
+alone: no change of the backend, the wire or the generated trees, no `make gen`, no live call. A
+checkpoint after the matches and their keys (the owner's `/context`: 31 %). The owner approved the plan
+on 2026-12-21 with its eight proposals, every one as proposed. At the look on 2026-12-22 the owner
+changed the earnings date of a row, and with it the pop-up's width, and added a label to the list's
+choice and a watchlist's button left of the box (decisions 3, 4, 6 and 8 below). What was built, the
+runs and what was verified are in the plan, section 8, "From WP-1.8, part 4".
+
+1. **The broker is asked after a pause of 400 ms in the typing** (P1, WB-09). The own matches are asked
+   at every text, at once, with `broker=false`, which asks the broker for nothing. After the pause the
+   page asks with `broker=true` once, for the text as it then stands; that answer's own matches replace
+   the earlier ones. A newer text ends the older requests, and an answer to an older text is dropped.
+   The broker's part waits up to 20 s, as a choice does. The own matches stay until their next answer;
+   the broker's go at once and wait.
+2. **A match shows the symbol, the broker's name and the kind in a word** (P2): Stock, ETF where the
+   broker says it is a fund, Index, Future, Option, Crypto, Unknown. An own symbol without a name, a
+   list entry never opened, shows its lists ("in Core"). "no options" is shown, muted, where the broker
+   says none, and hides no match. A match has no price and costs no pair. The groups are "Yours", then
+   "Broker"; under them "Asking the broker…", the broker's note, or "No other match at the broker". A
+   match of a kind that is not opened is muted, says "not shown yet", and is no choice.
+3. **The list is chosen at the head of the pop-up and kept in this browser** (P3). A native `<select>`
+   of the lists by name and count, from the topic `watchlists`, held only while the list is shown. The
+   chosen id is kept in `localStorage` (`s3t.workbench.watchlist`), the same for every window of the
+   browser; the first list where none is chosen or the chosen one is gone. Without any list the pop-up
+   says "No watchlist yet." and shows the symbols opened last, asked of nobody. **Changed at the look
+   (2026-12-22, owner):** the choice is labelled "Watchlist:".
+4. **A row of the list shows Symbol, Last, Chg %, Bid, Ask, IVR and Earnings** (P4). The change is
+   against the previous close, signed, two decimals, without colour (UI-06). The earnings date was
+   short in the plan ("Jan 28"); **changed at the look (2026-12-22, owner):** it is whole, with the
+   calendar days to it from the New York day of the data, "2026-11-29 (9d)", and its time in its title
+   ("Earnings 2026-11-29, after the close"). The day is the status topic's (`data_time_us`), not the
+   browser's clock: the fake's market stands on 2026-11-20. A row that is not
+   live is muted by the quote list's rule; a quoted symbol without data says why in place of its values,
+   in the note's words. An entry that is not quoted is muted, says its kind and "not shown yet", and is
+   no choice. Metrics that could not be read are said in one line under the rows.
+5. **The rank is the broker's and says so, with its time** (P5, GEN-06, UI-12). The top line shows "IVR
+   31": the word muted, the figure rounded to a whole number and not cut above 100. Its title: "The
+   broker's IV rank: 31.4, of 2026-12-21 15:31 ET. The application's own rank comes with R3.", the time
+   in the zone shown. Without a figure "IVR —", titled "The broker states no IV rank for T". A row's IVR
+   cell has the same title. The place keeps its 44 px; "IVR 114" fits it in the three engines.
+6. **The pop-up opens under the box** (P6), its left edge at the box's, kept inside the window. It is
+   556 px wide (480 in the plan; the earnings date whole needed 116 px), or the window less 8 px, as tall
+   as its rows up to the window's bottom less 8 px, and it scrolls inside. At 800 by 560 it stands
+   about 19 px left of the box, so that it stays 4 px inside the window. **At 800 by 560 the top line is one row** (seen in the three engines), not two as the
+   plan had computed: the pop-up covers nothing of it.
+7. **The box is the pop-up's combobox** (P7). It opens on typing, on a click in the box or on ArrowDown;
+   a focus by Tab alone opens nothing. ArrowDown and ArrowUp move the active row around the ends and
+   skip what is no choice; Enter chooses the active row, else the typed text as before. Esc closes it
+   and gives the window's symbol back, also from the list's choice. Tab or a click elsewhere closes it
+   and drops the text. A choice closes it at once and goes through `following.choose(symbol)`. It is a
+   `popover="manual"`: the box's refusal, an automatic popover, is left as it was. A press inside keeps
+   the focus in the box, but on the list's choice. A hidden page closes it, and a question that waited
+   for the pause is not asked.
+8. **A watchlist's button left of the box** (added at the look, 2026-12-22, owner: nothing on the
+   workbench said that a click in the box opens a list). An icon of its own, the lines of a list with
+   an eye at their foot (inspired by a picture the owner named, not taken from it), drawn in
+   `Icon.svelte` as the others are. It shows the list, or closes it, and puts the focus in the box.
+   **The box gave it its room,** as for the link button in part 3: 138 px became 108 px, and the top
+   line kept its width. At 800 by 560 the line had about 30 px to spare (seen in the look), so a wider
+   line would have wrapped. The top line is one row at 1024 by 600 and 800 by 560 with the button,
+   tested by position.
+9. **The code** (P8): `lib/search.ts`, `lib/listrows.ts`, `stores/watchlists.svelte.ts`,
+   `components/ListRows.svelte` and `components/SymbolPopup.svelte` are new; `SymbolBox.svelte`,
+   `Workbench.svelte`, `Icon.svelte`, `lib/api.ts` (`symbolSearch`) and `e2e/app.ts` changed. `QuoteList` and the
+   Status screen are as they were. `ListRows` takes a list's id, the id of its listbox, what a click on
+   a quoted row does and the active row, and gives back its choosable rows; it knows no `Following`.
+
+**As built, not in the plan: decided by the owner on 2026-12-22, every one as built** ("Everything else
+works and looks very good"), at the look: the list's choice shows each list's count, "Core (5)"; an
+entry that is not quoted reads "Future · not shown yet" in place of its values; while a text is typed
+the own matches of the text before stay until the new ones come, and the broker's go at once; with no
+list and nothing opened the pop-up says "No watchlist yet." and "No symbol opened yet."; a symbol
+longer than its column is cut, with the whole in its title; the bid and ask of a row are 66 px with
+gaps of 8 px. The one detail taken otherwise is the earnings date (decision 4).
+
+**Asked at the look and left for later sessions (2026-12-22, owner):** the top line to show Last, Chg %,
+Bid, Ask and IVR, Last and IVR larger with their labels beside, Chg %, Bid and Ask smaller with their
+labels above; and a watchlist screen where columns can be added, sorted and filtered, which a pop-up
+does not suit. Neither is decided; the plan, section 8, "From WP-1.8, part 4", hands them on.
+
 ## 4. Requirements
 
 ### 4.1 General
@@ -6528,6 +6608,13 @@ seen by the owner on the fake broker at two looks.
   tickets above the saved ones, told apart by their legs, with the one shown marked. A ticket is shown
   from it, copied, and deleted by a second click in its row. Clear starts a new ticket, and the old
   one comes back from the list.
+- **The search of WB-09 is met since 2026-12-22** (WP-1.8, part 4; section 3, "WP-1.8, part 4"), on
+  the fake broker, by `frontend/e2e/search.spec.ts` in the three engines and by
+  `src/lib/search.test.ts` and `listrows.test.ts`. The symbol box finds a symbol while it is typed: the
+  application's own lists and the symbols seen at once, the broker's matches under them after a pause
+  of 400 ms. Its pop-up shows the chosen watchlist with the rows that WB-09 names, an entry that is not
+  quoted muted. The chosen list is kept in the browser. Watchlists created and edited, and the copy of
+  the broker's, are part 5's. Not verified live.
 - WB-12 to WB-15, the frontend part: the limit typed and stepped by cents, marked when entered,
   MKT; stock as a leg; held positions entered by hand with their purchase price, which can be
   changed; the switch of cost and now.

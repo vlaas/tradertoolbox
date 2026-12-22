@@ -1,0 +1,194 @@
+<script lang="ts">
+  // The rows of a watchlist (WB-09; WP-1.8, part 4, P4; decided 2026-12-19: product definition 6.3).
+  // One component for every place that shows a list: the symbol box's pop-up, and the screen
+  // "Watchlists" (part 5). It takes the list's id and what a click on a row does, and knows no
+  // `Following`: it holds the list's subscription of `quotes` while it is shown (`ListQuotes`).
+  //
+  // - **A row** shows the symbol, the last price, its change in percent against the previous close,
+  //   bid, ask, the broker's IV rank and the next earnings date. A value that is not live is muted
+  //   (UI-05, the quote list's rule); a quoted symbol without data says why in place of its values.
+  // - **An entry that is not quoted** (a future, an option, crypto) is muted, says its kind and "not
+  //   shown yet", and is no choice: it asks for nothing (decision 12 of the scope).
+  // - The rows are the options of a listbox: the keys are those of whoever holds it (the box's, by
+  //   `aria-activedescendant`), and the choosable rows are given back by `choices`.
+  import { changeWords, earningsWords, type Entry, rankWords, unquotedWords } from '../lib/listrows'
+  import { marketDate } from '../lib/chain/figures'
+  import { decimal } from '../lib/format'
+  import type { Choice } from '../lib/search'
+  import { shownZone } from '../stores/settings.svelte'
+  import { status } from '../stores/status.svelte'
+  import { ListQuotes } from '../stores/watchlists.svelte'
+
+  let {
+    list,
+    id,
+    onchoose,
+    active = null,
+    choices = $bindable([]),
+  }: {
+    /** The id of the list. */
+    list: string
+    /** The id of the listbox. */
+    id: string
+    /** A click on a quoted row. */
+    onchoose: (symbol: string) => void
+    /** The row that the keys made active; null for none. */
+    active?: string | null
+    /** The rows that can be chosen, in their order. */
+    choices?: Choice[]
+  } = $props()
+
+  let store = $state.raw<ListQuotes>()
+  $effect(() => {
+    const one = new ListQuotes(list)
+    store = one
+    return () => one.close()
+  })
+
+  const view = $derived(store?.view)
+  /** The New York date of the data, for the days to an earnings date. */
+  const today = $derived(status.current ? marketDate(status.current.dataTimeUs) : '')
+  const entries = $derived(view?.entries ?? [])
+  const rowId = (i: number) => `${id}-${i}`
+
+  $effect(() => {
+    choices = entries.flatMap((e, i) => (e.quoted ? [{ symbol: e.symbol, id: rowId(i) }] : []))
+  })
+
+  function noteOf(symbol: string): string | null {
+    return view?.quotes.notes.find((n) => n.symbol === symbol)?.text ?? null
+  }
+
+  function clicked(entry: Entry): void {
+    if (entry.quoted) onchoose(entry.symbol)
+  }
+</script>
+
+<div class="rows" data-testid="list-rows">
+  <div class="row head" aria-hidden="true">
+    <span>Symbol</span><span class="n">Last</span><span class="n">Chg %</span><span class="n"
+      >Bid</span
+    ><span class="n">Ask</span><span class="n" title="The broker's IV rank">IVR</span><span
+      class="n">Earnings</span
+    >
+  </div>
+  <div role="listbox" {id} aria-label="Watchlist {view?.name ?? ''}">
+    {#each entries as entry, i (entry.symbol)}
+      {@const q = view?.quotes.rows.get(entry.symbol)}
+      {@const state = q && store ? store.rowState([q.quoteReceivedUs, q.tradeReceivedUs]) : 'none'}
+      {@const note = entry.quoted ? noteOf(entry.symbol) : null}
+      {@const m = view?.metrics.get(entry.symbol)}
+      {@const rank = rankWords(m?.rank, m?.rankAtUs, entry.symbol, shownZone())}
+      {@const earnings = earningsWords(m?.earnings ?? null, m?.earningsTime ?? null, today)}
+      {@const change = changeWords(q?.last ?? null, q?.prevClose ?? null)}
+      {@const said = !entry.quoted
+        ? unquotedWords(entry.kind)
+        : state === 'none' && note !== null
+          ? note
+          : null}
+      <!-- svelte-ignore a11y_click_events_have_key_events: the keys are those of whoever holds the list -->
+      <div
+        id={rowId(i)}
+        class="row"
+        class:active={active === entry.symbol}
+        class:muted={!entry.quoted}
+        class:stale={entry.quoted && state !== 'live'}
+        role="option"
+        tabindex="-1"
+        aria-selected={active === entry.symbol}
+        aria-disabled={!entry.quoted}
+        aria-label={said !== null
+          ? `${entry.symbol}: ${said}`
+          : `${entry.symbol}: last ${decimal(q?.last)}, change ${change}, bid ${decimal(q?.bid)}, ask ${decimal(q?.ask)}, the broker's IV rank ${rank.short}, earnings ${earnings.short}`}
+        data-symbol={entry.symbol}
+        data-state={entry.quoted ? state : 'unquoted'}
+        onclick={() => clicked(entry)}
+      >
+        <span class="symbol mono" title={entry.symbol.length > 7 ? entry.symbol : undefined}
+          >{entry.symbol}</span
+        >
+        {#if said !== null}
+          <span class="said" data-col="said" title={said}>{said}</span>
+        {:else}
+          <span class="n mono" data-col="last">{decimal(q?.last)}</span>
+          <span class="n mono" data-col="change">{change}</span>
+          <span class="n mono" data-col="bid">{decimal(q?.bid)}</span>
+          <span class="n mono" data-col="ask">{decimal(q?.ask)}</span>
+          <span class="n mono" data-col="rank" title={rank.whole}>{rank.short}</span>
+          <span class="n" data-col="earnings" title={earnings.whole}>{earnings.short}</span>
+        {/if}
+      </div>
+    {/each}
+  </div>
+  {#if store?.refused}
+    <p class="note" role="status">This list is not shown: {store.refused.reason}.</p>
+  {:else if store?.fresh && entries.length === 0}
+    <p class="note">This list is empty.</p>
+  {/if}
+  {#if view?.problem}
+    <p class="note" role="status" data-testid="list-problem">
+      The ranks and the earnings dates are missing: {view.problem}.
+    </p>
+  {/if}
+</div>
+
+<style>
+  .row {
+    display: grid;
+    grid-template-columns: 64px 72px 58px 66px 66px 34px 116px;
+    gap: 8px;
+    align-items: center;
+    height: 24px;
+    padding: 0 var(--space-4) 0 calc(var(--space-4) - 2px);
+    white-space: nowrap;
+    border-left: 2px solid transparent;
+  }
+  .head {
+    height: 20px;
+    color: var(--muted);
+    font-size: 11px;
+  }
+  [role='option'] {
+    cursor: pointer;
+  }
+  [role='option']:hover,
+  [role='option'].active {
+    background: var(--range);
+  }
+  [role='option'].active {
+    border-left-color: var(--accent);
+  }
+  .row.muted,
+  .row.stale > .n {
+    color: var(--muted);
+  }
+  .row.muted {
+    cursor: default;
+  }
+  .symbol {
+    overflow: hidden;
+    font-weight: 600;
+    text-overflow: ellipsis;
+  }
+  .n {
+    overflow: hidden;
+    text-align: right;
+    text-overflow: ellipsis;
+  }
+  /* The date with its days, "2026-11-29 (9d)", in the type of the notes. */
+  [data-col='earnings'] {
+    font-size: 12px;
+  }
+  .said {
+    grid-column: 2 / -1;
+    overflow: hidden;
+    color: var(--muted);
+    font-size: 12px;
+    text-overflow: ellipsis;
+  }
+  .note {
+    margin: var(--space-2) var(--space-4) 0;
+    color: var(--muted);
+    font-size: 12px;
+  }
+</style>

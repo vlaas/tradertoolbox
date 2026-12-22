@@ -3,8 +3,9 @@
  *
  * One rule for every call (WP-1.3R part 3; the review of 2026-11-28):
  *
- * - A call has a time limit of 10 s, for the answer and for its body. A browser sets none. One call
- *   has 20 s: the choice of a symbol (`symbolChoose`).
+ * - A call has a time limit of 10 s, for the answer and for its body. A browser sets none. Two calls
+ *   that ask the broker have 20 s: the choice of a symbol (`symbolChoose`) and the broker's matches
+ *   (`symbolSearch`).
  * - An answer of 401 means this browser has no session: the app goes to the login screen, by the
  *   hook of `whenUnauthenticated`. Two calls are left out, because a 401 is their plain answer:
  *   the login (a wrong password) and the question for the session.
@@ -29,6 +30,9 @@ export type GridFloor = components['schemas']['GridFloor']
 export type BelowQuery = components['schemas']['BelowQuery']
 export type BelowRecord = components['schemas']['BelowRecord']
 export type BelowColumn = components['schemas']['BelowColumn']
+export type SymbolSearchRecord = components['schemas']['SymbolSearch']
+export type SymbolRecord = components['schemas']['SymbolRecord']
+export type SymbolKind = components['schemas']['Kind']
 
 type LoginBody = paths['/api/login']['post']['requestBody']['content']['application/json']
 type CreateBody = paths['/api/tickets']['post']['requestBody']['content']['application/json']
@@ -284,6 +288,20 @@ export function selectionSet(selection: SelectionRecord): Promise<SelectionRecor
 export function symbolChoose(symbol: string): Promise<SelectionRecord> {
   const selection: SelectionRecord = { symbol }
   return call(SELECTION, { ...sent('PUT', selection), ms: CHOICE_MS })
+}
+
+const SYMBOLS = '/api/symbols' satisfies keyof paths
+
+/** Find a symbol (WB-09): the application's own matches, from its lists and the symbols seen, and
+ * with `broker` the broker's under them. Without `broker` the backend asks nobody. The broker's
+ * part has the time of a choice: its client tries five times (`CHOICE_MS`). */
+export function symbolSearch(
+  text: string,
+  broker: boolean,
+  signal?: Leaving,
+): Promise<SymbolSearchRecord> {
+  const asked = `text=${encodeURIComponent(text)}&broker=${broker}`
+  return call(`${SYMBOLS}?${asked}`, { signal, ms: broker ? CHOICE_MS : CALL_MS })
 }
 
 export function health(): Promise<Health> {

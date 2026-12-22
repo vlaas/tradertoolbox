@@ -5,8 +5,19 @@
   // text's colour, so one drawing serves both themes. Clear is an eraser, not the bin that removes
   // a leg in the quantity control. The button that holds an icon keeps its word as its name. The
   // window's link (WP-1.8, part 3): two halves of a chain with their bar, and the same struck out.
+  // The watchlist (WP-1.8, part 4; the owner's look, 2026-12-22): the lines of a list, shorter down,
+  // with an eye at their foot.
   type Name =
-    'load' | 'save' | 'clear' | 'graph' | 'table' | 'maximise' | 'restore' | 'link' | 'unlink'
+    | 'load'
+    | 'save'
+    | 'clear'
+    | 'graph'
+    | 'table'
+    | 'maximise'
+    | 'restore'
+    | 'link'
+    | 'unlink'
+    | 'watchlist'
   let { name, size = 15 }: { name: Name; size?: number } = $props()
 
   const PATHS: Record<typeof name, string[]> = {
@@ -29,6 +40,13 @@
     // Four corners pointing in.
     restore: ['M9 4v5H4', 'M20 9h-5V4', 'M15 20v-5h5', 'M4 15h5v5'],
     link: ['M10 7.5H7a4.5 4.5 0 0 0 0 9h3', 'M14 7.5h3a4.5 4.5 0 0 1 0 9h-3', 'M8 12h8'],
+    watchlist: [
+      'M3 5.5h15',
+      'M3 10.5h10',
+      'M3 15.5h5',
+      'M10.5 17c1.7-2.7 3.8-4 6.25-4s4.55 1.3 6.25 4c-1.7 2.7-3.8 4-6.25 4s-4.55-1.3-6.25-4z',
+      'M16.75 15.4a1.6 1.6 0 1 0 0 3.2a1.6 1.6 0 1 0 0-3.2z',
+    ],
     unlink: [
       'M10 7.5H7a4.5 4.5 0 0 0 0 9h3',
       'M14 7.5h3a4.5 4.5 0 0 1 0 9h-3',

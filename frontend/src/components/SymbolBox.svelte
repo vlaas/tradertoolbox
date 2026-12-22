@@ -12,17 +12,36 @@
   // - **The link button** lets the window stand on its own, and links it again. The exception is
   //   marked: an unlinked window's button is tinted and edged. The box gave it its room, so the top
   //   line kept its width. It has a `tabindex`, so that WebKit's Tab reaches it (`PopupButton`).
+  // - **The watchlist's button** stands left of the box (the owner's look of WP-1.8, part 4,
+  //   2026-12-22: nothing else said that the box opens a list). It shows the list, or closes it. The
+  //   box gave it its room, as for the link button: the top line kept its width.
+  // - **The pop-up** (WB-09; WP-1.8, part 4, P7; `SymbolPopup.svelte`): the box is its combobox. It
+  //   opens on typing (the matches), on a click in the box or on ArrowDown, and not on a focus by
+  //   Tab, so that passing through the top line asks for nothing. The arrows move the active row,
+  //   Enter chooses it, else the text as before. Esc closes it and gives the window's symbol back;
+  //   leaving the box closes it and drops the text. A choice closes it at once. A hidden page closes
+  //   it, so that it asks for nothing.
   import { symbolOf } from '../lib/following'
   import { placeAt } from '../lib/place'
+  import { connection } from '../stores/connection.svelte'
   import type { Following } from '../stores/following.svelte'
   import Icon from './Icon.svelte'
+  import type { Choice } from '../lib/search'
+  import SymbolPopup from './SymbolPopup.svelte'
 
   let { following }: { following: Following } = $props()
   const id = $props.id()
   let input = $state<HTMLInputElement>()
   let box = $state<HTMLDivElement>()
+  let popup = $state<HTMLDivElement>()
   /** What is being typed; null while the box shows the window's symbol. */
   let draft = $state<string | null>(null)
+  /** The pop-up is shown. */
+  let open = $state(false)
+  /** The rows of the pop-up that can be chosen, and the one the keys made active. */
+  let choices = $state<Choice[]>([])
+  let active = $state<string | null>(null)
+  const activeId = $derived(open ? choices.find((c) => c.symbol === active)?.id : undefined)
 
   const refusal = $derived(following.refusal)
   const shown = $derived(draft ?? refusal?.symbol ?? following.asking ?? following.symbol)
@@ -37,34 +56,96 @@
     if (!box.matches(':popover-open')) box.showPopover()
   })
 
+  // A hidden page asks for nothing: the pop-up closes (SUB-05).
+  $effect(() => {
+    if (connection.hidden) shut()
+  })
+
+  function shut(): void {
+    open = false
+    active = null
+  }
+
+  /** The watchlist's button: the list, or nothing where it is shown. The focus goes to the box, so
+   * that its keys move in the list. */
+  function showList(): void {
+    if (open && draft === null) {
+      shut()
+      return
+    }
+    draft = null
+    following.hush()
+    active = null
+    open = true
+    input?.focus()
+  }
+
+  function chosen(symbol: string): void {
+    draft = null
+    shut()
+    void following.choose(symbol)
+  }
+
   function submit(event: SubmitEvent): void {
     event.preventDefault()
-    const next = symbolOf(shown)
+    const row = activeId !== undefined ? active : null
+    const next = row ?? symbolOf(shown)
     draft = null
+    shut()
     if (next !== '') void following.choose(next)
   }
 
   function typed(event: Event & { currentTarget: HTMLInputElement }): void {
     draft = event.currentTarget.value
     following.hush()
+    open = true
+    active = null
   }
 
   function back(): void {
     draft = null
     following.hush()
+    shut()
   }
 
-  function left(): void {
+  function left(event: FocusEvent): void {
+    // Into the pop-up: its choice of a list.
+    const to = event.relatedTarget
+    if (to instanceof Node && popup?.contains(to)) return
     // The browser's window has lost the focus, and not the box: the person is in another window.
     if (document.activeElement !== input) back()
+  }
+
+  /** The focus has left the pop-up: back to the box, or out of both. */
+  function leftPopup(event: FocusEvent): void {
+    const to = event.relatedTarget
+    if (to === input || (to instanceof Node && popup?.contains(to))) return
+    if (document.hasFocus()) back()
+  }
+
+  /** Moves the active row by `by`, around the ends as the menus do. */
+  function move(by: number): void {
+    if (choices.length === 0) return
+    const at = choices.findIndex((c) => c.symbol === active)
+    const from = at < 0 ? (by > 0 ? -1 : 0) : at
+    active = choices[(from + by + choices.length) % choices.length].symbol
   }
 
   /** Esc was this box's: a maximised payoff, which leaves at the key's end, takes it for used. */
   let escaped = false
 
   function keydown(event: KeyboardEvent): void {
-    escaped = event.key === 'Escape' && (draft !== null || refusal !== null)
-    if (escaped) back()
+    escaped = event.key === 'Escape' && (draft !== null || refusal !== null || open)
+    if (escaped) {
+      back()
+      return
+    }
+    if (event.altKey || event.ctrlKey || event.metaKey) return
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault()
+      if (!open) open = true
+      else move(event.key === 'ArrowDown' ? 1 : -1)
+    }
   }
 
   function keyup(event: KeyboardEvent): void {
@@ -78,12 +159,31 @@
 </script>
 
 <form class="bar" onsubmit={submit} aria-label="Underlying">
+  <!-- A press keeps the focus where it is: in the box, its text is not dropped before the click. -->
+  <button
+    type="button"
+    tabindex="0"
+    class="lists"
+    aria-label="Watchlist"
+    aria-haspopup="listbox"
+    aria-expanded={open && draft === null}
+    aria-controls="symbols-{id}"
+    title="The watchlist: also a click in the empty box, or ArrowDown there"
+    data-testid="watchlist-button"
+    onmousedown={(event) => event.preventDefault()}
+    onclick={showList}><Icon name="watchlist" size={16} /></button
+  >
   <input
     bind:this={input}
     class="symbol"
     class:asking={following.asking !== null && draft === null}
     value={shown}
+    role="combobox"
     aria-label="Symbol"
+    aria-expanded={open}
+    aria-controls="symbols-{id}"
+    aria-autocomplete="list"
+    aria-activedescendant={activeId}
     aria-busy={following.asking !== null}
     aria-invalid={refusal !== null}
     aria-describedby={refusal !== null ? `refusal-${id}` : undefined}
@@ -96,6 +196,7 @@
     onkeydown={keydown}
     onkeyup={keyup}
     onblur={left}
+    onclick={() => (open = true)}
   />
   <button
     type="button"
@@ -112,6 +213,22 @@
     ><Icon name={following.linked ? 'link' : 'unlink'} size={16} /></button
   >
 </form>
+<!-- svelte-ignore a11y_no_static_element_interactions: it only hears the focus leave -->
+<div bind:this={popup} class="holder" onfocusout={leftPopup}>
+  <SymbolPopup
+    {open}
+    text={(draft ?? '').trim()}
+    anchor={input}
+    {active}
+    id="symbols-{id}"
+    onchoose={chosen}
+    onescape={() => {
+      back()
+      input?.focus()
+    }}
+    bind:choices
+  />
+</div>
 <div bind:this={box} class="refusal" popover="auto" data-testid="symbol-refused" ontoggle={toggled}>
   {#if refusal !== null}<p id="refusal-{id}" role="alert">{refusal.words}</p>{/if}
 </div>
@@ -122,9 +239,10 @@
     flex: none;
     gap: var(--space-2);
   }
-  /* 168 px until WP-1.8, part 3: the link button and its gap are taken from it. */
+  /* 168 px until WP-1.8, part 3, and 138 px until part 4: the link button, the watchlist's button
+     and their gaps are taken from it. */
   .symbol {
-    width: 138px;
+    width: 108px;
     height: 26px;
     font-size: 15px;
     font-weight: 600;
@@ -135,7 +253,8 @@
   .symbol[aria-invalid='true'] {
     border-color: var(--error);
   }
-  .link {
+  .link,
+  .lists {
     display: inline-flex;
     flex: none;
     align-items: center;
@@ -149,6 +268,9 @@
     color: var(--fg);
     background: var(--range);
     border-color: var(--accent);
+  }
+  .holder {
+    display: contents;
   }
   .refusal {
     position: fixed;

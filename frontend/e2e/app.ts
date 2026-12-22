@@ -359,6 +359,45 @@ export class Api {
     return ((await answer.json()) as { saved: SavedCopy[] }).saved
   }
 
+  // ---------------------------------------------------------------- the lists (WP-1.8, part 4)
+
+  /** Copy a list of the fake broker's ("Core", "Odd lots", "Empty", "Long list") into an own one of
+   * the same name; its id. */
+  async copyList(name: string): Promise<string> {
+    const answer = await this.page.request.post('/api/watchlists/copy', {
+      data: { name },
+      headers: this.headers,
+    })
+    return ((await (await this.ok(answer)).json()) as { watchlist: { id: string } }).watchlist.id
+  }
+
+  /** The own lists, in their order. */
+  async lists(): Promise<{ id: string; name: string; count: number }[]> {
+    const answer = await this.ok(await this.page.request.get('/api/watchlists'))
+    return ((await answer.json()) as { lists: { id: string; name: string; count: number }[] }).lists
+  }
+
+  /** No own list is left. */
+  async clearLists(): Promise<void> {
+    for (const { id } of await this.lists()) {
+      await this.ok(
+        await this.page.request.delete(`/api/watchlists/${id}`, { headers: this.headers }),
+      )
+    }
+  }
+
+  /** The pairs that the subscriptions of the topic `quotes` want now, from the health route
+   * (SUB-07): a list that is shown, or the Status screen's quote list. */
+  async quotePairs(): Promise<number> {
+    const answer = await this.ok(await this.page.request.get('/api/health'))
+    const { subscriptions } = (await answer.json()) as {
+      subscriptions: { consumers: { name: string; wanted: number }[] }
+    }
+    return subscriptions.consumers
+      .filter(({ name }) => name.startsWith('quotes:'))
+      .reduce((sum, { wanted }) => sum + wanted, 0)
+  }
+
   /** Nothing is selected, and the symbols of the tests have no working and no saved ticket: a
    * symbol keeps its ticket (decided 2026-12-05), also the one that a test before left. */
   async clear(): Promise<void> {
