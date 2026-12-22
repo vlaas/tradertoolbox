@@ -8048,6 +8048,38 @@ read.
     store (`stores/quotes.svelte.ts`) that asks by symbols, not a component; the page has no
     call of the search yet and no subscription of a list by its id; "IVR —" stands in
     `Workbench.svelte` (`.rank`, 44 px, the width of "IVR 100", and a rank can be above 100).
+- **Part 4 of WP-1.8 is done 2026-12-22** (`d3ea061`; section 8, "From WP-1.8, part 4"), looked at
+  by the owner the same day. The coordinating session read its block and the list of its 19
+  files, and ran nothing again: after the look's three changes the part ran `make check` twice
+  and `make e2e` in full (677 passed, 1 skipped by its own rule, none run again), and nothing
+  changed after. Those are the part's figures. The counts agree with the tests added, counted
+  with git: 24 of the app, and 20 browser tests in three engines. The backend, the wire and
+  the generated trees are untouched (the diff's list). The older test of `windows.spec.ts`
+  that part 3b mended passed in every run of the part. **The owner has not seen the look's
+  three changes** (the watchlist's button, the label "Watchlist:", the earnings date whole);
+  the session saw them. They can be seen at part 5's look.
+  - **The owner's two wishes at that look, placed as proposals (2026-12-22; not decided).**
+    The owner's word was to record them and defer them to later sessions.
+    - *The top line with the quote of the symbol* (Last, Chg %, Bid, Ask, IVR): a session of
+      its own, with the room of the line put to the owner first, since about 30 px are spare at
+      800 by 560. The chain's head has no bid, ask or previous close, so it needs a `quotes`
+      subscription of the symbol on the page, or fields on the wire. Proposed: it joins the
+      sessions the owner wished (the list of 2026-12-20, above), not part 5.
+    - *A watchlist screen with columns to add, and sorting and filtering by them:* proposed
+      for the same list. Part 5 builds the screen with the edits, as its brief says, and its
+      plan says how the screen's rows would take more columns, a sort and a filter later; it
+      builds none of them.
+    - *Proposed for both, and for the five sessions wished before:* they are placed with the
+      owner after the fourth review, when the size of its fixes is known, and before WP-1.9:
+      which of them are in R1 and which after it.
+  - **For WP-1.9, from part 4** (to gather with the rest): how the pause of 400 ms feels to type
+    with; the search and a list's rows on a moving market; the days to an earnings date, which
+    are counted from the data's day; a long own list that leaves the broker's group empty.
+  - **The next action: part 5, the screen "Watchlists"** (Opus 5.5); it closes WP-1.8. Then the
+    review. Read in the code for its starting prompt: the screens are named in
+    `screens/registry.ts` and the addresses in `lib/route.ts`; `lib/api.ts` has no call of the
+    lists' routes yet (it has `symbolSearch` and `symbolChoose`); `ListRows.svelte` is 532 px
+    wide and has no edit.
 - **Where the coordination is handed over: here, after part 3 (proposed 2026-12-20; the owner
   decides).** The proposal of the morning was the close of WP-1.8, with three parts left. Part
   3b adds a brainstorm to place and a build to check, and its outcome may move part 4: that is
