@@ -6232,8 +6232,11 @@ same session). The session's plan put 17 proposals to the owner, **approved with
 
 1. **The batches of the metrics go one at a time for each view** (P1), as the brief had it, and no queue for
    the whole store. Measured after it on the virtual clock: a chain asked a second after 50 lists of 100 in
-   three windows waited 74.0 s (138.0 s before), behind the lists' instruments and metrics alike. A queue
-   for the whole store would take off the 50 batches at the most; not built, and not asked for.
+   three windows waited 74.0 s (138.0 s before). Ahead of it at the limiter were 153 requests, counted: 100
+   of the metrics and 53 of the instruments. All 100 batches stand there at once, since the second window of
+   a list finds its first 50 symbols under way and asks the next 50 itself. With one window: 52 and 53, and
+   50.0 s. A queue for the whole store would leave one batch there, so about 27 s in both cases (computed
+   from the client's rate, not measured); it does nothing for the instruments. Not built.
 2. **A metrics document that cannot be read is logged once for its symbol since the start** (P2), as a
    warning with the parser's reason; the client remembers 500 of them.
 3. **A log line may name a symbol** (P3). A symbol is a public name. What is the person's is the name of a

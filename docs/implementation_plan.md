@@ -8292,8 +8292,11 @@ Found but not planned into a package yet.
     and the chain waited 138.0 s.** The review's 374 requests and 83 s were of its own script, which is not
     kept; the fault is the same, each symbol asked about three times. **After: 100 requests, each of the
     5,000 symbols once, and the chain waited 74.0 s.** The session's plan had estimated 25 s for that wait:
-    wrong, since the lists' instruments (one request a symbol, one at a time a view) wait at the limiter
-    beside the metrics. The test asserts the count and not the wait, for which nothing is decided.
+    wrong twice. The lists' instruments (one request a symbol, one at a time a view) wait at the limiter
+    beside the metrics; and all 100 batches wait there at once, not 50, since the second window of a list
+    finds its first 50 symbols under way and asks the next 50 itself. Counted in the fake's record, ahead
+    of the chain's request: 100 of the metrics and 53 of the instruments with three windows (74.0 s), 52
+    and 53 with one (50.0 s). The test asserts the count and not the wait, for which nothing is decided.
   - **Found on the way.**
     - *`TicketService.load` exists* (it loads a saved copy); the read at the start is `read_selection`.
     - *The sweep's bound is of a batch, not of an expiration.* With two batches the expiration says "being
