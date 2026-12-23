@@ -222,18 +222,46 @@ def test_the_entries_of_a_list(entries: Any, expected: tuple[WatchlistEntry, ...
     [
         {"items": {"name": "x"}},
         {"items": ["x"]},
-        {"items": [{**LIST, "name": None}]},
-        {"items": [{**LIST, "name": ""}]},
         {"items": [{**LIST, "watchlist-entries": "SPY"}]},
         {"items": [{**LIST, "watchlist-entries": ["SPY"]}]},
-        {"items": [{**LIST, "watchlist-entries": [{"instrument-type": "Equity"}]}]},
         {},
         7,
     ],
 )
 def test_an_answer_of_the_lists_that_is_no_list(data: Any) -> None:
+    """Until 2026-12-23 also a list without a name and an entry without a symbol, three cases
+    here: each is left out by itself now (WP-1.8R; the test below; with the owner's word)."""
     with pytest.raises(BrokerProtocolError, match="watchlists"):
         parse_watchlists(data)
+
+
+def test_an_entry_without_a_symbol_and_a_list_without_a_name_are_left_out(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The review of 2026-12-23: one such entry, or one such list, failed the read of all the
+    person's lists. Each is left out by itself, counted, and the counts are logged once a read,
+    without a name and without a symbol."""
+    odd = [
+        {"instrument-type": "Equity"},
+        {"symbol": "T", "instrument-type": "Equity"},
+        {"symbol": "", "instrument-type": "Equity"},
+        {"symbol": 7},
+    ]
+    lists = [
+        {**LIST, "name": "Odd ones", "watchlist-entries": odd},
+        {**LIST, "name": None},
+        {**LIST, "name": ""},
+        {**LIST, "name": "Whole"},
+    ]
+    with caplog.at_level(logging.DEBUG):
+        found = parse_watchlists({"items": lists})
+    assert [(w.name, len(w.entries)) for w in found] == [("Odd ones", 1), ("Whole", 6)]
+    assert found[0].entries == (WatchlistEntry("T", "equity"),)
+    said = [r.getMessage() for r in caplog.records]
+    assert said == ["watchlists: 3 entries without a symbol and 2 lists without a name left out"]
+    with caplog.at_level(logging.DEBUG):
+        assert len(parse_watchlists({"items": [LIST]})) == 1
+    assert len(caplog.records) == 1  # nothing is said of an answer that is whole
 
 
 def test_a_public_list_states_its_name_and_its_size() -> None:

@@ -58,7 +58,11 @@ ticket a window shows."""
 
 
 class InPlace:
-    """Runs a task where it is called, as the pool does in a worker, and keeps the arguments."""
+    """Runs a task where it is called, as the pool does in a worker, and keeps the arguments.
+
+    It yields once before the task runs (2026-12-23, WP-1.8R; the review of that day). A worker
+    never answers in the turn of the loop in which it was asked, and until then this did: no
+    test here could show anything that happens between asked and answered."""
 
     def __init__(self) -> None:
         self.calls: list[tuple[Any, ...]] = []
@@ -67,6 +71,7 @@ class InPlace:
 
     async def run(self, fn: Callable[..., Any], /, *args: Any, **kwargs: Any) -> Any:
         self.calls.append(args)
+        await asyncio.sleep(0)
         if self.error is not None:
             raise self.error
         return fn(*args, **kwargs)

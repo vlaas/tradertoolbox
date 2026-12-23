@@ -1350,6 +1350,16 @@ class ChainService:
         if self._books.get(book.symbol) is book:
             self._flush({}, self._now(), [book])
 
+    def again(self, underlying: str) -> None:
+        """A person chose this symbol anew (decided 2026-12-23, owner; WP-1.8R): a chain that is
+        shown and whose read ended, because the broker did not know the symbol or answered with
+        an error, reads its documents once more. The registry has dropped its kept "not found"
+        by then (``Instruments.forget_unknown``). Nothing happens for any other chain."""
+        book = self._books.get(underlying)
+        if book is None or not book.unknown or book.task is None or not book.task.done():
+            return
+        book.task = self._start(self._run(book), f"chain:{underlying}")
+
     def _drop(self, book: _Book) -> None:
         if self._books.get(book.symbol) is book:
             del self._books[book.symbol]

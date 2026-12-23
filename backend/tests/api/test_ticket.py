@@ -952,6 +952,32 @@ async def test_the_windows_follow_one_selection(rig: ApiRig) -> None:
     assert one.of(first)[-1].selection == wire.Selection(symbol="SPY")
 
 
+async def test_two_selections_at_a_start_lose_no_symbols_ticket(
+    tmp_path: Path, clock: VirtualClock
+) -> None:
+    """The review of 2026-12-23: the first two selections after a start, made at the same
+    moment, as two restored windows make them. Each read the map of "selected last" from the
+    store, and the second put its own in place of the one the first had changed: the map held
+    one symbol, and the other chosen again brought no ticket (3 of 3 starts)."""
+    config = make_config(tmp_path)
+    async with running(config, clock) as rig:
+        await rig.up()
+        await rig.log_in()
+        spy = await create(rig, "SPY", [{"quantity": 100}])
+        aapl = await create(rig, "AAPL", [{"quantity": 100}])
+    async with running(config, clock, password=None) as rig:
+        await rig.up()
+        await rig.log_in()
+        both = await asyncio.gather(
+            rig.http.put("/api/selection", json={"ticket": spy["id"]}),
+            rig.http.put("/api/selection", json={"ticket": aapl["id"]}),
+        )
+        assert [answer.status_code for answer in both] == [200, 200]
+        for symbol, ticket in (("SPY", spy), ("AAPL", aapl), ("SPY", spy)):
+            answer = await call(rig, rig.http.put("/api/selection", json={"symbol": symbol}))
+            assert answer.json() == {"symbol": symbol, "ticket": ticket["id"]}
+
+
 async def test_a_symbol_chosen_again_brings_the_ticket_selected_last_for_it(rig: ApiRig) -> None:
     """Decided 2026-12-20 (WP-1.8, part 3b, the brainstorm, decision 3): the windows that follow
     come back to the ticket selected last for a symbol, not to its newest, which an unlinked window

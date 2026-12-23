@@ -86,7 +86,7 @@ from s3t.broker.tastytrade.instruments import (
     parse_option_chain,
     parse_security,
 )
-from s3t.broker.tastytrade.metrics import parse_metrics
+from s3t.broker.tastytrade.metrics import LeftOut, parse_documents
 from s3t.broker.tastytrade.session import QuoteToken, RestStatus, detail
 from s3t.broker.tastytrade.symbols import parse_matches, parse_public_watchlists, parse_watchlists
 from s3t.secrets import REDACTOR, BrokerSecrets, redact
@@ -100,6 +100,8 @@ RENEW_MARGIN_S = 60.0
 DEFAULT_TOKEN_LIFETIME_S = 900.0  # measured, note B section 1
 QUOTE_TOKEN_LIFETIME = timedelta(hours=24)  # measured, note B section 1
 METRICS_BATCH = 50  # proposed; the broker's limit is not known
+METRICS_SAID = 500
+"""Of how many metrics documents that were left out the client remembers that it said so."""
 RETRY_STATUS = frozenset({502, 503, 504})
 READ_SCOPES = frozenset({"read", "openid"})
 GRANT_ERRORS = frozenset({"invalid_grant", "invalid_client", "unauthorized_client"})
@@ -170,6 +172,8 @@ class TastytradeRest:
         self._state_since: datetime | None = None
         """When the neutral state began; None until the broker was asked for the first time."""
         self._sent: deque[float] = deque()
+        self._metrics_said: set[LeftOut] = set()
+        """The metrics documents that were left out and logged: each is said once."""
         self._rate_limited = 0
         self.renewals = 0
         """Access-token renewals so far."""
@@ -218,7 +222,22 @@ class TastytradeRest:
         return parse_futures_option_chain(doc, f"/{product}")
 
     async def market_metrics(self, symbols: Sequence[str]) -> list[MarketMetrics]:
-        return [parse_metrics(doc) for doc in await self._metrics_documents(symbols)]
+        """Each document is read by itself: one that cannot be read is left out, so it costs
+        its own symbol and not the 49 asked with it (2026-12-23, WP-1.8R). It is logged once
+        since the start, with its symbol: a list asks again at every look."""
+        found, left_out = parse_documents(await self._metrics_documents(symbols))
+        for one in left_out:
+            if one in self._metrics_said or len(self._metrics_said) >= METRICS_SAID:
+                continue
+            self._metrics_said.add(one)
+            LOG.warning(
+                "market metrics: the document of %r was left out (%s)",
+                one.symbol or "no symbol",
+                one.reason,
+            )
+        if left_out:
+            LOG.debug("market metrics: %d of the documents were left out", len(left_out))
+        return found
 
     async def _metrics_documents(self, symbols: Sequence[str]) -> list[JsonObject]:
         """The metrics as the broker sent them, 50 symbols a request. Not in the interface: for
@@ -240,10 +259,16 @@ class TastytradeRest:
         by name without regard to case (seen 2026-12-19). A text that the allow-list would
         refuse is no programming error here, since a person typed it: no match, no request. Nor
         is a text of dots alone asked, which a path would read as a step."""
-        wanted = text.strip()
-        if not is_symbol(wanted) or not wanted.strip("."):
+        if not self.searchable(text):
             return []
-        return parse_matches(await self._read_data("symbol_search", symbol=wanted))
+        return parse_matches(await self._read_data("symbol_search", symbol=text.strip()))
+
+    def searchable(self, text: str) -> bool:
+        """What the allow-list takes as one segment of a path, and no text of dots alone. It is
+        narrower than what the broker's search may take ("&" is in names): widening it waits
+        for a live check (the review of 2026-12-23)."""
+        wanted = text.strip()
+        return is_symbol(wanted) and bool(wanted.strip("."))
 
     async def watchlists(self) -> list[BrokerWatchlist]:
         return parse_watchlists(await self._read_data("watchlists"))

@@ -572,6 +572,23 @@ def test_a_shift_that_is_held_at_the_floor_is_said() -> None:
     assert asked(context(*apart), shift=-16.0).values != some.values
 
 
+def test_two_expirations_of_one_date_are_said_in_one_order() -> None:
+    """The review of 2026-12-23: the monthly and the weekly root of an index on one date came
+    in the order of the legs, so the same ticket with its legs the other way round said them
+    the other way round. By the date, and then by the key."""
+    monthly, weekly = "SPX:2026-12-18", "SPXW:2026-12-18"
+    first = replace(expiry(DEC, index=True), key=monthly)
+    second = replace(expiry(DEC, index=True), key=weekly)
+    legs = (opt(-1, 100, "call", weekly), opt(1, 100, "call", monthly))
+    quotes = (quote(2.00, 2.04, iv=0.14), quote(2.02, 2.06, iv=0.14))
+    asked = GridRequest(90.0, 110.0, 5, 3, shift=-30.0)
+    expected = (Floored(monthly, 1, 1, 1.0), Floored(weekly, 1, 1, 1.0))
+    market = context(*quotes, kind="index", monthly=first, weekly=second)
+    assert grid(ticket(*legs), market, asked).floored == expected
+    market = context(*reversed(quotes), kind="index", monthly=first, weekly=second)
+    assert grid(ticket(*reversed(legs)), market, asked).floored == expected
+
+
 def test_the_floor_is_said_for_each_expiration() -> None:
     legs = (opt(-1, 100, "call"), opt(1, 100, "call", JAN), opt(1, 105, "call", JAN))
     quotes = (quote(2.00, 2.04, iv=0.14), quote(3.00, 3.10, iv=0.16), quote(1.20, 1.30, iv=0.21))

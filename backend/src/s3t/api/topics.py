@@ -347,6 +347,8 @@ class _ListView(_QuotesView):
         """The symbols whose instrument was read, or is not to be read again."""
         self._again_instruments, self._again_metrics = asyncio.Event(), asyncio.Event()
         self._figures: dict[str, MarketMetrics | None] = {}
+        """The metrics of the symbols that were read: None where the broker has none of one. A
+        symbol that is not in it was not read yet, and its row says so."""
         self._problem = ""
         self._metrics: MetricRows | None = None
         """What was made of the figures last."""
@@ -479,8 +481,13 @@ class _ListView(_QuotesView):
             symbols = self._symbols
             found, failed = await metrics.many(symbols) if symbols else ({}, False)
             if symbols == self._symbols:  # not edited while they were read
-                # After a failed read a row keeps what it had.
-                self._figures = {s: found.get(s, self._figures.get(s)) for s in symbols}
+                # After a failed read a row keeps what it had, and one that was never read
+                # stays out: its row says "not read".
+                self._figures = {
+                    s: found[s] if s in found else self._figures[s]
+                    for s in symbols
+                    if s in found or s in self._figures
+                }
                 self._problem = (
                     "the broker could not be asked for the market metrics; it is tried again"
                     if failed

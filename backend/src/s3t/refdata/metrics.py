@@ -50,6 +50,25 @@ together: what is held and not due is given, the rest is asked in batches of
 :data:`MANY`, and each record that comes becomes the latest record of its symbol, under the
 rule above. One store serves the chain and the lists, so a figure is the same wherever it is
 shown, and a symbol that a list has read is not read again for its chain.
+
+**One read of a symbol, whoever asks** (2026-12-23, WP-1.8R; the review of that day). Until then
+a batch marked nothing as under way: three windows that showed one list asked its symbols three
+times, and every batch of every list went to the broker at once, in front of every other read.
+Now:
+
+- a batch holds a read under way for each of its symbols, as one read alone does. A second
+  reader of many, the chain's :meth:`Metrics.latest` and :meth:`Metrics.of` wait for it and ask
+  nothing. A batch is a task of its own: a reader that goes away does not end it for the others;
+- the batches of one call go one at a time, as the instruments of a list are read. A call asks
+  the first :data:`MANY` of what it still has to ask, waits for the answer and looks again, so
+  what another reader has asked meanwhile is waited for and not asked;
+- a read that failed never raises out of :meth:`Metrics.many`: it says ``failed``;
+- **``failed`` stands until a read succeeds** (decided 2026-12-23, owner). The store notes each
+  symbol whose last read failed, whichever read it was, until a read of it succeeds or the day
+  changes; a call says ``failed`` while one of its symbols is noted. Until then a look between a
+  failed read and the recheck time found "held and not due" and said that nothing had failed:
+  the list's text was on at one look in five. The requests are as before: a record that is held
+  is tried once in the recheck time, a symbol without one at the next call.
 """
 
 import asyncio
@@ -116,6 +135,10 @@ class Metrics:
         self._slot: dict[str, datetime] = {}
         """When the next slot was due, as the last read saw it. A read from then on is that
         slot's read."""
+        self._failing: set[str] = set()
+        """The symbols whose last read failed: until a read of one succeeds, or the day ends."""
+        self._batches: set[asyncio.Future[None]] = set()
+        """The reads of many that are under way: held, so that none is collected."""
         self._day: date | None = None
         self._reads_again = self._renewed = self._failed = 0
         self._last_renewed_at: datetime | None = None
@@ -141,6 +164,7 @@ class Metrics:
             self._due.clear()
             self._wait.clear()
             self._slot.clear()
+            self._failing.clear()
 
     async def of(self, symbol: str) -> MarketMetrics | None:
         """The metrics of a symbol as first read on this New York day; None when the broker has
@@ -175,78 +199,132 @@ class Metrics:
         return today == self._day and not self._is_due(symbol)
 
     async def many(self, symbols: Sequence[str]) -> tuple[dict[str, MarketMetrics | None], bool]:
-        """The latest metrics of many symbols, by symbol, and whether a read failed. A record
-        that is held and not due is given without a call; the others are asked :data:`MANY` a
-        request, all requests at once, and become the latest record of their symbols: the
-        chain of such a symbol has it without a read of its own. None for a symbol that the
-        broker has no metrics of. After a failed read a symbol has the record held before, and
-        is missing where there was none: it is asked again with the next call, a held one not
-        before the recheck time."""
+        """The latest metrics of many symbols, by symbol in the order asked, and whether the
+        last read of one of them failed. A record that is held and not due is given without a
+        call, and a read that is under way is waited for, whoever began it. The others are asked
+        :data:`MANY` a request, one request at a time, and become the latest record of their
+        symbols: the chain of such a symbol has it without a read of its own. None for a symbol
+        that the broker has no metrics of. After a failed read a symbol has the record held
+        before, and is missing where there was none: it is asked again with the next call, a
+        held one not before the recheck time, and ``failed`` is said until a read of it
+        succeeds. A failed read does not raise."""
         self._roll()
+        wanted = list(dict.fromkeys(symbols))
+        asked: set[str] = set()
+        while True:
+            ask: list[str] = []
+            for symbol in wanted:
+                if symbol in asked or not self._to_ask(symbol):
+                    continue
+                asked.add(symbol)
+                if _alive(self._held.get(symbol)) and not _alive(self._latest.get(symbol)):
+                    # The day's record is held, or is being read (the dividends): no request.
+                    self._hold(symbol, self._first(symbol))
+                elif len(ask) < MANY:
+                    ask.append(symbol)
+                else:
+                    asked.discard(symbol)  # with a later batch of this call
+            if not ask:
+                break
+            # A reader that gives up does not end the read for the others.
+            await asyncio.shield(self._batch(ask))
         found: dict[str, MarketMetrics | None] = {}
-        ask: list[str] = []
-        under_way: list[tuple[str, _Reading]] = []
-        for symbol in dict.fromkeys(symbols):
+        for symbol in wanted:
             pending = self._latest.get(symbol)
-            if pending is None or (_read_done(pending) and self._is_due(symbol)):
-                ask.append(symbol)
-            elif pending.done():
-                found[symbol] = pending.result()
-            else:
-                under_way.append((symbol, pending))  # a chain reads it now
-        batches = [ask[first : first + MANY] for first in range(0, len(ask), MANY)]
-        read = await asyncio.gather(
-            *(self._broker.market_metrics(batch) for batch in batches), return_exceptions=True
-        )
-        failed = False
-        for batch, answer in zip(batches, read, strict=True):
-            if isinstance(answer, BrokerError):
-                failed = True
-                LOG.warning(
-                    "metrics: those of %d symbols could not be read (%s)", len(batch), answer
-                )
-                for symbol in batch:
-                    held = self._latest.get(symbol)
-                    if held is not None and _read_done(held):
-                        self._failed += 1
-                        self._due[symbol] = self._broker.data_time() + self._recheck
-                        found[symbol] = held.result()
+            if pending is None:
                 continue
-            if isinstance(answer, BaseException):
-                raise answer
-            records = {record.symbol: record for record in answer}
-            for symbol in batch:
-                found[symbol] = self._take(symbol, records.get(symbol))
-        for symbol, pending in under_way:
             try:
-                found[symbol] = await asyncio.shield(pending)
+                found[symbol] = await asyncio.shield(pending)  # also what another one reads
             except BrokerError:
-                failed = True
-        return found, failed
+                pass  # noted as failing by the read itself
+        return found, any(symbol in self._failing for symbol in wanted)
 
-    def _take(self, symbol: str, record: MarketMetrics | None) -> MarketMetrics | None:
-        """A record that was read with others becomes the latest one of its symbol, as one read
-        alone does (:meth:`_first`, :meth:`_again`). The record held is given, as the same
-        object, where the read brought the same: the one who keeps it sees no change."""
-        before = self._latest.get(symbol)
-        if before is None or not _read_done(before):
-            if symbol not in self._held:
-                self._held[symbol] = _done(record)  # the first read of the day
-            self._latest[symbol] = _done(record)
-            self._set_due(symbol, record, new=True)
-            return record
-        held = before.result()
-        self._reads_again += 1
-        if record == held:
-            self._set_due(symbol, held, new=False)
-            return held
-        old = None if held is None else held.iv_updated_at
-        fresh = record is not None and record.iv_updated_at != old
-        self._set_due(symbol, record, new=fresh or record is None or record.iv_updated_at is None)
-        self._latest[symbol] = _done(record)
-        self._renewed += 1
-        self._last_renewed_at = self._broker.data_time()
-        return record
+    def _to_ask(self, symbol: str) -> bool:
+        """Whether a reader of many has to see to the symbol: nothing is held, the read failed
+        (and is dropped in a moment), or the record is due again. Not while a read is under
+        way."""
+        pending = self._latest.get(symbol)
+        if pending is None:
+            return True
+        if not pending.done():
+            return False
+        return not _read_done(pending) or self._is_due(symbol)
+
+    def _batch(self, symbols: Sequence[str]) -> asyncio.Future[None]:
+        """Begin one request for these symbols. Before it is sent each symbol has its read under
+        way, where :meth:`latest`, :meth:`of` and another reader of many find it."""
+        loop = asyncio.get_running_loop()
+        readings: dict[str, tuple[_Reading, bool, MarketMetrics | None]] = {}
+        for symbol in symbols:
+            before = self._latest.get(symbol)
+            again = before is not None and _read_done(before)
+            held = before.result() if before is not None and again else None
+            reading: _Reading = loop.create_future()
+            self._watch(self._latest, symbol, reading)
+            if again:
+                self._reads_again += 1
+            else:
+                self._watch(self._held, symbol, reading)  # the first read of the day
+            readings[symbol] = (reading, again, held)
+        batch = asyncio.ensure_future(self._answer(readings))
+        self._batches.add(batch)
+        batch.add_done_callback(self._batches.discard)
+        return batch
+
+    def _watch(self, held: dict[str, _Reading], symbol: str, reading: _Reading) -> None:
+        held[symbol] = reading
+        reading.add_done_callback(lambda done: _drop_a_failure(held, symbol, done))
+
+    async def _answer(
+        self, readings: dict[str, tuple[_Reading, bool, MarketMetrics | None]]
+    ) -> None:
+        """Ask the broker for the symbols of a batch, and end the read of each: with its record
+        under the rules of one read alone (:meth:`_first`, :meth:`_again`), the record held as
+        the same object where the read brought the same; after a failure with the record held,
+        or with the failure where there is none."""
+        try:
+            answer = await self._broker.market_metrics(list(readings))
+        except BrokerError as e:
+            LOG.warning("metrics: those of %d symbols could not be read (%s)", len(readings), e)
+            at = self._broker.data_time()
+            for symbol, (reading, again, held) in readings.items():
+                self._failing.add(symbol)
+                if not again:
+                    reading.set_exception(e)
+                    continue
+                self._failed += 1
+                if self._latest.get(symbol) is reading:
+                    self._due[symbol] = at + self._recheck
+                reading.set_result(held)
+            return
+        except BaseException as e:
+            for reading, _, _ in readings.values():  # nobody waits for ever
+                if isinstance(e, Exception):
+                    reading.set_exception(e)
+                else:
+                    reading.cancel()
+            raise
+        records = {record.symbol: record for record in answer}
+        for symbol, (reading, again, held) in readings.items():
+            self._failing.discard(symbol)
+            record = records.get(symbol)
+            mine = self._latest.get(symbol) is reading  # not after a new day
+            if not again:
+                if mine:
+                    self._set_due(symbol, record, new=True)
+            elif record == held:
+                record = held
+                if mine:
+                    self._set_due(symbol, held, new=False)
+            else:
+                old = None if held is None else held.iv_updated_at
+                fresh = record is not None and record.iv_updated_at != old
+                if mine:
+                    new = fresh or record is None or record.iv_updated_at is None
+                    self._set_due(symbol, record, new=new)
+                self._renewed += 1
+                self._last_renewed_at = self._broker.data_time()
+            reading.set_result(record)
 
     def _hold(self, symbol: str, reading: Coroutine[Any, Any, MarketMetrics | None]) -> _Reading:
         pending = self._latest[symbol] = asyncio.ensure_future(reading)
@@ -308,7 +386,13 @@ class Metrics:
         return record
 
     async def _read(self, symbol: str) -> MarketMetrics | None:
-        for metrics in await self._broker.market_metrics([symbol]):
+        try:
+            found = await self._broker.market_metrics([symbol])
+        except BrokerError:
+            self._failing.add(symbol)  # a list that shows the symbol says so
+            raise
+        self._failing.discard(symbol)
+        for metrics in found:
             if metrics.symbol == symbol:
                 return metrics
         return None
@@ -330,11 +414,9 @@ def _closed(instant: datetime) -> bool:
     return False
 
 
-def _done(record: MarketMetrics | None) -> _Reading:
-    """A read that is over, for a record that came with others."""
-    reading: _Reading = asyncio.get_running_loop().create_future()
-    reading.set_result(record)
-    return reading
+def _alive(pending: _Reading | None) -> bool:
+    """Whether a read is under way or gave its record: not one that failed."""
+    return pending is not None and (not pending.done() or _read_done(pending))
 
 
 def _read_done(pending: _Reading) -> bool:

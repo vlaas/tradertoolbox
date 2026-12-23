@@ -24,7 +24,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file s3t/wire/v1/watchlist.proto.
  */
 export const file_s3t_wire_v1_watchlist: GenFile = /*@__PURE__*/
-  fileDesc("ChtzM3Qvd2lyZS92MS93YXRjaGxpc3QucHJvdG8SC3MzdC53aXJlLnYxIk0KEFdhdGNobGlzdFN1bW1hcnkSCgoCaWQYASABKAkSDAoEbmFtZRgCIAEoCRIQCghyZXZpc2lvbhgDIAEoDRINCgVjb3VudBgEIAEoDSI5CgpXYXRjaGxpc3RzEisKBGxpc3QYASADKAsyHS5zM3Qud2lyZS52MS5XYXRjaGxpc3RTdW1tYXJ5Ii4KDldhdGNobGlzdEVudHJ5Eg4KBnN5bWJvbBgBIAEoCRIMCgRraW5kGAIgASgJImMKCVdhdGNobGlzdBIKCgJpZBgBIAEoCRIMCgRuYW1lGAIgASgJEhAKCHJldmlzaW9uGAMgASgNEioKBWVudHJ5GAQgAygLMhsuczN0LndpcmUudjEuV2F0Y2hsaXN0RW50cnkijAEKCk1ldHJpY1Jvd3MSDgoGc3ltYm9sGAEgAygJEhYKDmJyb2tlcl9pdl9yYW5rGAIgAygBEhwKFGJyb2tlcl9pdl9yYW5rX2F0X3VzGAMgAygBEhAKCGVhcm5pbmdzGAQgAygJEhUKDWVhcm5pbmdzX3RpbWUYBSADKAkSDwoHcHJvYmxlbRgGIAEoCWIGcHJvdG8z");
+  fileDesc("ChtzM3Qvd2lyZS92MS93YXRjaGxpc3QucHJvdG8SC3MzdC53aXJlLnYxIk0KEFdhdGNobGlzdFN1bW1hcnkSCgoCaWQYASABKAkSDAoEbmFtZRgCIAEoCRIQCghyZXZpc2lvbhgDIAEoDRINCgVjb3VudBgEIAEoDSJjCgpXYXRjaGxpc3RzEisKBGxpc3QYASADKAsyHS5zM3Qud2lyZS52MS5XYXRjaGxpc3RTdW1tYXJ5EhIKCm1vc3RfbGlzdHMYAiABKA0SFAoMbW9zdF9lbnRyaWVzGAMgASgNIi4KDldhdGNobGlzdEVudHJ5Eg4KBnN5bWJvbBgBIAEoCRIMCgRraW5kGAIgASgJImMKCVdhdGNobGlzdBIKCgJpZBgBIAEoCRIMCgRuYW1lGAIgASgJEhAKCHJldmlzaW9uGAMgASgNEioKBWVudHJ5GAQgAygLMhsuczN0LndpcmUudjEuV2F0Y2hsaXN0RW50cnkinQEKCk1ldHJpY1Jvd3MSDgoGc3ltYm9sGAEgAygJEhYKDmJyb2tlcl9pdl9yYW5rGAIgAygBEhwKFGJyb2tlcl9pdl9yYW5rX2F0X3VzGAMgAygBEhAKCGVhcm5pbmdzGAQgAygJEhUKDWVhcm5pbmdzX3RpbWUYBSADKAkSDwoHcHJvYmxlbRgGIAEoCRIPCgdtaXNzaW5nGAcgAygJYgZwcm90bzM");
 
 /**
  * A list without its entries.
@@ -74,6 +74,20 @@ export type Watchlists = Message<"s3t.wire.v1.Watchlists"> & {
    * @generated from field: repeated s3t.wire.v1.WatchlistSummary list = 1;
    */
   list: WatchlistSummary[];
+
+  /**
+   * How many lists there can be, and how many entries a list can have (WP-1.8R): the backend
+   * refuses one more, and the page can say so before it is asked. 0 from a backend of before
+   * 2026-12-23, which states neither.
+   *
+   * @generated from field: uint32 most_lists = 2;
+   */
+  mostLists: number;
+
+  /**
+   * @generated from field: uint32 most_entries = 3;
+   */
+  mostEntries: number;
 };
 
 /**
@@ -194,6 +208,19 @@ export type MetricRows = Message<"s3t.wire.v1.MetricRows"> & {
    * @generated from field: string problem = 6;
    */
   problem: string;
+
+  /**
+   * Why a row has no rank, a text a row (WP-1.8R); empty where it has one.
+   * - `unread`: the metrics of the symbol were not read yet, or could not be (`problem` says so).
+   * - `none`: the broker has no metrics of the symbol.
+   * - `unstated`: the broker has its metrics, and states no rank in them.
+   * Under `unread` and `none` an empty `earnings` says nothing either; elsewhere it says that
+   * the broker states no report ahead. A backend of before 2026-12-23 sends no such column: a
+   * reader takes a row without one as it took it before, a NaN without a reason.
+   *
+   * @generated from field: repeated string missing = 7;
+   */
+  missing: string[];
 };
 
 /**

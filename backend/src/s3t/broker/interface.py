@@ -721,9 +721,17 @@ class Broker(Protocol):
         the exact symbol first. As many as the broker gives: Tastytrade gives 20 at most
         (inferred 2026-12-19), so one letter can be asked. An empty list means that the broker
         knows no match, and so does a text that the broker cannot be asked for (an empty one, a
-        character no symbol and no search takes), for which no request is made. While the broker
-        cannot be asked the call raises as every read does (decided 2026-12-19): the caller
-        says that the broker's matches are missing."""
+        character no symbol and no search takes), for which no request is made:
+        :meth:`searchable` tells the two apart. While the broker cannot be asked the call
+        raises as every read does (decided 2026-12-19): the caller says that the broker's
+        matches are missing."""
+        ...
+
+    def searchable(self, text: str) -> bool:
+        """Whether :meth:`search_symbols` would ask the broker for this text. No request. Where
+        it is False the search answers with an empty list and has asked nobody: a reader that
+        shows "no match" for it would say what the broker never said (the review of
+        2026-12-23). What a broker's search takes is the broker module's to know."""
         ...
 
     async def watchlists(self) -> list[BrokerWatchlist]:

@@ -695,6 +695,13 @@
             "title": "Copied",
             "type": "integer"
           },
+          "left_out": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Left Out",
+            "type": "array"
+          },
           "listed": {
             "title": "Listed",
             "type": "integer"
@@ -3464,7 +3471,7 @@
         "summary": "Selection"
       },
       "put": {
-        "description": "Set what the windows follow. With a ticket, the symbol is its underlying, and it is not\nasked about. A symbol without a ticket has to be one that the broker knows: a wrong one\nis refused, nothing is set and no window is told (decided 2026-12-19, WP-1.8).",
+        "description": "Set what the windows follow. With a ticket, the symbol is its underlying, and it is not\nasked about. A symbol without a ticket brings the ticket that was selected last for it,\nwhere that ticket is still there: the answer names it, and names none where there is none.\nSuch a symbol has to be one that the broker knows: a wrong one is refused, nothing is set\nand no window is told (decided 2026-12-19, WP-1.8). A choice of a symbol also drops a \"not\nfound\" that was kept for it that day, so its documents are asked once more (decided\n2026-12-23).",
         "operationId": "selection_set",
         "requestBody": {
           "content": {

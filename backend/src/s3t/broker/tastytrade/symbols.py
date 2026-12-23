@@ -36,11 +36,18 @@ that costs a line:**
 record, log line or recording can hold what this file never takes out of the document. A list is
 known by its name, and the lists are read whole in one answer, so no name is ever in a path.
 
+**An entry without a symbol and a list without a name are left out** (2026-12-23, WP-1.8R). One
+of either failed the read of all the person's lists until then (the review of that day; neither
+was seen live). Each is left out by itself; :func:`parse_watchlists` counts them and logs the
+counts once a read, without a name and without a symbol. A match of the search without a symbol
+still fails its answer.
+
 A share class is written with a slash here (``BRK/B``) and a future with one in front (``/ES``).
 Both leave this module as they are: the symbol is the broker's name, an opaque key outside (decided
 2026-12-19), and what an instrument is says its kind.
 """
 
+import logging
 from typing import Any
 
 from s3t.broker.interface import (
@@ -65,6 +72,8 @@ _KINDS: dict[str, SymbolKind] = {
 
 _NO_INDEX = 1 << 62
 """Where a list states no place of its own: after those that do."""
+
+LOG = logging.getLogger(__name__)
 
 
 def _kind(doc: JsonObject) -> SymbolKind:
@@ -113,8 +122,15 @@ def parse_matches(data: Any) -> list[SymbolMatch]:
     return found
 
 
-def _entries(doc: JsonObject, what: str) -> tuple[WatchlistEntry, ...] | None:
-    """The entries of a list; None where the document has none at all."""
+def _named(doc: JsonObject, key: str) -> str | None:
+    """A text that is there; None for anything else."""
+    value = doc.get(key)
+    return value if isinstance(value, str) and value else None
+
+
+def _entries(doc: JsonObject, what: str) -> tuple[tuple[WatchlistEntry, ...], int] | None:
+    """The entries of a list, and how many were left out because they state no symbol; None
+    where the document has no entries at all."""
     entries = doc.get("watchlist-entries")
     if entries is None:
         return None
@@ -122,7 +138,10 @@ def _entries(doc: JsonObject, what: str) -> tuple[WatchlistEntry, ...] | None:
         entries = [entries] if "symbol" in entries else list(entries.values())
     if not isinstance(entries, list) or not all(isinstance(entry, dict) for entry in entries):
         raise BrokerProtocolError(f"{what}: the entries of a list are not a list of objects")
-    return tuple(WatchlistEntry(_text(e, "symbol", what), _kind(e)) for e in entries)
+    found = tuple(
+        WatchlistEntry(symbol, _kind(e)) for e in entries if (symbol := _named(e, "symbol"))
+    )
+    return found, len(entries) - len(found)
 
 
 def _ordered(docs: list[JsonObject]) -> list[JsonObject]:
@@ -136,12 +155,26 @@ def _ordered(docs: list[JsonObject]) -> list[JsonObject]:
 
 
 def parse_watchlists(data: Any) -> list[BrokerWatchlist]:
-    """The person's lists, whole."""
+    """The person's lists, whole, but for a list without a name and an entry without a symbol:
+    left out, and the counts logged."""
     what = "watchlists"
-    return [
-        BrokerWatchlist(_text(doc, "name", what), _entries(doc, what) or ())
-        for doc in _ordered(_items(data, what, "name"))
-    ]
+    found: list[BrokerWatchlist] = []
+    entries_out = lists_out = 0
+    for doc in _ordered(_items(data, what, "name")):
+        name = _named(doc, "name")
+        if name is None:
+            lists_out += 1
+            continue
+        entries, left_out = _entries(doc, what) or ((), 0)
+        entries_out += left_out
+        found.append(BrokerWatchlist(name, entries))
+    if entries_out or lists_out:
+        LOG.warning(
+            "watchlists: %d entries without a symbol and %d lists without a name left out",
+            entries_out,
+            lists_out,
+        )
+    return found
 
 
 def parse_public_watchlists(data: Any) -> list[PublicWatchlist]:
@@ -154,6 +187,6 @@ def parse_public_watchlists(data: Any) -> list[PublicWatchlist]:
         if not isinstance(count, int) or isinstance(count, bool) or count < 0:
             # Not the answer that was seen: the size is what the answer itself holds.
             entries = _entries(doc, what)
-            count = None if entries is None else len(entries)
+            count = None if entries is None else len(entries[0]) + entries[1]
         found.append(PublicWatchlist(_text(doc, "name", what), count))
     return found

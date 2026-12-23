@@ -3,13 +3,22 @@ whole way from the broker's wire to the message."""
 
 import asyncio
 import math
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 import pytest
 
 from s3t.api.topics import LONGEST_SYMBOL, MOST_SYMBOLS, RETRY_S
+from s3t.api.watchlist_rows import metric_rows
 from s3t.broker.fake.clock import VirtualClock
-from s3t.broker.interface import AuthError, BrokerProtocolError, EventType, Sub
+from s3t.broker.interface import (
+    AuthError,
+    BrokerProtocolError,
+    EarningsFacts,
+    EventType,
+    MarketMetrics,
+    Sub,
+)
 from s3t.instants import to_micros
 from s3t.subs.feed import Priority
 from s3t.wire.v1.channel_pb2 import (
@@ -598,7 +607,10 @@ async def test_two_windows_with_one_symbol_ask_for_it_once(rig: ApiRig) -> None:
 async def test_the_metrics_of_a_list_cost_two_requests_and_no_pair(rig: ApiRig) -> None:
     """Decision 3 of the scope: the broker's IV rank and the next earnings date of a row come
     from the market metrics, 50 symbols a request. They are asked before the instruments, which
-    are one request a symbol: 100 entries, of which the fake has an instrument of four."""
+    are one request a symbol: 100 entries, of which the fake has an instrument of four. The
+    batches of a list go one at a time since WP-1.8R (2026-12-23, as its instruments do), so the
+    second one is the third request; until then the two went at once (changed with the owner's
+    word of that day)."""
     await rig.log_in()
     long = await copied(rig, "Long list")
     assert len(long["entries"]) == 100
@@ -607,7 +619,8 @@ async def test_the_metrics_of_a_list_cost_two_requests_and_no_pair(rig: ApiRig) 
     number = socket.subscribe(quotes={"list": long["id"]})
     await rig.pass_time(3)
     paths = [r.path for r in rig.fake.rest.requests[since:]]
-    assert all("market-metrics" in p for p in paths[:2]) and "/instruments/" in paths[2]
+    assert "market-metrics" in paths[0] and "/instruments/" in paths[1]
+    assert "market-metrics" in paths[2]
     assert rig.backend.feed.status().granted <= 12 and len(metrics_of(socket, number)) == 100
     await rig.pass_time(60)
     assert len(read(rig, since, "market-metrics")) == 2
@@ -798,3 +811,44 @@ async def test_a_list_looks_for_due_metrics_by_the_setting(
         assert "could not be asked" in problem() and not read(rig, since, "market-metrics")
         await rig.pass_time(120)
         assert problem() == "" and len(read(rig, since, "market-metrics")) == 1
+
+
+# ------------------------------------- WP-1.8R, part 2 (2026-12-23): why a row has no figures
+# The review of that day: a row before its first read, a row the broker has no metrics of and a
+# row without a stated rank read alike on the wire (NaN and no text).
+
+
+def test_a_row_says_why_it_has_no_rank() -> None:
+    at = datetime(2026, 12, 1, 15, 0, tzinfo=UTC)
+    report = EarningsFacts(date(2027, 1, 28), "after_close", False)
+    figures = {
+        "AAPL": MarketMetrics("AAPL", None, report, (), 0.2, at, 45.67, at),
+        "T": MarketMetrics("T", None, report),  # its metrics, and no rank in them
+        "/ES": None,  # read: the broker has none
+    }
+    rows = metric_rows(["AAPL", "T", "/ES", "NEW"], figures, at)
+    assert list(rows.symbol) == ["AAPL", "T", "/ES", "NEW"]
+    assert list(rows.missing) == ["", "unstated", "none", "unread"]
+    assert rows.broker_iv_rank[0] == 45.67 and all(math.isnan(r) for r in rows.broker_iv_rank[1:])
+    assert list(rows.earnings) == ["2027-01-28", "2027-01-28", "", ""]
+
+
+async def test_the_rows_of_a_list_say_what_was_read_of_them(rig: ApiRig) -> None:
+    """Not read yet, while the broker is away; then read, with a symbol that nobody knows."""
+    await rig.log_in()
+    one = await own(rig, "One", "SPY", "X001")
+    rig.fake.rest.fail(50)
+    socket = await rig.socket()
+    number = socket.subscribe(quotes={"list": one["id"]})
+    await rig.pass_time(1)
+    first = socket.of(number)[0].quotes.metrics
+    assert list(first.symbol) == ["SPY", "X001"] and list(first.missing) == ["unread", "unread"]
+    await rig.pass_time(30)
+    away = [m.quotes.metrics for m in socket.of(number) if m.quotes.HasField("metrics")][-1]
+    assert list(away.missing) == ["unread", "unread"] and "could not be asked" in away.problem
+    rig.fake.rest.mend()
+    await rig.pass_time(120)
+    read_now = [m.quotes.metrics for m in socket.of(number) if m.quotes.HasField("metrics")][-1]
+    assert list(read_now.missing) == ["", "none"] and read_now.problem == ""
+    assert not math.isnan(read_now.broker_iv_rank[0]) and math.isnan(read_now.broker_iv_rank[1])
+    await socket.close()

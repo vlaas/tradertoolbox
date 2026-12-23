@@ -52,10 +52,20 @@ So the rank of the record is the main field times 100, not cut at 100, and its t
 of the field that the source names. A source without a stamp that was seen gives no time.
 
 Not typed yet: everything else in the document.
+
+**Each document is read by itself** (:func:`parse_documents`; 2026-12-23, WP-1.8R). The broker
+answers for 50 symbols at once, and since WP-1.8 a watchlist asks for whatever a person lists.
+One document that this file refuses (a settlement type it does not know, a date with a time,
+``earnings`` that is no object) cost the whole answer until then: 50 rows without figures at
+every look (the review of 2026-12-23). Now it is left out by itself and reported to the caller,
+who logs it. Its symbol then reads as one the broker has no metrics of: the interface has no
+third answer.
 """
 
+import logging
 import math
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
+from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Any
 
@@ -71,6 +81,10 @@ from s3t.broker.interface import (
 
 NO_DATE = date(1970, 1, 1)
 """What the broker writes where it knows no ex-date."""
+LONGEST_SAID = 32
+"""Of a symbol in a log line: a document may state any text as its symbol."""
+
+LOG = logging.getLogger(__name__)
 
 
 def _date(doc: JsonObject, key: str) -> date | None:
@@ -199,8 +213,40 @@ def parse_metrics(doc: JsonObject) -> MarketMetrics:
     )
 
 
+@dataclass(frozen=True)
+class LeftOut:
+    """A document that could not be read."""
+
+    symbol: str
+    """As the document states it, cut at :data:`LONGEST_SAID` characters; empty where it
+    states none."""
+    reason: str
+    """The parser's words: a key and what it is not, never a value."""
+
+
+def parse_documents(docs: Iterable[Any]) -> tuple[list[MarketMetrics], list[LeftOut]]:
+    """The records of an answer, each document read by itself, and the documents that were left
+    out because they cannot be read."""
+    found: list[MarketMetrics] = []
+    left_out: list[LeftOut] = []
+    for doc in docs:
+        try:
+            if not isinstance(doc, dict):
+                raise BrokerProtocolError("market metrics: a document that is no object")
+            found.append(parse_metrics(doc))
+        except BrokerProtocolError as e:
+            symbol = doc.get("symbol") if isinstance(doc, dict) else None
+            said = symbol[:LONGEST_SAID] if isinstance(symbol, str) else ""
+            left_out.append(LeftOut(said, str(e)))
+    return found, left_out
+
+
 def _documents(value: Any) -> list[MarketMetrics]:
-    return [parse_metrics(doc) for doc in value]
+    found, left_out = parse_documents(value)
+    if left_out:
+        # A replay decodes its lines at every read: counted, and not said for each.
+        LOG.debug("market metrics: %d recorded documents were left out", len(left_out))
+    return found
 
 
 RECORDING_DECODERS: Mapping[tuple[int, str], Callable[[Any], Any]] = {

@@ -813,3 +813,65 @@ async def test_a_batch_whose_session_is_lost_for_long_is_given_up_as_not_sent(
         assert interest(rig).status().unanswered == 0
         assert interest(rig).values(streams) == figures(rig, streams, FRIDAY)
         view.close()
+
+
+# --- the review of 2026-12-23 (WP-1.8R): a stream that drops again and again ------------------
+
+
+async def test_a_stream_that_drops_again_and_again_does_not_hold_a_batch_past_its_turn(
+    tmp_path: Path,
+) -> None:
+    """Session after session answers nothing and is lost four seconds after it was sent the
+    batch. Each loss set the count of ``TURN_S`` anew, so the 90 s counted from the last loss
+    and were no bound: the expiration said "being collected" for as long as the stream kept
+    dropping (107.6 s in the review, six sessions). The count is from the first loss: the
+    batch is given up as one that was not sent, when it is not held 90 s after it, or
+    ``wait_s`` later where a session holds it just then. When the stream holds, the expiration
+    is swept: the end is as right as before. The expiration is one batch here, so that the end
+    of the batch is the end of the sweep, which the service shows."""
+    async with chains(tmp_path, CHAIN + "[interest]\nbatch = 400\n") as rig:
+        fake, clock = rig.surface.api.fake.dxlink, rig.surface.api.clock
+        key, e, streams = await expiration(rig)
+        assert 200 < len(streams) <= 400
+        shown = Window(key, e.strikes[100], e.strikes[104])
+        view = await rig.open("SPY", shown)
+        await rig.surface.api.pass_time(6)
+        fake.silent = True
+        view.change(Asked(windows=(shown,), extras=True))
+
+        async def given_up() -> float:
+            """The moment the batch is given up, whatever the test waits for just then."""
+            while not interest(rig).unsent("SPY", key):
+                await clock.sleep(0.05)
+            return clock.monotonic()
+
+        watch = asyncio.create_task(given_up())
+        first: float | None = None
+        sessions = 0
+        while not watch.done() and (first is None or clock.monotonic() - first < 2 * TURN_S):
+            for _ in range(400):  # until this session has the batch
+                if watch.done() or summaries_at_the_broker(rig) >= len(streams):
+                    break
+                await rig.surface.api.pass_time(0.05)
+            if watch.done():
+                break
+            await rig.surface.api.pass_time(4)  # a second before the batch would be let go
+            fake.drop(down=3)
+            sessions += 1
+            first = clock.monotonic() if first is None else first
+            await back(rig)
+        watch.cancel()
+        assert first is not None and watch.done() and not watch.cancelled(), sessions
+        assert TURN_S <= watch.result() - first <= TURN_S + WAIT_S
+        assert interest(rig).status().sweeps == 1 and interest(rig).day("SPY", key) is None
+
+        fake.silent = False  # a session that answers
+        await rig.surface.until(
+            lambda: (
+                interest(rig).day("SPY", key) == FRIDAY and not interest(rig).sweeping("SPY", key)
+            ),
+            240,
+        )
+        assert interest(rig).values(streams) == figures(rig, streams, FRIDAY)
+        assert not info(view.snapshot(), key).open_interest_unsent
+        view.close()

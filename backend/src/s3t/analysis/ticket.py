@@ -1470,7 +1470,8 @@ def _floored(
     marks: Sequence[LegMark], kept: Sequence[int], legs: Legs, shift: np.ndarray
 ) -> tuple[Floored, ...]:
     """The expirations of a grid with a leg whose shifted IV is held at the floor, in the
-    order of their dates, each with how many of its option legs are."""
+    order of their dates and, on one date, of their keys (two roots of an index: until
+    2026-12-23 in the order of the legs), each with how many of its option legs are."""
     found: dict[str, list[int]] = {}
     for mark, is_held in zip(
         (marks[i] for i in kept), held_at_the_floor(legs, shift).tolist(), strict=True
@@ -1482,7 +1483,7 @@ def _floored(
         counts[1] += 1
     return tuple(
         Floored(key, found[key][0], found[key][1], SIGMA_FLOOR / POINT)
-        for key in sorted(found, key=expiration_date)
+        for key in sorted(found, key=lambda key: (expiration_date(key), key))
         if found[key][0]
     )
 

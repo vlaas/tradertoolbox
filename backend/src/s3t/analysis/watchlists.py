@@ -23,7 +23,20 @@ with the reason.
 **A change** of any list raises a number that the topic ``watchlists`` waits on, as the
 selection's does, so that every window hears of an edit.
 
-**The names and the symbols of a list are the person's:** no log line of this module holds one.
+**An entry's symbol is asked what a name is asked** (2026-12-23, WP-1.8R): it is printable and
+holds no comma. A line break, a NUL and ``SPY,AAPL`` were stored until then (the review of that
+day), and the symbol of a quoted entry goes into the query of the market metrics, where a comma
+parts two symbols. A blank inside stays: the symbol of an option has them.
+
+**A copy leaves out what is no entry here, and names it** (decided 2026-12-23, owner). The
+broker's parser passes any text as an entry's symbol. One such entry refused the whole copy
+until then, and nothing said which. As a list of more than :data:`MOST_ENTRIES` is copied in
+part and says so.
+
+**The name of a list is the person's, and so is the fact that a symbol is in one:** no log line
+of this module holds a name or a symbol. A symbol by itself is a public name: the modules that
+read a symbol's documents (the registry, the chain, the metrics, the broker's client) name it in
+their lines as they do for any symbol, and never say whose list it is in (decided 2026-12-23).
 """
 
 import asyncio
@@ -137,6 +150,27 @@ class Copied:
     """The entries of the broker's list."""
     copied: int
     """How many of them the own list holds: the first :data:`MOST_ENTRIES`, each symbol once."""
+    left_out: tuple[str, ...] = ()
+    """The symbols of the entries that are none here, each once in the broker's order, as the
+    broker wrote them but cut at :data:`LONGEST_SYMBOL` characters and with a replacement
+    character for what cannot be shown. :data:`MOST_ENTRIES` of them at the most."""
+
+
+def is_symbol(symbol: str) -> bool:
+    """Whether a text can be the symbol of an entry: 1 to :data:`LONGEST_SYMBOL` characters
+    that can be shown, no blank at an end and no comma."""
+    return (
+        0 < len(symbol) <= LONGEST_SYMBOL
+        and symbol == symbol.strip()
+        and symbol.isprintable()
+        and "," not in symbol
+    )
+
+
+def _shown(symbol: str) -> str:
+    """A text that is no symbol, to name it: cut, and with nothing that cannot be shown."""
+    cut = symbol[:LONGEST_SYMBOL]
+    return "".join(c if c.isprintable() else "\ufffd" for c in cut)
 
 
 def checked(name: str, entries: Sequence[Item]) -> tuple[str, tuple[Entry, ...]]:
@@ -149,7 +183,7 @@ def checked(name: str, entries: Sequence[Item]) -> tuple[str, tuple[Entry, ...]]
     seen: set[str] = set()
     for item in entries:
         symbol = item.symbol
-        if not symbol or len(symbol) > LONGEST_SYMBOL or symbol != symbol.strip():
+        if not is_symbol(symbol):
             raise ListInvalid("an entry is not a symbol")
         if symbol in seen:
             raise ListInvalid("a symbol is in a list once")
@@ -259,7 +293,8 @@ class Watchlists:
 
     async def copy(self, name: str, *, into: str | None = None, replace: bool = False) -> Copied:
         """Copy the broker's list of this name into an own one of the same name, or of the
-        name ``into``. The first :data:`MOST_ENTRIES` entries are copied, each symbol once.
+        name ``into``. The first :data:`MOST_ENTRIES` entries are copied, each symbol once;
+        an entry that is none here is left out and named in the answer.
         Where an own list of that name exists: with ``replace`` its entries are replaced, and it
         keeps its id and the marks of the entries that stay; without it the copy is refused.
         Raises :class:`ListsUnavailable`, :class:`ListUnknown` (the broker has no list of this
@@ -268,7 +303,9 @@ class Watchlists:
         if found is None:
             raise ListUnknown("the broker has no list of this name")
         unique = {e.symbol: Item(e.symbol, e.kind) for e in found.entries}
-        target, rows = checked(into or name, list(unique.values())[:MOST_ENTRIES])
+        taken = [item for item in unique.values() if is_symbol(item.symbol)]
+        left_out = tuple(_shown(symbol) for symbol in unique if not is_symbol(symbol))
+        target, rows = checked(into or name, taken[:MOST_ENTRIES])
         source, at, list_id = self._source, self._now(), secrets.token_hex(6)
 
         try:
@@ -283,11 +320,12 @@ class Watchlists:
             raise ListInvalid(f"there are at most {MOST_LISTS} lists")
         self._changed()
         LOG.info(
-            "watchlists: a list of the broker was copied, %d of its %d entries",
+            "watchlists: a list of the broker was copied, %d of its %d entries; %d were none here",
             len(rows),
             len(found.entries),
+            len(left_out),
         )
-        return Copied(_watchlist(row), len(found.entries), len(rows))
+        return Copied(_watchlist(row), len(found.entries), len(rows), left_out[:MOST_ENTRIES])
 
     async def _read(self) -> list[BrokerWatchlist]:
         try:

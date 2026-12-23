@@ -15,8 +15,11 @@ opened ``retry_s`` later or more.
 A batch that was sent and is no longer held waits for its send again: the session that had it
 was lost, or the server's notice took a pair of it back. It is then a batch that is not sent
 yet, and waits as one: ``SEND_S`` while the stream is away or the budget cuts a pair of it,
-``TURN_S`` in all for its turn, both counted from the loss. Its ``wait_s`` count from the send
-that the connection holds. What answered before stays. (Decided 2026-12-15, owner. Until then
+counted from the loss, and ``TURN_S`` in all for its turn, counted from its first loss. Its
+``wait_s`` count from the send that the connection holds. What answered before stays. (Until
+2026-12-23 every loss set the count of ``TURN_S`` anew: a stream that dropped again and again
+held a sweep "being collected" for as long as it did, 107.6 s in the review of that day, where
+90 s is the bound. WP-1.8R.) (Decided 2026-12-15, owner. Until then
 the batch was let go ``wait_s`` after its first send, whatever the new session had sent again:
 its contracts counted as silent for ``retry_s``, and an expiration of which others had answered
 read as collected for the day, with empty cells: 200 of 338 for ten minutes, on the fake.)
@@ -429,6 +432,9 @@ class OpenInterest:
                 away: datetime | None = None
                 """Since when the feed cannot send the batch; None while it can, and the batch
                 waits for its turn."""
+                lost = False
+                """It was sent and then no longer held, once or more often: ``begun`` is the
+                first of those losses from then on."""
                 while any(s not in answers for s in part):
                     now = self._now()
                     held = self._feed.held()
@@ -436,8 +442,12 @@ class OpenInterest:
                     if None in holding:
                         if sent is not None:
                             # It was sent and is no longer held: it waits for its send again,
-                            # as a batch that is newly stated (the module's header).
-                            sent, begun, away = None, now, None
+                            # as a batch that is newly stated (the module's header). Its turn
+                            # is counted from the first loss: a stream that drops again and
+                            # again does not begin the count anew.
+                            sent, away = None, None
+                            if not lost:
+                                lost, begun = True, now
                         if not self._kept_away(demand, subs):
                             away = None
                         elif away is None:

@@ -1,6 +1,7 @@
 """One read of the market metrics a day serves the dividends and the chain (REF-02, REF-03). The
 rules of the read itself are tested through ``Dividends`` in ``test_dividends.py``."""
 
+import asyncio
 from collections.abc import Callable, Sequence
 from datetime import UTC, date, datetime, time, timedelta
 from typing import cast
@@ -8,7 +9,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from s3t.broker.interface import Broker, EarningsFacts, MarketMetrics
+from s3t.broker.interface import Broker, BrokerUnavailable, EarningsFacts, MarketMetrics
 from s3t.refdata.dividends import Dividends
 from s3t.refdata.metrics import Metrics, next_report
 
@@ -275,10 +276,194 @@ async def test_a_read_of_many_that_fails_keeps_what_was_held_and_says_so() -> No
     assert failed and kept["SPY"] is found["SPY"] and kept["AAPL"] is found["AAPL"]
     assert metrics.status().failed == 2 and metrics.current("SPY", found["SPY"])
     calls = len(stub.calls)
-    assert (await metrics.many(["SPY", "AAPL"]))[1] is False and len(stub.calls) == calls
+    # Not asked again before the recheck time, and still said: no read has succeeded since
+    # (decided 2026-12-23, owner; until then this look said False).
+    assert (await metrics.many(["SPY", "AAPL"]))[1] is True and len(stub.calls) == calls
     stub.fail = False
     stub.now += 6 * MIN  # tried again after the recheck time
     assert (await metrics.many(["SPY", "AAPL"]))[1] is False and len(stub.calls) == calls + 1
+
+
+# ------------------------------------- the review of 2026-12-23 (WP-1.8R): one read a symbol
+# The metrics of a list were asked once for each reader, all batches at once; a look between a
+# failed read and its recheck said that nothing had failed; and a look in the one turn after a
+# chain's failed read raised.
+
+
+async def turns(count: int = 6) -> None:
+    """Let every task run that can."""
+    for _ in range(count):
+        await asyncio.sleep(0)
+
+
+class Paced(Stamped):
+    """A broker that answers one request for each word of the test."""
+
+    def __init__(self) -> None:
+        super().__init__(None)
+        self.go = asyncio.Semaphore(0)
+        self.sent: list[list[str]] = []
+        """Every request, noted before its wait; ``calls`` has it when it is answered."""
+
+    async def market_metrics(self, symbols: Sequence[str]) -> list[MarketMetrics]:
+        self.sent.append(list(symbols))
+        await self.go.acquire()
+        return await super().market_metrics(symbols)
+
+
+async def test_readers_of_many_at_the_same_moment_share_one_read() -> None:
+    """Three windows that show one list, and a chain beside them: one request."""
+    stub, metrics = stamped(5)
+    stub.facts.update({"AAPL": SPY, "T": SPY})
+    stub.gate = asyncio.Event()
+    names = ["SPY", "AAPL", "T"]
+    readers = [asyncio.ensure_future(metrics.many(names)) for _ in range(3)]
+    chain = asyncio.ensure_future(metrics.latest("AAPL"))
+    day = asyncio.ensure_future(metrics.of("T"))
+    await turns()
+    assert stub.calls == [names]
+    stub.gate.set()
+    answers = await asyncio.gather(*readers)
+    first = answers[0][0]
+    assert all(not failed and list(found) == names for found, failed in answers)
+    assert all(found[name] is first[name] for found, _ in answers for name in names)
+    assert await chain is first["AAPL"] and await day is first["T"]
+    assert stub.calls == [names] and metrics.status().reads_again == 0
+    assert metrics.current("SPY", first["SPY"]) and metrics.status().held == 3
+
+
+async def test_a_list_waits_for_the_read_that_a_chain_has_under_way() -> None:
+    stub, metrics = stamped(5)
+    stub.facts.update({"AAPL": SPY})
+    stub.gate = asyncio.Event()
+    chain = asyncio.ensure_future(metrics.latest("SPY"))
+    await turns()
+    reader = asyncio.ensure_future(metrics.many(["SPY", "AAPL"]))
+    await turns()
+    assert stub.calls == [["SPY"], ["AAPL"]]
+    stub.gate.set()
+    found, failed = await reader
+    assert not failed and found["SPY"] is await chain and len(stub.calls) == 2
+
+
+async def test_records_that_are_due_again_are_read_once_for_all_who_show_them() -> None:
+    stub, metrics = stamped(5)
+    stub.facts.update({"AAPL": SPY, "T": SPY})
+    names = ["SPY", "AAPL", "T"]
+    held, _ = await metrics.many(names)
+    stub.now += 32 * MIN
+    stub.renew()
+    stub.gate = asyncio.Event()
+    readers = [asyncio.ensure_future(metrics.many(names)) for _ in range(3)]
+    chain = asyncio.ensure_future(metrics.latest("SPY"))
+    await turns()
+    assert stub.calls[1:] == [names]
+    stub.gate.set()
+    answers = await asyncio.gather(*readers)
+    new = answers[0][0]["SPY"]
+    assert new is not held["SPY"] and new is not None and new.iv_index == 0.21
+    assert all(found["SPY"] is new for found, _ in answers) and await chain is new
+    status = metrics.status()
+    assert (status.reads_again, status.renewed, status.failed) == (3, 3, 0)  # a symbol once
+    assert len(stub.calls) == 2 and await metrics.of("SPY") is held["SPY"]  # the day's record
+
+
+async def test_the_batches_of_one_reader_go_one_at_a_time() -> None:
+    names = [f"S{n:03d}" for n in range(120)]
+    stub = Paced()
+    stub.facts.update(dict.fromkeys(names, SPY))
+    metrics = Metrics(cast(Broker, stub))
+    reader = asyncio.ensure_future(metrics.many(names))
+    sent: list[int] = []
+    for _ in range(3):
+        await turns()
+        sent.append(len(stub.sent))
+        stub.go.release()
+    found, failed = await reader
+    assert sent == [1, 2, 3]  # never two under way
+    assert [len(call) for call in stub.sent] == [50, 50, 20]
+    assert not failed and list(found) == names
+
+
+async def test_two_readers_of_a_long_list_ask_each_symbol_once() -> None:
+    """The second one finds the first batch under way and asks the next one itself: each has
+    one request under way at the most, and no symbol is asked twice."""
+    names = [f"S{n:03d}" for n in range(120)]
+    stub = Paced()
+    stub.facts.update(dict.fromkeys(names, SPY))
+    metrics = Metrics(cast(Broker, stub))
+    readers = [asyncio.ensure_future(metrics.many(names)) for _ in range(2)]
+    await turns()
+    assert len(stub.sent) == 2  # one of each reader
+    for _ in range(3):
+        stub.go.release()
+        await turns()
+    answers = await asyncio.gather(*readers)
+    assert sorted(symbol for call in stub.sent for symbol in call) == names
+    assert all(not failed and list(found) == names for found, failed in answers)
+
+
+@pytest.mark.parametrize("turn", range(12))
+async def test_a_chains_read_that_failed_is_no_raise_for_a_list(turn: int) -> None:
+    """A look of a list in any loop turn around a chain's failed first read says ``failed``.
+    In one of them the read was over and not dropped yet, and the look raised."""
+    stub, metrics = stamped(5)
+    stub.fail = True
+    chain = asyncio.ensure_future(metrics.latest("SPY"))
+    for _ in range(turn):
+        await asyncio.sleep(0)
+    assert await metrics.many(["SPY"]) == ({}, True)
+    with pytest.raises(BrokerUnavailable):
+        await chain
+
+
+async def test_a_list_says_that_the_metrics_cannot_be_read_until_a_read_succeeds() -> None:
+    """16 looks a minute apart while the broker is away (decided 2026-12-23, owner): said at
+    every look, asked once in the recheck time."""
+    stub, metrics = stamped(5)
+    stub.facts.update({"AAPL": SPY})
+    names = ["SPY", "AAPL"]
+    held, _ = await metrics.many(names)
+    stub.now += 32 * MIN
+    stub.fail = True
+    said: list[bool] = []
+    asked: list[int] = []
+    for minute in range(16):
+        calls = len(stub.calls)
+        found, failed = await metrics.many(names)
+        said.append(failed)
+        asked += [minute] * (len(stub.calls) - calls)
+        assert found["SPY"] is held["SPY"] and found["AAPL"] is held["AAPL"]
+        stub.now += MIN
+    assert said == [True] * 16 and asked == [0, 5, 10, 15]
+    assert (await metrics.many(["SPY"]))[1] is True  # of each of its symbols
+    stub.fail = False
+    stub.now += 4 * MIN  # the recheck time after the last try
+    found, failed = await metrics.many(names)
+    assert not failed and len(stub.calls) == 6
+    assert (await metrics.many(names))[1] is False
+
+
+async def test_a_failure_is_of_its_symbols_and_ends_with_any_read_of_them() -> None:
+    """One store: a list that does not hold the symbol says nothing, and a chain's read that
+    succeeds ends it for the list."""
+    stub, metrics = stamped(5)
+    stub.facts.update({"AAPL": SPY})
+    assert (await metrics.many(["AAPL"]))[1] is False
+    stub.fail = True
+    assert await metrics.many(["SPY"]) == ({}, True)
+    assert await metrics.many(["SPY"]) == ({}, True) and len(stub.calls) == 3  # asked again
+    assert (await metrics.many(["AAPL"]))[1] is False
+    stub.fail = False
+    chain = await metrics.latest("SPY")
+    found, failed = await metrics.many(["SPY", "AAPL"])
+    assert not failed and found["SPY"] is chain and len(stub.calls) == 4
+    # And the other way: a chain's renewal that fails is said by the list.
+    stub.now += 32 * MIN
+    stub.fail = True
+    assert await metrics.latest("SPY") is chain
+    found, failed = await metrics.many(["SPY"])
+    assert failed and found["SPY"] is chain and len(stub.calls) == 5
 
 
 def test_the_next_report_is_the_date_that_lies_ahead() -> None:

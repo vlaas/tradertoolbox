@@ -301,6 +301,7 @@ async def open_backend(
             known=symbols.check,
         )
         closing.push_async_callback(tickets.aclose)
+        await tickets.read_selection()  # with its map, before a window asks (WP-1.8R)
 
         process.start()
         copies.start()

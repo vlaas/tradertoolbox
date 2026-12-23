@@ -132,7 +132,13 @@ class CopyRecord(BaseModel):
     """The entries of the broker's list."""
     copied: int
     """How many of them the own list holds: fewer where the broker's list is longer than a list
-    here, or names a symbol twice."""
+    here, names a symbol twice, or has an entry that is none here."""
+    left_out: list[str] = Field(default_factory=list[str])
+    """The symbols of the entries that the copy left out because they are no entry here (longer
+    than 32 characters, a blank at an end, a comma, a character that cannot be shown), each
+    once, in the broker's order: as the broker wrote them, but cut at 32 characters and with a
+    replacement character for what cannot be shown. 100 at the most. Empty for a list that was
+    copied whole or was only too long (decided 2026-12-23)."""
 
 
 class SymbolRecord(BaseModel):
@@ -269,7 +275,12 @@ async def copy(body: CopyRequest, backend: BackendDep) -> CopyRecord:
         made = await backend.watchlists.copy(body.name, into=body.into, replace=body.replace)
     except _ERRORS as e:
         raise _failure(e) from None
-    return CopyRecord(watchlist=_record(made.watchlist), listed=made.listed, copied=made.copied)
+    return CopyRecord(
+        watchlist=_record(made.watchlist),
+        listed=made.listed,
+        copied=made.copied,
+        left_out=list(made.left_out),
+    )
 
 
 @router.get(

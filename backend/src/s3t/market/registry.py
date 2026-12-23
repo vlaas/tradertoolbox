@@ -14,6 +14,15 @@ A symbol can be listed during a day, so the one who *chooses* a symbol asks agai
 (:meth:`Instruments.security` with ``again``); every other reader takes the kept answer. When
 the broker begins to know a new symbol was not measured.
 
+**A person's choice of a symbol drops every kept "not found" of it**
+(:meth:`Instruments.forget_unknown`; decided 2026-12-23, owner; WP-1.8R). The rule above gave a
+security alone a way back. One 404 for the chain of a symbol that was open, or for the one
+contract behind an exercise style or a last trading instant, stood until New York midnight (the
+review of 2026-12-23). So a choice drops the kept answer of the security, the chain and those
+contracts, also for a symbol that was opened here before: one request for each that was kept,
+when its next reader asks. A list costs nothing more, and there is no bound of time. Whether the
+live broker ever answers 404 for a symbol it knows was not measured.
+
 **A chain document also has an age limit** (2026-11-28, WP-1.3R; the limit is a setting,
 ``[instruments] chain_max_age_s``). The day alone let one read just after New York midnight
 stand for the whole day, also when the broker listed the day's expirations and strikes only
@@ -53,6 +62,8 @@ RENEW_RETRY_S = 300.0
 LOG = logging.getLogger(__name__)
 
 type _Key = tuple[str, str]
+_CONTRACT = "contract"
+"""The kind of a key for the one contract that is read for a root or an expiration of a chain."""
 
 
 class Instruments:
@@ -62,6 +73,9 @@ class Instruments:
         self._held: dict[_Key, asyncio.Future[Any]] = {}
         self._due: dict[_Key, datetime] = {}
         """From when on a chain that is held is read again: the time of the data."""
+        self._contract_of: dict[_Key, str] = {}
+        """The underlying of each contract that was read for a chain: its key names the root
+        and the date beside it."""
         self._day: date | None = None
 
     def __repr__(self) -> str:
@@ -75,6 +89,16 @@ class Instruments:
         if again and _unknown(self._held.get(key)):
             del self._held[key]
         return await self._get(key, lambda: self._broker.equity(symbol))
+
+    def forget_unknown(self, symbol: str) -> None:
+        """A person chose this symbol: every kept "not found" of it is dropped, so that the
+        next reader of each asks the broker once more. Of its security, its chain and the
+        contracts read for its chain. A document that is held and a read that is under way
+        stay."""
+        for key, pending in list(self._held.items()):
+            of = self._contract_of.get(key) if key[0] == _CONTRACT else key[1]
+            if of == symbol and _unknown(pending):
+                del self._held[key]
 
     async def future(self, symbol: str) -> Future:
         return await self._get(("future", symbol), lambda: self._broker.future(symbol))
@@ -110,9 +134,10 @@ class Instruments:
         contract = _any_contract(chain, root)
         if contract is None:
             return None
+        key = (_CONTRACT, f"{chain.underlying} {root}")
+        self._contract_of[key] = chain.underlying
         found: OptionContract = await self._get(
-            ("contract of", f"{chain.underlying} {root}"),
-            lambda: self._broker.equity_option(contract.symbol),
+            key, lambda: self._broker.equity_option(contract.symbol)
         )
         return found.exercise
 
@@ -127,8 +152,10 @@ class Instruments:
         if contract is None:
             return None
         name = f"{chain.underlying} {expiration.root} {expiration.expiration_date.isoformat()}"
+        key = (_CONTRACT, name)
+        self._contract_of[key] = chain.underlying
         found: OptionContract = await self._get(
-            ("contract of", name), lambda: self._broker.equity_option(contract.symbol)
+            key, lambda: self._broker.equity_option(contract.symbol)
         )
         return found.stops_trading_at
 
@@ -140,6 +167,7 @@ class Instruments:
             self._day = today
             self._held.clear()  # a call under way goes on for those who wait for it
             self._due.clear()
+            self._contract_of = {held: of for held, of in self._contract_of.items() if held == key}
         pending = self._held.get(key)
         if pending is not None and aged and _read(pending) and self._over_age(key):
             pending = self._hold(key, self._again(key, load, pending.result()))

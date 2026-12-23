@@ -6224,6 +6224,62 @@ proposals of that block are not decided.
    selects it. Nothing is lost by it: an edit names its revision and every window is told. No code. Looked
    at again with held positions, after R1.
 
+**WP-1.8R, session 1 (2026-12-23): the backend's fixes of the fourth review, and the wire.** Built in one
+session on Fable 5.2 (plan, section 8, "From WP-1.8R, session 1"). Decisions 3, 4 and 5 of the block above
+are built; decision 1's checkpoint was held (38 % of the window after part 1, and the wire went on in the
+same session). The session's plan put 17 proposals to the owner, **approved with that plan on 2026-12-23
+(owner), each as proposed:**
+
+1. **The batches of the metrics go one at a time for each view** (P1), as the brief had it, and no queue for
+   the whole store. Measured after it on the virtual clock: a chain asked a second after 50 lists of 100 in
+   three windows waited 74.0 s (138.0 s before), behind the lists' instruments and metrics alike. A queue
+   for the whole store would take off the 50 batches at the most; not built, and not asked for.
+2. **A metrics document that cannot be read is logged once for its symbol since the start** (P2), as a
+   warning with the parser's reason; the client remembers 500 of them.
+3. **A log line may name a symbol** (P3). A symbol is a public name. What is the person's is the name of a
+   list and the fact that a symbol is in one: no line says either. The header of `s3t.analysis.watchlists`
+   says so now. A symbol from a document is cut at 32 characters in a line.
+4. **An entry without a symbol and a list without a name are left out of the broker's lists** (P4), counted,
+   and the counts logged once a read. The interface's record is unchanged; `listed` counts the entries that
+   were read.
+5. **A choice drops the kept "not found" also for the symbol that is followed already** (P5, with decision
+   3). The check of the symbol stays skipped for it. `Instruments.security(..., again=True)` stays (P6).
+6. **"Not asked" is a question of the interface, not a raise** (P7): `Broker.searchable(text)`, without a
+   request. The search's answer has no broker's part then, and `broker_note` says "the broker's search
+   takes no such text: it was not asked". What may be sent is as it was: widening it waits for a live check.
+7. **A match that the broker gives twice is one row** (P8), the first of them. Not seen live.
+8. **The selection and its map are read when the backend starts** (P9), and a read sets its value only
+   where nobody set it meanwhile.
+9. **An entry's symbol is printable and holds no comma** (P10). `..` and `spy` beside `SPY` are still taken.
+10. **A name that a copy leaves out** (P11, with decision 5) is as the broker wrote it, cut at 32 characters,
+    with U+FFFD for what cannot be shown; each once, 100 at the most.
+11. **The sweep's 90 s count from the first loss of a batch** (P12). **`floored` is in the order of the
+    dates and then of the keys** (P13).
+12. **`MetricRows.missing`** (P14): a text a row, empty where the row has a rank; `unread`, `none`,
+    `unstated`. **`Watchlists.most_lists` and `most_entries`** (P15). **`CopyRecord.left_out`** (P16).
+13. **The two texts** (P17, decision 4 of 2026-12-23 in the plan's section 10): the OpenAPI text of
+    `PUT /selection` says that a symbol without a ticket brings the ticket selected last for it, and that a
+    choice drops a kept "not found"; the comment of `ticket.proto` says that the totals' gamma is in share
+    equivalents for a dollar of the underlying.
+
+**As built, not in the plan, for the owner to know:** the read at the start is `TicketService.read_selection`
+(`load` is the name of the saved copy's load). A list reads a symbol whose record of the day is held, or is
+being read for the dividends, without a request of its own, as `Metrics.latest` does. A symbol whose
+metrics document was left out reads as one the broker has no metrics of (`none`): the interface has no
+third answer, and the log has the reason.
+
+**Older tests that changed, each with the owner's word (2026-12-23):** `tests/refdata/test_metrics.py`,
+`test_a_read_of_many_that_fails_keeps_what_was_held_and_says_so`: the look before the recheck time says
+`True` (decision 4). `tests/api/test_quotes.py`, `test_the_metrics_of_a_list_cost_two_requests_and_no_pair`:
+the two metrics requests are the first and the third request, no longer the first two.
+`tests/broker/test_symbols.py`, `test_an_answer_of_the_lists_that_is_no_list`: three of nine parameters went
+(a list without a name, twice, and an entry without a symbol), which a new test asserts as left out.
+`tests/broker/test_allow_list.py`: `searchable` in the two reviewed sets of names; the allow-list itself is
+unchanged.
+
+No requirement is reworded: none states what a fix changed. SUB-05, UI-01, UI-02, API-07, WB-09 and UI-04
+stay closed on the fake broker.
+
 ## 4. Requirements
 
 ### 4.1 General

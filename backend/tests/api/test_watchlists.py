@@ -7,6 +7,7 @@ from typing import Any
 import pytest
 
 from s3t.analysis.watchlists import MOST_ENTRIES, MOST_LISTS
+from s3t.broker.interface import BrokerWatchlist, WatchlistEntry
 from s3t.wire.v1 import channel_pb2 as pb
 
 from .conftest import ApiRig
@@ -116,6 +117,12 @@ async def test_a_list_over_rest(rig: ApiRig) -> None:
             {"name": "A", "entries": [{"symbol": f"S{n}", "kind": "equity"} for n in range(101)]},
             "at most 100",
         ),
+        # The review of 2026-12-23: an entry's symbol is asked what a name is asked. Such a text
+        # was stored, and with the kind `equity` it went into the query of the metrics, where a
+        # comma parts two symbols.
+        ({"name": "A", "entries": [{"symbol": "SPY\nAAPL", "kind": "equity"}]}, "not a symbol"),
+        ({"name": "A", "entries": [{"symbol": "SPY\x00", "kind": "equity"}]}, "not a symbol"),
+        ({"name": "A", "entries": [{"symbol": "SPY,AAPL", "kind": "equity"}]}, "not a symbol"),
     ],
 )
 async def test_what_is_no_list_is_refused(rig: ApiRig, body: dict[str, Any], why: str) -> None:
@@ -257,6 +264,52 @@ async def test_the_lists_of_the_broker_and_their_copy(rig: ApiRig) -> None:
     assert {r.method for r in rig.fake.rest.requests[before:] if "watchlists" in r.path} == {"GET"}
 
 
+async def test_a_copy_leaves_out_what_is_no_entry_here_and_names_it(rig: ApiRig) -> None:
+    """Decided 2026-12-23 (owner; the review of that day): one entry of a broker's list that is
+    none here (33 characters, a blank at an end, a line break, a comma) refused the whole copy
+    and did not say which. It is left out and named, as a list of more than 100 is copied in
+    part and says so. The broker's list is made up: its parser passes any text as a symbol."""
+    await rig.log_in()
+    texts = ["SPY", "X" * 33, " T", "AAPL ", "A\nB", "B,C", "T", "SPY", "\x00" * 40, "X" * 33]
+    rough = BrokerWatchlist("Rough", tuple(WatchlistEntry(text, "equity") for text in texts))
+
+    async def lists() -> list[BrokerWatchlist]:
+        return [rough]
+
+    rig.fake.watchlists = lists  # type: ignore[method-assign]
+    copy = await call(rig, rig.http.post("/api/watchlists/copy", json={"name": "Rough"}))
+    assert copy.status_code == 201, copy.text
+    body = copy.json()
+    assert symbols(body["watchlist"]) == ["SPY", "T"]
+    assert (body["listed"], body["copied"]) == (10, 2)
+    # Each once, as the broker wrote it, cut at 32 characters; what cannot be shown is replaced.
+    names = ["X" * 32, " T", "AAPL ", "A\ufffdB", "B,C", "\ufffd" * 32]
+    assert body["left_out"] == names
+    made_again = await rig.backend.watchlists.copy("Rough", into="Again")
+    assert made_again.left_out == tuple(names)
+    rough = BrokerWatchlist("Rough", rough.entries[:1])  # a list that is whole
+    whole = await call(
+        rig, rig.http.post("/api/watchlists/copy", json={"name": "Rough", "into": "Whole"})
+    )
+    assert whole.status_code == 201 and whole.json()["left_out"] == []
+
+
+async def test_the_limits_of_the_lists_come_with_the_lists(rig: ApiRig) -> None:
+    """WP-1.8R, part 2: the page keeps no limit of its own, and could say one only after the
+    backend had refused the 51st list or the 101st entry. The topic that every window has
+    states both."""
+    await rig.log_in()
+    socket = await rig.socket()
+    number = socket.subscribe(watchlists={})
+    await rig.pass_time(1)
+    stated = socket.of(number)[-1].watchlists
+    assert (stated.most_lists, stated.most_entries) == (MOST_LISTS, MOST_ENTRIES) == (50, 100)
+    await made(rig, "One")
+    await rig.pass_time(1)
+    stated = socket.of(number)[-1].watchlists
+    assert len(stated.list) == 1 and (stated.most_lists, stated.most_entries) == (50, 100)
+
+
 async def test_the_brokers_lists_while_the_broker_cannot_be_asked(rig: ApiRig) -> None:
     await rig.log_in()
     await made(rig, "Mine", SOME)
@@ -381,3 +434,38 @@ async def test_a_search_while_the_broker_cannot_be_asked_says_so(rig: ApiRig, ho
     found = answer.json()
     assert [m["symbol"] for m in found["own"]] == ["SPX"]
     assert found["broker"] is None and "could not be asked" in found["broker_note"]
+
+
+@pytest.mark.parametrize("text", ["S&P", "AT&T", "%", "a?b", "a#b", "ÄÖ", "..", "."])
+async def test_a_search_that_the_broker_is_not_asked_says_so(rig: ApiRig, text: str) -> None:
+    """The review of 2026-12-23: a text that the broker module will not send was answered "no
+    match", and the broker was never asked. The broker finds by name, and names hold "&". What
+    may be sent is as it was (that waits for a live check): the answer now tells "not asked"
+    from "no match", in the note it has."""
+    await rig.log_in()
+    await made(rig, "Mine", [{"symbol": "AT&T", "kind": "unknown"}])
+    before = len(rig.fake.rest.requests)
+    answer = await call(rig, rig.http.get("/api/symbols", params={"text": text}))
+    assert answer.status_code == 200, answer.text
+    found = answer.json()
+    assert found["broker"] is None and "not asked" in found["broker_note"]
+    assert len(rig.fake.rest.requests) == before
+    assert [m["symbol"] for m in found["own"]] == (["AT&T"] if text == "AT&T" else [])
+    # A text that is asked and matches nothing: an empty list, and no note.
+    none = (await call(rig, rig.http.get("/api/symbols", params={"text": "ZZZZQQ"}))).json()
+    assert none["broker"] == [] and none["broker_note"] is None
+    assert len(rig.fake.rest.requests) == before + 1
+
+
+async def test_a_match_that_the_broker_gives_twice_is_one_row(rig: ApiRig) -> None:
+    """Not seen live; the answer is made up. The first of them stays, in the broker's order."""
+    await rig.log_in()
+    real = await call(rig, rig.fake.search_symbols("SP"))
+    assert len(real) == 20
+
+    async def twice(text: str) -> list[Any]:
+        return [real[0], real[1], real[0], real[2], real[1]]
+
+    rig.fake.search_symbols = twice  # type: ignore[method-assign]
+    found = (await call(rig, rig.http.get("/api/symbols", params={"text": "SP"}))).json()
+    assert [m["symbol"] for m in found["broker"]] == [m.symbol for m in real[:3]]

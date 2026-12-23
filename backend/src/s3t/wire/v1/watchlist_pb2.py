@@ -24,7 +24,7 @@ _sym_db = _symbol_database.Default()
 
 
 
-DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\x1bs3t/wire/v1/watchlist.proto\x12\x0bs3t.wire.v1\"M\n\x10WatchlistSummary\x12\n\n\x02id\x18\x01 \x01(\t\x12\x0c\n\x04name\x18\x02 \x01(\t\x12\x10\n\x08revision\x18\x03 \x01(\r\x12\r\n\x05\x63ount\x18\x04 \x01(\r\"9\n\nWatchlists\x12+\n\x04list\x18\x01 \x03(\x0b\x32\x1d.s3t.wire.v1.WatchlistSummary\".\n\x0eWatchlistEntry\x12\x0e\n\x06symbol\x18\x01 \x01(\t\x12\x0c\n\x04kind\x18\x02 \x01(\t\"c\n\tWatchlist\x12\n\n\x02id\x18\x01 \x01(\t\x12\x0c\n\x04name\x18\x02 \x01(\t\x12\x10\n\x08revision\x18\x03 \x01(\r\x12*\n\x05\x65ntry\x18\x04 \x03(\x0b\x32\x1b.s3t.wire.v1.WatchlistEntry\"\x8c\x01\n\nMetricRows\x12\x0e\n\x06symbol\x18\x01 \x03(\t\x12\x16\n\x0e\x62roker_iv_rank\x18\x02 \x03(\x01\x12\x1c\n\x14\x62roker_iv_rank_at_us\x18\x03 \x03(\x01\x12\x10\n\x08\x65\x61rnings\x18\x04 \x03(\t\x12\x15\n\rearnings_time\x18\x05 \x03(\t\x12\x0f\n\x07problem\x18\x06 \x01(\tb\x06proto3')
+DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\x1bs3t/wire/v1/watchlist.proto\x12\x0bs3t.wire.v1\"M\n\x10WatchlistSummary\x12\n\n\x02id\x18\x01 \x01(\t\x12\x0c\n\x04name\x18\x02 \x01(\t\x12\x10\n\x08revision\x18\x03 \x01(\r\x12\r\n\x05\x63ount\x18\x04 \x01(\r\"c\n\nWatchlists\x12+\n\x04list\x18\x01 \x03(\x0b\x32\x1d.s3t.wire.v1.WatchlistSummary\x12\x12\n\nmost_lists\x18\x02 \x01(\r\x12\x14\n\x0cmost_entries\x18\x03 \x01(\r\".\n\x0eWatchlistEntry\x12\x0e\n\x06symbol\x18\x01 \x01(\t\x12\x0c\n\x04kind\x18\x02 \x01(\t\"c\n\tWatchlist\x12\n\n\x02id\x18\x01 \x01(\t\x12\x0c\n\x04name\x18\x02 \x01(\t\x12\x10\n\x08revision\x18\x03 \x01(\r\x12*\n\x05\x65ntry\x18\x04 \x03(\x0b\x32\x1b.s3t.wire.v1.WatchlistEntry\"\x9d\x01\n\nMetricRows\x12\x0e\n\x06symbol\x18\x01 \x03(\t\x12\x16\n\x0e\x62roker_iv_rank\x18\x02 \x03(\x01\x12\x1c\n\x14\x62roker_iv_rank_at_us\x18\x03 \x03(\x01\x12\x10\n\x08\x65\x61rnings\x18\x04 \x03(\t\x12\x15\n\rearnings_time\x18\x05 \x03(\t\x12\x0f\n\x07problem\x18\x06 \x01(\t\x12\x0f\n\x07missing\x18\x07 \x03(\tb\x06proto3')
 
 _globals = globals()
 _builder.BuildMessageAndEnumDescriptors(DESCRIPTOR, _globals)
@@ -34,11 +34,11 @@ if not _descriptor._USE_C_DESCRIPTORS:
   _globals['_WATCHLISTSUMMARY']._serialized_start=44
   _globals['_WATCHLISTSUMMARY']._serialized_end=121
   _globals['_WATCHLISTS']._serialized_start=123
-  _globals['_WATCHLISTS']._serialized_end=180
-  _globals['_WATCHLISTENTRY']._serialized_start=182
-  _globals['_WATCHLISTENTRY']._serialized_end=228
-  _globals['_WATCHLIST']._serialized_start=230
-  _globals['_WATCHLIST']._serialized_end=329
-  _globals['_METRICROWS']._serialized_start=332
-  _globals['_METRICROWS']._serialized_end=472
+  _globals['_WATCHLISTS']._serialized_end=222
+  _globals['_WATCHLISTENTRY']._serialized_start=224
+  _globals['_WATCHLISTENTRY']._serialized_end=270
+  _globals['_WATCHLIST']._serialized_start=272
+  _globals['_WATCHLIST']._serialized_end=371
+  _globals['_METRICROWS']._serialized_start=374
+  _globals['_METRICROWS']._serialized_end=531
 # @@protoc_insertion_point(module_scope)

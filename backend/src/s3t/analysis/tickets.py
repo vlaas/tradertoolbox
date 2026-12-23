@@ -773,16 +773,28 @@ class TicketService:
 
     # ------------------------------------------------------------------ the selection
 
+    async def read_selection(self) -> None:
+        """Read the selection and the map of the ticket selected last for each symbol, when the
+        backend starts (2026-12-23, WP-1.8R). Until then the first readers read them: two
+        selections at the same moment after a start, as two restored windows make them, each
+        read the map, and the second put its own in place of the one the first had changed
+        (the review of that day)."""
+        await self.selection()
+        await self._kept()
+
     async def selection(self) -> Selection:
         if self._selection is None:
             doc = await self._store.read(lambda conn: get_setting(conn, self.selection_key))
             found = doc if isinstance(doc, dict) else {}
-            self._selection = Selection(found.get("symbol"), found.get("ticket"))
+            if self._selection is None:  # not set while the store was read
+                self._selection = Selection(found.get("symbol"), found.get("ticket"))
         return self._selection
 
     async def select(self, symbol: str | None, ticket_id: str | None) -> Selection:
         """Set what the windows follow. With a ticket the symbol is its underlying; without one,
-        the ticket selected last for the symbol, where it is still there. Raises
+        the ticket selected last for the symbol, where it is still there. A symbol without a
+        ticket is a person's choice of it: what the registry kept of the broker's "not found"
+        for it is dropped, and its chain reads again where that had ended. Raises
         :class:`TicketUnknown` and :class:`TicketInvalid`; for a symbol without a ticket also
         what the check of the symbols raises (``SymbolUnknown``, ``SymbolUnasked``): nothing is
         set then, and nobody is told."""
@@ -797,6 +809,13 @@ class TicketService:
             raise TicketInvalid("not a symbol")
         # The symbol that is followed already moves nothing, and a ticket's is the ticket's.
         chosen = ticket_id is None and symbol is not None
+        if chosen:
+            # A person's choice drops every "not found" that is kept for the symbol, also for
+            # the one that is followed already and for one that was opened before: its chain
+            # may be the one that says "unknown" (decided 2026-12-23, owner; WP-1.8R).
+            assert symbol is not None
+            self._instruments.forget_unknown(symbol)
+            self._chain.again(symbol)
         if chosen and self._known is not None and symbol != (await self.selection()).symbol:
             assert symbol is not None
             await self._known(symbol)
@@ -809,11 +828,14 @@ class TicketService:
         if self._last is None:
             doc = await self._store.read(lambda conn: get_setting(conn, self.last_key))
             pairs = doc if isinstance(doc, list) else []
-            self._last = {
-                p[0]: p[1]
-                for p in pairs
-                if isinstance(p, list) and len(p) == 2 and all(isinstance(v, str) for v in p)
-            }
+            if self._last is None:
+                # Not read by another one meanwhile: there is one map, and a second reader
+                # must not put its own in place of one that was changed since.
+                self._last = {
+                    p[0]: p[1]
+                    for p in pairs
+                    if isinstance(p, list) and len(p) == 2 and all(isinstance(v, str) for v in p)
+                }
         return self._last
 
     def _pairs(self) -> list[list[str]]:

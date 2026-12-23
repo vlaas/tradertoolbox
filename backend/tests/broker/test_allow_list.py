@@ -177,6 +177,7 @@ def test_the_client_has_only_reads() -> None:
         "quote_token",
         "rest_status",
         "search_symbols",  # WP-1.8, part 1
+        "searchable",  # WP-1.8R: whether a text would be asked; it makes no request
         "status",  # the neutral state of the interface, beside the client's own (WP-1.3R)
         "watchlists",  # WP-1.8, part 1: read whole, never written
     }
@@ -224,6 +225,7 @@ def test_the_interface_is_the_reviewed_one() -> None:
         "option_chain",
         "public_watchlists",
         "search_symbols",
+        "searchable",  # WP-1.8R (decided 2026-12-23): no request, a question about a text
         "source",
         "status",
         "stream",

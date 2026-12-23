@@ -1,19 +1,29 @@
 """The market reads of the client against the fake broker (BRK-08, market part)."""
 
 import json
+import logging
+from collections.abc import Callable
 from dataclasses import replace
 from datetime import date, timedelta
 from pathlib import Path
+from typing import Any, cast
 
 import httpx
 import pytest
 
 from s3t.broker.fake.clock import FakeClock
 from s3t.broker.fake.rest import FakeTastytrade
-from s3t.broker.interface import BrokerProtocolError, DividendFacts, ForbiddenCall, NotFound
+from s3t.broker.interface import (
+    Broker,
+    BrokerProtocolError,
+    DividendFacts,
+    ForbiddenCall,
+    NotFound,
+)
 from s3t.broker.tastytrade.broker import from_config
 from s3t.broker.tastytrade.rest import METRICS_BATCH, TastytradeRest
 from s3t.config import load_config
+from s3t.refdata.metrics import Metrics
 
 from .conftest import CLIENT_SECRET, REFRESH_TOKEN, MakeClient
 
@@ -125,6 +135,96 @@ async def test_metrics_without_items_is_a_protocol_error(
     client = make_client(transport=httpx.MockTransport(handler))
     with pytest.raises(BrokerProtocolError):
         await client.market_metrics(["SPY"])
+
+
+def _other_settlement(doc: dict[str, Any]) -> None:
+    doc["option-expiration-implied-volatilities"] = [
+        {"expiration-date": "2027-01-15", "settlement-type": "XX", "implied-volatility": "0.2"}
+    ]
+
+
+def _ex_date_with_a_time(doc: dict[str, Any]) -> None:
+    doc["dividend-ex-date"] = "2026-09-21T00:00:00Z"
+
+
+def _report_date_with_a_time(doc: dict[str, Any]) -> None:
+    doc["earnings"] = {"expected-report-date": "2027-01-28T21:00:00Z"}
+
+
+def _earnings_that_are_no_object(doc: dict[str, Any]) -> None:
+    doc["earnings"] = "none"
+
+
+def _an_index_that_is_a_text(doc: dict[str, Any]) -> None:
+    doc["implied-volatility-index"] = "high"
+
+
+@pytest.mark.parametrize(
+    "spoil",
+    [
+        _other_settlement,
+        _ex_date_with_a_time,
+        _report_date_with_a_time,
+        _earnings_that_are_no_object,
+        _an_index_that_is_a_text,
+    ],
+)
+async def test_a_metrics_document_that_cannot_be_read_costs_its_own_symbol_alone(
+    make_client: MakeClient,
+    fake: FakeTastytrade,
+    clock: FakeClock,
+    caplog: pytest.LogCaptureFixture,
+    spoil: Callable[[dict[str, Any]], None],
+) -> None:
+    """The review of 2026-12-23: 70 symbols of a list, and the document of the 50th is one that
+    the parser refuses. It cost its whole batch of 50 their figures at every look, with a
+    warning each time. Now it is left out by itself, and said once. Made-up documents."""
+    names = [f"S{n:02d}" for n in range(70)]
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/oauth/token":
+            return fake.handle(request)
+        items: list[dict[str, Any]] = []
+        for name in request.url.params["symbols"].split(","):
+            doc: dict[str, Any] = {"symbol": name, "implied-volatility-index": "0.2"}
+            if name == "S49":
+                spoil(doc)
+            items.append(doc)
+        return httpx.Response(200, json={"data": {"items": items}})
+
+    client = make_client(transport=httpx.MockTransport(handler))
+    metrics = Metrics(cast(Broker, client))
+    caplog.set_level(logging.DEBUG)
+    for _ in range(3):  # three looks, each after every record is due again
+        found, failed = await metrics.many(names)
+        assert not failed and list(found) == names
+        read = [name for name in names if found[name] is not None]
+        assert read == [name for name in names if name != "S49"] and found["S49"] is None
+        clock.advance(31 * 60)
+    said = [r for r in caplog.records if r.levelno >= logging.WARNING]
+    assert len(said) == 1 and "S49" in said[0].getMessage()
+    # A document alone is refused as before: the parser's own tests rest on it.
+    alone = await client.market_metrics(["S49", "S00"])
+    assert [m.symbol for m in alone] == ["S00"]
+
+
+async def test_a_metrics_document_without_a_symbol_is_left_out_and_counted(
+    make_client: MakeClient, fake: FakeTastytrade, caplog: pytest.LogCaptureFixture
+) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/oauth/token":
+            return fake.handle(request)
+        items = [{"symbol": "S00"}, {"implied-volatility-index": "0.2"}, {"symbol": "x" * 500}]
+        items[2]["earnings"] = 7  # type: ignore[assignment]
+        return httpx.Response(200, json={"data": {"items": items}})
+
+    client = make_client(transport=httpx.MockTransport(handler))
+    caplog.set_level(logging.WARNING)
+    assert [m.symbol for m in await client.market_metrics(["S00", "S01"])] == ["S00"]
+    assert [m.symbol for m in await client.market_metrics(["S00", "S01"])] == ["S00"]
+    said = [r.getMessage() for r in caplog.records]
+    assert len(said) == 2  # the one without a symbol, and the long one: each once
+    assert all(len(line) < 250 for line in said) and "x" * 33 not in "".join(said)
 
 
 async def test_from_config(tmp_path: Path, fake: FakeTastytrade) -> None:

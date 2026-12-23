@@ -23,6 +23,7 @@ from s3t.wire.v1.channel_pb2 import (
 )
 
 from .conftest import ApiRig, Socket
+from .test_ticket import call
 
 pytestmark = pytest.mark.anyio
 
@@ -150,6 +151,35 @@ async def test_an_unknown_underlying_is_asked_of_the_broker_once(rig: ApiRig) ->
         await rig.pass_time(1)
         made.append([r.path for r in rig.fake.rest.requests[since:] if "NOPE" in r.path])
     assert len(made[0]) == 1 and made[1] == []
+    await socket.close()
+
+
+async def test_a_choice_of_a_symbol_brings_a_chain_that_was_not_found(rig: ApiRig) -> None:
+    """The review of 2026-12-23, the finding's own case: SPY is open, and the broker answers 404
+    for its chain once. The chain said "unknown" until a restart. Decided that day (owner): a
+    person's choice of the symbol drops the kept "not found", also of the symbol that is
+    followed already, and the chain that is shown reads again: one request."""
+    await rig.log_in()
+    assert (await call(rig, rig.http.put("/api/selection", json={"symbol": "SPY"}))).is_success
+    socket = await rig.socket()
+    rig.fake.rest.fail(1, status=404)
+    number = socket.subscribe(chain={"underlying": "SPY", "window": [{"expiration": KEY}]})
+    await rig.pass_time(120)
+    notes = socket.of(number)[-1].chain.notes.note
+    assert [(n.symbol, n.kind) for n in notes] == [("SPY", NOTE_KIND_UNKNOWN)]
+    chains = [r for r in rig.fake.rest.requests if r.path == "/option-chains/SPY/nested"]
+    assert len(chains) == 1
+
+    # SPY is chosen, which is followed already: the selection does not move, the chain reads.
+    chosen = await call(rig, rig.http.put("/api/selection", json={"symbol": "SPY"}))
+    assert chosen.json() == {"symbol": "SPY", "ticket": None}
+    await rig.pass_time(5)
+    assert not strikes(socket, number)  # the first message had the note alone
+    assert len(held(socket, number)) > 20  # the rows of the window, with their quotes
+    whole = [m.chain for m in socket.of(number) if m.snapshot][-1]
+    assert not whole.notes.note and whole.head.kind == "etf"
+    chains = [r for r in rig.fake.rest.requests if r.path == "/option-chains/SPY/nested"]
+    assert len(chains) == 2
     await socket.close()
 
 

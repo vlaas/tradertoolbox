@@ -432,6 +432,10 @@ class ReplayBroker:
     async def search_symbols(self, text: str) -> list[SymbolMatch]:
         return self._held("search_symbols", text)
 
+    def searchable(self, text: str) -> bool:
+        """A recording answers what it holds, and says "away" for any other text."""
+        return True
+
     async def watchlists(self) -> list[BrokerWatchlist]:
         return self._held("watchlists")
 

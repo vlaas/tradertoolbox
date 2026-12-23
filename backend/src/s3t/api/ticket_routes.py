@@ -521,8 +521,12 @@ async def selection(backend: BackendDep) -> SelectionRecord:
 )
 async def select(body: SelectionRecord, backend: BackendDep) -> SelectionRecord:
     """Set what the windows follow. With a ticket, the symbol is its underlying, and it is not
-    asked about. A symbol without a ticket has to be one that the broker knows: a wrong one
-    is refused, nothing is set and no window is told (decided 2026-12-19, WP-1.8)."""
+    asked about. A symbol without a ticket brings the ticket that was selected last for it,
+    where that ticket is still there: the answer names it, and names none where there is none.
+    Such a symbol has to be one that the broker knows: a wrong one is refused, nothing is set
+    and no window is told (decided 2026-12-19, WP-1.8). A choice of a symbol also drops a "not
+    found" that was kept for it that day, so its documents are asked once more (decided
+    2026-12-23)."""
     try:
         return _selection(await backend.tickets.select(body.symbol, body.ticket))
     except SymbolUnknown as e:

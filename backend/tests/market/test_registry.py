@@ -201,6 +201,77 @@ async def test_a_kept_not_found_is_asked_again_on_word(client: Any, fake: FakeTa
     assert found.symbol == "NOSUCH" and await registry.security("NOSUCH") is found
 
 
+async def test_a_choice_of_a_symbol_drops_every_kept_not_found_of_it(
+    client: Any,  # noqa: F811
+    fake: FakeTastytrade,  # noqa: F811
+    clock: FakeClock,  # noqa: F811
+) -> None:
+    """The review of 2026-12-23, and the owner's decision of that day. SPY is open and the broker
+    answers 404 for its chain once: until then the chain was "not found" until New York
+    midnight, since a security alone had a way back. A person's choice of the symbol drops
+    every kept "not found" of it, of the security, the chain and the contracts behind the
+    exercise style and the last trading instant: one request for each, and nothing else is
+    read again."""
+    registry = Instruments(client)
+    spy = await registry.security("SPY")
+    fake.fail(1, status=404)
+    for hours in (0, 1, 5):
+        clock.advance(hours * 3600)
+        with pytest.raises(NotFound):
+            await registry.chain("SPY")
+    assert asked(fake, "/option-chains/SPY") == 1
+    registry.forget_unknown("AAPL")  # the choice of another symbol
+    with pytest.raises(NotFound):
+        await registry.chain("SPY")
+    registry.forget_unknown("SPY")
+    chain = await registry.chain("SPY")
+    assert chain.underlying == "SPY" and asked(fake, "/option-chains/SPY") == 2
+    assert await registry.security("SPY") is spy and reads(fake, "/equities/SPY") == 1
+
+    # The one contract behind the exercise style, and the one behind the last trading instant.
+    expiration = chain.of_root("SPY")[0]
+    fake.fail(2, status=404)
+    for _ in range(2):
+        with pytest.raises(NotFound):
+            await registry.exercise(chain, "SPY")
+        with pytest.raises(NotFound):
+            await registry.stops_trading(chain, expiration)
+    assert asked(fake, "/equity-options/") == 2
+    registry.forget_unknown("SPX")
+    with pytest.raises(NotFound):
+        await registry.exercise(chain, "SPY")
+    registry.forget_unknown("SPY")
+    assert await registry.exercise(chain, "SPY") == "american"
+    assert await registry.stops_trading(chain, expiration) is not None
+    assert asked(fake, "/equity-options/") == 4
+    registry.forget_unknown("SPY")  # nothing is kept: nothing is dropped
+    assert await registry.chain("SPY") is chain and asked(fake, "/option-chains/SPY") == 2
+
+    # A symbol that the broker does not know, chosen: asked once more, and kept again.
+    for n in (1, 2):
+        with pytest.raises(NotFound):
+            await registry.security("NOSUCH")
+        with pytest.raises(NotFound):
+            await registry.security("NOSUCH")
+        assert asked(fake, "/equities/NOSUCH") == n
+        registry.forget_unknown("NOSUCH")
+
+
+async def test_the_line_of_a_kept_not_found_names_what_was_asked(
+    client: Any,  # noqa: F811
+    fake: FakeTastytrade,  # noqa: F811
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    registry = Instruments(client)
+    chain = await registry.chain("SPY")
+    fake.fail(1, status=404)
+    with caplog.at_level("INFO"), pytest.raises(NotFound):
+        await registry.exercise(chain, "SPY")
+    await asyncio.sleep(0)
+    said = [r.getMessage() for r in caplog.records if "kept for the day" in r.getMessage()]
+    assert said == ["instruments: the broker knows no contract of SPY SPY; kept for the day"]
+
+
 async def test_an_error_is_not_kept_when_every_caller_gave_up(client: Any) -> None:  # noqa: F811
     """A view that is closed while its read is under way (WP-0.7). Before, the next one got the
     error of the read nobody waited for, without a request of its own."""

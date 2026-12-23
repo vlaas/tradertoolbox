@@ -19,10 +19,14 @@ class WatchlistSummary(_message.Message):
     def __init__(self, id: _Optional[str] = ..., name: _Optional[str] = ..., revision: _Optional[int] = ..., count: _Optional[int] = ...) -> None: ...
 
 class Watchlists(_message.Message):
-    __slots__ = ("list",)
+    __slots__ = ("list", "most_lists", "most_entries")
     LIST_FIELD_NUMBER: _ClassVar[int]
+    MOST_LISTS_FIELD_NUMBER: _ClassVar[int]
+    MOST_ENTRIES_FIELD_NUMBER: _ClassVar[int]
     list: _containers.RepeatedCompositeFieldContainer[WatchlistSummary]
-    def __init__(self, list: _Optional[_Iterable[_Union[WatchlistSummary, _Mapping]]] = ...) -> None: ...
+    most_lists: int
+    most_entries: int
+    def __init__(self, list: _Optional[_Iterable[_Union[WatchlistSummary, _Mapping]]] = ..., most_lists: _Optional[int] = ..., most_entries: _Optional[int] = ...) -> None: ...
 
 class WatchlistEntry(_message.Message):
     __slots__ = ("symbol", "kind")
@@ -45,17 +49,19 @@ class Watchlist(_message.Message):
     def __init__(self, id: _Optional[str] = ..., name: _Optional[str] = ..., revision: _Optional[int] = ..., entry: _Optional[_Iterable[_Union[WatchlistEntry, _Mapping]]] = ...) -> None: ...
 
 class MetricRows(_message.Message):
-    __slots__ = ("symbol", "broker_iv_rank", "broker_iv_rank_at_us", "earnings", "earnings_time", "problem")
+    __slots__ = ("symbol", "broker_iv_rank", "broker_iv_rank_at_us", "earnings", "earnings_time", "problem", "missing")
     SYMBOL_FIELD_NUMBER: _ClassVar[int]
     BROKER_IV_RANK_FIELD_NUMBER: _ClassVar[int]
     BROKER_IV_RANK_AT_US_FIELD_NUMBER: _ClassVar[int]
     EARNINGS_FIELD_NUMBER: _ClassVar[int]
     EARNINGS_TIME_FIELD_NUMBER: _ClassVar[int]
     PROBLEM_FIELD_NUMBER: _ClassVar[int]
+    MISSING_FIELD_NUMBER: _ClassVar[int]
     symbol: _containers.RepeatedScalarFieldContainer[str]
     broker_iv_rank: _containers.RepeatedScalarFieldContainer[float]
     broker_iv_rank_at_us: _containers.RepeatedScalarFieldContainer[float]
     earnings: _containers.RepeatedScalarFieldContainer[str]
     earnings_time: _containers.RepeatedScalarFieldContainer[str]
     problem: str
-    def __init__(self, symbol: _Optional[_Iterable[str]] = ..., broker_iv_rank: _Optional[_Iterable[float]] = ..., broker_iv_rank_at_us: _Optional[_Iterable[float]] = ..., earnings: _Optional[_Iterable[str]] = ..., earnings_time: _Optional[_Iterable[str]] = ..., problem: _Optional[str] = ...) -> None: ...
+    missing: _containers.RepeatedScalarFieldContainer[str]
+    def __init__(self, symbol: _Optional[_Iterable[str]] = ..., broker_iv_rank: _Optional[_Iterable[float]] = ..., broker_iv_rank_at_us: _Optional[_Iterable[float]] = ..., earnings: _Optional[_Iterable[str]] = ..., earnings_time: _Optional[_Iterable[str]] = ..., problem: _Optional[str] = ..., missing: _Optional[_Iterable[str]] = ...) -> None: ...

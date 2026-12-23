@@ -29,6 +29,11 @@ message WatchlistSummary {
 // Every list, in their order. Each message is the whole.
 message Watchlists {
   repeated WatchlistSummary list = 1;
+  // How many lists there can be, and how many entries a list can have (WP-1.8R): the backend
+  // refuses one more, and the page can say so before it is asked. 0 from a backend of before
+  // 2026-12-23, which states neither.
+  uint32 most_lists = 2;
+  uint32 most_entries = 3;
 }
 
 message WatchlistEntry {
@@ -66,4 +71,12 @@ message MetricRows {
   // Why figures are missing: the broker could not be asked, and it is tried again. Empty where
   // they were read. The rows then hold what was read before, or nothing.
   string problem = 6;
+  // Why a row has no rank, a text a row (WP-1.8R); empty where it has one.
+  // - `unread`: the metrics of the symbol were not read yet, or could not be (`problem` says so).
+  // - `none`: the broker has no metrics of the symbol.
+  // - `unstated`: the broker has its metrics, and states no rank in them.
+  // Under `unread` and `none` an empty `earnings` says nothing either; elsewhere it says that
+  // the broker states no report ahead. A backend of before 2026-12-23 sends no such column: a
+  // reader takes a row without one as it took it before, a NaN without a reason.
+  repeated string missing = 7;
 }

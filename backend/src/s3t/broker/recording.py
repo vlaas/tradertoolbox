@@ -435,6 +435,9 @@ class RecordingBroker:
     async def search_symbols(self, text: str) -> list[SymbolMatch]:
         return await self._read("search_symbols", text)
 
+    def searchable(self, text: str) -> bool:
+        return self._inner.searchable(text)
+
     async def watchlists(self) -> list[BrokerWatchlist]:
         return await self._read("watchlists")
 

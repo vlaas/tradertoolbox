@@ -13,7 +13,10 @@ seen are kept in the state file per source of the data, with what the instrument
 scope). The own ones are the entries of the own lists and the symbols seen; they answer
 without a request. The broker's matches stand under them, without those that are own already.
 While the broker cannot be asked its part is missing and the answer says so: an empty part
-would read as "the broker knows none".
+would read as "the broker knows none". The same holds for a text that the broker module does
+not send (``Broker.searchable``; 2026-12-23, WP-1.8R): its part is missing and the note says
+that the broker was not asked. Until then such a text read as "no match" (the review of that
+day). A match that the broker gives twice is one row.
 
 **A symbol that is chosen** for the windows to follow has to be one that the broker knows
 (:meth:`Symbols.check`), so that a wrong one moves no window. A symbol seen is taken without a
@@ -40,6 +43,8 @@ MOST_OWN = 20
 """Own symbols in one answer of a search: as many as the broker gives of its own."""
 LONGEST_TEXT = 64
 """What the broker module asks at the most."""
+NOT_ASKED = "the broker's search takes no such text: it was not asked"
+"""The note of a search whose text the broker module does not send."""
 
 LOG = logging.getLogger(__name__)
 
@@ -174,20 +179,19 @@ class Symbols:
         own = await self._own(text)
         if not broker or not text:
             return Search(own, None)
+        if not self._broker.searchable(text):
+            return Search(own, None, NOT_ASKED)
         try:
             matches = await self._broker.search_symbols(text)
         except BrokerError as e:
             LOG.info("symbols: the broker's search could not be asked (%s)", type(e).__name__)
             return Search(own, None, "the broker could not be asked: its matches are missing")
         have = {found.symbol for found in own}
-        return Search(
-            own,
-            tuple(
-                Found(m.symbol, m.name, m.kind, m.options, m.fund)
-                for m in matches
-                if m.symbol not in have
-            ),
-        )
+        found: dict[str, Found] = {}
+        for m in matches:
+            if m.symbol not in have and m.symbol not in found:  # each once: the first one
+                found[m.symbol] = Found(m.symbol, m.name, m.kind, m.options, m.fund)
+        return Search(own, tuple(found.values()))
 
     async def _own(self, text: str) -> tuple[Found, ...]:
         source = self._source
