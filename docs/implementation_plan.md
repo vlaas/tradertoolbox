@@ -7802,8 +7802,10 @@ Found but not planned into a package yet.
   search, the selection and the wire; C WP-1.7R's fixes in the backend; D the payoff and the ticket's panel on
   the page; E the windows and the working ticket; F the search, the pop-up and the screen "Watchlists"), each
   told what was known, the property tests run and the main findings confirmed by the reviewing session, on
-  Fable 5.2. Nothing was changed in the code. **All of it is a proposal, the package of fixes (WP-1.8R, at the
-  end of this block) too; no row was added to sections 2 and 4.** No fault of the architecture was found, and
+  Fable 5.2. Nothing was changed in the code. **All of it was written as a proposal, the package of fixes
+  (WP-1.8R, at the end of this block) too; seven points were decided by the owner the same day ("Decided",
+  below, and where each stands), and the rest is a proposal still. No row was added to sections 2 and 4: the
+  coordinating session places the package.** No fault of the architecture was found, and
   no rule of CLAUDE.md is broken. WP-1.7R's fixes hold. The weight is in WP-1.8, as expected: 69 findings by
   the reviewers' count, 12 of a wrong or stale thing shown or an edit lost, 7 of a stall or a leak, 50 smaller.
   - **How to read it.** "Reproduced", "computed" and "read" say how the reviewer found a thing. "Confirmed"
@@ -7860,16 +7862,18 @@ Found but not planned into a package yet.
       The same for the one contract behind the exercise style and the last trading instant. **Confirmed, run
       again.** Worse than the decision of 2026-12-20 weighed: that was of a symbol the broker does not know;
       this is of a symbol that is open, whose chain then says "unknown" until a restart. Whether the live
-      broker ever answers 404 for a known symbol is not measured. Proposed, backend, for the owner to choose:
-      a kept "not found" ends after a bounded time (the chain's age limit), or a person's choice of the symbol
-      drops every kept answer of it.
+      broker ever answers 404 for a known symbol is not measured. Proposed, backend, as a choice of two: a
+      kept "not found" ends after a bounded time (the chain's age limit), or a person's choice of the symbol
+      drops every kept answer of it. **Decided 2026-12-23 (owner): dropped at a choice;** no bound of time,
+      which would cost a list with unknown names its requests every hour.
     - **While the broker is away, "the metrics could not be read" is said at one look in five**
       (`refdata/metrics.py`, `many`, lines 189 to 214). A failed read moves the due time on by the recheck
       time, and the four looks between find "held and not due" and say `failed` false. **Confirmed, run
       again:** 16 looks a minute apart, failed at 0, 5, 10 and 15. The list's problem text is on for a minute
       and off for four over figures that were not renewed; no number is wrong, since the rank has its own
-      stamp. `tests/refdata/test_metrics.py`, line 279, asserts the `False`: for the owner to say whether it
-      was meant. Proposed: `failed` stands until a read of those symbols succeeds.
+      stamp. `tests/refdata/test_metrics.py`, line 277, asserts the `False` beside its point, which is that
+      nothing is asked again before the recheck time. Proposed: `failed` stands until a read of those symbols
+      succeeds. **Decided 2026-12-23 (owner): not meant; the text stands until a read succeeds.**
     - **`many` can raise where it should say `failed`** (lines 193 to 194: `pending.done()` and then
       `pending.result()` of a read that failed). A look in the one loop turn between a failed read of a chain
       and the callback that drops it raises the `BrokerError`. **Confirmed, run again:** 1 of 12 turns.
@@ -7930,7 +7934,8 @@ Found but not planned into a package yet.
       `SPY,AAPL`, `..` and `spy` beside `SPY` are stored (`analysis/watchlists.py`, `checked`, lines 150 to
       158), and with the kind `equity` such a text goes into the metrics' query; "Café" in the two Unicode
       forms gives two lists that read alike; one entry of a broker's list that `checked` refuses (33
-      characters, a blank at an end) refuses the whole copy and does not say which; of two broker lists of
+      characters, a blank at an end) refuses the whole copy and does not say which (**decided 2026-12-23,
+      owner: the copy leaves such an entry out and names it**); of two broker lists of
       one name the second can never be copied; the header of `analysis/watchlists.py` says no log line holds
       a symbol of a list, and `market/registry.py`, line 189, logs one that the broker does not know; a row
       before its first read, a row the broker has no metrics of and a row without a stated rank read alike
@@ -8038,7 +8043,8 @@ Found but not planned into a package yet.
       s); a second unlinked choice does not end the first's check (read; up to 20 s, and the window passes
       through the first symbol); after the shared ticket is deleted in a linked window, the linked windows
       take an unlinked window's own ticket, the one changed last, and the next click edits and selects it
-      (detail (d) as built; the consequence is written nowhere: for the owner to say whether it is wanted);
+      (detail (d) as built; the consequence was written nowhere; **decided 2026-12-23, owner: as built, and
+      written into the requirements**);
       "The ticket shown here was deleted elsewhere" stays above the ticket that a later selection brings;
       `wordToSay` drops `undone` where a `word` is there too (read); a click during the look after `discard`
       lands on the next ticket (read; one request wide); a hidden unlinked window's choice by a key stays
@@ -8071,7 +8077,8 @@ Found but not planned into a package yet.
     - **Bid and ask from 10,000 are cut, with no title** (`components/ListRows.svelte`, lines 154 to 155;
       columns of 66 px): "712,345…" for 712,345.67; the row's accessible name has the figure. And **a price
       below 0.005 shows as 0.00** (two decimals, as UI-07 asks; the instruments state increments of 0.0001
-      below 1): for the owner to decide. Both the reviewer's, reproduced, not confirmed.
+      below 1). Both the reviewer's, reproduced, not confirmed. **Decided 2026-12-23 (owner): the decimals
+      below 1 wait until after R1,** for the watchlist's table.
     - **The waiting edit of decision 4, exactly** (reproduced by the reviewer): five edits asked, the first
       on its way, the screen left, another window adds an entry. The first was made; the second removal, a
       move and a rename were each sent with the old revision and refused, said nowhere; a new list was made
@@ -8106,7 +8113,8 @@ Found but not planned into a package yet.
     all. The remedy is of the cell and not of the legs: a held leg is always marked and a new leg's mark
     never replaces it (the held edge kept around the new leg's text is one form). It needs the cell's width,
     as the cut mark above does, and a look by the owner. Proposed into WP-1.8R, part 3b, with the cut mark
-    (decision 4 of 2026-12-23); the session on held positions keeps the rest.
+    (decision 4 of 2026-12-23); the session on held positions keeps the rest. **Decided 2026-12-23 (owner):
+    into part 3b, with the cut mark, the cell changed once.**
   - **Read or run, and found sound** (so that it is not read again): the store of the lists (two edits of
     one revision: 200 and 409; the 101st entry, the 51st list, every wrong order: 422; every SQLite call off
     the loop; 50 lists of 100 made in 0.18 s); the topics of the lists (a slow page gets the newest state
@@ -8130,46 +8138,58 @@ Found but not planned into a package yet.
     failed for 30 s on a detached element while an edit was held (E); `ResizeObserver` objects that rose by
     one per build of the workbench while the heap levelled (E).
   - **Proposed: WP-1.8R, the fixes, in parts; each fix begins with a test that fails for the reason found.**
-    The four things of decision 4 are in it. The owner decides the package and its parts; the coordinating
+    The four things of decision 4 are in it. **Decided 2026-12-23 (owner): a package in three sessions,**
+    the wire as the last step of the backend's session; the fixes named in each part are proposals but for
+    the six points decided with it (requirements, section 3, "The review of 2026-12-23"). The coordinating
     session places it.
     - **Part 1, the backend** (no `.proto`, no page; M; Fable 5.2, since it is concurrency and the broker's
       rate). `Metrics.many`: a read under way for each symbol asked, the batches of a view one at a time, no
-      raise, `failed` until a read succeeds (if the owner says it was not meant), `reads_again` right. The
-      client parses each metrics document by itself; an entry without a symbol and a list without a name are
-      left out and counted. The registry's kept "not found" gets its way back (the owner's choice of the
-      two). The search tells "not asked" from "no match" in the note it has, and takes doubles out of the
-      broker's matches. The selection's map is loaded at the start. An entry's symbol is asked what a name is
-      asked (no control character, no comma), and a copy leaves out the entry it refuses and says so. The
-      sweep's 90 s from the first loss; `floored` by date and key; the header of `analysis/watchlists.py` or
-      the log line of the registry. Last, and apart: `InPlace.run` yields once, with 20 repeats of
-      `tests/api`; what it turns up is written down, and mended there only where small.
-    - **Part 2, the wire, with the package's one `make gen`** (S; Opus 5.5; it can be the last step of part
-      1's session if the owner wants one session less). Decision 4's two texts: the OpenAPI text of `PUT
-      /selection`, the comment of `ticket.proto` on gamma. From the review: why a row of a list has no
-      figures (not read yet, the broker has none, no rank stated), as a field of `MetricRows`; the limits of
-      the lists (100 entries, 50 lists) where the page can read them. The tree is made whole for the page.
+      raise, `failed` until a read succeeds (decided), `reads_again` right. The client parses each metrics
+      document by itself; an entry without a symbol and a list without a name are left out and counted. A
+      person's choice of a symbol drops every kept "not found" of it, of the security, the chain and the
+      contract, also for a symbol that was opened before (decided). The search tells "not asked" from "no
+      match" in the note it has, and takes doubles out of the broker's matches. The selection's map is
+      loaded at the start. An entry's symbol is asked what a name is asked (no control character, no comma),
+      and a copy leaves out the entries it refuses and names them (decided). The sweep's 90 s from the first
+      loss; `floored` by date and key; the header of `analysis/watchlists.py` or the log line of the
+      registry. Last, and apart: `InPlace.run` yields once, with 20 repeats of `tests/api`; what it turns up
+      is written down, and mended there only where small.
+    - **Part 2, the wire, with the package's one `make gen`** (S; **decided: the last step of part 1's
+      session,** on its model, after a checkpoint with `/context`; where that reads high, a fresh session).
+      Decision 4's two texts: the OpenAPI text of `PUT /selection`, the comment of `ticket.proto` on gamma.
+      From the review: why a row of a list has no figures (not read yet, the broker has none, no rank
+      stated), as a field of `MetricRows`; the limits of the lists (100 entries, 50 lists) where the page
+      can read them; the names of the entries that a copy left out, in its answer. The tree is made whole
+      for the page.
     - **Part 3a, the page: the lists** (M; Opus 5.5; a look by the owner). A repeated Delete or Backspace;
       the queue after a refusal; a drag whose handle is gone; the keys of the copy's lists and of the
       matches; a name bound to its list; a second name on its way; "in another window" for the window's own
       edit; the refusal that lies over the copy's button; the word of a row whose instrument is being read,
-      and the row's reason from part 2; a title on a cut price. Decision 4's two: the sentence that says the
-      same twice, and the edit that waits when the screen is left, with the lists' order that names no
-      revision.
+      and the row's reason from part 2; a title on a cut price; the entries that a copy left out, said in
+      its dialog. Decision 4's two: the sentence that says the same twice, and the edit that waits when the
+      screen is left, with the lists' order that names no revision.
     - **Part 3b, the page: the windows, the workbench and the chain's mark** (M; Fable 5.2, since the faults
       are of orders in the stores; a look by the owner at the mark). The address ticket that cannot be read;
       the hushed word; the edit that waits when the workbench is left; the waiters of `Following` and the
       limit of a wait; a window linked during its unlinked choice, and a second choice that ends the first;
       the word of a loss above a later ticket; `wordToSay`. The probability at the pointer after a
       settlement; a shift per expiration that outlives its expiration; a 503 on a standing market. The
-      chain's mark: its width, and the held mark beside a new leg. `e2e/race.ts` on the JSON wire.
+      chain's mark: its width, and the held mark beside a new leg (decided; the form is the part's to
+      propose). `e2e/race.ts` on the JSON wire.
     - **May wait until after R1:** the replay's index of the metrics; dots refused in `Endpoint.path` and
       the metrics' query checked there; `broker_check.py`'s keys; the one constant for 50; the two Unicode
       forms of a name; the search kept or given up, and its read of every entry; strict types of the bodies;
       the pairing's tie; a sentence at `most_legs`; `rowIndices`, `pricesOf`, the bound of the estimate's
       retry, the model's reason for a moment; a click during the look after `discard`; a hidden window's
       choice by a key; the address in capitals; the pop-up's chosen list in two windows; the pop-up with the
-      socket away; Alt with an arrow held; the order that holds the queue; the decimals below 0.005 (the
-      owner's); what linked windows take after a deletion (the owner's).
+      socket away; Alt with an arrow held; the order that holds the queue; the decimals of a price below 1
+      (decided: with the watchlist's table); what linked windows take after a deletion (decided: as built;
+      looked at again with held positions).
+    - **Decided by the owner on 2026-12-23,** each as the reviewing session proposed it, with its text in
+      the requirements, section 3, "The review of 2026-12-23": the package in three sessions; the held mark
+      into part 3b; a kept "not found" dropped at a choice; the metrics' failure said until a read succeeds;
+      a copy that leaves out and names what it refuses; the decimals below 1 after R1; the linked windows'
+      fall-back as built.
     - **For the text of WP-1.9, on the live broker.** *The broker:* one metrics request for a known symbol,
       an unknown one and `BRK/B` together; `equities/spy` in small letters, once, and `spy` in the box and
       as an entry; a search for `S&P` and `AT&T`, and whether a search names a symbol twice; whether a 404

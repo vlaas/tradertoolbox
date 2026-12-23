@@ -6187,6 +6187,41 @@ Shift+Enter.
 and their order, sorting and filtering by a column. None is decided. What each column needs is in the plan,
 section 8, "From WP-1.8, part 5".
 
+**The review of 2026-12-23: decided by the owner on 2026-12-23,** each as the reviewing session proposed it.
+The findings are in the plan, section 8, "From the review of 2026-12-23"; nothing of this is built. The other
+proposals of that block are not decided.
+
+1. **The fixes are a package, WP-1.8R, in three sessions:** the backend with the wire as its last step and
+   the package's one `make gen`; the page's lists (part 3a); the windows, the workbench and the chain's mark
+   (part 3b). The backend's session has a checkpoint with `/context` before the wire: where it reads high,
+   the wire goes to a fresh session. The coordinating session places the package (plan, sections 2 and 4).
+2. **The held mark of the chain is mended in part 3b, with the cut mark.** A new leg of a contract, at zero,
+   left out or counting, takes the cell's one mark today, and a held leg stays in the title alone. The rule:
+   a held leg of a contract is always marked in the chain, and a new leg's mark never replaces it. The form
+   (the held edge kept around the new leg's text is one) is the part's to propose and the owner's to look
+   at. The cell is changed once, for the width of the mark and for this. The rest of held positions stays a
+   session after R1.
+3. **A kept "not found" is dropped at a person's choice of its symbol.** It amends the decision of
+   2026-12-20 (WP-1.8, part 2b), which stays for the rest: "not found" is kept for the New York day. When a
+   person chooses a symbol (the box, a click on a row), every kept "not found" of it is dropped: of the
+   security, the chain and the contract behind the exercise style and the last trading instant, also for a
+   symbol that was opened here before. One request for each at a choice. A list costs nothing more. No
+   bound of time.
+4. **While the metrics cannot be read, the list says so until a read succeeds.** The text at one look in
+   five was not meant. `Metrics.many` reports the failure of a symbol until a read of it succeeds; the
+   requests stay as they are, one try in the recheck time.
+5. **A copy of a broker's list leaves out the entries that are refused, and names them.** As a list of more
+   than 100 is copied in part and says so. The answer of the copy carries the names; that field is the
+   wire's and goes with the package's `make gen`.
+6. **The decimals of a price below 1 wait until after R1,** for the watchlist's table and its description of
+   a column (decided 2026-12-23, plan, section 5). R1 keeps UI-07: two decimals in a list's row, so a stock
+   below a dollar shows rounded prices there.
+7. **After the shared ticket is deleted, the linked windows show the symbol's newest ticket, whoever works
+   on it: as built.** An unlinked window's ticket is its own only while no linked window selects it: where
+   it is the symbol's newest, the linked windows take it, and the next click in one of them edits and
+   selects it. Nothing is lost by it: an edit names its revision and every window is told. No code. Looked
+   at again with held positions, after R1.
+
 ## 4. Requirements
 
 ### 4.1 General
