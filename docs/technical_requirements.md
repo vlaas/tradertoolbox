@@ -6178,10 +6178,12 @@ several refused edits stand side by side; after a deletion here the first list i
 up the edits while the broker is slow; the titles of the columns stay in view over a long list, on this screen
 alone; at 800 by 560 the lists keep six rows and scroll inside.
 
-**As built with the double click, not decided (proposed):** the workbench is a step of the history, so the
-browser's way back is the list; a symbol that is not opened is said at its row and the window stays; a window
-whose workbench was unlinked keeps it unlinked, and the click moves the others all the same; by the keys it is
-Shift+Enter.
+**As built with the double click: decided by the owner on 2026-12-23, every one as built** (proposed by the
+part; put to the owner by the coordinating session with the other way of each): the workbench is a step of the
+history, so the browser's way back is the list; a symbol that is not opened is said at its row and the window
+stays; a window whose workbench was unlinked keeps it unlinked, and the click moves the others all the same; by
+the keys it is Shift+Enter. The owner had not tried the double click when deciding; it is built and tested on
+the fake broker.
 
 **Asked at the look and left for later sessions (2026-12-23, owner):** more columns, a choice of the columns
 and their order, sorting and filtering by a column. None is decided. What each column needs is in the plan,
