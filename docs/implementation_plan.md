@@ -7795,6 +7795,400 @@ Found but not planned into a package yet.
   - **Not verified:** nothing live and no real quotes; the fake's lists and search alone. The owner has not
     seen the double click as built. A real mouse outside Playwright: a double click in its own timing, and a
     drag. Two machines.
+
+- From the review of 2026-12-23 (the fourth; the code since the review of 2026-12-14, `df01812` to `354cb22`:
+  WP-1.7R with its five parts, the small backend session, WP-1.8 with its seven parts; asked for by the owner
+  before the acceptance of R1). Read by six reviewers (A the broker's side and the registry; B the lists, the
+  search, the selection and the wire; C WP-1.7R's fixes in the backend; D the payoff and the ticket's panel on
+  the page; E the windows and the working ticket; F the search, the pop-up and the screen "Watchlists"), each
+  told what was known, the property tests run and the main findings confirmed by the reviewing session, on
+  Fable 5.2. Nothing was changed in the code. **All of it is a proposal, the package of fixes (WP-1.8R, at the
+  end of this block) too; no row was added to sections 2 and 4.** No fault of the architecture was found, and
+  no rule of CLAUDE.md is broken. WP-1.7R's fixes hold. The weight is in WP-1.8, as expected: 69 findings by
+  the reviewers' count, 12 of a wrong or stale thing shown or an edit lost, 7 of a stall or a leak, 50 smaller.
+  - **How to read it.** "Reproduced", "computed" and "read" say how the reviewer found a thing. "Confirmed"
+    says that the reviewing session ran the reviewer's script again and saw the same, or read the lines; it
+    says which. A finding without it is the reviewer's, not confirmed. Every browser reproduction is of
+    Chromium on the fake broker; every backend one is on made-up inputs, the fake broker or the tests' virtual
+    clock. No live call was made. The reviewers ran beside each other and beside a job of the owner's (load
+    average 17 to 35); the reviewing session's own runs were at 2 to 10. A time is seen once and is no
+    measurement: `docs/measurements.md` has no new row. The scripts were in the session's scratch directory
+    and are not kept: each finding says enough to write its failing test.
+  - **The suites.** The tree was `354cb22` with section 10 alone changed since, so `make check` and `make e2e`
+    were not run again: their figures are part 5's (2,485 backend tests and 710 of the frontend; 758 browser
+    tests passed and 1 skipped by its own rule), not this session's. **`make properties` three times,
+    2026-12-23: 46 passed each time,** in 42.3, 43.7 and 43.5 s; the load average was 1.54 before the first,
+    1.87 after it, 1.86 after the second and 2.05 after the third. Not an idle machine to the standard of a
+    timing; no failing input, none that named `too_slow`.
+  - **The rules of CLAUDE.md, each read for by a reviewer; none is broken.**
+    - *Read-only towards the broker* (A): the allow-list has 11 GETs and the token's POST. The three new
+      entries (`symbol_search`, `watchlists`, `public_watchlists`) are GETs and name no list.
+      `/watchlists/Core`, `POST /watchlists`, `/public-watchlists/x` and an extra query key are refused where
+      the path is built. Every path parameter is checked in `Endpoint.path`, so no caller can skip it: `BRK/B`
+      goes as `BRK%2FB`, `../watchlists` as one segment. Through the client, 5 calls by 28 texts: nothing but
+      the expected GET left. The copy of a broker's list made GET requests only (B).
+    - *The account number and the secrets* (A): the lists' parser never reads the user's id; no body is
+      logged; a recording holds list names and symbols, as documented, and no id. `tools/broker_check.py`
+      prints counts, key names and types (each print read; one edge under "smaller" below).
+    - *Tastytrade's names inside `s3t.broker.tastytrade` alone* (A, B, F): no key or kind word of the three
+      new documents outside it and the fake, in `backend/src/s3t` and `frontend/src`. One number of the
+      broker's stands in neutral code (`MANY = 50`, below).
+    - *`Leg.counts` and `counts`* (C, D): no reader on either side tests a quantity or `out` to decide whether
+      a leg counts. With a leg at zero and two left out among them, margin, totals, payoff, strategy and name
+      were identical (C, computed).
+    - *Two models, two sets of inputs* (C, D): no crossing in `analysis/implied.py` and `analysis/ticket.py`;
+      the page puts no figure under the other model's name. The rank is named the broker's everywhere (F).
+    - *The new routes against `tests/api/test_security.py`* (B): each is in `ROUTES`; the five writing routes
+      and `PUT /selection` answered 403 to four wrong origins, 413 to 17 KB and 411 without a length, and
+      changed nothing; the reads 401 without a session; no route has a symbol in its path; every body field
+      and query is bounded.
+  - **The broker's side and the registry** (reviewer A; scripts through the real client and parsers on made-up
+    documents and the fake):
+    - **One metrics document that the parser refuses costs its whole batch of 50 their figures, at every
+      look** (`broker/tastytrade/rest.py`, `market_metrics`, lines 220 to 221: one comprehension over the
+      batch; the raising parsers in `broker/tastytrade/metrics.py`, lines 76 to 150; `refdata/metrics.py`,
+      `many`, lines 203 to 214). 70 symbols, the document of the 50th with an IV per expiration of a
+      settlement type the parser does not know: `failed` true, 20 of 70 with a record, the first 49 never
+      found, one request and one warning a look, for ever. The same for an ex-date or a report date with a
+      time, `earnings` that is no object, an IV index that is a text. **Confirmed, run again:** the same at
+      three looks. Before WP-1.8 a document cost its own symbol alone; the parser was seen on 173 stored
+      documents of nine symbols, and a list widens that to whatever a person lists. Proposed, backend: the
+      client parses each document by itself, leaves out the one it cannot read and logs it once.
+    - **Any 404 is kept for the day, and only a security has a way back** (`market/registry.py`, `_ended`,
+      lines 183 to 191; `security`, lines 70 to 77, the one reader with `again`). SPY read, then one 404 for
+      its chain: `NotFound` at +0, +1, +6 and +12.9 hours with one request in all, until New York midnight.
+      The same for the one contract behind the exercise style and the last trading instant. **Confirmed, run
+      again.** Worse than the decision of 2026-12-20 weighed: that was of a symbol the broker does not know;
+      this is of a symbol that is open, whose chain then says "unknown" until a restart. Whether the live
+      broker ever answers 404 for a known symbol is not measured. Proposed, backend, for the owner to choose:
+      a kept "not found" ends after a bounded time (the chain's age limit), or a person's choice of the symbol
+      drops every kept answer of it.
+    - **While the broker is away, "the metrics could not be read" is said at one look in five**
+      (`refdata/metrics.py`, `many`, lines 189 to 214). A failed read moves the due time on by the recheck
+      time, and the four looks between find "held and not due" and say `failed` false. **Confirmed, run
+      again:** 16 looks a minute apart, failed at 0, 5, 10 and 15. The list's problem text is on for a minute
+      and off for four over figures that were not renewed; no number is wrong, since the rank has its own
+      stamp. `tests/refdata/test_metrics.py`, line 279, asserts the `False`: for the owner to say whether it
+      was meant. Proposed: `failed` stands until a read of those symbols succeeds.
+    - **`many` can raise where it should say `failed`** (lines 193 to 194: `pending.done()` and then
+      `pending.result()` of a read that failed). A look in the one loop turn between a failed read of a chain
+      and the callback that drops it raises the `BrokerError`. **Confirmed, run again:** 1 of 12 turns.
+      Nothing in `api/topics.py`, `_read_metrics` (line 480), catches it, so the list's subscription would end
+      as failed where it should show its problem text (B, read). Rare live.
+    - **On a replay, a read of many decodes every recorded metrics line on the event loop**
+      (`broker/replay.py`, lines 394 to 417; the fallback is WP-1.2's, reached now at every look of every
+      list). The reviewer's, computed, seen once at a load of 19.8: 23 ms with 400 recorded lines, 428 ms with
+      4,000. Not confirmed. Proposed: index the recorded metrics by symbol when the recording is opened. Of
+      the study tools, not of the application on the live broker.
+    - **Smaller, the reviewer's:** one entry without a symbol, or one list without a name, fails the read of
+      all the broker's lists (`broker/tastytrade/symbols.py`, lines 87 to 91, 116 to 125, 138 to 144;
+      computed); the parser passes any text as an entry's symbol (500 characters, a line break); the replay
+      finds a search by its exact text, so `sp` after `SP` is "away"; the rank is always times 100
+      (`"45.67"` gives 4567.0, as designed); `.` and `..` pass `Endpoint.path` and are stopped by httpx and
+      the request hook, not by the path; `market_metrics` puts its symbols into the query unchecked (`a,b` is
+      two symbols to the broker; a GET of the same path either way); `tools/broker_check.py`, lines 192 to
+      206, would print the lists' names if they ever came keyed by name (live they came as items); the API
+      tests' `InPlace.run` never yields, so no test of `tests/api` can show anything between asked and
+      answered; `MANY = 50` in `refdata/metrics.py` beside `METRICS_BATCH = 50` in the client, held together
+      by no test; the log line of `registry.py`, line 189, says "of of" for a contract.
+    - **What tests on the fake cannot show** (A): the fake's metrics always answer 200 and leave out what
+      they do not know; a live batch with an unknown symbol, a text that is no symbol or a share class among
+      others was not measured, and a refused batch would fail 50 rows by the first finding's path. The fake
+      matches a symbol with its case; if the broker answers `spy` with SPY's document, the metrics find no
+      record under `spy`. The fake's search always answers 200. The fake has no instrument with a slash.
+  - **The lists, the search, the selection and the wire** (reviewer B; everything in process on the API
+    tests' rig):
+    - **A search that the broker module will not send is answered "no match", and the broker was not asked**
+      (`broker/tastytrade/rest.py`, `search_symbols`, lines 238 to 246, returns an empty list for a text the
+      allow-list would refuse, by design; `analysis/symbols.py`, `Symbols.search`, lines 177 to 190;
+      `api/watchlist_routes.py`, lines 159 to 161 and 334 to 352: "an empty list says that the broker knows
+      none"). `GET /api/symbols?text=S%26P`, and `AT&T`, `%`, `a?b`, `a#b`, `ÄÖ`: 200, no match, no note, no
+      request. **Confirmed, run again** for `S&P`, `AT&T`, `..` and `.`. The broker finds by name, and names
+      hold `&` (the fake's own "S&P GLOBAL INC"). Nothing reaches a path: that part holds. Whether the live
+      search takes `&` is not measured. Proposed, backend: "not asked" is told apart from "no match" and the
+      box says so; what may be sent is widened only after the live check.
+    - **The first two selections after a start, made at the same moment, lose one symbol's "selected last"**
+      (`analysis/tickets.py`, `_kept`, lines 808 to 817, with `_set_selection`, lines 833 to 843: `_kept`
+      awaits the store while the map is not loaded, and the second caller puts its dictionary in place of the
+      one the first has changed). A state file with a ticket of SPY and one of AAPL, the backend started, the
+      two `PUT /api/selection` together: both 200, the map holds AAPL alone, and SPY chosen again brings no
+      ticket. **Confirmed, run again: 3 of 3 starts.** Narrow: once the map is loaded it cannot happen. It
+      is what two restored windows do at a start. Proposed, backend: load the map when the service starts.
+    - **The metrics of a list are asked once for each reader, and all at once in front of every other read**
+      (`refdata/metrics.py`, `many`, lines 189 to 200: it marks nothing as under way for the symbols it asks;
+      `api/topics.py`, `_read_metrics`, lines 475 to 495, one call a subscription). One list of SPY, AAPL and
+      T, the limiter's burst used up, three windows that subscribe at the same moment: three requests of the
+      same three symbols where one would do. **Confirmed, run again;** the lines read. The suite cannot see
+      it: without a wait at the limiter the fake answers inside one step of the clock. The large case is the
+      reviewer's, not run again: 50 lists of 100 shown by three windows made 374 metrics requests in 400 s of
+      the virtual clock where 100 cover the 5,000 symbols, and a chain asked a second after the lists was
+      answered 83 s later (72 s with one window and 49 lists). One list of 100 is not touched by it: 2
+      requests, as the plan has it. The health figure `reads_again` counts the doubles (110 with nothing due;
+      A). Proposed, backend: `many` holds a read under way for each symbol it asks, as a chain's read is
+      held, and the batches of a view go one at a time, as its instruments do.
+    - **Smaller, the reviewer's:** an entry's symbol is not asked what a name is asked: a line break, a NUL,
+      `SPY,AAPL`, `..` and `spy` beside `SPY` are stored (`analysis/watchlists.py`, `checked`, lines 150 to
+      158), and with the kind `equity` such a text goes into the metrics' query; "Café" in the two Unicode
+      forms gives two lists that read alike; one entry of a broker's list that `checked` refuses (33
+      characters, a blank at an end) refuses the whole copy and does not say which; of two broker lists of
+      one name the second can never be copied; the header of `analysis/watchlists.py` says no log line holds
+      a symbol of a list, and `market/registry.py`, line 189, logs one that the broker does not know; a row
+      before its first read, a row the broker has no metrics of and a row without a stated rank read alike
+      on the wire (NaN, no problem text: GEN-04), for over two minutes in the large case; `GET /symbols`
+      reads every entry of every list at each call (19 ms with 5,000 entries, seen once); nothing of the
+      search is given up or kept, so 40 texts at once had their last answer after 18.5 s of the clock;
+      `revision: "1"` and `replace: "yes"` are taken, and a copy that replaces answers 201.
+  - **WP-1.7R's fixes in the backend** (reviewer C; scripts through the application's own functions, and two
+    scratch tests on the suite's rig). **Every fix holds at its finding's own case and beside it;** no
+    finding of a wrong number, a stall or a rule.
+    - *The margin's pairing* against two solvers of the reviewer's own (an assignment of one row a contract
+      over 31,991 drawn positions; a transport problem over 3,000 books of up to 16 series and quantities to
+      1,000): never dearer, always feasible. A condor at 1, 100 and 1,000 units in 1.3 to 1.7 ms an
+      evaluation, 300 condors with a held leg of 1,000 in 1.3 ms, a put credit spread of 1,000 in 1.0 ms
+      (seen once, load 17.6), where the review of 2026-12-14 had 6.45 s and 127 s. The requirement scales
+      exactly. It still runs on the loop, bounded by the legs and the quantities and no longer by time.
+    - *POP and a flat piece on zero:* ten butterflies at a price of 0 have the same POP at 1, 10, 100 and
+      1,000 units; 2,700 drawn cases within 1e-8 points. *The timer's turn:* every gap between fits 30.0 to
+      30.25 s with looks woken at eleven instants. *A batch at a return, with a second drop while it waits:*
+      collected once, none unanswered. *The grid's strikes, `floored`, the bounds:* as part 2 wrote them.
+    - **A stream that drops again and again holds a sweep "being collected" without a bound**
+      (`analysis/interest.py`, `_sweep`, lines 436 to 448: each loss of a batch that was sent sets `begun`
+      anew, so `TURN_S` counts from the last loss). **Confirmed, the scratch test run again:** six sessions
+      in a row that answer nothing, each lost a few seconds after the batch was sent; the expiration said
+      "sweeping" at 107.6 s, where 90 s is the bound, and ended right at 139.1 s (one sweep, 338 asked, none
+      unanswered). The end is right, and it is detail 3 of the small session as decided; new is that the 90 s
+      are then no bound. Proposed, small: count from the first loss, or say so in the header.
+    - **Smaller, the reviewer's, computed:** where two pairings of a right cost the same, the requirement is
+      not always the least of them (31 of 19,996 drawn positions, by up to $60,000 on a made-up book of an
+      index at 6,000; known in kind, the count is new; nothing proposed but that the owner knows it when the
+      estimate is compared with the broker's figure); `floored` of two expirations of one date comes in the
+      order of the legs (`analysis/ticket.py`, `_floored`, line 1485); at `[ticket] most_legs = 64`, the top
+      the configuration takes, one requirement took 31 ms (4 ms at the default of 16).
+  - **The payoff and the ticket's panel on the page** (reviewer D; Chromium, and unit tests on a copy of the
+    store's rig). **Every fix of 2026-12-14 that was checked holds at its own case.**
+    - **The chain's quantity mark is cut: −1000 reads "−100"** (`components/chain/StrikeRow.svelte`,
+      `.quantity` and `.mark`, lines 410 to 425, in a column of 34 px: `lib/chain/cells.ts`, `QUANTITY`, line
+      103). The mark is 30 px wide and "−1000" needs 44, new and held alike, so −1000 and −100 show the
+      same text; "−999" and "−250" lose half a digit. The title, the accessible name and the ticket's rows are
+      right. **Confirmed, read:** the reviewer's picture and its measured widths, and the lines. Older than
+      the range (WP-1.5); no test has a quantity above a few units. The payoff's strike marks do the same
+      with 16 legs of 1,000 ("5500 +10" for "5500 +1000P"; the reviewer's): the known "strikes close
+      together", worse than written, since the cut text reads as another quantity. Proposed, page: fit the
+      mark's type to its characters, as the ticket's prices are fitted, or widen the column.
+    - **The probability at the pointer stays, as current, after the option legs of a ticket with stock have
+      settled** (`lib/payoff/asking.ts`, `wanted`, lines 133 to 143, against `questions`, line 200;
+      `stores/payoff.svelte.ts`, `stateOf`, lines 375 to 390, and `below`, lines 301 to 303). `below` is
+      wanted while the record has an option leg that counts, and asked only while the evaluation has a
+      horizon. Without a horizon there is no question of that kind, so the state says "current" and the last
+      answer stays on the screen, not muted. Computed by the reviewer on the store's rig (a covered call, 12
+      evaluations without a horizon: asked 0 times, the answer still given). **Confirmed, read: the page's
+      lines.** The backend's half is the reviewer's reading (no horizon when every option leg has settled).
+      Not reproduced in a browser: the fake settles nothing. Proposed, page: `wanted` asks for the horizon
+      too.
+    - **Smaller, the reviewer's:** `e2e/race.ts` on the JSON wire: `e2e/app.ts`, line 149, reads binary
+      frames alone, so after one outside edit every later refusal of that ticket's questions is left out to
+      the end of a test (no test of today does both); a refusal of 503 on a market whose data time stands is
+      not asked again until a control is moved (`asking.ts`, `dueAt`, line 231); the estimate's retry has no
+      bound of its own (61 grids in 60 s while a grid says `estimated` and the ticket does not); a shift per
+      expiration outlives its expiration (a second grid equal to the plain one at every refresh, the legend
+      says "per expiration too"); after a switch of the model the date's row can say the other model's
+      reason until the new answer; `rowIndices` gives 26 rows of 25 with 24 strikes in range; `pricesOf`
+      raises a low end below one step.
+    - *Seen sound and left unverified by part 3a:* after a restart of the backend the grid is asked again
+      (5.7 s after the socket opened, seen once at a load of 34).
+  - **The windows and the working ticket** (reviewer E; Chromium, up to three pages of one context, requests
+    and the topic's frames held where an order was wanted). No loop of choices between windows, no request
+    that repeats without end, and no leaked subscription, listener or timer was found.
+    - **An unlinked window whose address ticket cannot be read takes another ticket, and its clicks land
+      there** (`stores/following.svelte.ts`, `openTicket`, the branch at lines 153 to 157, which sets `given`
+      and no `found`, and `hold`, lines 181 to 189). SPX has Tb, the window's own, and Ta, made later. A page
+      opened at `symbol=SPX&link=off&ticket=<Tb>` whose first `GET /api/tickets/<Tb>` is answered 503, or not
+      at all: the window shows Ta, the address is rewritten to `ticket=<Ta>`, the word is "The ticket of this
+      address was not opened: …", a click on the 6100 call makes Ta revision 2 with three legs, and a reload
+      stays on Ta. The comment at line 154 says "The id stays in the address: a reload tries again".
+      **Confirmed, run again:** the same, for a 503 and for no answer. Proposed, page: the id is handed to
+      the ticket's store all the same, and `hold` does not replace an id that was never opened.
+    - **The word of a change that was not made is taken away by the next edit of the queue**
+      (`lib/ticket/working.ts`, `take`, lines 1018 to 1023, `hush = true`, called from `step`; the words are
+      set by `enqueue` and `unmade`, lines 796 to 808). Three forms, the reviewer's, reproduced: a refusal of
+      the first of two clicks (the word stood 11 ms); the place taken by a selection elsewhere with one edit
+      in flight and one waiting, then a click (29 ms, and the waiting click went onto neither ticket); a
+      click before the answer of Clear, which decision 7 does not make, then a click that is made. In each a
+      leg is missing and nothing remains to say so. **Confirmed, read:** `take` empties `said` for every
+      answer. The times are not confirmed. Proposed, page: an answer hushes only a word that stood before its
+      own job was asked.
+    - **An edit that waited when the workbench is left is dropped, and nothing says so**
+      (`screens/Workbench.svelte`, lines 184 to 186, with `following.leftUndone`, lines 192 to 194: the
+      `Following` that is told is closed with the screen). Two clicks, the first `PUT` held, to the Status
+      screen and back: the ticket has the first leg alone and no word. Where the symbol changes instead, the
+      word comes. **Confirmed, run again.** The workbench's twin of the waiting edit of the screen
+      "Watchlists" (decision 4). Proposed, page: the word outlives the screen.
+    - **One slot for two waits: a window stays blank** (`following.svelte.ts`, `hears`, lines 336 to 341,
+      `this.heard = resolve`; `openTicket`, lines 126 to 127). A linked window opened at `ticket=<Tb>` while
+      the topic `selection` tells nothing, then a choice at the box: the first wait is lost, `opening` stays,
+      and the same address typed again shows no symbol and no chain until a choice elsewhere. Reproduced by
+      the reviewer with the topic's frames held. **Confirmed, read:** the one slot. And **the wait for the
+      topic after a choice has no limit** (`share`, line 251): for 24 s the box showed the symbol as busy
+      while the selection had moved. Both need a topic that is open and silent; a new connection tells
+      again. Proposed, page: a set of waiters, and where the route answered and the topic is silent, move by
+      the answer after a short time.
+    - **Smaller, the reviewer's:** a window linked while its unlinked choice is still asked about moves to
+      that symbol afterwards as a linked window, with no `PUT`, while the selection and the other windows
+      stay (`check`, line 292, tests neither `linked` nor `wanted`; reproduced with a request throttled 4
+      s); a second unlinked choice does not end the first's check (read; up to 20 s, and the window passes
+      through the first symbol); after the shared ticket is deleted in a linked window, the linked windows
+      take an unlinked window's own ticket, the one changed last, and the next click edits and selects it
+      (detail (d) as built; the consequence is written nowhere: for the owner to say whether it is wanted);
+      "The ticket shown here was deleted elsewhere" stays above the ticket that a later selection brings;
+      `wordToSay` drops `undone` where a `word` is there too (read); a click during the look after `discard`
+      lands on the next ticket (read; one request wide); a hidden unlinked window's choice by a key stays
+      busy until shown or 20 s; `symbol=spy` stays in lower case in the address and `link=OFF` reads as
+      linked.
+  - **The search, the pop-up and the screen "Watchlists"** (reviewer F; Chromium, and the page's modules
+    computed):
+    - **A held Delete or Backspace empties a list** (`components/watchlists/ListPanel.svelte`, `key`, lines
+      291 to 294, and `remove`, lines 243 to 255). `remove` moves the active row on at once, and `key` does
+      not look at `event.repeat` for Delete and Backspace, as it does for Alt with an arrow (line 271). A
+      list of 30 entries, a click on a row, Delete held for a second: 28 requests and 2 entries left in the
+      reviewer's run. **Confirmed, run again: 30 requests, 0 of 30 left, nothing said.** No way back.
+      Proposed, page: a repeated Delete or Backspace does nothing.
+    - **After a refusal in the queue the next edits go from a stale base** (`lib/lists.ts`, `Editing.edit`,
+      lines 259 to 270: `answers.delete(id)` at every refusal, also at a name that is taken and a 422, where
+      the earlier answer is still sure; and an edit that changes nothing on its base counts as made). The
+      list SPY, AAPL, T with the topic's messages held 2 s: Alt+Up on T (made, revision 2); a rename to a
+      taken name (409); Alt+Down on T: no request, taken as made on the topic's old base; Delete on T: sent
+      with revision 1, refused, said "T was not removed: the list was changed in another window at the same
+      moment", with one window. **Confirmed, run again:** the three requests, the removal's stale revision
+      and the sentence. Not reproduced without the delay: locally the topic tells before the next answer.
+      It needs a topic slower than the answers, or a left screen. Proposed, page: the answer is dropped only
+      at a conflict and at no answer; after those the queue waits for the topic.
+    - **A drag whose row goes during it never ends** (`lib/drag.svelte.ts`, lines 64 to 77: the pointer's
+      end is heard on the handle alone, and a handle that has left the document is told nothing). A row
+      dragged, another window removes it, the pointer released: the list stays "dragging", a new drag draws
+      no line and sends nothing, the frame loop runs on, and the first Esc anywhere is swallowed; that Esc
+      mends it. The same for a dragged list deleted elsewhere. Reproduced by the reviewer. **Confirmed,
+      read:** the listeners. Proposed, page: the drag ends when its handle is not connected.
+    - **Bid and ask from 10,000 are cut, with no title** (`components/ListRows.svelte`, lines 154 to 155;
+      columns of 66 px): "712,345…" for 712,345.67; the row's accessible name has the figure. And **a price
+      below 0.005 shows as 0.00** (two decimals, as UI-07 asks; the instruments state increments of 0.0001
+      below 1): for the owner to decide. Both the reviewer's, reproduced, not confirmed.
+    - **The waiting edit of decision 4, exactly** (reproduced by the reviewer): five edits asked, the first
+      on its way, the screen left, another window adds an entry. The first was made; the second removal, a
+      move and a rename were each sent with the old revision and refused, said nowhere; a new list was made
+      unseen. Nothing worse than a silent refusal followed, and by reading none can for a list's edits. One
+      thing beyond what is written: the lists' order names no revision, and `order`
+      (`screens/Watchlists.svelte`, line 163) reads the lists after they were closed, so an order made
+      elsewhere in that moment is overwritten (read, not reproduced).
+    - **Smaller, the reviewer's:** two broker lists of one name, or a symbol twice in the broker's matches,
+      break the list with `each_key_duplicate`, and "Reading the broker's lists…" or "Asking the broker…"
+      stays (`CopyLists.svelte`, line 182; `SymbolMatches.svelte`, lines 96 and 102; the backend takes out
+      own symbols, not doubles); a half-typed name is asked of another list when its own goes, and only the
+      `from` rule stops it; a second name typed while the first is on its way is refused as "named in
+      another window"; "removed in another window" for the window's own edit; the pop-up's chosen list is
+      not the same in two open windows; the refusal of a new list lies over "Copy from the broker…" (by
+      position); "The broker's matches are missing" stays for the same text after the broker is back; a row
+      says nothing while its instrument is read (13.6 s for 30 unknown symbols, seen once); with the socket
+      away the pop-up without a text is an empty box (read); the page asks what must be refused (the 101st
+      entry, the 51st list: the words are right, the limits are not on the wire); Alt with an arrow held 2 s
+      made 59 requests, each with a snapshot to every window; an order of the lists holds the one queue up
+      to a second (read).
+  - **The held mark that a new leg at zero hides: judged a fault, of the display and of no figure, and wider
+    than it was written.** The chain's cell has one mark, and a new leg of the contract takes it
+    (`StrikeRow.svelte`, lines 243 to 255: the new leg's mark where there is one, else the held one;
+    `marksOf`, `lib/ticket/step.ts`, lines 185 to 208, hands both). **Confirmed, the reviewer's script run
+    again and the lines read.** A ticket with a held +3 of the 6100 call: the cell says "+3", dashed. With a
+    new leg at zero it says "0" in grey; with a new +1 left out "+1" in grey; with a new +1 that counts
+    "+1". In all three the held +3 is in the title and the accessible name alone. The totals with the new
+    leg at zero are those without it (max loss −$583,465, POP 81.0 % both times), and the ticket's rows show
+    both legs. So zero is not the cause: any new leg hides the held mark. Why a fault: a leg that counts for
+    nothing takes from the chain the mark of a leg that counts, and with a new leg that counts the cell
+    says +1 where the position of the contract is +4. Why small: no figure is wrong and the ticket says
+    all. The remedy is of the cell and not of the legs: a held leg is always marked and a new leg's mark
+    never replaces it (the held edge kept around the new leg's text is one form). It needs the cell's width,
+    as the cut mark above does, and a look by the owner. Proposed into WP-1.8R, part 3b, with the cut mark
+    (decision 4 of 2026-12-23); the session on held positions keeps the rest.
+  - **Read or run, and found sound** (so that it is not read again): the store of the lists (two edits of
+    one revision: 200 and 409; the 101st entry, the 51st list, every wrong order: 422; every SQLite call off
+    the loop; 50 lists of 100 made in 0.18 s); the topics of the lists (a slow page gets the newest state
+    alone, no queue grows, nothing stays subscribed after a close; no step of the loop above 20 ms with 50
+    lists of 100 in one window); the selection's map but for its first read (bounded at 500, survives a
+    restart, a deleted ticket leaves it); the registry's kept answer for an unknown symbol (one request for
+    five readers, forgotten with the day, a failed read that is not "not found" is not kept); the search on
+    the page (the last text wins, Esc aborts the request); the subscriptions of the pop-up and the screen
+    (the same count after 20 openings, 10 switches and 5 trips); hidden windows (0 frames and 0 requests
+    while hidden; right when shown); 15 forms of the address; back and forward (0 `PUT`); a restart with two
+    windows; three windows through edit, delete, New, Copy, link and reload; the payoff store's orders of
+    answers that its tests do not try; the half cent on 285,715 mids; a ticket of 16 legs of 1,000 on the
+    page (no long task, grids in 21 to 45 ms, seen once).
+  - **Not verified.** Nothing live. Firefox and WebKit: every reproduction is Chromium's. The smaller
+    findings and the times are the reviewers'. Not run again by the reviewing session: the large case of the
+    lists (374 requests, 83 s), the replay's decode, the settled option in a unit test, the three forms of
+    the hushed word, the blank window, the drag, the cut prices. Not looked at by anyone: the page's
+    accessibility beyond what was touched, `broker/fake/market.py` beyond the search, the lists and the
+    rank, the migration on a real older state file, the browser specs in full. Seen once and not explained:
+    a chain row that was not in the page for 30 s after the workbench opened (D, load 27.8); one click that
+    failed for 30 s on a detached element while an edit was held (E); `ResizeObserver` objects that rose by
+    one per build of the workbench while the heap levelled (E).
+  - **Proposed: WP-1.8R, the fixes, in parts; each fix begins with a test that fails for the reason found.**
+    The four things of decision 4 are in it. The owner decides the package and its parts; the coordinating
+    session places it.
+    - **Part 1, the backend** (no `.proto`, no page; M; Fable 5.2, since it is concurrency and the broker's
+      rate). `Metrics.many`: a read under way for each symbol asked, the batches of a view one at a time, no
+      raise, `failed` until a read succeeds (if the owner says it was not meant), `reads_again` right. The
+      client parses each metrics document by itself; an entry without a symbol and a list without a name are
+      left out and counted. The registry's kept "not found" gets its way back (the owner's choice of the
+      two). The search tells "not asked" from "no match" in the note it has, and takes doubles out of the
+      broker's matches. The selection's map is loaded at the start. An entry's symbol is asked what a name is
+      asked (no control character, no comma), and a copy leaves out the entry it refuses and says so. The
+      sweep's 90 s from the first loss; `floored` by date and key; the header of `analysis/watchlists.py` or
+      the log line of the registry. Last, and apart: `InPlace.run` yields once, with 20 repeats of
+      `tests/api`; what it turns up is written down, and mended there only where small.
+    - **Part 2, the wire, with the package's one `make gen`** (S; Opus 5.5; it can be the last step of part
+      1's session if the owner wants one session less). Decision 4's two texts: the OpenAPI text of `PUT
+      /selection`, the comment of `ticket.proto` on gamma. From the review: why a row of a list has no
+      figures (not read yet, the broker has none, no rank stated), as a field of `MetricRows`; the limits of
+      the lists (100 entries, 50 lists) where the page can read them. The tree is made whole for the page.
+    - **Part 3a, the page: the lists** (M; Opus 5.5; a look by the owner). A repeated Delete or Backspace;
+      the queue after a refusal; a drag whose handle is gone; the keys of the copy's lists and of the
+      matches; a name bound to its list; a second name on its way; "in another window" for the window's own
+      edit; the refusal that lies over the copy's button; the word of a row whose instrument is being read,
+      and the row's reason from part 2; a title on a cut price. Decision 4's two: the sentence that says the
+      same twice, and the edit that waits when the screen is left, with the lists' order that names no
+      revision.
+    - **Part 3b, the page: the windows, the workbench and the chain's mark** (M; Fable 5.2, since the faults
+      are of orders in the stores; a look by the owner at the mark). The address ticket that cannot be read;
+      the hushed word; the edit that waits when the workbench is left; the waiters of `Following` and the
+      limit of a wait; a window linked during its unlinked choice, and a second choice that ends the first;
+      the word of a loss above a later ticket; `wordToSay`. The probability at the pointer after a
+      settlement; a shift per expiration that outlives its expiration; a 503 on a standing market. The
+      chain's mark: its width, and the held mark beside a new leg. `e2e/race.ts` on the JSON wire.
+    - **May wait until after R1:** the replay's index of the metrics; dots refused in `Endpoint.path` and
+      the metrics' query checked there; `broker_check.py`'s keys; the one constant for 50; the two Unicode
+      forms of a name; the search kept or given up, and its read of every entry; strict types of the bodies;
+      the pairing's tie; a sentence at `most_legs`; `rowIndices`, `pricesOf`, the bound of the estimate's
+      retry, the model's reason for a moment; a click during the look after `discard`; a hidden window's
+      choice by a key; the address in capitals; the pop-up's chosen list in two windows; the pop-up with the
+      socket away; Alt with an arrow held; the order that holds the queue; the decimals below 0.005 (the
+      owner's); what linked windows take after a deletion (the owner's).
+    - **For the text of WP-1.9, on the live broker.** *The broker:* one metrics request for a known symbol,
+      an unknown one and `BRK/B` together; `equities/spy` in small letters, once, and `spy` in the box and
+      as an entry; a search for `S&P` and `AT&T`, and whether a search names a symbol twice; whether a 404
+      ever comes for a known symbol. *The owner's lists:* the log for "metrics: those of N symbols could not
+      be read" and for "kept for the day" naming a symbol that exists; `listed` against `copied`, the kinds
+      of futures, options and crypto, an entry over 32 characters, two lists of one name; a list of about
+      100 shown for an hour in one window and in two, with the count of metrics requests; how long a chain
+      waits that is opened while a list of 100 new symbols is first shown; the time of a message with 100
+      quoted rows; a click into the box while that list is shown (300 pairs given up at the first key); a
+      rank above 100 against the platform; rows of NDX or BRK/A and of a stock below 1. *The ticket and the
+      payoff:* the margin's estimate against the broker's figure on a position with two short strikes of one
+      cost; a ticket with stock and an option of the day, the page open across the settlement; quantities of
+      three and four digits in the chain and on the payoff's marks; the grids a minute while a leg's quote
+      comes and goes; a refusal outside market hours. *The windows:* a choice of a symbol not seen before in
+      an unlinked window that is linked a moment later; Clear and the first clicks after it; a reload of an
+      unlinked window on its own ticket over a slow link; windows that the browser restores with old
+      addresses; a key held with the system's own repeat on a list that can be spared. *At the forced
+      drop:* a second drop soon after the first, with a sweep under way.
+
 ## 9. Starting a package in a fresh session
 
 1. Read `CLAUDE.md`, then this plan's section for the package, then the documents it names
