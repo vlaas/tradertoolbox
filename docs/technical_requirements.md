@@ -6113,6 +6113,80 @@ Bid, Ask and IVR, Last and IVR larger with their labels beside, Chg %, Bid and A
 labels above; and a watchlist screen where columns can be added, sorted and filtered, which a pop-up
 does not suit. Neither is decided; the plan, section 8, "From WP-1.8, part 4", hands them on.
 
+**WP-1.8, part 5 (2026-12-23): the screen "Watchlists".** Built in one session on Opus 5.6, in the page
+alone: no change of the backend, the wire or the generated trees, no `make gen`, no live call. A checkpoint
+after new, rename, delete, add and remove (the owner's `/context`: 41 %). The owner approved the plan with its
+twelve proposals, every one as proposed, and at the look the same day asked for one thing more, the double
+click (decision 13). What was built, the runs and what was verified are in the plan, section 8, "From
+WP-1.8, part 5".
+
+1. **The address is `#/watchlists?list=ID`** (P1, UI-01), between Workbench and Status in the menu. The id,
+   so that a rename keeps it. A list that is chosen goes into it without a step in the history. Without an
+   id the screen opens on the list that the box's pop-up shows in this browser, else on the first; it reads
+   that choice and never writes it. An id that is not there is said, and the first list is shown. The menu
+   leads back to the list that the window showed.
+2. **The screen cannot be unlinked** (P2, API-07). Nothing moves it, so it has no link button and no
+   `Following`. The row of the symbol that the windows share carries the mark of the link, from the topic
+   `selection`: a click has no other effect in this window. Not taken: a link button whose "off" would make
+   a click do nothing.
+3. **A click on a quoted row is `PUT /selection` with the symbol** (P3), one at a time, and the last click
+   wins. A 404 or a 503 is said in a pop-up at the row, in the words of the box's refusal. No row moves. A
+   row that is not quoted is no choice.
+4. **An entry is added from a match** (P4), since it needs its kind. The search is the box's: the own symbols
+   at every key, the broker's after 400 ms. A click or Enter on the active match adds it at the end. Enter
+   without one takes the match whose symbol is the text, waits for the broker's answer where that is to
+   come, and else says "No match is named XYZ: choose one." A symbol that the list has is muted, "in this
+   list". A future, an option or crypto can be added, as a copy brings them. Not taken: only what is quoted.
+5. **Every edit is one request, one at a time, from the newest revision that the page knows** (P5): the
+   list's topic, or the answer of the edit before. An edit is an intention by symbol or name, never by the
+   number of a row. **A 409 `conflict` is not tried again by itself:** the edit is not made, and a line says
+   which one and why. This differs from the working ticket, which makes the step once more. An edit that no
+   longer fits is not sent and says why; a name that another window gave is not overwritten unseen. A list
+   deleted elsewhere is said with the edit that was not made, and the first list takes its place. The line
+   has a kept height, and its words stay until they are closed or until the next edit.
+6. **The order is changed by a drag of the row's grip, and by Alt with ↑ or ↓** (P6), one request a drop or
+   a press. A line shows where the row lands, Esc gives it back, and at the edge the rows scroll on. The
+   lists are put into another order the same way; an order that misses a list (422) is said. The rows are
+   one stop of the Tab key: ↑ ↓ Home End move, Enter chooses, Delete removes. Not taken: buttons up and
+   down, 90 requests for 90 places.
+7. **New, rename, delete** (P7). New by a name in a field at the head of the lists. The list's name is a
+   field: Enter or leaving it sends, Esc gives it back. A name that is taken is said at its field, and the
+   text stays. The 51st list and the 101st entry are refused in the backend's words; the page keeps no limit
+   of its own. Delete asks by a second click on the same button, "Delete “Core” (5)"; Esc, leaving it or a
+   change of the list takes the question back. An entry is removed by one click. There is no undo.
+8. **The copy from the broker** (P8, decision 2 of the scope) is a pop-up that reads the broker's lists once,
+   as it opens. Where the name is taken it asks, with nothing copied: "Copy as" with a free name proposed, or
+   "Replace its entries". A longer list says before the click how many are copied, and after it how many
+   were ("100 of its 120 entries").
+9. **While the broker is away every edit works** (P9): the lists are the application's. The rows are muted,
+   and the header says "not live: no stream". The copy, the broker's part of the matches and a click on a
+   symbol that was not opened before say so where they are asked.
+10. **Two panels** (P10, UI-08): the lists left, 260 px, the chosen one right. Each scrolls inside at 1440 by
+    900 and 1024 by 600. At 800 by 560 they stack and the page scrolls.
+11. **The shared components** (P11). `ListRows` has four properties more, which the pop-up does not give:
+    `tools`, `onkey`, `shown` and `onopen`. The matches of `SymbolPopup` are `SymbolMatches.svelte` now, used
+    by both. `search.spec.ts` passes unchanged.
+12. **No edit sends the mark "collect open interest"** and the screen shows none (P11, SUB-06): an entry goes
+    as its symbol and its kind, in one place (`watchlistReplace` of `lib/api.ts`), so the stored mark stays.
+    The Status screen's quote list stays as it is, kept in the browser (the owner, with the part's brief).
+13. **A double click on a quoted row opens the workbench of its symbol in this window** (asked at the look,
+    2026-12-23, owner). Its first click is the choice, so the windows that follow move too.
+
+**As built, not in the plan: decided by the owner on 2026-12-23, every one as built** ("Everything else looks
+very good"), at the look: a double click on the bins removes one entry and deletes no list; the sentences of
+several refused edits stand side by side; after a deletion here the first list is shown; a copy does not hold
+up the edits while the broker is slow; the titles of the columns stay in view over a long list, on this screen
+alone; at 800 by 560 the lists keep six rows and scroll inside.
+
+**As built with the double click, not decided (proposed):** the workbench is a step of the history, so the
+browser's way back is the list; a symbol that is not opened is said at its row and the window stays; a window
+whose workbench was unlinked keeps it unlinked, and the click moves the others all the same; by the keys it is
+Shift+Enter.
+
+**Asked at the look and left for later sessions (2026-12-23, owner):** more columns, a choice of the columns
+and their order, sorting and filtering by a column. None is decided. What each column needs is in the plan,
+section 8, "From WP-1.8, part 5".
+
 ## 4. Requirements
 
 ### 4.1 General
@@ -6532,6 +6606,13 @@ State after WP-1.8, part 3 (2026-12-20), on the fake broker, in the three engine
 - **SUB-04 for a window that follows while it is hidden** by the same spec: no subscription and no
   request until it is shown, and then none for the symbol it has left.
 
+State after WP-1.8, part 5 (2026-12-23), on the fake broker:
+
+- **UI-04 is closed.** The whole browser suite passes in Chromium, Firefox and WebKit: 758 passed and 1 skipped by its own rule, none run again. The
+  engines are Playwright's; Safari itself is looked at in WP-1.9.
+- **UI-01 holds for the screen "Watchlists"** (`frontend/e2e/watchlists.spec.ts`): the list of its address
+  at the opening and after a reload, and in a window of its own.
+
 ### 4.13 Trade workbench
 
 The layout is that of the product definition, section 6.3.
@@ -6615,6 +6696,12 @@ seen by the owner on the fake broker at two looks.
   of 400 ms. Its pop-up shows the chosen watchlist with the rows that WB-09 names, an entry that is not
   quoted muted. The chosen list is kept in the browser. Watchlists created and edited, and the copy of
   the broker's, are part 5's. Not verified live.
+- **WB-09 is met for watchlists since 2026-12-23** (WP-1.8, part 5; section 3, "WP-1.8, part 5"), on the
+  fake broker, by `frontend/e2e/watchlists.spec.ts` in the three engines and by `src/lib/lists.test.ts` and
+  `reorder.test.ts`. A list is made, renamed, filled, thinned, put into another order, deleted, and copied
+  from the broker on the screen "Watchlists", and each edit is seen in a second window and in the box's
+  pop-up. What the backend refuses is said, and no edit is lost without a word. Nothing is written to the
+  broker. **With it WB-09 is closed.** Not verified live.
 - WB-12 to WB-15, the frontend part: the limit typed and stepped by cents, marked when entered,
   MKT; stock as a leg; held positions entered by hand with their purchase price, which can be
   changed; the switch of cost and now.

@@ -552,8 +552,8 @@ Workbench:
 - Decided 2026-12-19 (owner, the session on the scope of WP-1.8; technical requirements, section 3,
   "The scope of WP-1.8"; implementation plan, section 8, "From the session on the scope of WP-1.8").
   The windows are built (2026-12-20, part 3; the next entry). The search and the chosen list in the
-  box's pop-up are built (2026-12-22, part 4; its entry below); the screen "Watchlists" is part
-  5's:
+  box's pop-up are built (2026-12-22, part 4; its entry below), and the screen "Watchlists"
+  (2026-12-23, part 5; its entry below):
   - **The symbol box finds a symbol.** It opens one pop-up. Without a typed text it shows the chosen
     watchlist; with one, the matches: the application's own lists and the symbols seen at once, the
     broker's matches under them. A symbol typed whole and entered opens as today.
@@ -638,6 +638,22 @@ Workbench:
   - Asked at the look and left for later sessions, not decided: the top line with Last, Chg %, Bid, Ask
     and IVR (Last and IVR larger, labels beside; the others smaller, labels above); a watchlist screen
     with columns to add, sort and filter by.
+- Decided 2026-12-23 (owner, with the plan of WP-1.8, part 5, and at its look; technical requirements,
+  section 3, "WP-1.8, part 5"). Built that day, the screen "Watchlists" of the entry of 2026-12-19:
+  - **The own lists on the left, the chosen one on the right,** at an address that names the list, so that it
+    can stand in a window of its own. The screen follows nothing and cannot be unlinked.
+  - **A click on a row shows the symbol in the windows that follow,** and the row carries the mark of the
+    link. **A double click also opens the workbench of the symbol in this window** (asked at the look).
+  - **A list is made by its name, renamed in its name's field, and deleted by a second click.** An entry is
+    added from a match of the search, and removed by one click. A future, an option or crypto can be added.
+  - **Rows and lists are put into another order** by a drag of their six dots, or by Alt with ↑ or ↓.
+  - **What was not made is said,** and is not made again by itself: the list was changed in another window at
+    the same moment, was deleted there, or a name is taken.
+  - **A list of the broker's is copied by a click.** Where the name is taken it asks: another name, or the
+    entries replaced. Of a list of more than 100 entries it says how many were copied.
+  - Asked at the look and left for later sessions, not decided: the columns Volume, Beta, Dividend yield,
+    Correlation to SPY, Liquidity (as stars), Name, Sector and Part of index (S&P 500, Russell 2000,
+    Nasdaq-100); a choice of the columns shown and of their order; sorting and filtering by a column.
 
 Chart:
 

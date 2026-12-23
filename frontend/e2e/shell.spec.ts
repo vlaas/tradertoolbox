@@ -262,7 +262,7 @@ test('the menu of the screens, by the mouse and by the keys in every engine', as
   await page.keyboard.press('ArrowDown')
   await expect(item('Open Workbench in a new window')).toBeFocused()
   await page.keyboard.press('ArrowDown')
-  await expect(item('Status')).toBeFocused()
+  await expect(item('Watchlists')).toBeFocused() // since WP-1.8, part 5
   await page.keyboard.press('End')
   await expect(item('Open Status in a new window')).toBeFocused()
   await page.keyboard.press('ArrowDown')

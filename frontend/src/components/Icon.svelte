@@ -6,7 +6,8 @@
   // a leg in the quantity control. The button that holds an icon keeps its word as its name. The
   // window's link (WP-1.8, part 3): two halves of a chain with their bar, and the same struck out.
   // The watchlist (WP-1.8, part 4; the owner's look, 2026-12-22): the lines of a list, shorter down,
-  // with an eye at their foot.
+  // with an eye at their foot. The bin (WP-1.8, part 5): removes an entry of a list, or the list. The grip: a row is
+  // dragged by it.
   type Name =
     | 'load'
     | 'save'
@@ -18,6 +19,8 @@
     | 'link'
     | 'unlink'
     | 'watchlist'
+    | 'bin'
+    | 'grip'
   let { name, size = 15 }: { name: Name; size?: number } = $props()
 
   const PATHS: Record<typeof name, string[]> = {
@@ -47,6 +50,9 @@
       'M10.5 17c1.7-2.7 3.8-4 6.25-4s4.55 1.3 6.25 4c-1.7 2.7-3.8 4-6.25 4s-4.55-1.3-6.25-4z',
       'M16.75 15.4a1.6 1.6 0 1 0 0 3.2a1.6 1.6 0 1 0 0-3.2z',
     ],
+    bin: ['M4 7h16', 'M10 11v6', 'M14 11v6', 'M6 7l1 13h10l1-13', 'M9 7V4h6v3'],
+    // Six dots.
+    grip: ['M9 6h.01', 'M15 6h.01', 'M9 12h.01', 'M15 12h.01', 'M9 18h.01', 'M15 18h.01'],
     unlink: [
       'M10 7.5H7a4.5 4.5 0 0 0 0 9h3',
       'M14 7.5h3a4.5 4.5 0 0 1 0 9h-3',

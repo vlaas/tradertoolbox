@@ -18,10 +18,11 @@ const left = new Map<string, Params>()
 
 /** What the menu of the screens leads back to: an unlinked window stands on its own also after it
  * showed another screen (decided 2026-12-20). A linked one has no parameters there, and takes the
- * symbol that is shared by then. */
+ * symbol that is shared by then. The screen "Watchlists" follows nothing: it comes back with the list
+ * this window showed (decided 2026-12-23). */
 export function backTo(screen: string): Params {
   const params = left.get(screen) ?? {}
-  return isLinked(params) ? {} : params
+  return screen !== 'watchlists' && isLinked(params) ? {} : params
 }
 
 /** Reads the address now, and again whenever it changes. Returns what ends that. */

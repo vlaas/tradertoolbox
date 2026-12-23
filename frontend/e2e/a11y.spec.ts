@@ -148,6 +148,71 @@ for (const colorScheme of ['dark', 'light'] as const) {
       }
     })
 
+    // WP-1.8, part 5: the screen in its states. The lists are copies of the fake's.
+    test('the watchlists: none, the rows, the matches, the questions and what is refused', async ({
+      page,
+      baseURL,
+    }) => {
+      test.setTimeout(60_000)
+      await logIn(page, '/#/watchlists', 'Watchlists')
+      const api = new Api(page, baseURL ?? '')
+      await api.clearLists()
+      try {
+        await expect(page.getByTestId('no-list')).toBeVisible()
+        expect(await violations(page)).toEqual([])
+        await api.copyList('Core')
+        await api.follow({ symbol: 'SPX' })
+        const rows = page.getByTestId('list-rows')
+        await expect(rows.locator('[data-symbol="SPX"][data-state="live"]')).toBeVisible()
+        await rows.getByRole('listbox').focus()
+        await page.keyboard.press('Home')
+        expect(await violations(page)).toEqual([])
+        await page.getByRole('button', { name: 'About the watchlist' }).click()
+        await expect(page.getByText('A click on a symbol shows it in every window')).toBeVisible()
+        expect(await violations(page)).toEqual([])
+        await page.keyboard.press('Escape')
+        // The matches: one that the list has, one that is not quoted, and the word of an Enter.
+        await page.getByLabel('Add a symbol').fill('es')
+        const matches = page.getByTestId('add-popup')
+        await expect(matches.getByRole('group', { name: 'Broker' })).toBeVisible()
+        await page.keyboard.press('Enter')
+        await expect(page.getByTestId('add-said')).toBeVisible()
+        await page.keyboard.press('ArrowDown')
+        expect(await violations(page)).toEqual([])
+        await page.keyboard.press('Escape')
+        // The question of the deletion, a name that is taken, and the question of the copy.
+        await page.getByTestId('list-delete').click()
+        await expect(page.getByTestId('list-delete')).toHaveText('Delete “Core” (5)')
+        expect(await violations(page)).toEqual([])
+        await page.keyboard.press('Escape')
+        await page.getByLabel('Name of a new watchlist').fill('Core')
+        await page.keyboard.press('Enter')
+        await expect(page.getByTestId('new-said').getByRole('alert')).toBeVisible()
+        expect(await violations(page)).toEqual([])
+        await page.keyboard.press('Escape')
+        await page.getByTestId('copy').click()
+        const copy = page.getByRole('dialog', { name: 'Copy a list from the broker' })
+        await expect(copy.getByRole('list')).toBeVisible()
+        expect(await violations(page)).toEqual([])
+        await copy.getByRole('button', { name: /^Core / }).click()
+        await expect(page.getByTestId('copy-question')).toBeVisible()
+        expect(await violations(page)).toEqual([])
+        await page.keyboard.press('Escape')
+        // A symbol that is not opened, said at its row, and the line of what was not made.
+        const odd = await api.copyList('Odd lots')
+        await page.goto(`/#/watchlists?list=${odd}`)
+        await rows.locator('[role="option"][data-symbol="BRK/B"]').click()
+        await expect(page.getByTestId('row-said').getByRole('alert')).toBeVisible()
+        expect(await violations(page)).toEqual([])
+        await page.keyboard.press('Escape')
+        await api.deleteList(odd)
+        await expect(page.getByTestId('list-said')).toHaveText(/^“Odd lots” was deleted/)
+        expect(await violations(page)).toEqual([])
+      } finally {
+        await api.clearLists()
+      }
+    })
+
     test('the workbench: the word of an edit that was not made', async ({ page, baseURL }) => {
       await logIn(page)
       const api = new Api(page, baseURL ?? '')

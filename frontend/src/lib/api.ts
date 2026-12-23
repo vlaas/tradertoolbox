@@ -3,9 +3,9 @@
  *
  * One rule for every call (WP-1.3R part 3; the review of 2026-11-28):
  *
- * - A call has a time limit of 10 s, for the answer and for its body. A browser sets none. Two calls
- *   that ask the broker have 20 s: the choice of a symbol (`symbolChoose`) and the broker's matches
- *   (`symbolSearch`).
+ * - A call has a time limit of 10 s, for the answer and for its body. A browser sets none. The calls
+ *   that ask the broker have 20 s: the choice of a symbol (`symbolChoose`), the broker's matches
+ *   (`symbolSearch`), its lists and the copy of one (`brokerWatchlists`, `watchlistCopy`).
  * - An answer of 401 means this browser has no session: the app goes to the login screen, by the
  *   hook of `whenUnauthenticated`. Two calls are left out, because a 401 is their plain answer:
  *   the login (a wrong password) and the question for the session.
@@ -33,6 +33,15 @@ export type BelowColumn = components['schemas']['BelowColumn']
 export type SymbolSearchRecord = components['schemas']['SymbolSearch']
 export type SymbolRecord = components['schemas']['SymbolRecord']
 export type SymbolKind = components['schemas']['Kind']
+export type WatchlistRecord = components['schemas']['WatchlistRecord']
+export type BrokerLists = components['schemas']['BrokerLists']
+export type BrokerListRecord = components['schemas']['BrokerListRecord']
+export type CopyRecord = components['schemas']['CopyRecord']
+type EntryRecord = components['schemas']['EntryRecord']
+type WatchlistCreate = components['schemas']['WatchlistCreate']
+type WatchlistReplace = components['schemas']['WatchlistReplace']
+type WatchlistOrder = components['schemas']['WatchlistOrder']
+type CopyRequest = components['schemas']['CopyRequest']
 
 type LoginBody = paths['/api/login']['post']['requestBody']['content']['application/json']
 type CreateBody = paths['/api/tickets']['post']['requestBody']['content']['application/json']
@@ -302,6 +311,67 @@ export function symbolSearch(
 ): Promise<SymbolSearchRecord> {
   const asked = `text=${encodeURIComponent(text)}&broker=${broker}`
   return call(`${SYMBOLS}?${asked}`, { signal, ms: broker ? CHOICE_MS : CALL_MS })
+}
+
+const LISTS = '/api/watchlists' satisfies keyof paths
+const LIST_ONE = '/api/watchlists/{list_id}' satisfies keyof paths
+const LIST_COPY = '/api/watchlists/copy' satisfies keyof paths
+const BROKER_LISTS = '/api/broker-watchlists' satisfies keyof paths
+
+function listPath(id: string): string {
+  return LIST_ONE.replace('{list_id}', encodeURIComponent(id))
+}
+
+/** A new own watchlist, empty, after the others (WB-09; WP-1.8, part 5). 409 with the code `name` where
+ * the name is taken, 422 for the 51st list. The routes of the lists do not need the broker. */
+export function watchlistCreate(name: string): Promise<WatchlistRecord> {
+  const request: WatchlistCreate = { name }
+  return call(LISTS, sent('POST', request))
+}
+
+/** Put a name and entries in place of those of `revision`: a rename, an entry more or less, another
+ * order. 409 with the code `conflict` when the list was changed since, or `name`; 404 when it is gone;
+ * 422 for the 101st entry. **An entry goes as its symbol and its kind alone:** the page does not show
+ * the mark "collect open interest", so it sends none, and the stored one stays. */
+export function watchlistReplace(
+  id: string,
+  revision: number,
+  name: string,
+  entries: readonly { symbol: string; kind: string }[],
+): Promise<WatchlistRecord> {
+  const request: WatchlistReplace = {
+    revision,
+    name,
+    entries: entries.map(({ symbol, kind }): EntryRecord => ({ symbol, kind: kind as SymbolKind })),
+  }
+  return call(listPath(id), sent('PUT', request))
+}
+
+/** Delete an own list, at whatever revision it is; 404 when it is gone already. */
+export function watchlistDelete(id: string): Promise<void> {
+  return call(listPath(id), { method: 'DELETE' })
+}
+
+/** Put the own lists into an order. 422 unless the ids are exactly the lists. */
+export async function watchlistOrder(order: readonly string[]): Promise<void> {
+  const request: WatchlistOrder = { order: [...order] }
+  await call(LISTS, sent('PUT', request))
+}
+
+/** The person's lists at the broker, to choose one to copy: one read of the broker, at this ask. 503
+ * while it cannot be asked. Nothing is ever written there. */
+export function brokerWatchlists(): Promise<BrokerLists> {
+  return call(BROKER_LISTS, { ms: CHOICE_MS })
+}
+
+/** Copy the broker's list of this name into an own one: of the same name, or of the name `into`. 409
+ * with the code `name` where an own list has that name, unless `replace`; 503 as above. */
+export function watchlistCopy(
+  name: string,
+  { into = null, replace = false }: { into?: string | null; replace?: boolean } = {},
+): Promise<CopyRecord> {
+  const request: CopyRequest = { name, into, replace }
+  return call(LIST_COPY, { ...sent('POST', request), ms: CHOICE_MS })
 }
 
 export function health(): Promise<Health> {

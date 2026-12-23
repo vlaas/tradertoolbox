@@ -5,7 +5,8 @@
   //
   // - **With a text: the matches** (`lib/search.ts`), the application's own first ("Yours"), the
   //   broker's under them after a pause in the typing. A match of a kind that is not opened is muted,
-  //   says "not shown yet", and is no choice. A match costs no pair: it has no price.
+  //   says "not shown yet", and is no choice. A match costs no pair: it has no price. They are drawn
+  //   by `SymbolMatches`, which the screen "Watchlists" uses too (WP-1.8, part 5).
   // - **Without one: the chosen watchlist** (P3), its rows by `ListRows`, and a choice of the list at
   //   the head. The choice is kept in this browser, the same for every window; the first list where
   //   none is chosen or the chosen one is gone. The names come from the topic `watchlists`, held while
@@ -16,18 +17,11 @@
   //   refusal, an automatic one, alone.
   // - **A press inside keeps the focus in the box** (`mousedown` prevented), so the text that is
   //   typed is not dropped before the click.
-  import { symbolSearch, type SymbolRecord } from '../lib/api'
-  import {
-    type Choice,
-    described,
-    type Found,
-    kindWord,
-    NOTHING,
-    opens,
-    Search,
-  } from '../lib/search'
+  import { symbolSearch } from '../lib/api'
+  import { type Choice, type Found, NOTHING, opens, Search } from '../lib/search'
   import { Watchlists } from '../stores/watchlists.svelte'
   import ListRows from './ListRows.svelte'
+  import SymbolMatches from './SymbolMatches.svelte'
 
   let {
     open,
@@ -134,19 +128,9 @@
     }
   })
 
-  const own = $derived(found.own)
-  const broker = $derived(found.broker.state === 'answered' ? found.broker.matches : [])
-  const ownId = $derived(`${id}-own`)
-  const brokerId = $derived(`${id}-broker`)
-
+  // The list's rows and the matches give their own choices; until one of them is shown there is none.
   $effect(() => {
-    if (mode === 'list') return // the rows give their own
-    const next: Choice[] = []
-    own.forEach((m, i) => opens(m.kind) && next.push({ symbol: m.symbol, id: `${ownId}-${i}` }))
-    broker.forEach(
-      (m, i) => opens(m.kind) && next.push({ symbol: m.symbol, id: `${brokerId}-${i}` }),
-    )
-    choices = next
+    if (mode === 'waiting') choices = []
   })
 
   // The active row stays in view.
@@ -155,10 +139,6 @@
     if (at === undefined || !box) return
     box.querySelector(`#${CSS.escape(at.id)}`)?.scrollIntoView({ block: 'nearest' })
   })
-
-  function clicked(match: SymbolRecord): void {
-    if (opens(match.kind)) onchoose(match.symbol)
-  }
 
   function pressed(event: MouseEvent): void {
     if (!(event.target instanceof HTMLSelectElement)) event.preventDefault()
@@ -169,38 +149,7 @@
     event.preventDefault()
     onescape()
   }
-
-  const recent = $derived(text === '')
-  const waiting = $derived(found.broker.state === 'waiting')
 </script>
-
-{#snippet row(match: SymbolRecord, rowId: string)}
-  {@const choice = opens(match.kind)}
-  {@const words = described(match)}
-  <!-- svelte-ignore a11y_click_events_have_key_events: the keys are the box's (combobox) -->
-  <div
-    id={rowId}
-    class="match"
-    class:active={active === match.symbol}
-    class:muted={!choice}
-    role="option"
-    aria-selected={active === match.symbol}
-    aria-disabled={!choice}
-    tabindex="-1"
-    data-symbol={match.symbol}
-    onclick={() => clicked(match)}
-  >
-    <span class="symbol mono" title={match.symbol.length > 8 ? match.symbol : undefined}
-      >{match.symbol}</span
-    >
-    <span class="name" title={words || undefined}>{words}</span>
-    <span class="marks">
-      {#if match.options === false}<span class="muted">no options</span>{/if}
-      {#if !choice}<span>not shown yet</span>{/if}
-      <span class="kind">{kindWord(match.kind, match.fund)}</span>
-    </span>
-  </div>
-{/snippet}
 
 <!-- svelte-ignore a11y_no_static_element_interactions: a press only keeps the focus in the box -->
 <div
@@ -224,41 +173,18 @@
       <ListRows list={shownList.id} {id} {onchoose} {active} bind:choices />
     {/key}
   {:else if mode !== 'waiting'}
-    {@render matches()}
+    {#if mode === 'recent'}<p class="said" data-testid="no-watchlist">No watchlist yet.</p>{/if}
+    <SymbolMatches
+      {found}
+      {text}
+      {id}
+      {active}
+      can={(match) => opens(match.kind)}
+      onpick={(match) => onchoose(match.symbol)}
+      bind:choices
+    />
   {/if}
 </div>
-
-{#snippet matches()}
-  {#if mode === 'recent'}<p class="said" data-testid="no-watchlist">No watchlist yet.</p>{/if}
-  <!-- Its name does not hold the word "Symbol", the box's name. -->
-  <div role="listbox" {id} aria-label={recent ? 'Opened last' : `Matches of ${text}`}>
-    {#if own.length}
-      <div role="group" aria-label={recent ? 'Opened last' : 'Yours'}>
-        <div class="heading" aria-hidden="true">{recent ? 'Opened last' : 'Yours'}</div>
-        {#each own as match, i (match.symbol)}{@render row(match, `${ownId}-${i}`)}{/each}
-      </div>
-    {/if}
-    {#if broker.length}
-      <div role="group" aria-label="Broker">
-        <div class="heading" aria-hidden="true">Broker</div>
-        {#each broker as match, i (match.symbol)}{@render row(match, `${brokerId}-${i}`)}{/each}
-      </div>
-    {/if}
-  </div>
-  {#if found.ownNote}<p class="said" role="status">{found.ownNote}</p>{/if}
-  {#if !recent}
-    <p class="said" role="status" data-testid="broker-said">
-      {#if waiting}Asking the broker…
-      {:else if found.broker.state === 'missing'}The broker's matches are missing: {found.broker
-          .note}.
-      {:else if found.broker.state === 'answered' && broker.length === 0}No other match at the
-        broker.
-      {/if}
-    </p>
-  {:else if own.length === 0 && found.ownNote === null}
-    <p class="said">No symbol opened yet.</p>
-  {/if}
-{/snippet}
 
 <style>
   .popup {
@@ -272,56 +198,6 @@
     border: 1px solid var(--accent);
     border-radius: 6px;
     box-shadow: 0 8px 20px rgb(0 0 0 / 55%);
-  }
-  .heading {
-    padding: var(--space-2) var(--space-4) var(--space-1);
-    color: var(--muted);
-    font-size: 11px;
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
-  }
-  .match {
-    display: grid;
-    grid-template-columns: 76px minmax(0, 1fr) auto;
-    gap: var(--space-3);
-    align-items: center;
-    height: 24px;
-    padding: 0 var(--space-4);
-    border-left: 2px solid transparent;
-    cursor: pointer;
-  }
-  .match:hover,
-  .match.active {
-    background: var(--range);
-  }
-  .match.active {
-    border-left-color: var(--accent);
-  }
-  .match.muted {
-    color: var(--muted);
-    cursor: default;
-  }
-  .symbol {
-    overflow: hidden;
-    font-weight: 600;
-    white-space: nowrap;
-    text-overflow: ellipsis;
-  }
-  .name {
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
-  }
-  .marks {
-    display: flex;
-    gap: var(--space-3);
-    font-size: 12px;
-    white-space: nowrap;
-  }
-  .kind {
-    min-width: 44px;
-    color: var(--muted);
-    text-align: right;
   }
   .choice {
     display: flex;
@@ -339,11 +215,5 @@
     margin: var(--space-2) var(--space-4) 0;
     color: var(--muted);
     font-size: 12px;
-  }
-  .said:empty {
-    display: none;
-  }
-  .muted {
-    color: var(--muted);
   }
 </style>

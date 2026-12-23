@@ -15,6 +15,8 @@ import {
   probeSession,
   symbolChoose,
   ticketGrid,
+  watchlistCopy,
+  watchlistReplace,
   whenUnauthenticated,
 } from './api'
 
@@ -160,6 +162,44 @@ describe('the table of an expiration', () => {
     vi.stubGlobal('fetch', silent)
     const late = failure(chainTable('SPX', 'SPXW:2026-12-18'))
     await vi.advanceTimersByTimeAsync(CALL_MS)
+    expect((await late).code).toBe('timeout')
+  })
+})
+
+describe('an edit of a watchlist', () => {
+  it('sends its entries as symbol and kind alone: no mark that the page does not show', async () => {
+    const asked: [string, unknown][] = []
+    vi.stubGlobal('fetch', async (path: string, init?: RequestInit) => {
+      asked.push([`${init?.method} ${path}`, JSON.parse(String(init?.body))])
+      return json(200, {})
+    })
+    // As the page holds them: a row with what it needs to draw, and the answer of an edit before.
+    const entries = [
+      { symbol: 'BRK/B', kind: 'equity', quoted: true },
+      { symbol: '/ES', kind: 'future', collect_open_interest: false },
+    ]
+    await watchlistReplace('a1', 3, 'Core', entries)
+    expect(asked).toEqual([
+      [
+        'PUT /api/watchlists/a1',
+        {
+          revision: 3,
+          name: 'Core',
+          entries: [
+            { symbol: 'BRK/B', kind: 'equity' },
+            { symbol: '/ES', kind: 'future' },
+          ],
+        },
+      ],
+    ])
+  })
+
+  it('that asks the broker, the copy of a list, has the time of a choice', async () => {
+    vi.stubGlobal('fetch', silent)
+    const late = failure(watchlistCopy('Core'))
+    await vi.advanceTimersByTimeAsync(CALL_MS)
+    expect(vi.getTimerCount()).toBe(1)
+    await vi.advanceTimersByTimeAsync(CHOICE_MS - CALL_MS)
     expect((await late).code).toBe('timeout')
   })
 })

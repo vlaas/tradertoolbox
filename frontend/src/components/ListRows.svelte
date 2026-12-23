@@ -11,6 +11,13 @@
   //   shown yet", and is no choice: it asks for nothing (decision 12 of the scope).
   // - The rows are the options of a listbox: the keys are those of whoever holds it (the box's, by
   //   `aria-activedescendant`), and the choosable rows are given back by `choices`.
+  // - **For the screen "Watchlists"** (part 5; decided 2026-12-23, P11), four properties that the
+  //   pop-up does not give: `onkey` makes the listbox a stop of the Tab key with keys of its own;
+  //   `tools` draws the screen's controls of an entry beside its row, outside the listbox, which may
+  //   hold no buttons, and from the same entries, so that they are always those of their row; `shown`
+  //   gives the store back, so that an edit is made from what is shown; `onopen` is a double click on
+  //   a quoted row (the owner's look, 2026-12-23), whose second click is then no choice of its own.
+  import type { Snippet } from 'svelte'
   import { changeWords, earningsWords, type Entry, rankWords, unquotedWords } from '../lib/listrows'
   import { marketDate } from '../lib/chain/figures'
   import { decimal } from '../lib/format'
@@ -25,6 +32,10 @@
     onchoose,
     active = null,
     choices = $bindable([]),
+    onkey,
+    onopen,
+    tools,
+    shown = $bindable(),
   }: {
     /** The id of the list. */
     list: string
@@ -36,12 +47,24 @@
     active?: string | null
     /** The rows that can be chosen, in their order. */
     choices?: Choice[]
+    /** The keys of the listbox where it is a stop of its own; not given: the holder's. */
+    onkey?: (event: KeyboardEvent) => void
+    /** A double click on a quoted row; its first click was given to `onchoose`. */
+    onopen?: (symbol: string) => void
+    /** The controls of an entry, drawn beside its row. */
+    tools?: Snippet<[Entry]>
+    /** The list's store while it is held. */
+    shown?: ListQuotes
   } = $props()
 
   let store = $state.raw<ListQuotes>()
+  /** The id as a value: an effect that reads the property runs again whenever the holder's list is told
+   * anew, also with the same id, and would then ask for the rows anew at every edit of any list. */
+  const listId = $derived(list)
   $effect(() => {
-    const one = new ListQuotes(list)
+    const one = new ListQuotes(listId)
     store = one
+    shown = one
     return () => one.close()
   })
 
@@ -50,6 +73,7 @@
   const today = $derived(status.current ? marketDate(status.current.dataTimeUs) : '')
   const entries = $derived(view?.entries ?? [])
   const rowId = (i: number) => `${id}-${i}`
+  const activeAt = $derived(active === null ? -1 : entries.findIndex((e) => e.symbol === active))
 
   $effect(() => {
     choices = entries.flatMap((e, i) => (e.quoted ? [{ symbol: e.symbol, id: rowId(i) }] : []))
@@ -59,8 +83,12 @@
     return view?.quotes.notes.find((n) => n.symbol === symbol)?.text ?? null
   }
 
-  function clicked(entry: Entry): void {
-    if (entry.quoted) onchoose(entry.symbol)
+  function clicked(event: MouseEvent, entry: Entry): void {
+    if (entry.quoted && !(onopen && event.detail > 1)) onchoose(entry.symbol)
+  }
+
+  function pressed(event: MouseEvent): void {
+    if (onopen && event.detail > 1) event.preventDefault() // no text is selected by a double click
   }
 </script>
 
@@ -72,53 +100,72 @@
       class="n">Earnings</span
     >
   </div>
-  <div role="listbox" {id} aria-label="Watchlist {view?.name ?? ''}">
-    {#each entries as entry, i (entry.symbol)}
-      {@const q = view?.quotes.rows.get(entry.symbol)}
-      {@const state = q && store ? store.rowState([q.quoteReceivedUs, q.tradeReceivedUs]) : 'none'}
-      {@const note = entry.quoted ? noteOf(entry.symbol) : null}
-      {@const m = view?.metrics.get(entry.symbol)}
-      {@const rank = rankWords(m?.rank, m?.rankAtUs, entry.symbol, shownZone())}
-      {@const earnings = earningsWords(m?.earnings ?? null, m?.earningsTime ?? null, today)}
-      {@const change = changeWords(q?.last ?? null, q?.prevClose ?? null)}
-      {@const said = !entry.quoted
-        ? unquotedWords(entry.kind)
-        : state === 'none' && note !== null
-          ? note
-          : null}
-      <!-- svelte-ignore a11y_click_events_have_key_events: the keys are those of whoever holds the list -->
-      <div
-        id={rowId(i)}
-        class="row"
-        class:active={active === entry.symbol}
-        class:muted={!entry.quoted}
-        class:stale={entry.quoted && state !== 'live'}
-        role="option"
-        tabindex="-1"
-        aria-selected={active === entry.symbol}
-        aria-disabled={!entry.quoted}
-        aria-label={said !== null
-          ? `${entry.symbol}: ${said}`
-          : `${entry.symbol}: last ${decimal(q?.last)}, change ${change}, bid ${decimal(q?.bid)}, ask ${decimal(q?.ask)}, the broker's IV rank ${rank.short}, earnings ${earnings.short}`}
-        data-symbol={entry.symbol}
-        data-state={entry.quoted ? state : 'unquoted'}
-        onclick={() => clicked(entry)}
-      >
-        <span class="symbol mono" title={entry.symbol.length > 7 ? entry.symbol : undefined}
-          >{entry.symbol}</span
+  <div class:beside={tools !== undefined}>
+    <div
+      role="listbox"
+      {id}
+      aria-label="Watchlist {view?.name ?? ''}"
+      tabindex={onkey ? 0 : undefined}
+      aria-activedescendant={onkey && activeAt >= 0 ? rowId(activeAt) : undefined}
+      onkeydown={onkey}
+    >
+      {#each entries as entry, i (entry.symbol)}
+        {@const q = view?.quotes.rows.get(entry.symbol)}
+        {@const state =
+          q && store ? store.rowState([q.quoteReceivedUs, q.tradeReceivedUs]) : 'none'}
+        {@const note = entry.quoted ? noteOf(entry.symbol) : null}
+        {@const m = view?.metrics.get(entry.symbol)}
+        {@const rank = rankWords(m?.rank, m?.rankAtUs, entry.symbol, shownZone())}
+        {@const earnings = earningsWords(m?.earnings ?? null, m?.earningsTime ?? null, today)}
+        {@const change = changeWords(q?.last ?? null, q?.prevClose ?? null)}
+        {@const said = !entry.quoted
+          ? unquotedWords(entry.kind)
+          : state === 'none' && note !== null
+            ? note
+            : null}
+        <!-- svelte-ignore a11y_click_events_have_key_events: the keys are those of whoever holds the list -->
+        <div
+          id={rowId(i)}
+          class="row"
+          class:active={active === entry.symbol}
+          class:muted={!entry.quoted}
+          class:stale={entry.quoted && state !== 'live'}
+          role="option"
+          tabindex="-1"
+          aria-selected={active === entry.symbol}
+          aria-disabled={!entry.quoted}
+          aria-label={said !== null
+            ? `${entry.symbol}: ${said}`
+            : `${entry.symbol}: last ${decimal(q?.last)}, change ${change}, bid ${decimal(q?.bid)}, ask ${decimal(q?.ask)}, the broker's IV rank ${rank.short}, earnings ${earnings.short}`}
+          data-symbol={entry.symbol}
+          data-state={entry.quoted ? state : 'unquoted'}
+          onmousedown={pressed}
+          onclick={(event) => clicked(event, entry)}
+          ondblclick={() => entry.quoted && onopen?.(entry.symbol)}
         >
-        {#if said !== null}
-          <span class="said" data-col="said" title={said}>{said}</span>
-        {:else}
-          <span class="n mono" data-col="last">{decimal(q?.last)}</span>
-          <span class="n mono" data-col="change">{change}</span>
-          <span class="n mono" data-col="bid">{decimal(q?.bid)}</span>
-          <span class="n mono" data-col="ask">{decimal(q?.ask)}</span>
-          <span class="n mono" data-col="rank" title={rank.whole}>{rank.short}</span>
-          <span class="n" data-col="earnings" title={earnings.whole}>{earnings.short}</span>
-        {/if}
+          <span class="symbol mono" title={entry.symbol.length > 7 ? entry.symbol : undefined}
+            >{entry.symbol}</span
+          >
+          {#if said !== null}
+            <span class="said" data-col="said" title={said}>{said}</span>
+          {:else}
+            <span class="n mono" data-col="last">{decimal(q?.last)}</span>
+            <span class="n mono" data-col="change">{change}</span>
+            <span class="n mono" data-col="bid">{decimal(q?.bid)}</span>
+            <span class="n mono" data-col="ask">{decimal(q?.ask)}</span>
+            <span class="n mono" data-col="rank" title={rank.whole}>{rank.short}</span>
+            <span class="n" data-col="earnings" title={earnings.whole}>{earnings.short}</span>
+          {/if}
+        </div>
+      {/each}
+    </div>
+    {#if tools}
+      <div>
+        {#each entries as entry (entry.symbol)}
+          <div class="tools" data-tools={entry.symbol}>{@render tools(entry)}</div>
+        {/each}
       </div>
-    {/each}
+    {/if}
   </div>
   {#if store?.refused}
     <p class="note" role="status">This list is not shown: {store.refused.reason}.</p>
@@ -143,6 +190,19 @@
     white-space: nowrap;
     border-left: 2px solid transparent;
   }
+  /* The rows and the controls of each, of one height, so that they stand level. */
+  .beside {
+    display: flex;
+  }
+  .beside > [role='listbox'] {
+    flex: none;
+  }
+  .tools {
+    display: flex;
+    gap: var(--space-2);
+    align-items: center;
+    height: 24px;
+  }
   .head {
     height: 20px;
     color: var(--muted);
@@ -161,6 +221,27 @@
   .row.muted,
   .row.stale > .n {
     color: var(--muted);
+  }
+  /* Where the listbox has the keys (`onkey`) the active row shows the focus: an outline around all the
+     rows is cut by the area that they scroll in. */
+  [role='listbox']:focus-visible {
+    outline: none;
+  }
+  [role='listbox']:focus-visible > [role='option'].active {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+  }
+  /* On the tint of the active row muted text would have 4.26:1 in the dark theme (axe, 2026-12-23): it
+     is moved towards the text's colour there. */
+  [role='option']:hover,
+  [role='option'].active {
+    --dim: color-mix(in srgb, var(--fg) 35%, var(--muted));
+  }
+  [role='option']:hover:is(.muted, .stale),
+  [role='option'].active:is(.muted, .stale),
+  [role='option']:hover:is(.muted, .stale) > :is(.n, .said),
+  [role='option'].active:is(.muted, .stale) > :is(.n, .said) {
+    color: var(--dim);
   }
   .row.muted {
     cursor: default;

@@ -221,6 +221,20 @@ export interface Selection {
   ticket: string | null
 }
 
+/** An entry of an own watchlist, and the list, as the routes have them. */
+export interface ListEntry {
+  symbol: string
+  kind: string
+  collect_open_interest?: boolean | null
+}
+
+export interface Watchlist {
+  id: string
+  name: string
+  revision: number
+  entries: ListEntry[]
+}
+
 /** The symbols whose tickets the tests make. */
 const SYMBOLS = ['SPX', 'SPY', 'AAPL', 'T', 'MADEUP']
 
@@ -371,6 +385,37 @@ export class Api {
     return ((await (await this.ok(answer)).json()) as { watchlist: { id: string } }).watchlist.id
   }
 
+  /** A new own list, made from outside the page (WP-1.8, part 5). */
+  async makeList(name: string, entries: ListEntry[] = []): Promise<Watchlist> {
+    const answer = await this.page.request.post('/api/watchlists', {
+      data: { name, entries },
+      headers: this.headers,
+    })
+    return (await (await this.ok(answer)).json()) as Watchlist
+  }
+
+  /** An own list with its entries and their marks. */
+  async watchlist(id: string): Promise<Watchlist> {
+    const answer = await this.ok(await this.page.request.get(`/api/watchlists/${id}`))
+    return (await answer.json()) as Watchlist
+  }
+
+  /** An edit of a list from outside the page, from its newest revision. */
+  async editList(id: string, change: Partial<Pick<Watchlist, 'name' | 'entries'>>) {
+    const { revision, name, entries } = await this.watchlist(id)
+    const answer = await this.page.request.put(`/api/watchlists/${id}`, {
+      data: { revision, name, entries, ...change },
+      headers: this.headers,
+    })
+    return (await (await this.ok(answer)).json()) as Watchlist
+  }
+
+  async deleteList(id: string): Promise<void> {
+    await this.ok(
+      await this.page.request.delete(`/api/watchlists/${id}`, { headers: this.headers }),
+    )
+  }
+
   /** The own lists, in their order. */
   async lists(): Promise<{ id: string; name: string; count: number }[]> {
     const answer = await this.ok(await this.page.request.get('/api/watchlists'))
@@ -379,11 +424,7 @@ export class Api {
 
   /** No own list is left. */
   async clearLists(): Promise<void> {
-    for (const { id } of await this.lists()) {
-      await this.ok(
-        await this.page.request.delete(`/api/watchlists/${id}`, { headers: this.headers }),
-      )
-    }
+    for (const { id } of await this.lists()) await this.deleteList(id)
   }
 
   /** The pairs that the subscriptions of the topic `quotes` want now, from the health route
