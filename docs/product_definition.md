@@ -654,6 +654,17 @@ Workbench:
   - Asked at the look and left for later sessions, not decided: the columns Volume, Beta, Dividend yield,
     Correlation to SPY, Liquidity (as stars), Name, Sector and Part of index (S&P 500, Russell 2000,
     Nasdaq-100); a choice of the columns shown and of their order; sorting and filtering by a column.
+- Decided 2026-12-23 and 24 (owner, before and with the plan of WP-1.8R, session 2, and at its look; technical
+  requirements, section 3, "WP-1.8R, session 2"). Built:
+  - **A link leads from the box's pop-up to the screen "Watchlists":** "Edit lists" at the right end of the
+    pop-up's head, to the list that it shows; "Make or copy one" where there is none. It goes there in this
+    window, and the browser's way back is the workbench, an unlinked one as it was. Tab in the box goes to the
+    choice of the list and on to the link.
+  - **An edit that was not made after its screen was left is said on the screen shown then,** in a pop-up under
+    the menu of the screens, with a link to the list.
+  - **A half-typed name of a list is dropped by the browser's way back.** Enter or leaving the field makes it.
+  - **The link beside a row moves by a click on its place too,** as by a click on the row.
+  - **The row under the pointer has a faint grey tint, the marked one the accent's.**
 
 Chart:
 

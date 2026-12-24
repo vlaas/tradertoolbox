@@ -10,6 +10,8 @@
   // - A kind that is not quoted says "not shown yet", whether it is a choice or not. `mark` adds a
   //   word of the holder's own.
   // - Without a text the matches are the symbols opened last.
+  // - The rows are kept by their places and not by their symbols: a symbol that came twice would else end
+  //   the list where it stands (the review of 2026-12-23).
   import type { SymbolRecord } from '../lib/api'
   import { type Choice, described, type Found, kindWord, opens } from '../lib/search'
 
@@ -93,13 +95,13 @@
   {#if own.length}
     <div role="group" aria-label={recent ? 'Opened last' : 'Yours'}>
       <div class="heading" aria-hidden="true">{recent ? 'Opened last' : 'Yours'}</div>
-      {#each own as match, i (match.symbol)}{@render row(match, `${ownId}-${i}`)}{/each}
+      {#each own as match, i (i)}{@render row(match, `${ownId}-${i}`)}{/each}
     </div>
   {/if}
   {#if broker.length}
     <div role="group" aria-label="Broker">
       <div class="heading" aria-hidden="true">Broker</div>
-      {#each broker as match, i (match.symbol)}{@render row(match, `${brokerId}-${i}`)}{/each}
+      {#each broker as match, i (i)}{@render row(match, `${brokerId}-${i}`)}{/each}
     </div>
   {/if}
 </div>
@@ -107,8 +109,7 @@
 {#if !recent}
   <p class="said" role="status" data-testid="broker-said">
     {#if waiting}Asking the broker…
-    {:else if found.broker.state === 'missing'}The broker's matches are missing: {found.broker
-        .note}.
+    {:else if found.broker.state === 'missing'}{found.broker.note}
     {:else if found.broker.state === 'answered' && broker.length === 0}No other match at the broker.
     {/if}
   </p>
@@ -134,7 +135,9 @@
     border-left: 2px solid transparent;
     cursor: pointer;
   }
-  .match:hover,
+  .match:hover {
+    background: var(--pointed);
+  }
   .match.active {
     background: var(--range);
   }

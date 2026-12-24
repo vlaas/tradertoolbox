@@ -14,34 +14,28 @@
   //   history: the way back is the list. A workbench that this window had unlinked stays so.
   // - **Every edit is one request, one at a time** (P5; `lib/lists.ts`). What was not made is said in a
   //   line of a kept height, so that nothing moves for it. The words stay until they are closed, or
-  //   until the next edit.
+  //   until the next edit. The queue and the words are the window's (`stores/listedits.svelte.ts`): what
+  //   waits when this screen is left is still made, and its refusal is said on the screen shown then.
   // - A copy of the broker's is outside that queue: it can wait for the broker, and an edit need not.
   // - The list that is shown holds its pairs through `ListRows`, and none is held when the screen is left
   //   or hidden (SUB-05). The names come from the topic `watchlists`.
   import { onDestroy, tick, untrack } from 'svelte'
   import ListPanel from '../components/watchlists/ListPanel.svelte'
   import ListsPanel from '../components/watchlists/ListsPanel.svelte'
-  import {
-    type CopyRecord,
-    watchlistCreate,
-    watchlistDelete,
-    watchlistOrder,
-    watchlistReplace,
-  } from '../lib/api'
+  import { type CopyRecord, watchlistCreate, watchlistDelete } from '../lib/api'
   import {
     copiedWords,
     deletedWords,
-    type Edit,
-    Editing,
     type ListBase,
     type ListHead,
     notDeleted,
     notMade,
-    notOrdered,
-    type Outcome,
+    notMadeWhole,
+    roomForOne,
   } from '../lib/lists'
   import { isLinked } from '../lib/following'
   import { hashOf } from '../lib/route'
+  import { listEdits } from '../stores/listedits.svelte'
   import { backTo, route, setParams } from '../stores/route.svelte'
   import { SelectionStore } from '../stores/selection.svelte'
   import { Watchlists } from '../stores/watchlists.svelte'
@@ -51,10 +45,12 @@
 
   const lists = new Watchlists()
   const selection = new SelectionStore()
-  const editing = new Editing(watchlistReplace)
+  const { editing } = listEdits
+  listEdits.enter(lists)
   let closed = false
   onDestroy(() => {
     closed = true
+    listEdits.leave(lists)
     lists.close()
     selection.close()
   })
@@ -66,11 +62,6 @@
   /** The list that was made here last: its box takes the focus. */
   let fresh = $state('')
   const shared = $derived(selection.fresh ? selection.value?.symbol || null : null)
-
-  /** What was not made, and a list that went: said until it is closed or the next edit. */
-  let said = $state.raw<readonly string[]>([])
-  /** What is said is no refusal: how much of a list was copied. */
-  let calm = $state(false)
 
   const shown = $derived.by((): ListHead | null => {
     const all = lists.lists
@@ -93,21 +84,22 @@
 
   // The address follows what is shown. The names are kept, to name a list that has gone.
   const names = new Map<string, string>()
-  /** The lists that are gone and need no word more: deleted here, or said with an edit. */
-  const unsaid = new Set<string>()
   $effect(() => {
     if (!lists.fresh) return
     const all = lists.lists
     const next = shown?.id ?? ''
     const asked = wanted
     untrack(() => {
-      heard?.()
+      listEdits.shown = next
+      listEdits.told()
       for (const one of all) names.set(one.id, one.name)
       if (made !== null && all.some((one) => one.id === made?.id)) made = null
       if (next === asked) return
-      if (asked !== '' && !unsaid.has(asked)) {
+      if (asked !== '' && !listEdits.unsaid.has(asked)) {
         const name = names.get(asked)
-        say(name === undefined ? 'The list of this address is not there.' : deletedWords(name))
+        listEdits.say(
+          name === undefined ? 'The list of this address is not there.' : deletedWords(name),
+        )
       }
       setParams({ list: next })
     })
@@ -120,66 +112,10 @@
     )
   }
 
-  function say(words: string): void {
-    said = calm ? [words] : [...said, words]
-    calm = false
-  }
-
-  /** The next edit takes the words away, but not those of an edit it was asked after in one go. */
-  function hush(): void {
-    if (!editing.busy) said = []
-  }
-
   function pick(id: string): void {
-    hush()
+    listEdits.hush()
     fresh = ''
     setParams({ list: id })
-  }
-
-  async function edit(id: string, change: Edit): Promise<Outcome> {
-    hush()
-    const outcome = await editing.edit(id, change)
-    if (outcome.made || outcome.why === 'taken') return outcome
-    if (outcome.why === 'gone') {
-      // One sentence for both: the edit's names the deletion too.
-      unsaid.add(id)
-      said = said.filter((words) => words !== deletedWords(names.get(id) ?? ''))
-    }
-    say(outcome.words)
-    return outcome
-  }
-
-  /** Called when the topic has told the lists. */
-  let heard: (() => void) | null = null
-  /** ms that an order waits to be told, before the next one is made from what the topic said last. */
-  const TELLING_MS = 1000
-
-  /** The order of the lists has no revision, so the next change of it waits until this one was told. */
-  async function order(
-    change: (ids: readonly string[]) => readonly string[] | null,
-  ): Promise<void> {
-    hush()
-    await editing.turn(async () => {
-      const next = change(lists.lists.map((one) => one.id))
-      if (next === null) return
-      const told = () => lists.lists.map((one) => one.id).join() === next.join()
-      try {
-        await watchlistOrder(next)
-      } catch (e) {
-        say(notOrdered(e))
-        return
-      }
-      if (told() || closed) return
-      await new Promise<void>((done) => {
-        const timer = setTimeout(done, TELLING_MS)
-        heard = () => {
-          if (!told()) return
-          clearTimeout(timer)
-          done()
-        }
-      })
-      heard = null
-    })
   }
 
   function show(list: ListBase): void {
@@ -189,39 +125,49 @@
     setParams({ list: list.id })
   }
 
-  function copied(name: string, { watchlist, listed, copied }: CopyRecord): void {
-    hush()
+  /** `said`: what the copy left out was said where it was asked for. */
+  function copied(
+    name: string,
+    { watchlist, listed, copied, left_out }: CopyRecord,
+    said: boolean,
+  ): void {
+    listEdits.hush()
     fresh = ''
     show(watchlist)
-    const words = copiedWords(name, listed, copied)
-    if (words === null) return
-    said = [words]
-    calm = true
+    const words = copiedWords(name, listed, copied, left_out)
+    if (words !== null && !said) listEdits.say(words, { calm: true, about: watchlist.id })
   }
 
   async function make(name: string): Promise<string | null> {
-    hush()
+    listEdits.hush()
     try {
-      const list = await editing.turn(() => watchlistCreate(name))
+      const list = await editing.turn(() => {
+        roomForOne(lists.lists, closed ? 0 : lists.mostLists)
+        return watchlistCreate(name)
+      })
       fresh = list.id
       show(list)
       return null
     } catch (e) {
-      return notMade(name, e)
+      if (!closed) return notMade(name, e)
+      listEdits.say(notMadeWhole(name, e)) // its field is gone
+      return null
     }
   }
 
   async function discard(list: ListHead): Promise<void> {
-    hush()
+    listEdits.hush()
     // The topic can tell of it before the answer comes.
-    unsaid.add(list.id)
+    listEdits.unsaid.add(list.id)
+    listEdits.deleted.add(list.id)
     try {
       await editing.turn(() => watchlistDelete(list.id))
     } catch (e) {
       const words = notDeleted(list.name, e)
       if (words !== null) {
-        unsaid.delete(list.id)
-        say(words)
+        listEdits.unsaid.delete(list.id)
+        listEdits.deleted.delete(list.id)
+        listEdits.say(words, { about: list.id })
         return
       }
     }
@@ -232,12 +178,19 @@
 
 {#snippet line()}
   <div class="line">
-    <span class="words" class:calm role="status" title={said.join(' ')} data-testid="list-said"
-      >{said.join(' ')}</span
+    <span
+      class="words"
+      class:calm={listEdits.calm}
+      role="status"
+      title={listEdits.said.join(' ')}
+      data-testid="list-said">{listEdits.said.join(' ')}</span
     >
-    {#if said.length}
-      <button type="button" aria-label="Close the words" title="Close" onclick={() => (said = [])}
-        >×</button
+    {#if listEdits.said.length}
+      <button
+        type="button"
+        aria-label="Close the words"
+        title="Close"
+        onclick={() => listEdits.close()}>×</button
       >
     {/if}
   </div>
@@ -248,23 +201,27 @@
     bind:this={panel}
     lists={lists.lists}
     shown={shown?.id ?? ''}
+    most={lists.mostLists}
     onmake={make}
     onpick={pick}
-    onorder={order}
+    onorder={(change) => listEdits.order(change)}
     oncopied={copied}
+    onsaid={(words) => listEdits.say(words)}
   />
   {#if shown}
     {#key shown.id}
       <ListPanel
         list={shown}
         {shared}
+        most={lists.mostEntries}
         fresh={fresh === shown.id}
         {line}
         onworkbench={openWorkbench}
         ontold={(list) => editing.told(list)}
-        onedit={(change) => edit(shown.id, change)}
+        onuntold={(id) => editing.untold(id)}
+        onedit={(id, change) => listEdits.edit(id, change)}
         ondelete={() => void discard(shown)}
-        onsaid={say}
+        onsaid={(id, words) => listEdits.sayOf(id, words)}
       />
     {/key}
   {:else}

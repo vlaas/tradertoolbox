@@ -213,6 +213,63 @@ for (const colorScheme of ['dark', 'light'] as const) {
       }
     })
 
+    test('the watchlists: rows without figures, what a copy left out, and a refusal said on another screen', async ({
+      page,
+      baseURL,
+    }) => {
+      await logIn(page, '/#/watchlists', 'Watchlists')
+      const api = new Api(page, baseURL ?? '')
+      await api.clearLists()
+      try {
+        // New symbols that the broker does not know are read one after the other: the last ones wait.
+        const at = Date.now().toString(36).slice(-4).toUpperCase()
+        const unknown = Array.from({ length: 12 }, (_, i) => `A${at}${i}`)
+        const list = await api.makeList(
+          'Waits',
+          ['SPY', ...unknown].map((symbol) => ({ symbol, kind: 'equity' })),
+        )
+        await page.goto(`/#/watchlists?list=${list.id}`)
+        const last = page.locator(`[role="option"][data-symbol="${unknown[11]}"]`)
+        await expect(last.locator('[data-col="waits"]')).toBeVisible()
+        await page.getByTestId('list-rows').getByRole('listbox').focus()
+        await page.keyboard.press('End')
+        expect(await violations(page)).toEqual([])
+        await page.route('**/api/watchlists/copy', async (route) => {
+          const response = await route.fetch()
+          const answer = (await response.json()) as { listed: number }
+          await route.fulfill({
+            response,
+            json: { ...answer, listed: answer.listed + 1, left_out: ['A,B'] },
+          })
+        })
+        await page.getByTestId('copy').click()
+        const copy = page.getByRole('dialog', { name: 'Copy a list from the broker' })
+        await copy.getByRole('button', { name: /^Core / }).click()
+        await expect(page.getByTestId('copy-left-out')).toBeVisible()
+        expect(await violations(page)).toEqual([])
+        await page.keyboard.press('Escape')
+
+        let go: () => void = () => {}
+        const held = new Promise<void>((done) => (go = done))
+        let asked = false
+        await page.route(`**/api/watchlists/${list.id}`, async (route) => {
+          asked = asked || route.request().method() === 'PUT'
+          if (route.request().method() === 'PUT') await held
+          await route.continue()
+        })
+        await page.locator(`[data-list="${list.id}"]`).click()
+        await page.getByRole('button', { name: 'Remove SPY', exact: true }).click()
+        await expect.poll(() => asked).toBe(true)
+        await page.goto('/#/status')
+        await api.editList(list.id, { entries: [{ symbol: 'SPY', kind: 'equity' }] })
+        go()
+        await expect(page.getByTestId('edit-said')).toBeVisible()
+        expect(await violations(page)).toEqual([])
+      } finally {
+        await api.clearLists()
+      }
+    })
+
     test('the workbench: the word of an edit that was not made', async ({ page, baseURL }) => {
       await logIn(page)
       const api = new Api(page, baseURL ?? '')

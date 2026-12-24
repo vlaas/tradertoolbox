@@ -187,13 +187,16 @@ describe('what is shown', () => {
     await vi.advanceTimersByTimeAsync(0)
     expect(last().broker).toEqual({
       state: 'missing',
-      note: 'the broker could not be asked: its matches are missing',
+      note: 'The broker could not be asked: its matches are missing.',
     })
     search.type('spy')
     await vi.advanceTimersByTimeAsync(PAUSE_MS)
     asked[3].fail(new CallFailed(0, 'timeout', 'the backend did not answer in 20 s'))
     await vi.advanceTimersByTimeAsync(0)
-    expect(last().broker).toEqual({ state: 'missing', note: 'the backend did not answer in 20 s' })
+    expect(last().broker).toEqual({
+      state: 'missing',
+      note: "The broker's matches are missing: the backend did not answer in 20 s.",
+    })
   })
 
   it('says why the own matches are not of the text, and keeps the broker part waiting', async () => {

@@ -7,6 +7,10 @@
   // - **A row** shows the symbol, the last price, its change in percent against the previous close,
   //   bid, ask, the broker's IV rank and the next earnings date. A value that is not live is muted
   //   (UI-05, the quote list's rule); a quoted symbol without data says why in place of its values.
+  //   One that has no quote yet, because its instrument is still read or none came, says that in place
+  //   of its prices, after a second; its rank and its earnings date are read before it. Where the
+  //   broker's metrics give none, the titles say why (`MetricRows.missing`; WP-1.8R, session 2). A price
+  //   that its column cuts has the whole figure as title.
   // - **An entry that is not quoted** (a future, an option, crypto) is muted, says its kind and "not
   //   shown yet", and is no choice: it asks for nothing (decision 12 of the scope).
   // - The rows are the options of a listbox: the keys are those of whoever holds it (the box's, by
@@ -18,7 +22,16 @@
   //   gives the store back, so that an edit is made from what is shown; `onopen` is a double click on
   //   a quoted row (the owner's look, 2026-12-23), whose second click is then no choice of its own.
   import type { Snippet } from 'svelte'
-  import { changeWords, earningsWords, type Entry, rankWords, unquotedWords } from '../lib/listrows'
+  import {
+    changeWords,
+    cutTitle,
+    earningsWords,
+    type Entry,
+    metricsSaid,
+    rankWords,
+    unquotedWords,
+    unreadWords,
+  } from '../lib/listrows'
   import { marketDate } from '../lib/chain/figures'
   import { decimal } from '../lib/format'
   import type { Choice } from '../lib/search'
@@ -115,14 +128,18 @@
           q && store ? store.rowState([q.quoteReceivedUs, q.tradeReceivedUs]) : 'none'}
         {@const note = entry.quoted ? noteOf(entry.symbol) : null}
         {@const m = view?.metrics.get(entry.symbol)}
-        {@const rank = rankWords(m?.rank, m?.rankAtUs, entry.symbol, shownZone())}
-        {@const earnings = earningsWords(m?.earnings ?? null, m?.earningsTime ?? null, today)}
+        {@const unread = unreadWords(m?.missing ?? '', entry.symbol)}
+        {@const rank = unread ?? rankWords(m?.rank, m?.rankAtUs, entry.symbol, shownZone())}
+        {@const earnings =
+          unread ?? earningsWords(m?.earnings ?? null, m?.earningsTime ?? null, today)}
+        {@const [last, bid, ask] = [decimal(q?.last), decimal(q?.bid), decimal(q?.ask)]}
         {@const change = changeWords(q?.last ?? null, q?.prevClose ?? null)}
         {@const said = !entry.quoted
           ? unquotedWords(entry.kind)
           : state === 'none' && note !== null
             ? note
             : null}
+        {@const waits = said === null && state === 'none'}
         <!-- svelte-ignore a11y_click_events_have_key_events: the keys are those of whoever holds the list -->
         <div
           id={rowId(i)}
@@ -136,7 +153,7 @@
           aria-disabled={!entry.quoted}
           aria-label={said !== null
             ? `${entry.symbol}: ${said}`
-            : `${entry.symbol}: last ${decimal(q?.last)}, change ${change}, bid ${decimal(q?.bid)}, ask ${decimal(q?.ask)}, the broker's IV rank ${rank.short}, earnings ${earnings.short}`}
+            : `${entry.symbol}: ${waits ? 'no quote yet' : `last ${last}, change ${change}, bid ${bid}, ask ${ask}`}, ${metricsSaid(m, rank.short, earnings.short)}`}
           data-symbol={entry.symbol}
           data-state={entry.quoted ? state : 'unquoted'}
           onmousedown={pressed}
@@ -149,10 +166,14 @@
           {#if said !== null}
             <span class="said" data-col="said" title={said}>{said}</span>
           {:else}
-            <span class="n mono" data-col="last">{decimal(q?.last)}</span>
-            <span class="n mono" data-col="change">{change}</span>
-            <span class="n mono" data-col="bid">{decimal(q?.bid)}</span>
-            <span class="n mono" data-col="ask">{decimal(q?.ask)}</span>
+            {#if waits}
+              <span class="waits" data-col="waits">no quote yet</span>
+            {:else}
+              <span class="n mono" data-col="last" title={cutTitle(last, 9)}>{last}</span>
+              <span class="n mono" data-col="change" title={cutTitle(change, 7)}>{change}</span>
+              <span class="n mono" data-col="bid" title={cutTitle(bid, 8)}>{bid}</span>
+              <span class="n mono" data-col="ask" title={cutTitle(ask, 8)}>{ask}</span>
+            {/if}
             <span class="n mono" data-col="rank" title={rank.whole}>{rank.short}</span>
             <span class="n" data-col="earnings" title={earnings.whole}>{earnings.short}</span>
           {/if}
@@ -211,7 +232,9 @@
   [role='option'] {
     cursor: pointer;
   }
-  [role='option']:hover,
+  [role='option']:hover {
+    background: var(--pointed);
+  }
   [role='option'].active {
     background: var(--range);
   }
@@ -239,8 +262,8 @@
   }
   [role='option']:hover:is(.muted, .stale),
   [role='option'].active:is(.muted, .stale),
-  [role='option']:hover:is(.muted, .stale) > :is(.n, .said),
-  [role='option'].active:is(.muted, .stale) > :is(.n, .said) {
+  [role='option']:hover:is(.muted, .stale) > :is(.n, .said, .waits),
+  [role='option'].active:is(.muted, .stale) > :is(.n, .said, .waits) {
     color: var(--dim);
   }
   .row.muted {
@@ -266,6 +289,19 @@
     color: var(--muted);
     font-size: 12px;
     text-overflow: ellipsis;
+  }
+  /* Over the four prices. It waits a second, so that a list of known symbols does not flash it. */
+  .waits {
+    grid-column: 2 / 6;
+    color: var(--muted);
+    font-size: 12px;
+    visibility: hidden;
+    animation: waits 0s 1s forwards;
+  }
+  @keyframes waits {
+    to {
+      visibility: visible;
+    }
   }
   .note {
     margin: var(--space-2) var(--space-4) 0;

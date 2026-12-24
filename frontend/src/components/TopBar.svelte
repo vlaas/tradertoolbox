@@ -12,6 +12,8 @@
   // - **The loss of the connection** (UI-05), in the place that the line has left: that place is
   //   the line's spacer, so the mark moves nothing when it comes, and it is cut to its room with
   //   its whole sentence in its title.
+  // - **An edit of a watchlist that was not made** after its screen was left is said in a pop-up under the
+  //   menu of the screens (`EditSaid`; WP-1.8R, session 2): it takes no place of the line.
   // - The choice of time, "ET ▾" (UI-12), and the account's nickname (GEN-03) as the menu that
   //   holds Log out. The mark of GEN-11 stands in the status bar alone (the owner, 2026-12-11: in
   //   the line it said the same twice).
@@ -23,12 +25,15 @@
   import { backTo, route } from '../stores/route.svelte'
   import { logOut, session } from '../stores/session.svelte'
   import { status } from '../stores/status.svelte'
+  import { listEdits } from '../stores/listedits.svelte'
   import { topLine } from '../stores/topline.svelte'
   import ConnectionMark from './ConnectionMark.svelte'
   import PopupButton from './PopupButton.svelte'
   import TimePicker from './TimePicker.svelte'
+  import EditSaid from './watchlists/EditSaid.svelte'
 
   let { current }: { current: string } = $props()
+  let bar = $state<HTMLElement>()
   const account = $derived(status.current?.account ?? '')
   const title = $derived(SCREENS.find((screen) => screen.id === current)?.title ?? 'Screens')
 
@@ -51,7 +56,7 @@
   }
 </script>
 
-<header class="topbar">
+<header bind:this={bar} class="topbar">
   <PopupButton testid="screens" title="The screens: here or in a new window">
     {#snippet trigger()}<span aria-hidden="true">☰</span><span class="app">Self-3-Trader</span
       ><span class="screen">{title}</span>{/snippet}
@@ -114,6 +119,9 @@
     </PopupButton>
   </div>
 </header>
+{#if listEdits.topic === null && listEdits.said.length}
+  <EditSaid anchor={() => bar?.querySelector<HTMLElement>('[data-testid="screens"]')} />
+{/if}
 
 <style>
   .topbar {

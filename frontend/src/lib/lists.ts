@@ -4,8 +4,11 @@
  *
  * - **An edit is an intention by symbol or name,** "take SPY out", never by the number of a row: it is
  *   made on the list as it is when its turn comes. One that no longer fits is not sent, and says why.
- * - **One request an edit, one edit at a time,** from the newest revision that is known: the list's topic
- *   (`told`), or the answer of the edit before, which comes sooner. The backend refuses an older one.
+ * - **One request an edit, one edit at a time, from a base that is sure** (WP-1.8R, session 2, P2 and P4):
+ *   the newest of what the list's topic says (`told`) and the answer of the edit before, which comes sooner.
+ *   The backend refuses an older one. Where nothing sure is known the list is read first: after an edit that
+ *   another window's change refused, or whose answer never came, until the topic tells a newer one; and
+ *   while no topic tells the list, because it is not shown (`untold`).
  * - **A refused edit is not tried again by itself** (P5): it is not made, and that is said. This differs
  *   from the working ticket, which makes the same step once more (`lib/ticket/working.ts`).
  * - **An entry is sent as its symbol and its kind,** and never with the mark "collect open interest",
@@ -53,23 +56,38 @@ export type Outcome =
   | { made: true; list: ListBase | null }
   | { made: false; words: string; why: 'gone' | 'taken' | 'other' }
 
-/** An entry more, at the end. */
-export function added(entry: ListEntry): Edit {
+/** An entry more, at the end. `most`: the entries that a list can have, 0 where that is not known. One
+ * more is not asked for, and refused in the backend's words. */
+export function added(entry: ListEntry, most = 0): Edit {
+  const undone = `${entry.symbol} was not added`
   return {
     on: ({ name, entries }) =>
       entries.some((one) => one.symbol === entry.symbol)
         ? { word: `${entry.symbol} is in the list already.` }
-        : { name, entries: [...entries, entry] },
-    undone: `${entry.symbol} was not added`,
+        : most > 0 && entries.length >= most
+          ? { word: `${undone}: a list has at most ${most} entries.` }
+          : { name, entries: [...entries, entry] },
+    undone,
   }
 }
+
+/** Refuses a list more where there are as many as there can be, as the backend would, which is then not
+ * asked. `most`: 0 where it is not known. */
+export function roomForOne(lists: readonly unknown[], most: number): void {
+  if (most > 0 && lists.length >= most) {
+    throw new CallFailed(422, 'invalid', `there are at most ${most} lists`)
+  }
+}
+
+/** Of an entry that an edit names: this window or another one has removed it. */
+const GONE = 'is not in the list any more'
 
 export function removed(symbol: string): Edit {
   return {
     on: ({ name, entries }) =>
       entries.some((one) => one.symbol === symbol)
         ? { name, entries: entries.filter((one) => one.symbol !== symbol) }
-        : { word: `${symbol} was removed in another window already.` },
+        : { word: `${symbol} ${GONE}.` },
     undone: `${symbol} was not removed`,
   }
 }
@@ -82,7 +100,7 @@ export function movedBefore(symbol: string, before: string | null): Edit {
       const keys = list.entries.map((one) => one.symbol)
       for (const one of [symbol, before]) {
         if (one !== null && !keys.includes(one)) {
-          return { word: `${undone}: ${one} was removed in another window already.` }
+          return { word: `${undone}: ${one === symbol ? 'it' : one} ${GONE}.` }
         }
       }
       return inOrder(list, putBefore(keys, symbol, before))
@@ -99,7 +117,7 @@ export function movedBy(symbol: string, by: number): Edit {
       const keys = list.entries.map((one) => one.symbol)
       return keys.includes(symbol)
         ? inOrder(list, moveBy(keys, symbol, by))
-        : { word: `${undone}: it was removed in another window already.` }
+        : { word: `${undone}: it ${GONE}.` }
     },
     undone,
   }
@@ -111,15 +129,15 @@ function inOrder({ name, entries }: ListBase, order: readonly string[] | null): 
   return { name, entries: order.flatMap((symbol) => held.get(symbol) ?? []) }
 }
 
-/** Another name. `from`: the one the person saw when the typing began. One that another window gave
- * meanwhile is not overwritten unseen. */
-export function renamed(from: string, to: string): Edit {
+/** Another name. `from`: the one the person saw when the typing began; `given`: those that this window has
+ * sent since. One that another window gave meanwhile is not overwritten unseen. */
+export function renamed(from: string, to: string, given: readonly string[] = []): Edit {
   const undone = `The name “${to}” was not taken`
   return {
     on: ({ name, entries }) =>
       name === to
         ? null
-        : name !== from
+        : name !== from && !given.includes(name)
           ? { word: `${undone}: the list was named “${name}” in another window.` }
           : { name: to, entries },
     undone,
@@ -140,14 +158,28 @@ function isCode(e: unknown, code: string): boolean {
   return e instanceof CallFailed && e.code === code
 }
 
+/** Whether a call that failed leaves open how the list is: another window has changed it, or no answer said
+ * whether the change was made. A name that is taken and a list that is refused leave it as it was. */
+function leavesOpen(e: unknown): boolean {
+  if (!(e instanceof CallFailed)) return true
+  return e.status < 400 || e.status >= 500 || e.code === 'conflict' || e.code === 'watchlist'
+}
+
 /** At the field where the name was typed. */
 export function takenWords(name: string): string {
   return `A list named “${name}” is there already.`
 }
 
+const TAKEN = 'a list of this name is there already'
+
 /** The same where the field is gone. */
 export function takenWhole(name: string): string {
-  return `The name “${name}” was not taken: a list of this name is there already.`
+  return `The name “${name}” was not taken: ${TAKEN}.`
+}
+
+/** What is said of a list that is not the one shown: it is named. */
+export function inList(name: string, words: string): string {
+  return `In “${name}”: ${words}`
 }
 
 export function deletedWords(name: string): string {
@@ -159,19 +191,39 @@ export function notMade(name: string, e: unknown): string {
   return isCode(e, 'name') ? takenWords(name) : because(`“${name}” was not made`, e)
 }
 
+/** The same where the field is gone. */
+export function notMadeWhole(name: string, e: unknown): string {
+  return isCode(e, 'name') ? `“${name}” was not made: ${TAKEN}.` : notMade(name, e)
+}
+
 /** Whether a call was refused because the name is taken. */
 export function isTaken(e: unknown): boolean {
   return isCode(e, 'name')
 }
 
 /** Why a list of the broker's was not copied. */
-export function notCopied(name: string, e: unknown): string {
-  return because(`“${name}” was not copied`, e)
+export function notCopied(name: string, e: unknown, into?: string): string {
+  const undone = `“${name}” was not copied${into === undefined ? '' : ` as “${into}”`}`
+  return isCode(e, 'name') ? `${undone}: ${TAKEN}.` : because(undone, e)
 }
 
-/** What a copy took of a longer list, or of one that names a symbol twice; null where it took all. */
-export function copiedWords(name: string, listed: number, copied: number): string | null {
-  return copied < listed ? `“${name}” was copied: ${copied} of its ${listed} entries.` : null
+/** Of the entries that a copy left out, how many are named in a line. */
+const NAMED = 5
+
+/** What a copy took of a longer list, of one that names a symbol twice, or of one with entries that are
+ * none here, which are named (`left`); null where it took all. */
+export function copiedWords(
+  name: string,
+  listed: number,
+  copied: number,
+  left: readonly string[] = [],
+): string | null {
+  if (copied >= listed) return null
+  const words = `“${name}” was copied: ${copied} of its ${listed} entries.`
+  if (left.length === 0) return words
+  const named = left.slice(0, NAMED).map((symbol) => `“${symbol}”`)
+  const more = left.length > NAMED ? ` and ${left.length - NAMED} more` : ''
+  return `${words} Left out: ${named.join(', ')}${more}.`
 }
 
 /** A name of its own for a copy: "Core 2", the first number that is free. */
@@ -191,7 +243,7 @@ export function notDeleted(name: string, e: unknown): string | null {
 /** Why the lists were not put into an order. The backend refuses one that does not name every list. */
 export function notOrdered(e: unknown): string {
   return isCode(e, 'invalid')
-    ? 'The order was not changed: a list was added or deleted in another window at the same moment.'
+    ? 'The order was not changed: a list was added or deleted at the same moment.'
     : because('The order was not changed', e)
 }
 
@@ -206,6 +258,15 @@ function refused(edit: Edit, list: ListBase, name: string, e: unknown): Outcome 
   return { made: false, why: 'other', words }
 }
 
+/** The list could not be read before the edit, which was therefore not sent. */
+function unread(edit: Edit, name: string, e: unknown): Outcome {
+  if (isCode(e, 'watchlist')) {
+    return { made: false, why: 'gone', words: `${edit.undone}: ${deletedWords(name)}` }
+  }
+  const message = e instanceof Error ? e.message : String(e)
+  return { made: false, why: 'other', words: `${edit.undone}: ${message}.` }
+}
+
 // ------------------------------------------------------------------ the queue
 
 /** Puts a name and entries in place of those of a revision: the route `watchlist_replace`. */
@@ -216,17 +277,25 @@ export type Replace = (
   entries: readonly ListEntry[],
 ) => Promise<ListBase>
 
+/** Reads a list as it is now: the route `watchlist_read`. */
+export type Read = (id: string) => Promise<ListBase>
+
 export class Editing {
   private readonly replace: Replace
+  private readonly read: Read
   /** The end of what waits. */
   private tail: Promise<unknown> = Promise.resolve()
   private running = 0
-  /** The lists as their topic told them, and as the edits were answered. */
+  /** The lists as their topic tells them, while it does, and as the edits were answered. */
   private readonly topic = new Map<string, ListBase>()
   private readonly answers = new Map<string, ListBase>()
+  /** The revision from which an edit was refused, or never answered: only a newer one is sure. */
+  private readonly doubted = new Map<string, number>()
+  private readonly names = new Map<string, string>()
 
-  constructor(replace: Replace) {
+  constructor(replace: Replace, read: Read) {
     this.replace = replace
+    this.read = read
   }
 
   /** Something is on its way or waits. */
@@ -237,7 +306,13 @@ export class Editing {
   /** The topic says how a list is. */
   told(list: ListBase): void {
     this.topic.set(list.id, list)
+    this.names.set(list.id, list.name)
     if ((this.answers.get(list.id)?.revision ?? 0) <= list.revision) this.answers.delete(list.id)
+  }
+
+  /** No topic tells the list from now on: another one is shown, or another screen. */
+  untold(id: string): void {
+    this.topic.delete(id)
   }
 
   /** The list at the newest revision that is known; null for one that nothing was told of. */
@@ -245,16 +320,31 @@ export class Editing {
     return this.answers.get(id) ?? this.topic.get(id) ?? null
   }
 
+  /** The name that a list had last; empty for one that nothing was told of. */
+  nameOf(id: string): string {
+    return this.names.get(id) ?? ''
+  }
+
+  /** The list that an edit is made from: what is known where that is sure, else read now. */
+  private async base(id: string): Promise<ListBase> {
+    const known = this.newest(id)
+    if (known !== null && this.topic.has(id) && known.revision > (this.doubted.get(id) ?? 0)) {
+      return known
+    }
+    const list = await this.read(id)
+    this.doubted.delete(id)
+    this.answered(list)
+    return this.newest(id) ?? list
+  }
+
   /** Makes an edit when what was asked before it is done. Never throws. */
   edit(id: string, edit: Edit): Promise<Outcome> {
     return this.turn(async () => {
-      const list = this.newest(id)
-      if (list === null) {
-        return {
-          made: false,
-          why: 'other',
-          words: `${edit.undone}: the list has not been read yet.`,
-        }
+      let list: ListBase
+      try {
+        list = await this.base(id)
+      } catch (e) {
+        return unread(edit, this.nameOf(id), e)
       }
       const next = edit.on(list)
       if (next === null) return { made: true, list }
@@ -264,8 +354,10 @@ export class Editing {
         this.answered(answer)
         return { made: true, list: answer }
       } catch (e) {
-        // What an earlier answer said is no longer sure: the topic says how the list is.
-        this.answers.delete(id)
+        if (leavesOpen(e)) {
+          this.answers.delete(id)
+          this.doubted.set(id, list.revision)
+        }
         return refused(edit, list, next.name, e)
       }
     })
@@ -273,6 +365,7 @@ export class Editing {
 
   /** A list as a route answered it: also a new one, before its topic speaks. */
   answered(list: ListBase): void {
+    this.names.set(list.id, list.name)
     if (list.revision > (this.topic.get(list.id)?.revision ?? 0)) this.answers.set(list.id, list)
   }
 

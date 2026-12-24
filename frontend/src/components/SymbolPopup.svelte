@@ -12,12 +12,20 @@
   //   none is chosen or the chosen one is gone. The names come from the topic `watchlists`, held while
   //   the list is shown. **Without any list: "No watchlist yet",** and the symbols opened last, asked
   //   of nobody.
+  // - **A link leads to the screen "Watchlists"** (decided 2026-12-23, owner; WP-1.8R, session 2, P6), at
+  //   the right end of the head, with the list that is shown; without any list it leads to the screen,
+  //   where one is made. It goes there in this window, as a step of the history, also from an unlinked
+  //   one: the way back is its workbench as it was. While a text is typed there is no link.
+  // - **By the keys** Tab goes from the box to the choice of the list and on to the link, Shift+Tab back
+  //   (`enter`, `onback`): the box stands before other controls of the top line, so the browser's own
+  //   order would leave the pop-up out, and WebKit's Tab passes over links.
   // - **It stands under the box,** in the top layer, kept inside the window, and scrolls inside
   //   (P6). It is a manual popover: when it closes is the box's (P7), and it leaves the box's
   //   refusal, an automatic one, alone.
   // - **A press inside keeps the focus in the box** (`mousedown` prevented), so the text that is
   //   typed is not dropped before the click.
   import { symbolSearch } from '../lib/api'
+  import { hashOf } from '../lib/route'
   import { type Choice, type Found, NOTHING, opens, Search } from '../lib/search'
   import { Watchlists } from '../stores/watchlists.svelte'
   import ListRows from './ListRows.svelte'
@@ -31,6 +39,7 @@
     id,
     onchoose,
     onescape,
+    onback,
     choices = $bindable([]),
   }: {
     /** The pop-up is shown. */
@@ -46,6 +55,8 @@
     onchoose: (symbol: string) => void
     /** Esc where the focus is in the pop-up: its choice of a list. */
     onescape: () => void
+    /** Shift+Tab out of the pop-up: to the box. */
+    onback: () => void
     /** The rows that can be chosen, in their order, for the box's keys. */
     choices?: Choice[]
   } = $props()
@@ -144,12 +155,41 @@
     if (!(event.target instanceof HTMLSelectElement)) event.preventDefault()
   }
 
+  let choice = $state<HTMLSelectElement>()
+  let link = $state<HTMLAnchorElement>()
+
+  /** Tab in the box: the focus into the head of the pop-up; false where it has nothing for it. */
+  export function enter(): boolean {
+    const first = choice ?? link
+    first?.focus()
+    return first !== undefined && first !== null
+  }
+
   function keydown(event: KeyboardEvent): void {
-    if (event.key !== 'Escape') return
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      onescape()
+      return
+    }
+    if (event.key !== 'Tab' || event.altKey || event.ctrlKey || event.metaKey) return
+    const at = event.target
+    if (at === choice && !event.shiftKey) link?.focus()
+    else if (at === link && event.shiftKey && choice) choice.focus()
+    else if (event.shiftKey && (at === choice || at === link)) onback()
+    else return
     event.preventDefault()
-    onescape()
   }
 </script>
+
+{#snippet toScreen(words: string, list: string)}
+  <a
+    bind:this={link}
+    href={hashOf('watchlists', { list })}
+    tabindex="0"
+    title="The screen Watchlists: make, copy, edit and order the lists. The browser's way back is this workbench"
+    >{words}</a
+  >
+{/snippet}
 
 <!-- svelte-ignore a11y_no_static_element_interactions: a press only keeps the focus in the box -->
 <div
@@ -163,17 +203,29 @@
   {#if mode === 'list' && shownList && lists}
     <div class="choice">
       <label for="{id}-choice">Watchlist:</label>
-      <select id="{id}-choice" value={shownList.id} onchange={pick} data-testid="watchlist">
+      <select
+        bind:this={choice}
+        id="{id}-choice"
+        value={shownList.id}
+        onchange={pick}
+        data-testid="watchlist"
+      >
         {#each lists.lists as one (one.id)}
           <option value={one.id}>{one.name} ({one.count})</option>
         {/each}
       </select>
+      {@render toScreen('Edit lists', shownList.id)}
     </div>
     {#key shownList.id}
       <ListRows list={shownList.id} {id} {onchoose} {active} bind:choices />
     {/key}
   {:else if mode !== 'waiting'}
-    {#if mode === 'recent'}<p class="said" data-testid="no-watchlist">No watchlist yet.</p>{/if}
+    {#if mode === 'recent'}
+      <div class="choice">
+        <p data-testid="no-watchlist">No watchlist yet.</p>
+        {@render toScreen('Make or copy one', '')}
+      </div>
+    {/if}
     <SymbolMatches
       {found}
       {text}
@@ -208,12 +260,18 @@
   .choice label {
     color: var(--muted);
   }
+  /* A long name is cut to the room that the link leaves. */
   .choice select {
-    max-width: 100%;
+    flex: 0 1 auto;
+    min-width: 0;
   }
-  .said {
-    margin: var(--space-2) var(--space-4) 0;
+  .choice p {
+    margin: 0;
     color: var(--muted);
     font-size: 12px;
+  }
+  .choice a {
+    flex: none;
+    margin-left: auto;
   }
 </style>

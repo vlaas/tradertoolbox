@@ -12,6 +12,7 @@
  * - The own part stays as it was until its next answer, so the rows do not jump at every key; the
  *   broker's part is gone at once, and waits. */
 import type { SymbolKind, SymbolRecord, SymbolSearchRecord } from './api'
+import { sentence } from './format'
 
 /** ms of typing without a key before the broker is asked (decided 2026-12-21, owner, P1). */
 export const PAUSE_MS = 400
@@ -37,7 +38,7 @@ export type BrokerPart =
   /** The pause runs, or the question. */
   | { state: 'waiting' }
   | { state: 'answered'; matches: readonly SymbolRecord[] }
-  /** It could not be asked, or did not answer: why. */
+  /** It was not asked, or did not answer: that and why, as a sentence. */
   | { state: 'missing'; note: string }
 
 export interface Found {
@@ -148,11 +149,12 @@ export class Search {
       const broker: BrokerPart =
         answer.broker !== null
           ? { state: 'answered', matches: answer.broker }
-          : { state: 'missing', note: answer.broker_note ?? 'the broker was not asked' }
+          : { state: 'missing', note: sentence(answer.broker_note ?? 'the broker was not asked') }
       this.tell({ ...this.found, own: answer.own, ownText: text, ownNote: null, broker })
     } catch (e) {
       if (!this.current(number)) return
-      this.tell({ ...this.found, broker: { state: 'missing', note: why(e) } })
+      const note = `The broker's matches are missing: ${why(e)}.`
+      this.tell({ ...this.found, broker: { state: 'missing', note } })
     }
   }
 

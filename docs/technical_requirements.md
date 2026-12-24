@@ -6283,6 +6283,82 @@ unchanged.
 No requirement is reworded: none states what a fix changed. SUB-05, UI-01, UI-02, API-07, WB-09 and UI-04
 stay closed on the fake broker.
 
+**WP-1.8R, session 2 (2026-12-23 and 24): the page's lists, and the link from the box's pop-up.** Built in one session
+on Opus 5.6, in the page alone (plan, section 8, "From WP-1.8R, session 2"). Four things were decided before: the
+link, the entries that a copy left out said in its dialog, the sentence that said the same twice, and an edit that
+waits when the screen is left no longer refused without a word. The session's plan gave them their form and put
+the other fixes of part 3a to the owner: fifteen points, **approved with that plan on 2026-12-23 (owner), each as
+proposed:**
+
+1. **A held Delete or Backspace removes one entry** (P1). Let go and pressed again it removes the next.
+2. **An edit is made from a base that is sure** (P2): the newest of what the list's topic says and the answer of
+   the edit before. After a conflict, or without an answer, the next edit takes the topic's list where that is
+   newer than the refused base, and else reads the list first (`GET /api/watchlists/{id}`). A name that is taken
+   and a 422 leave the last answer as it is. Not taken: waiting for the topic, as the review proposed. After a
+   lost answer the topic may have nothing to tell, so that wait needs a bound of time, and it does nothing for a
+   list that is not shown. A refused edit is still not tried again (WP-1.8, part 5, point 5).
+3. **A drag ends when its row or its list goes** (P3). Nothing is moved and nothing is said.
+4. **An edit that waits when the screen is left, or while another list is shown, is made in its turn** (P4), each
+   from a read of the list, since no topic tells it. What is refused all the same is said where the person then
+   is: in a pop-up under the menu of the screens, with the list's name and a link to it, until it is closed or the
+   screen is shown again. So are a new list, a deletion, an order and a copy that fail then, and a copy whose
+   dialog was closed while it ran. The queue and its words are the window's (`stores/listedits.svelte.ts`).
+   **Limit:** a window that is closed or loaded anew drops what waits, and nothing says so.
+5. **The order of the lists names no revision** (P5). On the screen it is made from what the topic says, as before;
+   one that waits when the screen is left reads the lists first (`GET /api/watchlists`). An order that is made
+   elsewhere between that read and the request is overwritten. Only a revision would tell: the backend's, not built.
+6. **The link from the pop-up** (P6): "Edit lists" at the right end of the pop-up's head, to the list that it shows;
+   without any list "Make or copy one". It goes there in this window, as a step of the history. Not while a text is
+   typed. **Tab goes from the box into the pop-up's head,** to the choice of the list and on to the link, Shift+Tab
+   back; before, no key reached the choice. From an unlinked window it selects nothing, and the way back and the
+   menu give its workbench as it was.
+7. **A double breaks nothing** (P7): the rows of the copy's lists and of the matches are kept by their places. Of two
+   broker lists of one name the backend copies the first; the second is no choice and says so.
+8. **A half-typed name goes with its list** (P8) and is asked of no other.
+9. **A second name typed while the first is on its way** is made after it (P9), and the text typed since stays.
+10. **"In another window" only where it is so** (P10): an entry "is not in the list any more"; an order was not changed
+    since "a list was added or deleted at the same moment"; an edit that comes after this window's own deletion of
+    the list says nothing.
+11. **The refusal of a new list** stands under the button "Copy from the broker…", not over it (P11).
+12. **What the wire has since session 1** (P12): "…" for a rank and an earnings date whose metrics were not read yet,
+    with the reason in the titles and the row's accessible name; the 101st entry and the 51st list refused by the
+    page, in the backend's words and without a request, also for a copy; the entries that a copy left out, one a
+    line, in its dialog, which stays open for them.
+13. **The broker's note is one sentence** (P13): "The broker could not be asked: its matches are missing.", "The
+    broker's search takes no such text: it was not asked."
+14. **A row without a quote says "no quote yet"** in place of its four prices, after a second (P14). The page cannot
+    tell an instrument that is being read from a quote that never came, so the word claims neither.
+15. **A price that its column cuts has its whole figure as title** (P15).
+
+**Asked at the look and built, 2026-12-24 (owner):**
+
+16. **A half-typed name of a list is dropped by the browser's way back,** in every engine. Enter, or leaving the field
+    by a click or by Tab, sends it, and the list on the left then has it: what is not to be seen there is not made.
+    Until then Chromium sent it, since it alone takes the focus from a field that leaves the document.
+17. **The place of the link beside a quoted row is a button** that does what a click on the row does: the windows
+    that follow show the symbol, and this window stays. It shows its icon faintly while the pointer is at the row's
+    controls. A double click on it is one choice and leads nowhere. A click on the row moves the link as before, and
+    a double click also opens the workbench: both tried by the owner on 2026-12-24, and kept.
+18. **The row under the pointer is fainter than the marked one, and grey** (`--pointed`, 7 % of the text's colour,
+    beside `--range`, 16 % of the accent's): in the rows and the lists of the screen, in the matches and in the
+    pop-up. Both had one tint.
+
+"Everything else looks good", and after the three were built "Now everything looks good" (owner, 2026-12-24).
+
+**As built, not in the plan, for the owner to know:** the change in percent has that title too. Where a dialog of a
+copy was closed, the line names the first five entries left out. The old name typed again takes back one that is on
+its way.
+
+**Older tests that changed, with the owner's word (the plan of 2026-12-23):** two sentences of
+`e2e/watchlists.spec.ts` (points 10 and 13); in `src/lib/lists.test.ts` the three words of an entry that is gone and
+the order's sentence, "the list has not been read yet", which is a read now, and "does not leave the later one on an
+answer that no longer holds", which became the test of point 2; one text of `src/lib/search.test.ts`. **One more, not
+named in the plan:** `src/lib/listrows.test.ts` compares a whole record of the metrics, which has one field more
+(`missing`). `search.spec.ts` passes unchanged.
+
+No requirement is reworded: none states what a fix changed. WB-09, UI-01, UI-04 and API-07 stay closed on the fake
+broker.
+
 ## 4. Requirements
 
 ### 4.1 General

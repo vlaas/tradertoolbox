@@ -5,22 +5,24 @@
   //
   // - **A click on a quoted row** chooses the symbol for the windows that follow (`symbolChoose`). One
   //   at a time, and the last click wins. A refusal is said at the row. The row of the symbol that is
-  //   shared carries the mark of the link: a click has no other effect in this window.
+  //   shared carries the mark of the link: a click has no other effect in this window. The mark's place
+  //   beside every quoted row is a button that does the same (the owner's look, 2026-12-24).
   // - **A double click opens the workbench** with the symbol, in this window (the owner's look,
   //   2026-12-23): the choice of the first click, and then the other screen. A symbol that is not opened
   //   is said at its row, and the window stays. By the keys it is Shift+Enter.
   // - **Every edit goes through `onedit`,** which makes one request of it and says what was not made.
   // - **The name is a field:** Enter or leaving it sends, Esc gives the name back. A name that is taken
-  //   is said at the field, and the text stays.
+  //   is said at the field, and the text stays. A field that goes itself, with its list or by the
+  //   browser's way back, drops what is half typed (the owner's look, 2026-12-24).
   // - **Delete asks by a second click** on the same button. Esc, leaving the button and a change of the
   //   list, also from another window, take the question back.
   // - **The keys:** the rows are one stop of the Tab key. The arrows, Home and End move over every row,
   //   also those that are not quoted; Enter chooses, Delete removes, Alt with an arrow moves the row a
-  //   place. The controls beside the rows are for the pointer and are no stops: a hundred rows would
-  //   be hundreds.
+  //   place. A Delete that is held removes one entry: there is no way back (WP-1.8R). The controls
+  //   beside the rows are for the pointer and are no stops: a hundred rows would be hundreds.
   // - **A row is dragged by its grip** (`lib/drag.svelte.ts`): a line shows where it lands, Esc gives it
   //   back. A drop is one request, and a press of the keys one.
-  import { onDestroy, tick, type Snippet } from 'svelte'
+  import { onDestroy, tick, type Snippet, untrack } from 'svelte'
   import { SvelteSet } from 'svelte/reactivity'
   import { symbolChoose } from '../../lib/api'
   import { notOpened } from '../../lib/following'
@@ -49,10 +51,12 @@
   let {
     list,
     shared,
+    most,
     fresh,
     line,
     onworkbench,
     ontold,
+    onuntold,
     onedit,
     ondelete,
     onsaid,
@@ -60,6 +64,8 @@
     list: ListHead
     /** The symbol that the windows share; null for none, or while it is not known. */
     shared: string | null
+    /** How many entries a list can have; 0 while it is not known. */
+    most: number
     /** The list was made here just now: "Add a symbol" takes the focus. */
     fresh: boolean
     /** The line of what was not made. */
@@ -68,13 +74,18 @@
     onworkbench: (symbol: string) => void
     /** The list as its topic tells it. */
     ontold: (list: ListBase) => void
-    onedit: (edit: Edit) => Promise<Outcome>
+    /** The topic tells the list no more: it is not shown, or its subscription is not current. */
+    onuntold: (id: string) => void
+    /** Makes an edit of the list with this id. */
+    onedit: (id: string, edit: Edit) => Promise<Outcome>
     ondelete: () => void
-    /** Something to say that this panel has no place for. */
-    onsaid: (words: string) => void
+    /** Something to say of the list with this id that this panel has no place for. */
+    onsaid: (id: string, words: string) => void
   } = $props()
 
   const id = $props.id()
+  /** The list of this panel. What the property says after an await can be another one's. */
+  const own = untrack(() => list.id)
   let panel = $state<HTMLElement>()
   let gone = false
   onDestroy(() => {
@@ -85,9 +96,14 @@
   let quotes = $state.raw<ListQuotes>()
   const entries = $derived(quotes?.view.entries ?? [])
   $effect(() => {
-    const view = quotes?.view
+    const view = quotes?.fresh ? quotes.view : undefined
     if (view === undefined || view.id === '') return
     ontold({ id: view.id, name: view.name, revision: view.revision, entries: view.entries })
+  })
+  $effect(() => {
+    if (!quotes?.fresh) return
+    const { id } = quotes
+    return () => onuntold(id)
   })
   /** Why nothing of the rows is live. A lost connection says the top line; what waits is not said. */
   const reason = $derived.by(() => {
@@ -100,8 +116,10 @@
   let nameField = $state<HTMLInputElement>()
   /** What is typed; null while the field shows the list's name. */
   let draft = $state<string | null>(null)
-  /** The name as it was when the typing began. */
+  /** The name as it was when the typing began, and those that were sent since. */
   let from = ''
+  let given: string[] = []
+  let sendings = 0
   /** The revision that has the typed name: the text stays until the list is at it. */
   let sentAt = $state<number | null>(null)
   let refusal = $state.raw<{ text: string; words: string; open: boolean } | null>(null)
@@ -118,7 +136,10 @@
   }
 
   function nameTyped(event: Event & { currentTarget: HTMLInputElement }): void {
-    if (draft === null) from = list.name
+    if (draft === null) {
+      from = list.name
+      given = []
+    }
     draft = event.currentTarget.value
     sentAt = null
     refusal = null
@@ -127,13 +148,18 @@
   async function nameSent(): Promise<void> {
     if (draft === null || sentAt !== null) return
     const to = draft.trim()
-    if (to === '' || to === from) {
+    // The old name again takes back one that is on its way.
+    if (to === '' || (to === from && given.length === 0)) {
       nameBack()
       return
     }
     refusal = null
     sentAt = Infinity // on its way: not sent twice
-    const outcome = await onedit(renamed(from, to))
+    given.push(to)
+    const sending = ++sendings
+    const outcome = await onedit(own, renamed(from, to, given))
+    // Typed on meanwhile: the field has a later text, which stays, and may be on its way itself.
+    if (sending !== sendings || sentAt !== Infinity) return
     if (outcome.made) {
       sentAt = outcome.list?.revision ?? 0
       return
@@ -143,18 +169,21 @@
       return
     }
     if (gone) {
-      onsaid(takenWhole(to))
+      onsaid(own, takenWhole(to))
       return
     }
-    // Typed on meanwhile: the words are of a text that is not there any more.
-    if (draft?.trim() !== to) return
     sentAt = null
     refusal = { text: to, words: outcome.words, open: true }
   }
 
   function nameLeft(): void {
     // A text that was refused is not sent again by leaving it.
-    if (document.activeElement !== nameField && !invalid) void nameSent()
+    if (document.activeElement === nameField || invalid) return
+    // Chromium alone takes the focus from a field that leaves the document. That is known once the panel
+    // is taken down, which is under way: nothing was left by the person then, and nothing is sent.
+    queueMicrotask(() => {
+      if (!gone) void nameSent()
+    })
   }
 
   function nameKey(event: KeyboardEvent): void {
@@ -221,7 +250,7 @@
     holder: () => content,
     rows: () => Array.from(content?.querySelectorAll<HTMLElement>('[role="option"]') ?? []),
     keyOf: (row) => row.dataset.symbol ?? '',
-    dropped: (symbol, before) => void onedit(movedBefore(symbol, before)),
+    dropped: (symbol, before) => void onedit(own, movedBefore(symbol, before)),
   })
 
   /** The moves by the keys that are on their way. */
@@ -229,14 +258,14 @@
 
   async function step(symbol: string, by: number): Promise<void> {
     moving += 1
-    const outcome = await onedit(movedBy(symbol, by))
+    const outcome = await onedit(own, movedBy(symbol, by))
     moving -= 1
     // Not where the person has gone on to another row meanwhile.
     if (outcome.made && active === symbol) goTo(symbol, outcome.list?.revision)
   }
 
   async function add(entry: ListEntry): Promise<void> {
-    const outcome = await onedit(added(entry))
+    const outcome = await onedit(own, added(entry, most))
     if (outcome.made) goTo(entry.symbol, outcome.list?.revision)
   }
 
@@ -250,7 +279,7 @@
       active =
         (entries.slice(at).find(stays) ?? entries.slice(0, at).findLast(stays))?.symbol ?? null
     }
-    await onedit(removed(symbol))
+    await onedit(own, removed(symbol))
     leaving.delete(symbol)
   }
 
@@ -290,7 +319,7 @@
       if (event.shiftKey) open(entries[at].symbol)
     } else if (event.key === 'Delete' || event.key === 'Backspace') {
       event.preventDefault()
-      void remove(entries[at].symbol)
+      if (!event.repeat) void remove(entries[at].symbol)
     }
   }
 
@@ -352,15 +381,37 @@
 </script>
 
 {#snippet tools(entry: Entry)}
-  <span class="mark" data-testid="mark">
-    {#if asked === entry.symbol}<span title="Asked: the windows that follow will show it"
-        >…<span class="sr-only">asked</span></span
-      >
-    {:else if shared === entry.symbol}<span title="The windows that follow show {entry.symbol}"
-        ><Icon name="link" size={13} /><span class="sr-only">shown by the windows that follow</span
-        ></span
-      >{/if}
-  </span>
+  {@const linked = shared === entry.symbol}
+  {#if entry.quoted}
+    <button
+      type="button"
+      class="tool mark"
+      class:linked
+      tabindex="-1"
+      data-testid="mark"
+      aria-label={asked === entry.symbol
+        ? `${entry.symbol} asked`
+        : linked
+          ? `${entry.symbol} shown by the windows that follow`
+          : `Show ${entry.symbol} in the windows that follow`}
+      title={asked === entry.symbol
+        ? 'Asked: the windows that follow will show it'
+        : linked
+          ? `The windows that follow show ${entry.symbol}`
+          : `Show ${entry.symbol} in the windows that follow, as a click on its row does`}
+      onclick={(event) => {
+        if (event.detail > 1) return // the second click of a double click is no choice of its own
+        // As a click on the row: the keys go on from it.
+        rowOf(entry.symbol)?.focus({ preventScroll: true })
+        void choose(entry.symbol)
+      }}
+      >{#if asked === entry.symbol}…<span class="sr-only">asked</span>{:else}<Icon
+          name="link"
+          size={13}
+        />{#if linked}<span class="sr-only">shown by the windows that follow</span
+          >{/if}{/if}</button
+    >
+  {:else}<span class="mark"></span>{/if}
   <button
     type="button"
     class="tool grip"
@@ -427,9 +478,10 @@
     >
     <InfoButton label="About the watchlist">
       <p>
-        A click on a symbol shows it in every window that follows; a window that is unlinked stays
-        as it is. A double click also opens the workbench of the symbol in this window. The mark of
-        a chain is on the symbol that those windows show.
+        A click on a symbol shows it in every window that follows; so does one on the place of the
+        link beside it. A window that is unlinked stays as it is. A double click also opens the
+        workbench of the symbol in this window. The mark of a chain is on the symbol that those
+        windows show.
       </p>
       <p>
         Add a symbol from the matches of the box: your own at once, the broker's when the typing
@@ -587,12 +639,6 @@
     background: var(--accent);
     pointer-events: none;
   }
-  .mark {
-    display: inline-flex;
-    justify-content: center;
-    width: 16px;
-    color: var(--accent);
-  }
   .grip {
     cursor: grab;
     touch-action: none;
@@ -610,5 +656,20 @@
     color: var(--muted);
     background: transparent;
     border-color: transparent;
+  }
+  /* The place of the link: where it stands, and faint beside the row that the pointer is at. */
+  .mark {
+    flex: none;
+    width: 22px;
+  }
+  .mark.linked {
+    color: var(--accent);
+  }
+  .mark:not(.linked) > :global(svg) {
+    visibility: hidden;
+  }
+  /* Its row of controls is drawn by `ListRows`. */
+  :global(.tools:hover .mark:not(.linked) > svg) {
+    visibility: visible;
   }
 </style>

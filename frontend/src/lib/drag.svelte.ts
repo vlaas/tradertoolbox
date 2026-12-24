@@ -6,7 +6,9 @@
  * - Near the edge of the area the rows scroll on, also while the pointer rests; where the area does not
  *   scroll (the areas stacked) the page does.
  * - Where the row would land is looked at in every frame: another window can edit the list meanwhile.
- * - Esc, a lost capture and a window that loses the pointer end it, and nothing is moved. */
+ * - Esc, a lost capture and a window that loses the pointer end it, and nothing is moved. So does a row
+ *   that goes while it is dragged, because another window takes it away: a handle that has left the
+ *   document hears no end of the pointer, so that is looked at in every frame too (WP-1.8R). */
 import { landing } from './reorder'
 
 /** px from an edge within which the area scrolls on, and px a frame. */
@@ -76,6 +78,10 @@ export class RowDrag {
       if (handle.hasPointerCapture(event.pointerId)) handle.releasePointerCapture(event.pointerId)
     }
     const step = () => {
+      if (!handle.isConnected) {
+        this.finish(false)
+        return
+      }
       this.scroll()
       this.look()
       this.frame = requestAnimationFrame(step)

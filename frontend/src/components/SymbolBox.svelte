@@ -20,7 +20,8 @@
   //   Tab, so that passing through the top line asks for nothing. The arrows move the active row,
   //   Enter chooses it, else the text as before. Esc closes it and gives the window's symbol back;
   //   leaving the box closes it and drops the text. A choice closes it at once. A hidden page closes
-  //   it, so that it asks for nothing.
+  //   it, so that it asks for nothing. While it shows the list, Tab goes into it: to the choice of the
+  //   list and the link to the screen "Watchlists" (WP-1.8R, session 2, P6).
   import { symbolOf } from '../lib/following'
   import { placeAt } from '../lib/place'
   import { connection } from '../stores/connection.svelte'
@@ -34,6 +35,7 @@
   let input = $state<HTMLInputElement>()
   let box = $state<HTMLDivElement>()
   let popup = $state<HTMLDivElement>()
+  let list = $state<ReturnType<typeof SymbolPopup>>()
   /** What is being typed; null while the box shows the window's symbol. */
   let draft = $state<string | null>(null)
   /** The pop-up is shown. */
@@ -141,6 +143,10 @@
       return
     }
     if (event.altKey || event.ctrlKey || event.metaKey) return
+    if (event.key === 'Tab' && !event.shiftKey && open && (draft ?? '').trim() === '') {
+      if (list?.enter()) event.preventDefault()
+      return
+    }
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault()
       if (!open) open = true
@@ -216,6 +222,7 @@
 <!-- svelte-ignore a11y_no_static_element_interactions: it only hears the focus leave -->
 <div bind:this={popup} class="holder" onfocusout={leftPopup}>
   <SymbolPopup
+    bind:this={list}
     {open}
     text={(draft ?? '').trim()}
     anchor={input}
@@ -226,6 +233,7 @@
       back()
       input?.focus()
     }}
+    onback={() => input?.focus()}
     bind:choices
   />
 </div>

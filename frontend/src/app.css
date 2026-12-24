@@ -48,6 +48,8 @@
      strike and IV cells, the shade of the side in the money. Text keeps 4.5:1 on each. */
   --atm: var(--warn);
   --range: color-mix(in srgb, var(--accent) 16%, transparent);
+  /* The row under the pointer: fainter than a marked one, and grey (the owner's look, 2026-12-24). */
+  --pointed: color-mix(in srgb, var(--fg) 7%, transparent);
   --itm: #1e222c;
   /* The legs of the working ticket in the chain (WB-04): the bid of a sold leg, the ask of a
      bought one, and the quantity marks. Text keeps 4.5:1 on each in both themes. */

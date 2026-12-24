@@ -40,6 +40,7 @@ export type CopyRecord = components['schemas']['CopyRecord']
 type EntryRecord = components['schemas']['EntryRecord']
 type WatchlistCreate = components['schemas']['WatchlistCreate']
 type WatchlistReplace = components['schemas']['WatchlistReplace']
+type WatchlistList = components['schemas']['WatchlistList']
 type WatchlistOrder = components['schemas']['WatchlistOrder']
 type CopyRequest = components['schemas']['CopyRequest']
 
@@ -320,6 +321,16 @@ const BROKER_LISTS = '/api/broker-watchlists' satisfies keyof paths
 
 function listPath(id: string): string {
   return LIST_ONE.replace('{list_id}', encodeURIComponent(id))
+}
+
+/** The own watchlists in their order, without their entries: for the page where no topic tells them. */
+export async function watchlistList(): Promise<WatchlistList['lists']> {
+  return (await call<WatchlistList>(LISTS)).lists
+}
+
+/** An own watchlist as it is now, with its entries. 404 when it is gone. */
+export function watchlistRead(id: string): Promise<WatchlistRecord> {
+  return call(listPath(id))
 }
 
 /** A new own watchlist, empty, after the others (WB-09; WP-1.8, part 5). 409 with the code `name` where

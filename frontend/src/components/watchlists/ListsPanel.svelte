@@ -22,14 +22,18 @@
   let {
     lists,
     shown,
+    most,
     onmake,
     onpick,
     onorder,
     oncopied,
+    onsaid,
   }: {
     lists: readonly ListHead[]
     /** The id of the list that is shown; empty for none. */
     shown: string
+    /** How many lists there can be; 0 while it is not known. */
+    most: number
     /** Makes a list of this name; gives why it was not made, or null. */
     onmake: (name: string) => Promise<string | null>
     onpick: (id: string) => void
@@ -37,11 +41,13 @@
      * are. Ends when the lists are told in it. */
     onorder: (change: (ids: readonly string[]) => readonly string[] | null) => Promise<void>
     /** A list of the broker's of this name was copied. */
-    oncopied: (name: string, made: CopyRecord) => void
+    oncopied: (name: string, made: CopyRecord, said: boolean) => void
+    /** Something to say that has no place in this panel any more. */
+    onsaid: (words: string) => void
   } = $props()
 
   const id = $props.id()
-  let field = $state<HTMLInputElement>()
+  let copy = $state<HTMLDivElement>()
   let list = $state<HTMLUListElement>()
   let name = $state('')
   /** Why the name in the field was not taken, and whether the words are still shown. */
@@ -128,7 +134,6 @@
   <PanelHeader id="lists-{id}" title="Watchlists" />
   <form onsubmit={make}>
     <input
-      bind:this={field}
       bind:value={name}
       aria-label="Name of a new watchlist"
       aria-invalid={refusal !== null}
@@ -140,10 +145,11 @@
     />
     <button type="submit" disabled={making || name.trim() === ''}>New</button>
   </form>
-  <div class="copy"><CopyLists {lists} {oncopied} /></div>
+  <div bind:this={copy} class="copy"><CopyLists {lists} {most} {oncopied} {onsaid} /></div>
+  <!-- Under the button of the copy, which stands right under the field: over it, the button was covered. -->
   <Refusal
     words={refusal?.open ? refusal.words : ''}
-    anchor={() => field}
+    anchor={() => copy?.querySelector('button')}
     id="new-{id}"
     testid="new-said"
     onclose={() => {
@@ -259,7 +265,7 @@
     border-radius: 0;
   }
   .pick:hover {
-    background: var(--range);
+    background: var(--pointed);
   }
   .pick[aria-current='true'] {
     font-weight: 600;

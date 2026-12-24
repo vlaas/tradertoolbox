@@ -6,10 +6,16 @@
   // - **Where the name is taken it asks,** with nothing copied yet: replace the entries of the own list,
   //   or copy under another name, for which it proposes one. The focus goes to the answer that loses
   //   nothing. A change of the own list, also from another window, takes the question back.
+  // - **What was not copied is said here,** and where the pop-up was closed or the screen left meanwhile, by
+  //   the holder (`onsaid`; WP-1.8R, session 2, P4).
   // - **A list that is longer than a copy takes** says so before the click; what was copied of it the
-  //   screen says after it.
+  //   screen says after it. **Entries that are none here** a copy leaves out; they are named here, so the
+  //   pop-up stays for them, with the new list shown behind it (decided 2026-12-23, owner).
+  // - A copy that would be a list too many is not asked for. Of two lists of one name at the broker the
+  //   backend copies the first: the second is no choice, and says so.
   // - **The broker away:** that is said here, with a button to try again. The own lists do not need it.
   import { tick } from 'svelte'
+  import { sentence } from '../../lib/format'
   import {
     type BrokerListRecord,
     type BrokerLists,
@@ -17,16 +23,31 @@
     type CopyRecord,
     watchlistCopy,
   } from '../../lib/api'
-  import { freeName, isTaken, type ListHead, notCopied, takenWords } from '../../lib/lists'
+  import {
+    copiedWords,
+    freeName,
+    isTaken,
+    type ListHead,
+    notCopied,
+    roomForOne,
+    takenWords,
+  } from '../../lib/lists'
   import PopupButton from '../PopupButton.svelte'
 
   let {
     lists,
+    most,
     oncopied,
+    onsaid,
   }: {
     /** The own lists. */
     lists: readonly ListHead[]
-    oncopied: (name: string, made: CopyRecord) => void
+    /** How many of them there can be; 0 while it is not known. */
+    most: number
+    /** `said`: what the copy left out is said here. */
+    oncopied: (name: string, made: CopyRecord, said: boolean) => void
+    /** Something to say that has no place here any more. */
+    onsaid: (words: string) => void
   } = $props()
 
   const id = $props.id()
@@ -45,6 +66,9 @@
   let intoSaid = $state('')
   let field = $state<HTMLInputElement>()
 
+  /** What the last copy left out: the words, and the entries. */
+  let left = $state.raw<{ words: string; names: readonly string[] } | null>(null)
+
   const own = $derived(asked === null ? undefined : lists.find((one) => one.id === asked?.own))
   /** The question holds while the own list is as it was when it was asked. */
   const question = $derived(asked !== null && own?.revision === asked.revision ? asked : null)
@@ -53,27 +77,27 @@
     const reading = ++readings
     answer = null
     asked = null
+    left = null
     said = ''
     let next: BrokerLists | { error: string }
     try {
       next = await brokerWatchlists()
     } catch (e) {
-      next = { error: notRead(e) }
+      next = { error: sentence(e instanceof Error ? e.message : String(e)) }
     }
     if (reading !== readings) return
     answer = next
     await focusFirst()
   }
 
-  function notRead(e: unknown): string {
-    const why = e instanceof Error ? e.message : String(e)
-    return `${why.charAt(0).toUpperCase()}${why.slice(1)}.`
+  function isOpen(): boolean {
+    return box?.closest('[popover]')?.matches(':popover-open') ?? false
   }
 
   /** The focus into what the pop-up now shows, where it has not gone elsewhere. */
   async function focusFirst(): Promise<void> {
     await tick()
-    if (!box?.closest('[popover]')?.matches(':popover-open')) return
+    if (!box || !isOpen()) return
     const at = document.activeElement
     if (at !== null && at !== document.body && at.getAttribute('data-testid') !== 'copy') {
       if (!box.contains(at)) return
@@ -91,15 +115,27 @@
     said = ''
     intoSaid = ''
     try {
+      if (!how.replace && !lists.some((one) => one.name === (how.into ?? name))) {
+        roomForOne(lists, most)
+      }
       const made = await watchlistCopy(name, how)
       copying = null
       asked = null
+      const names = made.left_out ?? []
+      if (names.length > 0 && isOpen()) {
+        left = { words: copiedWords(name, made.listed, made.copied) ?? '', names }
+        oncopied(name, made, true)
+        await focusFirst()
+        return
+      }
       close(false)
-      oncopied(name, made)
+      oncopied(name, made, false)
     } catch (e) {
       copying = null
       const wanted = how.into ?? name
-      if (!isTaken(e)) {
+      if (!isOpen()) {
+        onsaid(notCopied(name, e, how.into))
+      } else if (!isTaken(e)) {
         said = notCopied(name, e)
       } else if (how.into !== undefined) {
         intoSaid = takenWords(how.into)
@@ -140,7 +176,15 @@
   {#snippet trigger()}Copy from the broker…{/snippet}
   {#snippet children(close)}
     <div bind:this={box} class="box">
-      {#if question !== null && own !== undefined}
+      {#if left !== null}
+        <div class="left" role="status" data-testid="copy-left-out">
+          <p>{left.words} Left out, since they can be no entry here:</p>
+          <ul class="names">
+            {#each left.names as symbol, i (i)}<li class="mono">{symbol}</li>{/each}
+          </ul>
+        </div>
+        <button type="button" onclick={() => close()}>Close</button>
+      {:else if question !== null && own !== undefined}
         <p id="question-{id}" data-testid="copy-question">
           “{own.name}” is here already, with {own.count}
           {own.count === 1 ? 'entry' : 'entries'}.
@@ -179,17 +223,22 @@
         <p class="muted">The broker has no list of yours.</p>
       {:else}
         <ul aria-label="Lists at the broker">
-          {#each answer.lists as one (one.name)}
+          {#each answer.lists as one, i (i)}
+            {@const double = answer.lists.findIndex(({ name }) => name === one.name) < i}
             <li>
               <button
                 type="button"
                 class="pick"
-                disabled={copying !== null}
+                disabled={copying !== null || double}
                 onclick={() => void copy(one.name, close)}
               >
                 <span class="name">{one.name}</span>
                 <span class="muted"
-                  >{copying === one.name ? 'Copying…' : holds(one, answer.most)}</span
+                  >{double
+                    ? 'same name: only the first can be copied'
+                    : copying === one.name
+                      ? 'Copying…'
+                      : holds(one, answer.most)}</span
                 >
               </button>
             </li>
@@ -220,6 +269,15 @@
     margin: 0;
     padding: 0;
     list-style: none;
+  }
+  .left {
+    display: grid;
+    gap: var(--space-3);
+  }
+  .names {
+    padding-left: var(--space-3);
+    overflow-wrap: anywhere;
+    border-left: 3px solid var(--accent);
   }
   form {
     display: flex;

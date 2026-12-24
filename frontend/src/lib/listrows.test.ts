@@ -3,7 +3,19 @@
 import { create } from '@bufbuild/protobuf'
 import { describe, expect, it } from 'vitest'
 import { NoteKind, type Quotes, QuotesSchema } from '../gen/s3t/wire/v1/channel_pb'
-import { applyList, changeWords, earningsWords, EMPTY, rankWords, unquotedWords } from './listrows'
+import {
+  applyList,
+  changeWords,
+  cutTitle,
+  earningsWords,
+  EMPTY,
+  type Metric,
+  metricsSaid,
+  type Missing,
+  rankWords,
+  unquotedWords,
+  unreadWords,
+} from './listrows'
 
 const nan = Number.NaN
 const ENTRIES = [
@@ -70,6 +82,7 @@ describe('the view of a list', () => {
       rankAtUs: 1_766_000_000_000_000,
       earnings: null,
       earningsTime: null,
+      missing: '',
     })
     expect(view.metrics.get('SPX')?.rank).toBeNull()
     expect(view.metrics.get('SPX')?.rankAtUs).toBeNull()
@@ -138,6 +151,21 @@ describe('the view of a list', () => {
     expect([...next.metrics.keys()]).toEqual(['T', 'BRK/B'])
   })
 
+  it('says of each row why it has no rank; a text it does not know, or none, says nothing', () => {
+    const told = (missing: string[]) =>
+      applyList(
+        EMPTY,
+        create(QuotesSchema, { metrics: { ...metrics(QUOTED, [nan, nan, nan]), missing } }),
+        true,
+      )
+    const kinds = (missing: string[]) => [...told(missing).metrics.values()].map((m) => m.missing)
+    expect(kinds(['unread', 'none', 'unstated'])).toEqual(['unread', 'none', 'unstated'])
+    expect(kinds(['', 'later', 'none'])).toEqual(['', '', 'none'])
+    // A backend of before 2026-12-23.
+    expect(kinds([])).toEqual(['', '', ''])
+    expect(() => told(['none'])).toThrow('columns of different lengths')
+  })
+
   it('refuses metrics whose columns differ in length', () => {
     const bad = create(QuotesSchema, {
       metrics: { ...metrics(QUOTED, [1, 2, 3]), brokerIvRank: [1, 2] },
@@ -147,6 +175,42 @@ describe('the view of a list', () => {
 })
 
 describe('the words of a row', () => {
+  it('stand for the metrics that are not there, and leave the others to say what they lack', () => {
+    expect(unreadWords('unread', 'SPY')).toEqual({
+      short: '…',
+      whole: "The broker's metrics of SPY were not read yet",
+    })
+    expect(unreadWords('none', 'SPY')).toEqual({
+      short: '—',
+      whole: 'The broker has no metrics of SPY',
+    })
+    expect(unreadWords('unstated', 'SPY')).toBeNull()
+    expect(unreadWords('', 'SPY')).toBeNull()
+  })
+
+  it('say the metrics by the name of the row', () => {
+    const metric = (missing: Missing): Metric => ({
+      rank: null,
+      rankAtUs: null,
+      earnings: null,
+      earningsTime: null,
+      missing,
+    })
+    expect(metricsSaid(metric('unread'), '…', '…')).toBe(
+      "the broker's metrics of it were not read yet",
+    )
+    expect(metricsSaid(metric('none'), '—', '—')).toBe('the broker has no metrics of it')
+    expect(metricsSaid(metric('unstated'), '—', '2026-11-29 (9d)')).toBe(
+      "no IV rank of the broker's, earnings 2026-11-29 (9d)",
+    )
+    expect(metricsSaid(undefined, '31', '—')).toBe("the broker's IV rank 31, no earnings date")
+  })
+
+  it('give a figure that is cut as a title, and one that fits none', () => {
+    expect(cutTitle('9,999.99', 8)).toBeUndefined()
+    expect(cutTitle('12,345.67', 8)).toBe('12,345.67')
+  })
+
   it('writes the change against the previous close signed, in percent', () => {
     expect(changeWords(101, 100)).toBe('+1.00%')
     expect(changeWords(99.5, 100)).toBe('-0.50%')

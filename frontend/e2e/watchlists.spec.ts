@@ -1,5 +1,5 @@
 import type { BrowserContext, Locator, Page } from '@playwright/test'
-import { Api, expect, hide, logIn, test } from './app.ts'
+import { Api, expect, hide, listTopics, logIn, test } from './app.ts'
 
 // The screen "Watchlists" (WP-1.8, part 5; WB-09, UI-01; product definition 6.3, "Decided 2026-12-19"
 // and "Decided 2026-12-23"): the own lists made and edited, against the suite's real backend. `page` is
@@ -888,7 +888,7 @@ test('the lists are put into another order, by a drag and by the keys; the pop-u
   await api.makeList('D')
   await held.release()
   await expect(said(page)).toHaveText(
-    'The order was not changed: a list was added or deleted in another window at the same moment.',
+    'The order was not changed: a list was added or deleted at the same moment.',
   )
   for (const one of [page, second])
     await expect.poll(() => names(one)).toEqual(['B', 'C', 'A', 'D'])
@@ -1096,7 +1096,7 @@ test('while the broker is away the lists are edited as ever, and what needs it s
     await adding(page).fill('spot')
     await page.keyboard.press('Enter')
     await expect(page.getByTestId('broker-said')).toHaveText(
-      "The broker's matches are missing: the broker could not be asked: its matches are missing.",
+      'The broker could not be asked: its matches are missing.',
       { timeout: 25_000 },
     )
     await expect(page.getByTestId('add-said')).toHaveText('No match is named SPOT: choose one.')
@@ -1288,4 +1288,850 @@ test('a double click on a symbol that is not opened stays and says so; a window 
   expect(params(page).get('link')).toBe('off')
   await shows(bench, 'AAPL') // the click on the list is a choice for the windows that follow
   expect(own(errors)).toEqual([])
+})
+
+// The fixes of the review of 2026-12-23 (WP-1.8R, session 2), each from the finding's own case and seen to
+// fail on the code of before.
+
+/** Rows that ask the broker for nothing. */
+const FUTURES = (n: number) =>
+  Array.from({ length: n }, (_, i) => ({ symbol: `/F${i}`, kind: 'future' }))
+
+test('a held Delete or Backspace removes one entry; pressed again it removes the next', async ({
+  page,
+  baseURL,
+  errors,
+}) => {
+  const api = await start(page, baseURL)
+  const list = await api.makeList('Held', FUTURES(30))
+  await page.goto(`/#/watchlists?list=${list.id}`)
+  await expect(row(page, '/F29')).toBeVisible()
+  const edits = sent(page)
+  await rows(page).getByRole('listbox').focus()
+  await page.keyboard.press('Home')
+  for (const [n, key] of ['Delete', 'Backspace'].entries()) {
+    // A key that goes down again without having come up is the system's repeat (`event.repeat`).
+    for (let i = 0; i < 20; i++) {
+      await page.keyboard.down(key)
+      await page.waitForTimeout(30)
+    }
+    await page.keyboard.up(key)
+    await expect.poll(async () => (await api.watchlist(list.id)).entries.length).toBe(29 - n)
+    await page.waitForTimeout(300)
+    expect(edits).toHaveLength(n + 1)
+    expect((await api.watchlist(list.id)).entries).toHaveLength(29 - n)
+  }
+  expect((await symbols(page)).slice(0, 2)).toEqual(['/F2', '/F3'])
+  expect(errors).toEqual([])
+})
+
+test('after a name that is taken the next edits go on from the last answer, also while the topic is slow', async ({
+  page,
+  baseURL,
+  errors,
+}) => {
+  const api = await start(page, baseURL)
+  await api.makeList('Taken')
+  const list = await api.makeList('Slow', EQUITIES('SPY', 'AAPL', 'T'))
+  const topics = await listTopics(page)
+  await page.goto('about:blank')
+  await page.goto(`/?wire=json#/watchlists?list=${list.id}`)
+  await expect(row(page, 'T')).toBeVisible()
+  const edits = sent(page)
+  const listbox = rows(page).getByRole('listbox')
+
+  topics.hold()
+  await listbox.focus()
+  await page.keyboard.press('End')
+  await page.keyboard.press('Alt+ArrowUp')
+  await expect.poll(async () => (await api.watchlist(list.id)).revision).toBe(2)
+  await nameField(page).fill('Taken')
+  await page.keyboard.press('Enter')
+  await expect(page.getByTestId('name-said')).toHaveText('A list named “Taken” is there already.')
+  await nameField(page).press('Escape')
+  await listbox.focus()
+  await page.keyboard.press('Alt+ArrowDown')
+  await expect.poll(async () => (await api.watchlist(list.id)).revision).toBe(3)
+  await page.keyboard.press('Delete')
+  await expect.poll(async () => (await api.watchlist(list.id)).revision).toBe(4)
+  topics.release()
+
+  await expect.poll(() => symbols(page)).toEqual(['SPY', 'AAPL'])
+  await expect(said(page)).toHaveText('')
+  // The rename and the move after it both name the revision of the last answer.
+  expect(edits.map(({ body }) => (body as { revision: number }).revision)).toEqual([1, 2, 2, 3])
+  expect(own(errors)).toEqual([])
+})
+
+test('after an edit of another window the next one is made from the list as it is, also while the topic is slow', async ({
+  page,
+  baseURL,
+  errors,
+}) => {
+  const api = await start(page, baseURL)
+  const list = await api.makeList('Slow', EQUITIES('SPY', 'AAPL', 'T'))
+  const topics = await listTopics(page)
+  await page.goto('about:blank')
+  await page.goto(`/?wire=json#/watchlists?list=${list.id}`)
+  await expect(row(page, 'T')).toBeVisible()
+
+  topics.hold()
+  await api.editList(list.id, { entries: EQUITIES('SPY', 'AAPL', 'T', 'QQQ') })
+  await remove(page, 'SPY').click()
+  await expect(said(page)).toHaveText(
+    'SPY was not removed: the list was changed in another window at the same moment.',
+  )
+  await remove(page, 'T').click()
+  await expect
+    .poll(async () => (await api.watchlist(list.id)).entries.map((e) => e.symbol))
+    .toEqual(['SPY', 'AAPL', 'QQQ'])
+  await expect(said(page)).toHaveText('')
+  topics.release()
+  await expect.poll(() => symbols(page)).toEqual(['SPY', 'AAPL', 'QQQ'])
+  expect(own(errors)).toEqual([])
+})
+
+test('a drag whose row or list another window takes away ends, and the next one is made', async ({
+  page,
+  baseURL,
+  context,
+  errors,
+}) => {
+  const api = await start(page, baseURL)
+  const list = await api.makeList('Dragged', EQUITIES('SPY', 'AAPL', 'T'))
+  const b = await api.makeList('B')
+  const c = await api.makeList('C')
+  await page.goto(`/#/watchlists?list=${list.id}`)
+  const second = await windowAt(context, `/#/watchlists?list=${list.id}`)
+  for (const one of [page, second]) await expect(row(one, 'T')).toBeVisible()
+  const top = async (one: Locator) => (await one.boundingBox())?.y ?? 0
+  const edits = sent(page)
+
+  await dragTo(page, grip(page, 'T'), (await top(row(page, 'SPY'))) + 4)
+  await expect(dropLine(page)).toHaveCount(1)
+  // By the keys: Firefox gives a second window no click while the first one's button is pressed.
+  await rows(second).getByRole('listbox').focus()
+  await second.keyboard.press('End')
+  await second.keyboard.press('Delete')
+  await expect(row(page, 'T')).toHaveCount(0)
+  await page.mouse.up()
+  await expect(page.locator('.content.dragging')).toHaveCount(0)
+  await expect(dropLine(page)).toHaveCount(0)
+  expect(edits).toEqual([])
+  // Esc is the field's again, and another row can be dragged.
+  await nameField(page).fill('Half')
+  await page.keyboard.press('Escape')
+  await expect(nameField(page)).toHaveValue('Dragged')
+  await dragTo(page, grip(page, 'AAPL'), (await top(row(page, 'SPY'))) + 4)
+  await expect(dropLine(page)).toHaveCount(1)
+  await page.mouse.up()
+  await expect.poll(() => symbols(page)).toEqual(['AAPL', 'SPY'])
+
+  // The same for a list, whose panel stays.
+  const lists = page.getByTestId('lists')
+  await dragTo(page, grip(page, 'C'), (await top(listed(page, list.id))) + 4)
+  await expect(lists.locator('.line')).toHaveCount(1)
+  await api.deleteList(c.id)
+  await expect(listed(page, c.id)).toHaveCount(0)
+  await page.mouse.up()
+  await expect(lists.locator('.line')).toHaveCount(0)
+  await dragTo(page, grip(page, 'B'), (await top(listed(page, list.id))) + 4)
+  await expect(lists.locator('.line')).toHaveCount(1)
+  await page.mouse.up()
+  await expect.poll(async () => (await api.lists()).map(({ id }) => id)).toEqual([b.id, list.id])
+  await expect(said(page)).toHaveText('')
+  expect(errors).toEqual([])
+})
+
+/** Holds the answers to a page's requests of this method and path until `release`: the backend has made
+ * them, and the page does not know. */
+async function answering(page: Page, method: string, path: string) {
+  const held: (() => Promise<void>)[] = []
+  const at = (url: URL) => url.pathname === path
+  await page.route(at, async (route, request) => {
+    if (request.method() !== method) return route.continue()
+    const response = await route.fetch()
+    held.push(() => route.fulfill({ response }).catch(() => {}))
+  })
+  return {
+    waits: () => expect.poll(() => held.length).toBe(1),
+    release: async () => {
+      // Before the route goes: a request that it leaves unanswered would be sent again.
+      for (const one of held.splice(0)) await one()
+      await page.unroute(at)
+    },
+  }
+}
+
+/** To the Status screen by its address: the page stays, and its screen "Watchlists" goes. */
+async function leave(page: Page): Promise<void> {
+  await page.goto('/#/status')
+  await expect(page.getByRole('main', { name: 'Status' })).toBeVisible()
+}
+
+/** What was not made, said on another screen. */
+const elsewhere = (page: Page): Locator => page.getByTestId('edit-said')
+
+test('edits that wait when the screen is left, or another list is shown, are made beside what another window did meanwhile', async ({
+  page,
+  baseURL,
+  errors,
+}) => {
+  const api = await start(page, baseURL)
+  const other = await api.makeList('Other', EQUITIES('SPY'))
+  for (const how of ['left', 'another list']) {
+    const list = await api.makeList(`Waits, ${how}`, EQUITIES('SPY', 'AAPL', 'T', 'QQQ'))
+    await page.goto(`/#/watchlists?list=${list.id}`)
+    await expect(row(page, 'QQQ')).toBeVisible()
+    const held = await answering(page, 'PUT', `/api/watchlists/${list.id}`)
+    await remove(page, 'SPY').click()
+    await held.waits()
+    await remove(page, 'AAPL').click()
+    await rows(page).getByRole('listbox').focus()
+    await page.keyboard.press('End')
+    await page.keyboard.press('Alt+ArrowUp')
+    await nameField(page).fill(`Named, ${how}`)
+    await page.keyboard.press('Enter')
+    if (how === 'left') await leave(page)
+    else {
+      await listed(page, other.id).click()
+      await expect(nameField(page)).toHaveValue('Other')
+    }
+    const { entries } = await api.watchlist(list.id)
+    expect(entries.map((e) => e.symbol)).toEqual(['AAPL', 'T', 'QQQ'])
+    await api.editList(list.id, { entries: [...entries, { symbol: 'IWM', kind: 'equity' }] })
+    await held.release()
+
+    await expect.poll(async () => (await api.watchlist(list.id)).name).toBe(`Named, ${how}`)
+    expect((await api.watchlist(list.id)).entries.map((e) => e.symbol)).toEqual(['QQQ', 'T', 'IWM'])
+    await expect(elsewhere(page)).toHaveCount(0)
+  }
+  await expect(said(page)).toHaveText('')
+  expect(own(errors)).toEqual([])
+})
+
+test('an edit that is refused after the screen was left is said where the person is, until it is closed or the screen is shown', async ({
+  page,
+  baseURL,
+  errors,
+}) => {
+  const api = await start(page, baseURL)
+  const list = await api.makeList('Core', EQUITIES('SPY', 'AAPL', 'T'))
+  const words =
+    'In “Core”: SPY was not removed: the list was changed in another window at the same moment.'
+  for (const how of ['closed', 'shown']) {
+    await page.goto(`/#/watchlists?list=${list.id}`)
+    await expect(row(page, 'SPY')).toBeVisible()
+    const held = await holding(page, 'PUT', `/api/watchlists/${list.id}`)
+    await remove(page, 'SPY').click()
+    await held.waits()
+    await leave(page)
+    await api.editList(list.id, {
+      entries: EQUITIES('SPY', 'T', ...(how === 'closed' ? ['QQQ'] : [])),
+    })
+    await held.release()
+    await expect(elsewhere(page).getByRole('alert')).toHaveText(words)
+    if (how === 'closed') {
+      await elsewhere(page).getByRole('button', { name: 'Close' }).click()
+      await expect(elsewhere(page)).toHaveCount(0)
+    } else {
+      // Its link leads to the list, whose line says it on.
+      await elsewhere(page).getByRole('link').click()
+      await expect(nameField(page)).toHaveValue('Core')
+      expect(params(page).get('list')).toBe(list.id)
+      await expect(elsewhere(page)).toHaveCount(0)
+      await expect(said(page)).toHaveText(words)
+    }
+  }
+  expect((await api.watchlist(list.id)).entries.map((e) => e.symbol)).toEqual(['SPY', 'T'])
+  expect(own(errors)).toEqual([])
+})
+
+test('a new list, an order and a copy that wait when the screen is left are made or said too', async ({
+  page,
+  baseURL,
+  errors,
+}) => {
+  const api = await start(page, baseURL)
+  const [a, b, c, d] = [
+    await api.makeList('A', EQUITIES('SPY', 'T')),
+    await api.makeList('B'),
+    await api.makeList('C'),
+    await api.makeList('D'),
+  ].map(({ id }) => id)
+  const ids = async () => (await api.lists()).map(({ id }) => id)
+
+  // An order that waits behind an edit: made on the order that another window gave meanwhile.
+  await page.goto(`/#/watchlists?list=${a}`)
+  await expect(row(page, 'T')).toBeVisible()
+  const edit = await answering(page, 'PUT', `/api/watchlists/${a}`)
+  await remove(page, 'T').click()
+  await edit.waits()
+  await listed(page, a).focus()
+  await page.keyboard.press('Alt+ArrowDown')
+  await leave(page)
+  await page.request.put('/api/watchlists', {
+    data: { order: [a, b, d, c] },
+    headers: { origin: new URL(baseURL ?? '').origin },
+  })
+  expect(await ids()).toEqual([a, b, d, c])
+  await edit.release()
+  await expect.poll(ids).toEqual([b, a, d, c])
+  await expect(elsewhere(page)).toHaveCount(0)
+
+  // A new list whose name another window took meanwhile.
+  await page.goto(`/#/watchlists?list=${a}`)
+  const post = await holding(page, 'POST', '/api/watchlists')
+  await newField(page).fill('Fresh')
+  await page.keyboard.press('Enter')
+  await post.waits()
+  await leave(page)
+  await api.makeList('Fresh')
+  await post.release()
+  await expect(elsewhere(page).getByRole('alert')).toHaveText(
+    '“Fresh” was not made: a list of this name is there already.',
+  )
+
+  // A copy, and one whose dialog was closed while it ran.
+  for (const how of ['left', 'closed']) {
+    await page.goto(`/#/watchlists?list=${a}`)
+    await expect(row(page, 'SPY')).toBeVisible()
+    const copy = await holding(page, 'POST', '/api/watchlists/copy')
+    const name = how === 'left' ? 'Core' : 'Empty'
+    await page.getByTestId('copy').click()
+    await atBroker(page, name).click()
+    await copy.waits()
+    await page.keyboard.press('Escape')
+    await expect(copyBox(page)).toBeHidden()
+    if (how === 'left') await leave(page)
+    await api.makeList(name)
+    await copy.release()
+    const at = how === 'left' ? elsewhere(page).getByRole('alert') : said(page)
+    await expect(at).toHaveText(`“${name}” was not copied: a list of this name is there already.`)
+    await (how === 'left' ? elsewhere(page) : page).getByRole('button', { name: /^Close/ }).click()
+    await expect(at).toHaveCount(how === 'left' ? 0 : 1)
+  }
+  expect(own(errors)).toEqual([])
+})
+
+test('a half-typed name goes with its list and is asked of no other one', async ({
+  page,
+  baseURL,
+  errors,
+}) => {
+  const api = await start(page, baseURL)
+  const first = await api.makeList('First', EQUITIES('SPY'))
+  const gone = await api.makeList('Gone', EQUITIES('T'))
+  await page.goto(`/#/watchlists?list=${gone.id}`)
+  await expect(row(page, 'T')).toBeVisible()
+  const edits = sent(page)
+  await nameField(page).fill('Half a na')
+  await api.deleteList(gone.id)
+  await expect(nameField(page)).toHaveValue('First')
+  await expect(said(page)).toHaveText('“Gone” was deleted in another window.')
+  await page.waitForTimeout(300)
+  await expect(said(page)).toHaveText('“Gone” was deleted in another window.')
+  expect(edits).toEqual([])
+  expect((await api.watchlist(first.id)).name).toBe('First')
+  expect(errors).toEqual([])
+})
+
+test('a second name typed while the first is on its way is made after it, and one that is typed on stays', async ({
+  page,
+  baseURL,
+  errors,
+}) => {
+  const api = await start(page, baseURL)
+  const list = await api.makeList('Zero', EQUITIES('SPY'))
+  await page.goto(`/#/watchlists?list=${list.id}`)
+  await expect(row(page, 'SPY')).toBeVisible()
+  const path = `/api/watchlists/${list.id}`
+  let held = await holding(page, 'PUT', path)
+  await nameField(page).fill('One')
+  await page.keyboard.press('Enter')
+  await held.waits()
+  await nameField(page).fill('Two')
+  await page.keyboard.press('Enter')
+  await held.release()
+  await expect.poll(async () => (await api.watchlist(list.id)).name).toBe('Two')
+  await expect(nameField(page)).toHaveValue('Two')
+  await expect(said(page)).toHaveText('')
+
+  held = await holding(page, 'PUT', path)
+  await nameField(page).fill('Three')
+  await page.keyboard.press('Enter')
+  await held.waits()
+  await nameField(page).fill('Fo')
+  await held.release()
+  await expect(listed(page, list.id)).toContainText('Three')
+  await page.waitForTimeout(300)
+  await expect(nameField(page)).toHaveValue('Fo')
+  await nameField(page).pressSequentially('ur')
+  await page.keyboard.press('Enter')
+  await expect.poll(async () => (await api.watchlist(list.id)).name).toBe('Four')
+  await expect(said(page)).toHaveText('')
+
+  // One that another window gave is still not overwritten unseen.
+  await nameField(page).fill('Mine')
+  await api.editList(list.id, { name: 'Theirs' })
+  await expect(listed(page, list.id)).toContainText('Theirs')
+  await page.keyboard.press('Enter')
+  await expect(said(page)).toHaveText(
+    'The name “Mine” was not taken: the list was named “Theirs” in another window.',
+  )
+  expect(errors).toEqual([])
+})
+
+test('what this window did itself is not said to be another window’s', async ({
+  page,
+  baseURL,
+  errors,
+}) => {
+  const api = await start(page, baseURL)
+  const list = await api.makeList('Own', EQUITIES('SPY', 'AAPL', 'T'))
+  await api.makeList('Next')
+  await page.goto(`/#/watchlists?list=${list.id}`)
+  await expect(row(page, 'T')).toBeVisible()
+  const path = `/api/watchlists/${list.id}`
+  const top = async (symbol: string) => (await row(page, symbol).boundingBox())?.y ?? 0
+
+  // T is dragged while its own removal is on its way.
+  const put = await holding(page, 'PUT', path)
+  await remove(page, 'T').click()
+  await put.waits()
+  await dragTo(page, grip(page, 'T'), (await top('SPY')) + 4)
+  await page.mouse.up()
+  await put.release()
+  await expect(said(page)).toHaveText('T was not moved: it is not in the list any more.')
+  expect(await symbols(page)).toEqual(['SPY', 'AAPL'])
+
+  // An entry is removed from a list whose deletion is on its way: the list is gone, as was asked.
+  const deletion = await holding(page, 'DELETE', path)
+  await discard(page, 'Delete “Own” (2)')
+  await deletion.waits()
+  await remove(page, 'SPY').click()
+  await deletion.release()
+  await expect(nameField(page)).toHaveValue('Next')
+  await page.waitForTimeout(300)
+  await expect(said(page)).toHaveText('')
+  expect(own(errors)).toEqual([])
+})
+
+for (const size of [
+  { width: 1440, height: 900 },
+  { width: 1024, height: 600 },
+  { width: 800, height: 560 },
+]) {
+  test(`the refusal of a new list leaves the button of the copy free at ${size.width} by ${size.height}`, async ({
+    page,
+    baseURL,
+    errors,
+  }) => {
+    await page.setViewportSize(size)
+    const api = await start(page, baseURL)
+    await api.makeList('Core')
+    await page.goto('/#/watchlists')
+    await expect(nameField(page)).toHaveValue('Core')
+    await newField(page).fill('Core')
+    await page.keyboard.press('Enter')
+    await expect(page.getByTestId('new-said')).toBeVisible()
+    const words = await page.getByTestId('new-said').boundingBox()
+    const button = await page.getByTestId('copy').boundingBox()
+    if (words === null || button === null) throw new Error('not drawn')
+    expect(words.y).toBeGreaterThanOrEqual(button.y + button.height)
+    expect(words.y - button.y - button.height).toBeLessThan(16)
+    expect(words.y + words.height).toBeLessThanOrEqual(size.height)
+    // One click opens the copy.
+    await page.getByTestId('copy').click()
+    await expect(atBroker(page, 'Core')).toBeVisible()
+    expect(own(errors)).toEqual([])
+  })
+}
+
+test('two lists of one name at the broker, and a match that comes twice, break nothing', async ({
+  page,
+  baseURL,
+  errors,
+}) => {
+  // Made-up answers: the fake broker has no doubles, and the backend takes those of the matches out.
+  const api = await start(page, baseURL)
+  await api.makeList('Mine')
+  await page.goto('/#/watchlists')
+  await page.route('**/api/broker-watchlists', async (route) => {
+    const response = await route.fetch()
+    const answer = (await response.json()) as { lists: { name: string }[] }
+    const core = answer.lists.find((one) => one.name === 'Core')
+    await route.fulfill({ response, json: { ...answer, lists: [...answer.lists, core] } })
+  })
+  await page.getByTestId('copy').click()
+  await expect(atBroker(page, 'Core')).toHaveCount(2)
+  await expect(atBroker(page, 'Core').first()).toBeEnabled()
+  await expect(atBroker(page, 'Core').last()).toBeDisabled()
+  await expect(atBroker(page, 'Core').last()).toContainText(
+    'same name: only the first can be copied',
+  )
+  await atBroker(page, 'Core').first().click()
+  await expect(nameField(page)).toHaveValue('Core')
+
+  await page.route(BROKER, async (route) => {
+    const response = await route.fetch()
+    const answer = (await response.json()) as { broker: unknown[] }
+    await route.fulfill({
+      response,
+      json: { ...answer, broker: [...answer.broker, answer.broker[0]] },
+    })
+  })
+  await adding(page).fill('spot')
+  await expect(match(page, 'SPOT')).toHaveCount(2)
+  await expect(page.getByTestId('broker-said')).toBeHidden()
+  await match(page, 'SPOT').last().click()
+  await expect.poll(async () => (await symbols(page)).at(-1)).toBe('SPOT')
+  expect(errors).toEqual([])
+})
+
+test('the page asks for no 101st entry and no 51st list, and says what the backend would', async ({
+  page,
+  baseURL,
+  errors,
+}) => {
+  test.setTimeout(60_000)
+  const api = await start(page, baseURL)
+  const long = await api.copyList('Long list')
+  for (let n = 2; n <= 50; n++) await api.makeList(`List ${n}`)
+  await page.goto(`/#/watchlists?list=${long}`)
+  await expect(row(page, 'SPY')).toBeVisible()
+  await expect(page.getByTestId('lists').locator('[data-list]')).toHaveCount(50)
+  const edits = sent(page)
+  await adding(page).fill('brk')
+  await match(page, 'BRK/B').click()
+  await expect(said(page)).toHaveText('BRK/B was not added: a list has at most 100 entries.')
+  await newField(page).fill('One more')
+  await page.keyboard.press('Enter')
+  await expect(page.getByTestId('new-said')).toHaveText(
+    '“One more” was not made: there are at most 50 lists.',
+  )
+  await page.keyboard.press('Escape')
+  await page.getByTestId('copy').click()
+  await atBroker(page, 'Core').click()
+  await expect(page.getByTestId('copy-said')).toHaveText(
+    '“Core” was not copied: there are at most 50 lists.',
+  )
+  expect(edits).toEqual([])
+  // One that replaces is no list more.
+  await atBroker(page, 'Long list').click()
+  await copyBox(page).getByRole('button', { name: 'Replace its entries' }).click()
+  await expect(copyBox(page)).toBeHidden()
+  await expect(said(page)).toHaveText('“Long list” was copied: 100 of its 120 entries.')
+  expect(await api.lists()).toHaveLength(50)
+  expect(own(errors)).toEqual([])
+})
+
+test('a copy that left entries out names them in its dialog, and the new list is shown', async ({
+  page,
+  baseURL,
+  errors,
+}) => {
+  // A made-up answer: the fake broker's lists have no entry that is none here.
+  const api = await start(page, baseURL)
+  await api.makeList('Mine')
+  await page.goto('/#/watchlists')
+  await expect(nameField(page)).toHaveValue('Mine')
+  await page.route('**/api/watchlists/copy', async (route) => {
+    const response = await route.fetch()
+    const answer = (await response.json()) as { listed: number }
+    await route.fulfill({
+      response,
+      json: { ...answer, listed: answer.listed + 2, left_out: ['A,B', 'BAD\uFFFDNAME'] },
+    })
+  })
+  await page.getByTestId('copy').click()
+  await atBroker(page, 'Core').click()
+  const left = copyBox(page).getByTestId('copy-left-out')
+  await expect(left).toContainText('“Core” was copied: 5 of its 7 entries.')
+  await expect(left.getByRole('listitem')).toHaveText(['A,B', 'BAD\uFFFDNAME'])
+  await expect(nameField(page)).toHaveValue('Core')
+  await expect(row(page, 'AAPL')).toBeVisible()
+  // Said once: not in the line too.
+  await expect(said(page)).toHaveText('')
+  const close = copyBox(page).getByRole('button', { name: 'Close' })
+  await expect(close).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(copyBox(page)).toBeHidden()
+  // The next opening starts afresh.
+  await page.getByTestId('copy').click()
+  await expect(atBroker(page, 'Core')).toBeVisible()
+  await expect(left).toHaveCount(0)
+  expect(errors).toEqual([])
+})
+
+test('what the broker’s search does not take is said once, as what it is', async ({
+  page,
+  baseURL,
+  errors,
+}) => {
+  const api = await start(page, baseURL)
+  await api.makeList('Mine')
+  await page.goto('/#/watchlists')
+  await adding(page).fill('s&p')
+  await expect(page.getByTestId('broker-said')).toHaveText(
+    "The broker's search takes no such text: it was not asked.",
+  )
+  expect(errors).toEqual([])
+})
+
+test('a row whose instrument is still read says so in place of its prices, and why it has no rank', async ({
+  page,
+  baseURL,
+  errors,
+}) => {
+  const api = await start(page, baseURL)
+  // Symbols that the broker does not know, new ones each time: they are asked one after the other.
+  const at = Date.now().toString(36).slice(-4).toUpperCase()
+  const unknown = Array.from({ length: 12 }, (_, i) => `Z${at}${i}`)
+  const list = await api.makeList('Unread', EQUITIES('SPY', ...unknown))
+  await page.goto(`/#/watchlists?list=${list.id}`)
+  const last = row(page, unknown[11])
+  await expect(last.locator('[data-col="waits"]')).toHaveText('no quote yet')
+  await expect(last.locator('[data-col="waits"]')).toBeVisible()
+  await expect(last.locator('[data-col="rank"]')).toHaveText('—')
+  await expect(last.locator('[data-col="rank"]')).toHaveAttribute(
+    'title',
+    `The broker has no metrics of ${unknown[11]}`,
+  )
+  await expect(last).toHaveAccessibleName(
+    `${unknown[11]}: no quote yet, the broker has no metrics of it`,
+  )
+  // Read, it says that the broker does not know it.
+  await expect(last.locator('[data-col="said"]')).toHaveText(
+    'the broker does not know this symbol',
+    { timeout: 20_000 },
+  )
+  await expect(row(page, 'SPY')).toHaveAttribute('data-state', 'live')
+  await expect(row(page, 'SPY').locator('[data-col="waits"]')).toHaveCount(0)
+  expect(errors).toEqual([])
+})
+
+test('a row without a rank says why: not read yet, none, or not stated', async ({
+  page,
+  baseURL,
+  errors,
+}) => {
+  // Made up on the wire: the fake broker states a rank for every symbol that it knows.
+  const api = await start(page, baseURL)
+  const list = await api.makeList('Reasons', EQUITIES('SPY', 'AAPL', 'T'))
+  const reasons = ['unread', 'none', 'unstated']
+  await listTopics(page, (message) => {
+    const metrics = message.quotes?.metrics
+    if (metrics === undefined) return
+    metrics.brokerIvRank = ['NaN', 'NaN', 'NaN']
+    metrics.brokerIvRankAtUs = ['NaN', 'NaN', 'NaN']
+    metrics.earnings = ['', '', '']
+    metrics.earningsTime = ['', '', '']
+    metrics.missing = reasons
+  })
+  await page.goto('about:blank')
+  await page.goto(`/?wire=json#/watchlists?list=${list.id}`)
+  await expect(row(page, 'T')).toHaveAttribute('data-state', 'live')
+  const none = 'No earnings date stated ahead'
+  for (const [symbol, shown, rank, earnings] of [
+    ['SPY', '…', "The broker's metrics of SPY were not read yet", null],
+    ['AAPL', '—', 'The broker has no metrics of AAPL', null],
+    ['T', '—', 'The broker states no IV rank for T', none],
+  ] as const) {
+    const cells = row(page, symbol)
+    await expect(cells.locator('[data-col="rank"]')).toHaveText(shown)
+    await expect(cells.locator('[data-col="rank"]')).toHaveAttribute('title', rank)
+    await expect(cells.locator('[data-col="earnings"]')).toHaveText(shown)
+    await expect(cells.locator('[data-col="earnings"]')).toHaveAttribute('title', earnings ?? rank)
+  }
+  await expect(row(page, 'SPY')).toHaveAccessibleName(
+    /, the broker's metrics of it were not read yet$/,
+  )
+  await expect(row(page, 'T')).toHaveAccessibleName(
+    /, no IV rank of the broker's, no earnings date$/,
+  )
+  expect(errors).toEqual([])
+})
+
+test('a price that its column cuts has its whole figure as title', async ({
+  page,
+  baseURL,
+  control,
+  errors,
+}) => {
+  const api = await start(page, baseURL)
+  const list = await api.makeList('Dear', EQUITIES('SPY', 'AAPL'))
+  await page.goto(`/#/watchlists?list=${list.id}`)
+  await expect(row(page, 'AAPL')).toHaveAttribute('data-state', 'live')
+  await control.quote('SPY', 712345.67, 712346.01)
+  try {
+    for (const [column, figure] of [
+      ['bid', '712,345.67'],
+      ['ask', '712,346.01'],
+    ]) {
+      const cell = row(page, 'SPY').locator(`[data-col="${column}"]`)
+      await expect(cell).toHaveText(figure)
+      expect(await cell.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true)
+      await expect(cell).toHaveAttribute('title', figure)
+    }
+    // One that is not cut has none, up to the longest that fits, and none that is cut goes without.
+    for (const [bid, figure, cut] of [
+      [150.25, '150.25', false],
+      [9999.99, '9,999.99', false],
+      [10000.25, '10,000.25', true],
+    ] as const) {
+      await control.quote('AAPL', bid, bid)
+      for (const column of ['bid', 'ask']) {
+        const cell = row(page, 'AAPL').locator(`[data-col="${column}"]`)
+        await expect(cell).toHaveText(figure)
+        expect(await cell.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(cut)
+        if (cut) await expect(cell).toHaveAttribute('title', figure)
+        else await expect(cell).not.toHaveAttribute('title')
+      }
+    }
+  } finally {
+    for (const symbol of ['SPY', 'AAPL']) await control.release(symbol)
+  }
+  expect(errors).toEqual([])
+})
+
+// The owner's look of 2026-12-24.
+
+test('a half-typed name is dropped by the browser’s way back; Enter, or a click elsewhere, sends it', async ({
+  page,
+  baseURL,
+  errors,
+}) => {
+  const api = await start(page, baseURL)
+  const list = await api.makeList('Before', EQUITIES('SPY'))
+  const other = await api.makeList('Other')
+  const name = async () => (await api.watchlist(list.id)).name
+  await page.goto(`/#/watchlists?list=${list.id}`)
+  await expect(nameField(page)).toHaveValue('Before')
+  const edits = sent(page)
+  await nameField(page).fill('Half typed')
+  await page.goBack()
+  await expect(page.getByRole('main', { name: 'Status' })).toBeVisible()
+  await page.waitForTimeout(500)
+  expect(edits).toEqual([])
+  expect(await name()).toBe('Before')
+  await expect(elsewhere(page)).toHaveCount(0)
+  await page.goForward()
+  await expect(nameField(page)).toHaveValue('Before')
+
+  // Sent by Enter it is made, also where the way back comes at once.
+  await nameField(page).fill('By Enter')
+  await page.keyboard.press('Enter')
+  await page.goBack()
+  await expect.poll(name).toBe('By Enter')
+  await page.goForward()
+  await expect(nameField(page)).toHaveValue('By Enter')
+  await nameField(page).fill('By a click')
+  await listed(page, other.id).click()
+  await expect.poll(name).toBe('By a click')
+  await listed(page, list.id).click()
+  await nameField(page).fill('By the menu')
+  await page.getByTestId('screens').click()
+  await expect.poll(name).toBe('By the menu')
+  expect(errors).toEqual([])
+})
+
+test('a click on the place of the link moves it there, as a click on the row does, and stays on the screen', async ({
+  page,
+  baseURL,
+  context,
+  errors,
+}) => {
+  const api = await start(page, baseURL)
+  await api.follow({ symbol: 'SPX' })
+  const list = await api.makeList('Links', [
+    ...EQUITIES('SPY', 'AAPL', 'BRK/B', 'T'),
+    { symbol: '/ES', kind: 'future' },
+  ])
+  await page.goto(`/#/watchlists?list=${list.id}`)
+  const bench = await windowAt(context, '/#/workbench?symbol=SPX')
+  await shows(bench, 'SPX')
+  const chosen: unknown[] = []
+  page.on('request', (request) => {
+    if (request.method() === 'PUT' && request.url().endsWith('/api/selection')) {
+      chosen.push(request.postDataJSON())
+    }
+  })
+  await mark(page, 'AAPL').click()
+  await shows(bench, 'AAPL')
+  await expect(mark(page, 'AAPL')).toContainText('shown by the windows that follow')
+  await expect(row(page, 'AAPL')).toHaveAttribute('aria-selected', 'true')
+  await expect(mark(page, 'AAPL')).toHaveAccessibleName('AAPL shown by the windows that follow')
+  await expect(mark(page, 'SPY')).toHaveAccessibleName('Show SPY in the windows that follow')
+  // The keys go on from that row.
+  await page.keyboard.press('ArrowUp')
+  await expect(row(page, 'SPY')).toHaveAttribute('aria-selected', 'true')
+  // Two clicks are one choice and no way to the workbench; where the link stands nothing is asked.
+  await mark(page, 'T').dblclick()
+  await shows(bench, 'T')
+  await mark(page, 'T').click()
+  await page.waitForTimeout(400)
+  await expect(page.getByRole('main', { name: 'Watchlists' })).toBeVisible()
+  expect(chosen).toEqual([{ symbol: 'AAPL' }, { symbol: 'T' }])
+  // A symbol that is not opened is said at its row, and the link stays.
+  await mark(page, 'BRK/B').click()
+  await expect(page.getByTestId('row-said')).toHaveText(
+    'BRK/B was not opened: the broker knows no stock, ETF or index of this symbol.',
+  )
+  await expect(mark(page, 'T')).toContainText('shown by the windows that follow')
+  await page.keyboard.press('Escape')
+  // What is not quoted has no such place.
+  await expect(
+    rows(page)
+      .locator('[data-tools="/ES"]')
+      .getByRole('button', { name: /windows that follow/ }),
+  ).toHaveCount(0)
+  expect(own(errors)).toEqual([])
+})
+
+test('the row under the pointer is told from the marked one, here and in the pop-up', async ({
+  page,
+  baseURL,
+  errors,
+}) => {
+  const api = await start(page, baseURL)
+  await api.follow({ symbol: 'SPX' })
+  const list = await api.makeList('Tints', EQUITIES('SPY', 'AAPL', 'T'))
+  const other = await api.makeList('Other')
+  const tint = (one: Locator) => one.evaluate((el) => getComputedStyle(el).backgroundColor)
+  const none = 'rgba(0, 0, 0, 0)'
+  /** One row is marked; another one under the pointer has a tint of its own, and the marked one keeps its. */
+  const told = async (marked: Locator, pointed: Locator) => {
+    const before = await tint(marked)
+    expect(before).not.toBe(none)
+    await pointed.hover()
+    await expect.poll(() => tint(pointed)).not.toBe(none)
+    expect(await tint(pointed)).not.toBe(before)
+    await marked.hover()
+    await expect.poll(() => tint(pointed)).toBe(none)
+    expect(await tint(marked)).toBe(before)
+  }
+  await page.goto(`/#/watchlists?list=${list.id}`)
+  await expect(row(page, 'T')).toHaveAttribute('data-state', 'live')
+  await row(page, 'SPY').click()
+  await expect(mark(page, 'SPY')).toContainText('shown')
+  await told(row(page, 'SPY'), row(page, 'T'))
+  await told(listed(page, list.id), listed(page, other.id))
+  await adding(page).fill('sp')
+  await expect(addPopup(page).getByRole('group', { name: 'Broker' })).toBeVisible()
+  await page.keyboard.press('ArrowDown')
+  const matches = addPopup(page).locator('[role="option"]')
+  await told(
+    addPopup(page).locator('[role="option"][aria-selected="true"]'),
+    matches.and(page.locator('[aria-selected="false"]')).last(),
+  )
+
+  await page.goto('/#/workbench?symbol=SPY')
+  await shows(page, 'SPY')
+  await box(page).click()
+  await expect(popupRow(page, 'T')).toHaveAttribute('data-state', 'live')
+  await page.keyboard.press('ArrowDown')
+  await expect(popupRow(page, 'SPY')).toHaveAttribute('aria-selected', 'true')
+  await told(popupRow(page, 'SPY'), popupRow(page, 'T'))
+  expect(errors).toEqual([])
 })

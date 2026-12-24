@@ -191,6 +191,62 @@ export function hide(page: Page, hidden: boolean): Promise<void> {
   }, hidden)
 }
 
+/** Stands between the page and the backend, on the JSON wire, and holds what the topics of the lists tell
+ * (`watchlists`, and `quotes` of a list) between `hold` and `release`: a topic that is slower than the
+ * answers of the routes (the review of 2026-12-23). To be called before the page is opened at an address
+ * with `?wire=json`; what comes in another form goes through as it is. `change` can make another message
+ * of one of these topics, for what the fake broker does not say. */
+export async function listTopics(
+  page: Page,
+  change?: (message: { quotes?: { metrics?: Record<string, unknown[]> } }) => void,
+): Promise<{ hold(): void; release(): void }> {
+  interface Said {
+    id?: number
+    subscribe?: { id: number; watchlists?: unknown; quotes?: { list?: string } }
+  }
+  const read = (data: string | Buffer): Said | null => {
+    try {
+      return JSON.parse(String(data)) as Said
+    } catch {
+      return null
+    }
+  }
+  const ids = new Set<number>()
+  const held: string[] = []
+  let holding = false
+  let deliver: (data: string) => void = () => undefined
+  await page.routeWebSocket(/\/api\/ws$/, (ws) => {
+    const server = ws.connectToServer()
+    ids.clear()
+    deliver = (data) => ws.send(data)
+    ws.onMessage((data) => {
+      const asked = read(data)?.subscribe
+      if (asked && (asked.watchlists !== undefined || asked.quotes?.list)) ids.add(asked.id)
+      server.send(data)
+    })
+    server.onMessage((data) => {
+      const message = read(data)
+      if (message?.id === undefined || !ids.has(message.id)) {
+        ws.send(data)
+        return
+      }
+      change?.(message as Parameters<typeof change>[0])
+      const told = change ? JSON.stringify(message) : String(data)
+      if (holding) held.push(told)
+      else ws.send(told)
+    })
+  })
+  return {
+    hold: () => {
+      holding = true
+    },
+    release: () => {
+      holding = false
+      for (const data of held.splice(0)) deliver(data)
+    },
+  }
+}
+
 export interface Leg {
   quantity: number
   expiration?: string

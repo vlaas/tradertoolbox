@@ -25,6 +25,11 @@ export interface Entry {
   quoted: boolean
 }
 
+/** Why the broker's metrics give no rank of a symbol (`MetricRows.missing`; WP-1.8R): they were not read
+ * yet, the broker has none of it, or it states no rank in them. Empty where there is one, and where the
+ * backend does not say. */
+export type Missing = '' | 'unread' | 'none' | 'unstated'
+
 export interface Metric {
   /** The broker's IV rank, 0 to 100 and above; null where it states none. */
   rank: number | null
@@ -33,6 +38,7 @@ export interface Metric {
   earnings: string | null
   /** `before_open`, `after_close`; null where the broker does not say. */
   earningsTime: string | null
+  missing: Missing
 }
 
 export interface ListView {
@@ -77,6 +83,10 @@ export function applyList(view: ListView, message: Quotes, snapshot: boolean): L
     for (const column of [m.brokerIvRank, m.brokerIvRankAtUs, m.earnings, m.earningsTime]) {
       if (column.length !== n) throw new Error('columns of different lengths')
     }
+    // A backend of before 2026-12-23 sends no such column.
+    if (m.missing.length !== 0 && m.missing.length !== n) {
+      throw new Error('columns of different lengths')
+    }
     const read = new Map<string, Metric>()
     for (let i = 0; i < n; i++) {
       read.set(m.symbol[i], {
@@ -84,6 +94,7 @@ export function applyList(view: ListView, message: Quotes, snapshot: boolean): L
         rankAtUs: cell(m.brokerIvRankAtUs, i),
         earnings: m.earnings[i] || null,
         earningsTime: m.earningsTime[i] || null,
+        missing: missingOf(m.missing[i]),
       })
     }
     metrics = read
@@ -98,6 +109,12 @@ export function applyList(view: ListView, message: Quotes, snapshot: boolean): L
     metrics,
     problem,
   }
+}
+
+const MISSING_KINDS: readonly Missing[] = ['unread', 'none', 'unstated']
+
+function missingOf(text: string | undefined): Missing {
+  return MISSING_KINDS.find((one) => one === text) ?? ''
 }
 
 /** The reader of the topic for its store (`lib/topic.ts`). */
@@ -160,6 +177,36 @@ export function rankWords(
     short: decimal(rank, 0),
     whole: `The broker's IV rank: ${decimal(rank, 1)}${at}. The application's own rank comes with R3.`,
   }
+}
+
+/** What stands for the rank and for the earnings date of a symbol whose metrics are not there; null where
+ * they are, and each says for itself what it lacks. */
+export function unreadWords(
+  missing: Missing,
+  symbol: string,
+): { short: string; whole: string } | null {
+  if (missing === 'unread') {
+    return { short: '…', whole: `The broker's metrics of ${symbol} were not read yet` }
+  }
+  if (missing === 'none') {
+    return { short: MISSING, whole: `The broker has no metrics of ${symbol}` }
+  }
+  return null
+}
+
+/** What a row says of the rank and the earnings date by its accessible name. */
+export function metricsSaid(metric: Metric | undefined, rank: string, earnings: string): string {
+  if (metric?.missing === 'unread') return "the broker's metrics of it were not read yet"
+  if (metric?.missing === 'none') return 'the broker has no metrics of it'
+  return [
+    rank === MISSING ? "no IV rank of the broker's" : `the broker's IV rank ${rank}`,
+    earnings === MISSING ? 'no earnings date' : `earnings ${earnings}`,
+  ].join(', ')
+}
+
+/** The title of a price in a column that shows `fits` characters: the whole figure where it is cut. */
+export function cutTitle(figure: string, fits: number): string | undefined {
+  return figure.length > fits ? figure : undefined
 }
 
 /** An entry that is not quoted: its kind, and that it is not shown yet. */

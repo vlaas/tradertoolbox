@@ -134,3 +134,8 @@ export function micros(iso: string | null | undefined): number | null {
 export function seconds(ms: number): string {
   return `${Math.max(1, Math.ceil(ms / 1000))} s`
 }
+
+/** A text of the backend's as a sentence of its own: "the broker is away" gives "The broker is away." */
+export function sentence(text: string): string {
+  return `${text.charAt(0).toUpperCase()}${text.slice(1)}.`
+}
