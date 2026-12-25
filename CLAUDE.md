@@ -207,6 +207,12 @@ cd backend && uv run python tools/recording_size.py
 # backend makes a copy a day by itself
 cd backend && uv run python tools/state_backup.py --config ../config/s3t.toml
 
+# what is kept of the broker's IV rank by day (VOL-09, WP-1.8H), read from the state file, also
+# while the backend runs: the daily reads, the rows of each day, the New York times of the broker's
+# stamps, the trading days without a read; counts and times, no symbol. --symbol SPY prints the
+# figures of one symbol. No broker, and nothing is written
+cd backend && uv run python tools/rank_days.py --config ../config/s3t.toml
+
 # live read-only check of when the feed's open interest turns to the new day (SUB-06): a stated
 # check for the owner to allow, one session held until a New York time, the summary of 20 option
 # contracts asked again every 30 minutes; writes to <data_dir>/measurements (git-ignored).

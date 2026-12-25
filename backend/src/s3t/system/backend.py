@@ -22,6 +22,10 @@ pool starts its processes with the first fit, and the service fits only what a v
 chain service (WP-1.2) and the ticket service (WP-1.3) are as idle without a view. The tickets
 that are stored carry the mark of the broker that is chosen here.
 
+One part asks the broker by itself (WP-1.8H, decided 2026-12-25): the record of the broker's IV
+rank reads the metrics of the quoted symbols of the own lists once a day, 50 a request
+(``s3t.analysis.ranks``). Without a list it asks nothing, and on a replay it does not run.
+
 A time that belongs to a login or a file is the wall clock's. Everything about the market is the
 broker's ``data_time``.
 """
@@ -39,6 +43,7 @@ from argon2 import PasswordHasher
 
 from s3t.analysis.chain import ChainService
 from s3t.analysis.interest import OpenInterest
+from s3t.analysis.ranks import RankRecord
 from s3t.analysis.surface import SurfaceService
 from s3t.analysis.symbols import Symbols
 from s3t.analysis.tickets import TicketService
@@ -114,6 +119,7 @@ class Backend:
     tickets: TicketService
     symbols: Symbols
     watchlists: Watchlists
+    ranks: RankRecord
 
 
 async def _calendar(config: Config, at: datetime) -> ExchangeCalendar:
@@ -268,6 +274,18 @@ async def open_backend(
         )
         closing.push_async_callback(symbols.aclose)
         watchlists = Watchlists(source=source.kind, store=store, broker=broker, now=clocks.now)
+        # The broker's IV rank by day (WP-1.8H): the one part that reads the broker by itself,
+        # once a day, for the quoted symbols of the lists. Not on a replay.
+        ranks = RankRecord(
+            config.rank,
+            source=source.kind,
+            store=store,
+            metrics=metrics,
+            now=broker.data_time,
+            sleep=clocks.sleep,
+            calendar=calendar,
+        )
+        closing.push_async_callback(ranks.aclose)
         # Closed before the surface, whose watches it holds (WP-1.2).
         chain = ChainService(
             config.chain,
@@ -308,6 +326,7 @@ async def open_backend(
         rates.start()
         feed.start()
         market.start()
+        ranks.start()
         yield Backend(
             config=config,
             time=clocks,
@@ -332,6 +351,7 @@ async def open_backend(
             tickets=tickets,
             symbols=symbols,
             watchlists=watchlists,
+            ranks=ranks,
         )
 
 

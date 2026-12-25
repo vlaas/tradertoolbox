@@ -360,6 +360,35 @@ class MetricsConfig(_Section):
     list of 100 shown for an hour made 12 requests in all."""
 
 
+class RankConfig(_Section):
+    """The broker's IV rank kept by day (VOL-09; WP-1.8H). Decided 2026-12-25 (owner): the
+    backend reads the metrics of the quoted symbols of the own lists once a day by itself and
+    keeps each rank under the day of the broker's own stamp (``s3t.analysis.ranks``)."""
+
+    daily_read: bool = True
+    """Whether the backend makes the read. Without it nothing is kept."""
+    read_at: time = time(16, 45)
+    """The New York time of the read, on every calendar day. After the last renewal of a
+    session: that is the last slot before the close (15:46 to 15:57), a document is served
+    under 4 minutes after its stamp, and the rank's stamp lay up to 35 minutes after the one of
+    the IV figures in 1 of 173 documents (note B). A backend that was not running then reads
+    at its next start."""
+    pause_s: float = Field(default=2.0, ge=0, le=60)
+    """Seconds between two requests of the read: one request asks for 50 symbols. At 2 s the
+    read takes a quarter of the default REST rate at the most and leaves its burst to a chain
+    that a person opens (measured on the fake: the plan, section 8, "From WP-1.8H")."""
+    retry_s: float = Field(default=300.0, ge=30, le=3600)
+    """Seconds before a part of the read that failed is tried again; doubled with every try
+    that fails, up to 1,800 s, until the next day's read."""
+
+    @field_validator("read_at")
+    @classmethod
+    def _a_time_of_day(cls, value: time) -> time:
+        if value.tzinfo is not None:
+            raise ValueError("a time of day in New York, without a zone")
+        return value
+
+
 class NumericsConfig(_Section):
     """The process pool for heavy numerics (PRF-05). Decided 2026-11-27 (owner, WP-1.1)."""
 
@@ -546,6 +575,7 @@ class Config(_Section):
     dividends: DividendsConfig = Field(default_factory=DividendsConfig)
     instruments: InstrumentsConfig = Field(default_factory=InstrumentsConfig)
     metrics: MetricsConfig = Field(default_factory=MetricsConfig)
+    rank: RankConfig = Field(default_factory=RankConfig)
     numerics: NumericsConfig = Field(default_factory=NumericsConfig)
     surface: SurfaceConfig = Field(default_factory=SurfaceConfig)
     chain: ChainConfig = Field(default_factory=ChainConfig)

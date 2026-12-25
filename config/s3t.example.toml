@@ -176,6 +176,22 @@ state_file = "../data/state.sqlite"
 # symbols that are due by the rule above, 50 a request.
 # look_s = 60.0
 
+[rank]
+# Optional. The broker's IV rank kept by day: the backend reads the market metrics of the quoted
+# symbols of the own lists once a day by itself, 50 symbols a request, and keeps each rank in the
+# state file under the day of the broker's own stamp. A day that is not kept is lost: the broker
+# gives no series of it.
+# Whether the backend makes the read. Without it nothing is kept.
+# daily_read = true
+# The New York time of the read, on every calendar day: after the last renewal of a session. A
+# backend that was not running then reads at its next start. A TOML time, without quotes.
+# read_at = 16:45:00
+# Seconds between two requests of the read, so that it leaves the REST burst to a chain that a
+# person opens.
+# pause_s = 2.0
+# Seconds before a part of the read that failed is tried again; doubled up to 1800.
+# retry_s = 300.0
+
 [numerics]
 # Optional. The process pool for heavy numerics (PRF-05): the surface fits. The workers start
 # with the first fit, not with the backend.

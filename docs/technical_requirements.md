@@ -6359,6 +6359,66 @@ named in the plan:** `src/lib/listrows.test.ts` compares a whole record of the m
 No requirement is reworded: none states what a fix changed. WB-09, UI-01, UI-04 and API-07 stay closed on the fake
 broker.
 
+**WP-1.8H (2026-12-25): the broker's IV rank kept by day.** Built in one session on Fable 5.2, in the backend alone
+(plan, section 8, "From WP-1.8H"). The broker gives no series of its rank (note B, addendum of 2026-12-25), so the rank
+of a day that is not kept is lost. The session's plan put ten proposals to the owner, **approved with that plan on
+2026-12-25 (owner), each as proposed:**
+
+1. **Which symbols:** the quoted entries (a stock, an ETF, an index) of every own list of the source the backend runs
+   on, each symbol once. No future: the broker has no metrics of one. No symbol of a ticket or of a chain that is on no
+   list. Not taken: a hook in the store of the metrics that keeps every record any read brings.
+2. **The backend reads by itself, once a day, at 16:45 New York** (`[rank] read_at`), on the time of the data, on every
+   calendar day. 16:45 lies after the last renewal of a session (the last slot before the close; a document is served
+   under 4 minutes after its stamp; the rank's stamp lay up to 35 minutes after the one of the IV figures in 1 of 173
+   documents: note B). Every calendar day, since what the rank of the metrics does on a closed day is not known; a read
+   that brings the stamp that is kept writes nothing.
+   - *The cost:* one request for 50 symbols: 2 for 70 symbols, 100 at the most (50 lists of 100). A record that the
+     store of the metrics holds and counts as not due costs none. Two requests are 2 s apart (`pause_s`): a quarter of
+     the default REST rate, and its burst stays free.
+   - *A read is owed* when the latest 16:45 that has passed has no complete row among the reads. So a backend that was
+     not running then reads at its next start, once, and a restart after a read asks nothing.
+   - *A part that failed* is tried again after 300 s (`retry_s`), doubled up to 1,800 s, until the next day's read
+     begins. The parts that were read are not asked again.
+3. **The day of a figure is the New York date of the rank's own stamp,** never the day of the read. A later stamp of
+   the same day takes the row's place; the same stamp and an earlier one write nothing. A record without a rank or
+   without the rank's stamp is no row. The rank is kept as the application holds it (the broker's field times 100),
+   also below 0 and above 100. The broker's IV index and the stamp of its IV figures are kept beside it: the two stamps
+   can lie sessions apart (2026-12-24).
+4. **A day without a running backend** has no row, and nothing is filled in, carried on or interpolated. The broker's
+   document keeps its last figure until the broker renews it, so the read at the next start keeps a missed day under
+   its own day where it comes before that renewal. After it the day is a hole: a trading day between a symbol's first
+   and last row that has none. The row of each daily read tells a day without a read from a symbol without a figure.
+5. **A day on which no window shows a list** is kept as any other: the read does not depend on a window. Not kept on
+   any day: a symbol put on a list after that day's read (it comes with the next), the lists of another source, and a
+   day whose 16:45 and whose next start both missed the broker's renewal.
+6. **The fake is read as the live broker; a replay is not read.** Every row has the mark of its source.
+7. **Nothing on the wire,** so no figure in the health route. The record's state is one log line a read (counts, never
+   a symbol or a list's name) and the tool of point 8.
+8. **`tools/rank_days.py`** prints what is kept, from the state file, read-only: the reads, the rows of each day, the
+   New York times of the stamps, the holes. Counts and times; the figures of one symbol with `--symbol`.
+9. **VOL-09, STO-01 and STO-03 are worded for it** (section 4). VOL-09 stays a requirement of R3.
+10. **How R3's daily record builds on it.** The daily moment (a New York time, a row a run, the read that is owed at a
+    start, parts with a pause, the retry) is what R3's snapshot and its sweep of the open interest need; R3 lifts the
+    schedule out of `s3t.analysis.ranks`, and the rank's read is its first job. The table is what R3 reads for the
+    broker's rank over time, named as the broker's (VOL-04), beside the application's own rank (VOL-03); for RUT it is
+    the only series. It stays in the state file, and the snapshot goes to Parquet (STO-03). The symbols are the same.
+
+**As built, not in the plan, for the owner to know:**
+
+- `read_at` is written as a TOML time, `read_at = 16:45:00`, without quotes: the configuration takes no text for a
+  time.
+- `Metrics.many` gives a symbol whose record of the day is held for the dividends, and whose latest record was never
+  asked, that first record without a request. The plan made this a stop. Checked: in the application only the chain
+  service takes a watch on the surface, and it asks for the latest record of every underlying it opens, so nothing
+  reads the one without the other. The tools that watch a surface themselves run a backend of their own. No second
+  look was built.
+- A tool may not import `sqlite3` (a rule of the repository's tests), so the tool reads through `s3t.store.ranks.look`.
+- A read that ends in an error of the state file is logged and tried again after `retry_s`.
+
+**The one older test that changed:** `tests/api/test_health.py` states the schema version, 6 now.
+
+No requirement is closed by it. `s3t.refdata.metrics`, the topics, the wire and the allow-list are as they were.
+
 ## 4. Requirements
 
 ### 4.1 General
@@ -6668,9 +6728,9 @@ Open detail: whether built bars are also cut at the regular close, so that no ba
 
 | ID | Requirement | Release | Verify |
 |---|---|---|---|
-| STO-01 | Application state lives in one SQLite file in WAL mode: login, settings, tickets, watchlists, drawings, range templates, alerts, instrument cache. | R0 | T |
+| STO-01 | Application state lives in one SQLite file in WAL mode: login, settings, tickets, watchlists, drawings, range templates, alerts, instrument cache, the broker's IV rank by day (2026-12-25, WP-1.8H). | R0 | T |
 | STO-02 | The schema changes only through numbered migration files, applied at start-up, with the version recorded. | R0 | T |
-| STO-03 | Recorded series are Parquet files partitioned by date and underlying. Files written during the day are compacted into one per day after the close. | R3 | T |
+| STO-03 | Recorded series are Parquet files partitioned by date and underlying. Files written during the day are compacted into one per day after the close. The broker's IV rank by day (VOL-09) is no such series: a row a symbol and a day in the state file, copied with it (STO-07) (2026-12-25, WP-1.8H). | R3 | T |
 | STO-04 | The T3 store and the `volcalc` lake are read-only and optional; their paths are configuration. | R3 | T, R |
 | STO-05 | A ticket is stored in the backend and addressed by id. Saving a ticket stores a context snapshot with it: underlying price, IV figures, the legs' quotes and Greeks, the time. | R1 | T |
 | STO-06 | Drawings are stored per symbol with anchors as UTC instants and prices, in a versioned record. | R2 | T |
@@ -6973,7 +7033,7 @@ charting note, section 11.
 | VOL-06 | Bid/ask width per expiration and strike. | R3 | T |
 | VOL-07 | Open interest by strike, from the daily sweep, labelled with its date. | R3 | T |
 | VOL-08 | Earnings implied move against past realised earnings moves. | R3 | T |
-| VOL-09 | The backend records a daily chain and surface snapshot for the symbols on the watchlists (T2). | R3 | T |
+| VOL-09 | The backend records a daily chain and surface snapshot for the symbols on the watchlists (T2). The broker's IV rank of those symbols is kept by day since WP-1.8H (2026-12-25): one figure a symbol and a New York day, under the day of the broker's own stamp, read once a day by the backend itself, in the state file (STO-01). A day without a figure is a hole; nothing is filled in. Nothing shows it before R3. | R3 | T |
 
 ### 4.16 LLM tools
 
