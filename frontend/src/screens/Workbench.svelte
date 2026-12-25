@@ -177,7 +177,7 @@
         new TicketStore(of, following, {
           open: following.ticketToOpen(of),
           none: following.noneToHold(),
-          word: following.wordToSay(of),
+          ...following.wordToSay(of),
         }),
     )
     ticket = one

@@ -10,7 +10,10 @@
  * - **A question is wanted** while the ticket has what it is about (`wanted`): a leg that counts,
  *   for the shift a shift, for `below` an option leg that counts. An answer whose question is not
  *   wanted is of a ticket that is gone: the store gives it to nobody and drops it (WP-1.7R, part
- *   3a; a leg that does not count is in no figure).
+ *   3a; a leg that does not count is in no figure). **`below` needs a horizon too** (WP-1.8R,
+ *   session 3): once the record's evaluation has a payoff and no first expiration that counts, as
+ *   after the option legs of a ticket with stock have settled, there is nothing to ask about. Until
+ *   then such an answer stayed on the screen as current, since no question said otherwise.
  * - **Nothing is asked** while the page is hidden, or the panel collapsed (decided 2026-12-16); after
  *   the page is shown, until the ticket's topic has sent its first fresh message; without a ticket
  *   or a leg that counts; before the evaluation of the record's revision has come with a payoff; and
@@ -27,7 +30,9 @@
  *   (`[ticket] dated_s`, 15 s), and every second while a column that the pointer reads has no values
  *   (its quotes are asked first), up to 10 tries (decided 2026-12-16; the backend has them after
  *   about 2 s since WP-1.7R, part 1b); a refusal of 503 or no answer at the next evaluation, after a
- *   second at the least; a 422 or a 404 not with the same key.
+ *   second at the least, and **on a market whose time stands after 5 s, six times at the most**
+ *   (WP-1.8R, session 3: until then it was not asked again before a control was moved); a 422 or a
+ *   404 not with the same key.
  * - **A grid is asked with its strikes among its prices** (`strikes`; WP-1.7R, part 3a), so that the
  *   line at expiry is exact between two of them. `below` is not: a probability has no kink at a
  *   strike, so its prices stay the evenly spaced ones of the same range and count, and the pointer
@@ -105,6 +110,8 @@ export interface Attempt {
   estimated: boolean
   /** How many times in a row it was answered with a column the pointer reads without values. */
   empty: number
+  /** How many times in a row it was refused with 503 or got no answer; left out for none. */
+  refused?: number
 }
 
 export type Attempts = Partial<Record<Kind, Attempt>>
@@ -114,6 +121,10 @@ export const BELOW_REFRESH_MS = 10_000
 export const EMPTY_RETRY_MS = 1_000
 export const EMPTY_TRIES = 10
 export const REFUSED_RETRY_MS = 1_000
+/** A refusal of 503, or no answer, while the evaluation's time stands: asked again after this long,
+ * this many times at the most. */
+export const STANDING_RETRY_MS = 5_000
+export const STANDING_TRIES = 6
 export const ESTIMATE_RETRY_MS = 1_000
 
 /** Why nothing may be asked now. */
@@ -132,14 +143,28 @@ export type Block =
  * now (`blocked`): while it waits, the answer before it stays drawn. */
 export function wanted(
   s: Pick<Situation, 'shift' | 'shifts'> & {
-    record: { counted: number; options: number } | null
+    record: { id?: string; revision?: number; counted: number; options: number } | null
+    evaluation?: Pick<
+      NonNullable<Situation['evaluation']>,
+      'id' | 'revision' | 'payoff' | 'horizon'
+    > | null
   },
   kind: Kind,
 ): boolean {
   if (s.record === null || s.record.counted === 0) return false
   if (kind === 'shifted') return shifted(s)
-  if (kind === 'below') return s.record.options > 0
+  if (kind === 'below') return s.record.options > 0 && !settled(s)
   return true
+}
+
+/** The evaluation of the record has a payoff and no first expiration that counts: every option leg
+ * that counts has settled. Not known, and so not said, while the evaluation is missing or of another
+ * revision. */
+function settled(s: Parameters<typeof wanted>[0]): boolean {
+  const e = s.evaluation
+  if (e === null || e === undefined || s.record === null) return false
+  if (e.id !== s.record.id || e.revision !== s.record.revision) return false
+  return e.payoff && e.horizon === ''
 }
 
 /** Whether anything may be asked now, and why not. */
@@ -228,7 +253,9 @@ export function dueAt(q: Question, attempt: Attempt | undefined, s: Situation): 
   const moved = (s.evaluation?.dataTimeUs ?? 0) > attempt.dataTimeUs
   if (attempt.status !== null) {
     if (attempt.status === 422 || attempt.status === 404) return Infinity
-    return moved ? attempt.at + REFUSED_RETRY_MS : Infinity
+    if (moved) return attempt.at + REFUSED_RETRY_MS
+    // The market stands: what refused may mend all the same (the broker is back, a quote has come).
+    return (attempt.refused ?? 1) <= STANDING_TRIES ? attempt.at + STANDING_RETRY_MS : Infinity
   }
   if (q.kind === 'below') {
     if (attempt.empty > 0) {
@@ -275,5 +302,9 @@ export function attempted(
   const empty = outcome.empty ? (before?.key === q.key ? before.empty + 1 : 1) : 0
   const { dataTimeUs, epoch } = under
   const { status, estimated = false } = outcome
-  return { key: q.key, at: now, dataTimeUs, epoch, status, estimated, empty }
+  const attempt: Attempt = { key: q.key, at: now, dataTimeUs, epoch, status, estimated, empty }
+  if (status !== null && status !== 422 && status !== 404) {
+    attempt.refused = before?.key === q.key ? (before.refused ?? 0) + 1 : 1
+  }
+  return attempt
 }

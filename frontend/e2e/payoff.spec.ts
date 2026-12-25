@@ -1,5 +1,5 @@
 import type { Locator, Page, Route } from '@playwright/test'
-import { Api, expect, hide, type Leg, logIn, streamSymbol, test } from './app.ts'
+import { Api, expect, heldTopics, hide, type Leg, logIn, streamSymbol, test } from './app.ts'
 
 // The payoff panel (WP-1.7; WB-07, WB-10, WB-16, WB-17): on the fake broker, against the suite's
 // real backend. The panel asks the grid and the probability below a price over REST, through the
@@ -1986,3 +1986,96 @@ for (const [width, height, narrow] of [
     })
   })
 }
+
+// The review of 2026-12-23 (WP-1.8R, session 3). The third finding of the payoff, the probability
+// at the pointer after a settlement, is tested on the store's rig alone (`payoff.svelte.test.ts`): the
+// fake broker settles nothing, so no browser shows it.
+
+test('a shift of an expiration whose last leg is left out asks no second grid and is not said, and holds again with the leg', async ({
+  page,
+  baseURL,
+  errors,
+}) => {
+  // Seen by the review: a second grid, equal to the plain one, at every refresh, and the legend said
+  // "per expiration too".
+  test.setTimeout(90_000)
+  const asked = watch(page)
+  const legs = [option(-1, 6000, 'call', EARLIER), option(1, 6000, 'call')]
+  const { api, id } = await open(page, baseURL, legs, -40)
+  await page.getByTestId('payoff-shifts').click()
+  const own = page.getByTestId(`payoff-shift-${EARLIER}`)
+  await own.focus()
+  await page.keyboard.press('ArrowLeft')
+  await expect(own).toHaveAttribute('aria-valuetext', '−1 pts')
+  await page.keyboard.press('Escape')
+  const shifted = (from: number) =>
+    asked
+      .slice(from)
+      .filter(
+        (q) =>
+          q.path === 'grid' &&
+          (q.body.shift !== 0 ||
+            Object.keys((q.body.shifts as object | undefined) ?? {}).length > 0),
+      )
+  await expect.poll(() => shifted(0).length).toBeGreaterThan(0)
+  await viewButton(page, 'table').click()
+  await expect(page.getByTestId('payoff-legend')).toContainText('per expiration too')
+
+  // The leg of that expiration is left out, from outside the page.
+  const ticket = await api.ticket(id!)
+  await api.replace(ticket, [{ ...legs[0], out: true }, legs[1]])
+  await expect(page.getByTestId('payoff-legend')).not.toContainText('per expiration too')
+  const from = asked.length
+  // Over two refreshes of the grid.
+  await expect
+    .poll(() => asked.slice(from).filter((q) => q.path === 'grid').length, { timeout: 30_000 })
+    .toBeGreaterThanOrEqual(2)
+  expect(shifted(from)).toEqual([])
+
+  // Taken back in, its shift holds again.
+  await api.replace(await api.ticket(id!), legs)
+  await expect(page.getByTestId('payoff-legend')).toContainText('per expiration too')
+  await expect.poll(() => shifted(from).at(-1)?.body.shifts).toEqual({ [EARLIER]: -1 })
+  expect(errors).toEqual([])
+})
+
+test('a refusal of the grid on a market that stands is asked again by itself', async ({
+  page,
+  baseURL,
+  errors,
+}) => {
+  // Computed by the review: a 503 while the evaluation's time stands was not asked again until a
+  // control was moved. The ticket's topic is held here, so that the time stands for the page.
+  await logIn(page)
+  const api = new Api(page, baseURL ?? '')
+  await api.clear()
+  const ticket = await api.create('SPX', CONDOR, { limit: 30 })
+  await api.select(ticket.id)
+  const topic = await heldTopics(page, (asked) => asked.ticket !== undefined)
+  await page.goto('/?wire=json#/workbench?symbol=SPX')
+  await expect(graph(page)).toHaveAttribute('data-revision', '1')
+  await rested(page)
+  topic.hold()
+  await page.waitForTimeout(300)
+  const grids: number[] = []
+  let refuse = true
+  await page.route(/\/api\/tickets\/[^/]+\/grid$/, async (route) => {
+    grids.push(Date.now())
+    if (refuse) {
+      refuse = false
+      await route.fulfill({
+        status: 503,
+        json: { code: 'not_valued', message: 'the test refuses the grid' },
+      })
+    } else await route.continue()
+  })
+  // One move of a control makes the question that is refused; nothing is moved after it.
+  await page.getByTestId('payoff-range').focus()
+  await page.keyboard.press('End')
+  await expect(refusal(page)).toContainText('cannot be valued now: the test refuses the grid')
+  await expect(refusal(page)).toHaveCount(0)
+  expect(grids.length).toBeGreaterThanOrEqual(2)
+  expect(grids[1] - grids[0]).toBeGreaterThan(4_000)
+  topic.release(true)
+  expect(errors.filter((text) => !/503/.test(text))).toEqual([])
+})

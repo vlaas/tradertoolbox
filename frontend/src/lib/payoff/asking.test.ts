@@ -133,6 +133,20 @@ describe('what is wanted', () => {
     expect(wanted({ ...S, shift: 3 }, 'shifted')).toBe(true)
   })
 
+  it('is no probability once the evaluation of the record has a payoff and no horizon', () => {
+    // The review of 2026-12-23: the option legs of a ticket with stock have settled. Until WP-1.8R,
+    // session 3, `below` stayed wanted, was never asked, and its last answer stood as current.
+    const settled = { ...S, evaluation: { ...S.evaluation!, horizon: '' } }
+    expect(wanted(settled, 'below')).toBe(false)
+    expect(wanted(settled, 'plain')).toBe(true)
+    expect(questions(settled).map((q) => q.kind)).toEqual(['plain'])
+    // Not known while the evaluation is of another revision, or has no payoff yet.
+    const behind = { ...settled, record: { ...S.record!, revision: S.record!.revision + 1 } }
+    expect(wanted(behind, 'below')).toBe(true)
+    const unvalued = { ...S, evaluation: { ...S.evaluation!, horizon: '', payoff: false } }
+    expect(wanted(unvalued, 'below')).toBe(true)
+  })
+
   it('stays wanted while its question has to wait', () => {
     for (const s of [
       { ...S, hidden: true },
@@ -252,10 +266,31 @@ describe('when a question is due', () => {
 
   it('is after a 503 or no answer at the next evaluation, a second after at the least', () => {
     const refused = attempted(plain, 10_000, AT, { status: 503, empty: false }, undefined)
-    expect(dueAt(plain, refused, S)).toBe(Infinity)
+    // On a market that stands it is asked again too, after 5 s (WP-1.8R, session 3; never, until then).
+    expect(dueAt(plain, refused, S)).toBe(15_000)
     const moved = { ...S, evaluation: { ...S.evaluation!, dataTimeUs: 2_000 } }
     expect(dueAt(plain, refused, moved)).toBe(11_000)
     expect(dueAt(plain, { ...refused, status: 0 }, moved)).toBe(11_000)
+  })
+
+  it('is after a 503 or no answer on a market that stands every 5 s, six times at the most', () => {
+    // The review of 2026-12-23: such a refusal was not asked again until a control was moved.
+    let attempt: ReturnType<typeof attempted> | undefined
+    for (let n = 1; n <= 6; n += 1) {
+      attempt = attempted(plain, n * 5_000, AT, { status: n % 2 ? 503 : 0, empty: false }, attempt)
+      expect(attempt.refused).toBe(n)
+      expect(dueAt(plain, attempt, S)).toBe(n * 5_000 + 5_000)
+    }
+    attempt = attempted(plain, 35_000, AT, { status: 503, empty: false }, attempt)
+    expect(dueAt(plain, attempt, S)).toBe(Infinity)
+    // Once the evaluation moves it is asked as ever; an answer, or another question, counts anew.
+    const moved = { ...S, evaluation: { ...S.evaluation!, dataTimeUs: 2_000 } }
+    expect(dueAt(plain, attempt, moved)).toBe(36_000)
+    const answered = attempted(plain, 40_000, AT, { status: null, empty: false }, attempt)
+    expect(answered.refused).toBeUndefined()
+    expect(attempted(below, 1, AT, { status: 503, empty: false }, attempt).refused).toBe(1)
+    // A 422 is no such refusal.
+    expect(attempted(plain, 1, AT, { status: 422, empty: false }, attempt).refused).toBeUndefined()
   })
 
   it('is never again with the same key after a 422 or a 404', () => {

@@ -352,7 +352,7 @@
   const ivWords = $derived(
     [
       `IV ${shiftLabel(store.shift)}`,
-      Object.keys(store.shifts).length > 0 ? 'per expiration too' : null,
+      Object.keys(store.ownShifts).length > 0 ? 'per expiration too' : null,
       floorShort(store.floored, store.optionLegs),
     ]
       .filter((part) => part !== null)

@@ -22,7 +22,11 @@
  *   (`Working.ask` drops it when the store was closed or the record's id or revision moved on).
  * - **The page that is hidden asks nothing** (`connection.hidden`); shown again, it asks when the
  *   ticket's topic is current again.
- * - **What is drawn of the legs is of the legs that count** (`counts`, `lib/ticket/step.ts`). */
+ * - **What is drawn of the legs is of the legs that count** (`counts`, `lib/ticket/step.ts`).
+ * - **A shift per expiration counts while its expiration has an option leg that counts** (`ownShifts`;
+ *   WP-1.8R, session 3). Until then one that outlived its expiration asked a second grid, equal to the
+ *   plain one, at every refresh, and the legend said "per expiration too". The value is kept: it holds
+ *   again when a leg of that expiration counts again. */
 import { untrack } from 'svelte'
 import { CallFailed, type BelowRecord, type GridFloor, type GridRecord } from '../lib/api'
 import { micros } from '../lib/format'
@@ -266,22 +270,45 @@ export class PayoffStore {
     return pricesOf(b.low, b.high, mostPrices(this.counted.length, this.dates, this.limits))
   })
 
+  /** The shifts per expiration that count: of the expirations with an option leg that counts. */
+  ownShifts: Readonly<Record<string, number>> = $derived.by(() => {
+    const keys = new Set(this.options.map((leg) => leg.expiration))
+    const own = Object.entries(this.shifts).filter(([key]) => keys.has(key))
+    return own.length === Object.keys(this.shifts).length ? this.shifts : Object.fromEntries(own)
+  })
+
   /** The shift is asked: for every leg or for an expiration. */
   get isShifted(): boolean {
-    return shiftAsked(this)
+    return shiftAsked({ shift: this.shift, shifts: this.ownShifts })
   }
 
   /** Whether the question of a kind is wanted: the same rule as `asking.ts`, from what the record
    * and the controls say now. */
   private wants(kind: Kind): boolean {
+    const record = this.ticket.record
+    const t = this.ticket.ticket
     return wanted(
       {
         record:
-          this.ticket.record === null
+          record === null
             ? null
-            : { counted: this.counted.length, options: this.options.length },
+            : {
+                id: record.id,
+                revision: record.revision,
+                counted: this.counted.length,
+                options: this.options.length,
+              },
+        evaluation:
+          t === null
+            ? null
+            : {
+                id: t.id,
+                revision: t.revision,
+                payoff: t.payoff !== undefined,
+                horizon: t.payoff?.horizon ?? '',
+              },
         shift: this.shift,
-        shifts: this.shifts,
+        shifts: this.ownShifts,
       },
       kind,
     )
@@ -510,7 +537,7 @@ export class PayoffStore {
       dates: this.dates,
       shown: this.date,
       shift: this.shift,
-      shifts: this.shifts,
+      shifts: this.ownShifts,
       model: this.model(),
     }
   }

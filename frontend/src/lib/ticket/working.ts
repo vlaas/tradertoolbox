@@ -57,7 +57,17 @@
  *   made the store look: the selection, which the backend clears where it named the ticket, or the
  *   end of the ticket's topic (`ended`). Until then its legs stayed for good where the selection did
  *   not name it, and the next click made one more ticket. The symbol's next ticket takes its place,
- *   or none. The word stays until it is closed or the next edit.
+ *   or none. The word stays until it is closed or the next edit; and it goes when a selection brings
+ *   another ticket into the place, above which it would be said of the wrong one (WP-1.8R, session 3).
+ * - **An answer takes away only a word that stood before its own job was asked** (WP-1.8R, session 3;
+ *   the review of 2026-12-23). "Until the next edit" means an edit that the person made after the word:
+ *   until then every answer of the queue emptied `said`, so the word of a click that was refused, or not
+ *   made, was gone some milliseconds later where another click had been waiting behind it, and nothing
+ *   was left to say that a leg is missing. `spoke` counts the words; a job keeps the count of its asking.
+ * - **The record is of the workbench's symbol** (WP-1.8R, session 3). A ticket that the address named
+ *   and that could not be read then is followed by its id alone (`open`), so its underlying is not
+ *   known: a record of another underlying is not taken (`told`, `readFollowed`), and the symbol's list
+ *   is looked at instead.
  * - **What the person did belongs to the ticket it was done on** (decided 2026-12-19, decision 7 of
  *   WP-1.8; until then an edit that waited through a deletion landed on the symbol's next ticket).
  *   `place` rises when another ticket takes the place of the one shown, or none does, and not by a
@@ -320,8 +330,14 @@ export class Working {
   private leaving = new AbortController()
   /** What the person did and whose call has not gone out yet. */
   private waiting = 0
-  /** Of the job under way: its call has gone out, and it was made. */
-  private job = { sent: true, made: true }
+  /** Of the job under way: its call has gone out, and it was made; and how many words had been said
+   * when it was asked for. */
+  private job = { sent: true, made: true, spoke: 0 }
+  /** How many words were said to the user. */
+  private spoke = 0
+  /** A word that stands only until the followed ticket is told: it could not be read when the window
+   * opened on it (`tell`). */
+  private untilTold: string | null = null
   private last: Promise<void> = Promise.resolve()
   private closed = false
   private spoken = false
@@ -406,6 +422,8 @@ export class Working {
       if (named !== this.followed) {
         this.leave()
         if (this.settled) this.place += 1
+        // The word of a ticket that was deleted is not said above the one that comes now.
+        if (this.said !== null && this.said === this.lost) this.said = null
         this.followed = named
         if (this.record !== null && this.record.id !== named) this.record = null
         this.settled = true
@@ -442,12 +460,18 @@ export class Working {
   /** A message of the topic `ticket`. */
   told(ticket: Ticket): void {
     if (this.closed || ticket.id !== this.followed) return
+    if (ticket.underlying !== this.underlying) {
+      // Followed by its id alone, and of another symbol: the symbol's list says what is shown here.
+      this.ended(ticket.id)
+      return
+    }
     const { id, revision, generatedName: name } = ticket
     this.generated = { id, revision, name }
     for (const go of this.whenNamed.splice(0)) go()
     // A message of the revision that is held brings new values and no new record.
     if (this.record?.id === ticket.id && ticket.revision <= this.record.revision) return
     this.record = heldOf(ticket)
+    this.read()
     this.changed()
   }
 
@@ -511,7 +535,7 @@ export class Working {
       this.still(place)
       const id = this.followed
       if (id === null) throw new Error('there is no ticket to save')
-      if (this.record === null) this.take(await this.routes.read(id), false)
+      if (this.record === null) await this.readFollowed(id)
       const taken = await this.taken()
       got.answer =
         taken !== null && taken.id !== replace ? { taken } : { saved: await this.routes.save(id) }
@@ -529,7 +553,7 @@ export class Working {
       this.still(place)
       if (this.record === null && this.followed !== null) {
         try {
-          this.take(await this.routes.read(this.followed), false)
+          await this.readFollowed(this.followed)
         } catch (e) {
           if (status(e) !== 404) throw e
         }
@@ -576,7 +600,7 @@ export class Working {
       }
       this.followed = null
       this.record = null
-      this.said = null
+      this.quiet()
       this.looked = false
       // The next ticket comes by this job, and takes nobody's place.
       this.settled = false
@@ -659,7 +683,7 @@ export class Working {
       this.place += 1
       this.followed = null
       this.record = null
-      this.said = null
+      this.quiet()
       if (this.selects()) {
         this.looked = false
         // The next ticket comes by this job, and takes nobody's place: the place rose already.
@@ -701,9 +725,12 @@ export class Working {
   }
 
   /** A word to the user from the panel, in the same place as the words of the routes: why what
-   * the person did was not sent (a limit typed without a side the page can give it). */
-  tell(text: string): void {
-    if (!this.closed) this.say(text)
+   * the person did was not sent (a limit typed without a side the page can give it). `untilTold`: it
+   * says that the followed ticket could not be read, and goes when the ticket is told after all. */
+  tell(text: string, untilTold = false): void {
+    if (this.closed) return
+    this.say(text)
+    this.untilTold = untilTold ? text : null
   }
 
   /** Take the word to the user away. */
@@ -748,10 +775,10 @@ export class Working {
       this.waiting += 1
       this.changed()
     }
-    const { losses, place } = this
+    const { losses, place, spoke } = this
     const run = this.last.then(async () => {
       this.known = losses
-      const mine = { sent: quiet, made: quiet }
+      const mine = { sent: quiet, made: quiet, spoke }
       this.job = mine
       try {
         if (!this.closed) await job(place)
@@ -916,7 +943,7 @@ export class Working {
     // The ticket is known by its id, and neither its topic nor a route has told it yet: read it.
     if (this.record === null && this.followed !== null) {
       try {
-        this.take(await this.routes.read(this.followed), false)
+        await this.readFollowed(this.followed)
       } catch (e) {
         if (status(e) !== 404) throw e
       }
@@ -1015,15 +1042,42 @@ export class Working {
     this.say('Another ticket was selected at the same moment: the click was not taken.')
   }
 
+  /** Read the followed ticket, which is known by its id alone. One of another underlying is not this
+   * symbol's: the symbol's list is looked at, and what was asked on it is not made. */
+  private async readFollowed(id: string): Promise<void> {
+    const record = await this.routes.read(id)
+    if (record.underlying !== this.underlying) {
+      await this.find()
+      throw PASSED
+    }
+    this.take(record, false)
+  }
+
   private take(record: TicketRecord, hush = true): void {
     const { id, underlying, revision, body } = record
     this.record = { id, underlying, revision, body }
-    if (hush) this.said = null
+    this.read()
+    if (hush) this.quiet()
     this.changed()
+  }
+
+  /** The followed ticket is told: a word that it could not be read is over. */
+  private read(): void {
+    if (this.untilTold === null) return
+    if (this.said === this.untilTold) this.said = null
+    this.untilTold = null
+  }
+
+  /** An answer of the job under way takes the word away, where the word stood before the job was
+   * asked for: one that was said since, the person had not read when they asked. */
+  private quiet(): void {
+    if (this.job.spoke === this.spoke) this.said = null
   }
 
   private say(text: string): void {
     this.said = text
+    this.spoke += 1
+    this.untilTold = null
     this.changed()
   }
 }

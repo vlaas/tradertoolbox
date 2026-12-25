@@ -1,19 +1,33 @@
-<script lang="ts">
-  // What was not made of an own watchlist, said on another screen than "Watchlists" (WP-1.8R, session 2, P4,
-  // 2026-12-23): an edit still waited when that screen was left (`stores/listedits.svelte.ts`). A pop-up
-  // under the top line, at the menu of the screens, in the top layer, so nothing moves for it.
-  //
-  // - It takes no focus and is a manual popover: a click elsewhere does not close it unread. Its button
-  //   does, and so does the screen "Watchlists", whose line then says the words.
-  // - Its link leads to the list that the words are of, or to the screen.
-  import { hashOf } from '../../lib/route'
-  import { listEdits } from '../../stores/listedits.svelte'
+<script lang="ts" module>
+  /** What was not made on a screen that is not shown: its words, the way to its screen, its close. */
+  export interface Saying {
+    key: string
+    words: string
+    /** It is no refusal: how much of a list was copied. */
+    calm: boolean
+    href: string
+    way: string
+    close(): void
+  }
+</script>
 
+<script lang="ts">
+  // What was not made on a screen that is not shown, said on the screen that is (WP-1.8R, session 2, P4,
+  // 2026-12-23): an edit of an own watchlist that still waited when the screen "Watchlists" was left
+  // (`stores/listedits.svelte.ts`); and, since session 3, an edit of a ticket that still waited when the
+  // workbench was left (`stores/benchsaid.svelte.ts`). A pop-up under the top line, at the menu of the
+  // screens, in the top layer, so nothing moves for it. The top line says which there are (`TopBar`).
+  //
+  // - It takes no focus and is a manual popover: a click elsewhere does not close it unread. The button
+  //   of a saying closes that one, and so does its screen, whose own line then says the words.
+  // - The link of a saying leads to its screen: to the list that the words are of, or to the workbench.
   let {
     anchor,
+    sayings,
   }: {
     /** What it stands under. */
     anchor: () => HTMLElement | null | undefined
+    sayings: readonly Saying[]
   } = $props()
   let box = $state<HTMLDivElement>()
 
@@ -35,17 +49,19 @@
 <div
   bind:this={box}
   class="said"
-  class:calm={listEdits.calm}
+  class:calm={sayings.every((one) => one.calm)}
   popover="manual"
   data-testid="edit-said"
 >
-  <p role={listEdits.calm ? 'status' : 'alert'}>{listEdits.said.join(' ')}</p>
-  <div class="ways">
-    <a href={hashOf('watchlists', { list: listEdits.about })}
-      >{listEdits.about ? 'Show the list' : 'Show the watchlists'}</a
-    >
-    <button type="button" onclick={() => listEdits.close()}>Close</button>
-  </div>
+  {#each sayings as one (one.key)}
+    <div class="saying">
+      <p role={one.calm ? 'status' : 'alert'}>{one.words}</p>
+      <div class="ways">
+        <a href={one.href}>{one.way}</a>
+        <button type="button" onclick={() => one.close()}>Close</button>
+      </div>
+    </div>
+  {/each}
 </div>
 
 <style>
@@ -65,6 +81,11 @@
   }
   .said.calm {
     border-left-color: var(--accent);
+  }
+  .saying + .saying {
+    margin-top: var(--space-3);
+    padding-top: var(--space-3);
+    border-top: 1px solid var(--border);
   }
   p {
     margin: 0;

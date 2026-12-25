@@ -6359,6 +6359,85 @@ named in the plan:** `src/lib/listrows.test.ts` compares a whole record of the m
 No requirement is reworded: none states what a fix changed. WB-09, UI-01, UI-04 and API-07 stay closed on the fake
 broker.
 
+**WP-1.8R, session 3 (2026-12-25): the windows, the workbench and the chain's mark.** Built in one session on
+Fable 5.2, in the page alone (plan, section 8, "From WP-1.8R, session 3"). Decided before: the held mark of the
+chain is always shown, a new leg's mark never replaces it, and the cell is changed once, with the cut mark
+(decision 2 of the review); and that the three things found after the review are built here. The session's plan
+gave the mark its form, with the widths measured, and put the other fixes of part 3b to the owner: seventeen
+points, **approved with that plan on 2026-12-25 (owner), each as proposed but for the width of point 1, which was
+decided again the same day; three by an answer of their own (2, 7 twice):**
+
+1. **The column of the quantity mark is 42 px, and a mark is never cut** (P1; 34 px until then). Its type is fitted
+   to its count of characters against the width of the cell, as the ticket's prices are: 12 px up to three
+   characters, 11.6 px at four, 9.3 px at five, the longest that the backend takes ("−1000"; the sizes computed
+   from the measured widths). Measured on 2026-12-25 in Chromium, Firefox and WebKit, which agree to 0.1 px (macOS,
+   `system-ui`, tabular figures): a character is 7.9 px wide at 12 px, 6.7 px at 10 px and 6.1 px at 9 px. The
+   chain's least width is 16 px more: with SPX it opens at 558 px. **Decided 2026-12-25 (owner): 42 px, not the
+   46 px of the plan.** At 46 px the chain opened at 566 px, and at 1440 by 900 only three of the four revealed
+   columns fitted: the workbench leaves the chain 1,040 px at the most there (measured), and the four columns need
+   480 px beside the opening width. Found by the browser suite, not by the plan. At 42 px, 2 px are to spare.
+2. **A held leg and a new leg of one contract are both marked, one above the other, the held one first** (P2;
+   decided by the owner's answer: stacked). Each at 10 px, 9.3 px at five characters, in the row's 27 px. Side by
+   side they fit two characters each and no more. One leg alone looks as before. The title, the accessible name
+   and the two test ids stay.
+3. **An unlinked window whose address ticket could not be read takes no other ticket** (P3; a 503, no answer). The
+   id is handed to the store of the ticket all the same: it follows that id, shows no legs and the word until the
+   ticket's topic or the symbol's list tells it, and a click reads the ticket first. The address keeps the id. The
+   word "The ticket of this address was not opened: …" goes when the ticket is told after all. `Working` takes no
+   record of another underlying: the symbol's list is looked at instead. A linked window follows the selection, as
+   before. UI-02 holds as worded.
+4. **Every wait of `Following` for the topic is one of a set** (P4): the opening of `ticket=ID` and a choice at the
+   box can wait at the same time. A telling wakes them; a new choice, the link button and the end of the screen
+   drop them.
+5. **A wait for the topic has a limit of 2 s** (P5; `TOLD_MS`). The route has answered by then: where the topic
+   tells nothing, the window moves by the answer, and a ticket of the address is handed to the store by its id.
+   What the topic tells later moves the window as ever. API-07 holds as worded: the order of the choices is the
+   topic's wherever it tells.
+6. **A second choice in an unlinked window ends the first** (P6): its check is closed, and the window neither waits
+   for the first symbol (up to 20 s until then) nor passes through it. **A window that is linked while its unlinked
+   choice is asked drops that choice:** it shows the shared symbol, nothing is refused and nothing is sent.
+7. **A choice of the symbol that is shown reaches the backend** (P7; decision 3 of the review, which the page did
+   not send where the person needs it). **Linked:** the box always sends `PUT /selection` with the symbol, also for
+   the shared one; the backend drops what it kept as "not found" and reads the chain again, and the selection and
+   its ticket stay. **The screen "Watchlists":** a click on a row, and on its mark, sends it for the shared symbol
+   too (decided by the owner's answer; the file is session 2's). **Unlinked: not built** (decided by the owner's
+   answer). The one place of the backend that drops a kept "not found" is behind the route that sets the selection,
+   and an unlinked window writes no selection. Proposed for the backend: a request that drops the kept answers of a
+   symbol and reads its chain again, and sets nothing.
+8. **`wordToSay` says every part** (P8): what was not made when the workbench was left, the word of the address,
+   and what was not made when the symbol was left. Until then the last was dropped where the address had a word.
+9. **An edit that still waited when the workbench was left is said** (P9). It is not made, as before: its store is
+   closed with the screen. The words are the window's (`stores/benchsaid.svelte.ts`): on another screen they stand
+   in the pop-up under the menu of the screens, which the lists' edits have, with a way back to the workbench;
+   back on the workbench they are the ticket's word. "The workbench was left: a change of the SPX ticket that
+   still waited was not made." **Limit:** a window that is closed or loaded anew drops them.
+10. **An answer takes away only a word that stood before its own job was asked** (P10). "Until the next edit"
+    means an edit that the person made after the word. Until then every answer of the queue emptied the word, so
+    the word of a click that was refused, or not made, was gone some milliseconds later where another click had
+    been waiting behind it.
+11. **The word of a ticket that was deleted elsewhere goes when a selection brings another ticket** (P11). Other
+    words stay.
+12. **The probability at the pointer needs a horizon** (P12): once the evaluation of the record has a payoff and
+    no first expiration that counts, `below` is not wanted, its answer is dropped, and nothing is shown as
+    current. Tested on the store's rig alone: the fake broker settles nothing, and no browser saw it.
+13. **A shift per expiration counts while its expiration has an option leg that counts** (P13). The value is
+    kept and holds again when a leg of that expiration counts again.
+14. **A refusal of 503, or no answer, on a market whose time stands is asked again after 5 s, six times at the
+    most** (P14); then as before, at the next evaluation or a moved control.
+15. **The tests' rule for a raced refusal reads the JSON wire too** (P15; `e2e/race.ts`).
+16. **`setParams` writes nothing while the address names another screen** (P16): the browser's way back is not
+    undone by a screen that writes its parameters in the same moment.
+17. **A half-typed name, limit or quantity of the ticket goes with its field** (P17; the rule of session 2's look
+    for the name of a list). Tried first on 2026-12-25: no engine sent it on the browser's way back. Chromium
+    asked it of a store that was closed with the screen, which point 9 would have said as a change that was not
+    made; so the three fields send nothing where the field itself has left the document. Enter, Tab and a click
+    elsewhere send as before.
+
+**Older tests that changed, each with the owner's word:** one line of `src/lib/payoff/asking.test.ts` (the 503 on
+a standing market, with the plan); two lines of `e2e/watchlists.spec.ts` (the shared symbol is asked: one with
+the plan, one asked on 2026-12-25); one line of `src/lib/chain/figures.test.ts` (the old width of the column in
+a template, asked on 2026-12-25).
+
 **WP-1.8H (2026-12-25): the broker's IV rank kept by day.** Built in one session on Fable 5.2, in the backend alone
 (plan, section 8, "From WP-1.8H"). The broker gives no series of its rank (note B, addendum of 2026-12-25), so the rank
 of a day that is not kept is lost. The session's plan put ten proposals to the owner, **approved with that plan on

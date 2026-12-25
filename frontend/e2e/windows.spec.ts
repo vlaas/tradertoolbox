@@ -1,5 +1,5 @@
 import type { BrowserContext, Locator, Page } from '@playwright/test'
-import { Api, expect, hide, type Leg, logIn, type Selection, test } from './app.ts'
+import { Api, expect, heldTopics, hide, type Leg, logIn, type Selection, test } from './app.ts'
 
 // The windows of the workbench (WP-1.8, part 3; API-07, UI-01, UI-02; decisions 5 to 9 of
 // 2026-12-19 and the plan of 2026-12-20): two and three windows of one session, against the suite's
@@ -1073,3 +1073,634 @@ test('a symbol gets one ticket from two windows, also where one of them is unlin
   await expect(legs(alone).getByTestId('ticket-quantity')).toHaveText('+2')
   expect(errors).toEqual([])
 })
+
+// The review of 2026-12-23 (WP-1.8R, session 3; plan, section 8, "From the review of 2026-12-23",
+// the windows and the working ticket). Each case is the finding's own and failed first on the code
+// of before, in the three engines. Where a topic has to be open and silent, the page is on the JSON
+// wire and `heldTopics` stands between it and the backend.
+
+const NOT_MADE =
+  'Another ticket has taken the place of the one shown: a change that still waited was not made.'
+
+test('an unlinked window whose address ticket could not be read takes no other ticket: its clicks land on its own', async ({
+  page,
+  baseURL,
+  errors,
+}) => {
+  // Seen by the review: the window took the symbol's newest ticket, wrote its id into the address,
+  // and a click changed that one.
+  const api = await start(page, baseURL)
+  const own = await api.create('SPX', [option(1, 6200, 'call')])
+  const newer = await api.create('SPX', [option(-1, 5800, 'put')])
+  // The ticket's topic is silent and the symbol's list fails once too, so that nothing tells the
+  // ticket but the read of a click.
+  const topic = await heldTopics(page, (asked) => asked.ticket !== undefined)
+  topic.hold()
+  const refused = {
+    status: 503,
+    json: { code: 'unavailable', message: 'the test holds the ticket back' },
+  }
+  const failed = new Set<string>()
+  await page.route(/\/api\/tickets(\/[^/?]+|\?underlying=SPX)$/, async (route) => {
+    const { pathname } = new URL(route.request().url())
+    const mine = pathname === '/api/tickets' || pathname.endsWith(`/${own.id}`)
+    if (route.request().method() === 'GET' && mine && !failed.has(pathname)) {
+      failed.add(pathname)
+      await route.fulfill(refused)
+    } else await route.continue()
+  })
+  await page.goto(`/?wire=json#/workbench?symbol=SPX&link=off&ticket=${own.id}`)
+  await shows(page, 'SPX')
+  await expect(said(page)).toHaveText(
+    'The ticket of this address was not opened: the test holds the ticket back',
+  )
+  await page.waitForTimeout(500)
+  await expect(legs(page)).toHaveCount(0)
+  expect(params(page).get('ticket')).toBe(own.id)
+  expect([...failed].sort()).toEqual(['/api/tickets', `/api/tickets/${own.id}`])
+  // A click reads the ticket first, and is made on it.
+  await buyAt(page, 6050)
+  await expect.poll(async () => (await api.ticket(own.id)).revision).toBe(2)
+  await expect(legs(page)).toHaveCount(2)
+  await expect(said(page)).toHaveCount(0)
+  expect((await api.ticket(newer.id)).revision).toBe(1)
+  expect(params(page).get('ticket')).toBe(own.id)
+  // A reload finds it again; the topic is still silent, so the page asks nothing that the reload
+  // could cut off.
+  await page.reload()
+  await shows(page, 'SPX')
+  await expect(legs(page)).toHaveCount(2)
+  expect(params(page).get('ticket')).toBe(own.id)
+  topic.release()
+  expect(await api.selection()).toEqual({ symbol: null, ticket: null })
+  expect(errors.filter((text) => !/503/.test(text))).toEqual([])
+})
+
+test('an unlinked window whose address ticket got no answer shows that ticket when it is told, and no other', async ({
+  page,
+  baseURL,
+  errors,
+}) => {
+  const api = await start(page, baseURL)
+  const own = await api.create('SPX', [option(1, 6200, 'call'), option(1, 6250, 'call')])
+  const newer = await api.create('SPX', [option(-1, 5800, 'put')])
+  let first = true
+  await page.route(`**/api/tickets/${own.id}`, async (route) => {
+    if (route.request().method() === 'GET' && first) {
+      first = false
+      await route.abort()
+    } else await route.continue()
+  })
+  await page.goto(`/#/workbench?symbol=SPX&link=off&ticket=${own.id}`)
+  await shows(page, 'SPX')
+  // Its topic tells it: the word of the opening goes with that.
+  await expect(legs(page)).toHaveCount(2)
+  await expect(said(page)).toHaveCount(0)
+  expect(params(page).get('ticket')).toBe(own.id)
+  await buyAt(page, 6050)
+  await expect(legs(page)).toHaveCount(3)
+  expect((await api.ticket(own.id)).revision).toBe(2)
+  expect((await api.ticket(newer.id)).revision).toBe(1)
+  expect(
+    errors.filter((text) => !/Failed to load|ERR_FAILED|NetworkError|cancell?ed/i.test(text)),
+  ).toEqual([])
+})
+
+test('a window that waits for its address ticket and for a choice at once is not left blank, and a silent topic holds no choice', async ({
+  page,
+  baseURL,
+  errors,
+}) => {
+  // Seen by the review: one slot for two waits. The opening's wait was lost, the window showed no
+  // symbol and no chain, and the same address typed again did nothing; and the box stayed busy for
+  // as long as the topic told nothing, though the selection had moved.
+  test.setTimeout(60_000)
+  const api = await start(page, baseURL, { symbol: 'AAPL' })
+  const ticket = await api.create('SPX', [option(1, 6200, 'call')])
+  const topic = await heldTopics(page, (asked) => asked.selection !== undefined)
+  topic.hold()
+  await page.goto(`/?wire=json#/workbench?ticket=${ticket.id}`)
+  await expect.poll(() => api.selection()).toEqual({ symbol: 'SPX', ticket: ticket.id })
+  await choose(page, 'SPY')
+  // The route has answered: after a short time the window moves by its answer.
+  await shows(page, 'SPY')
+  await expect(box(page)).toHaveAttribute('aria-busy', 'false')
+  expect((await api.selection()).symbol).toBe('SPY')
+  // The same address again: the ticket with its symbol, the topic still silent.
+  await page.evaluate((id) => (location.hash = `#/workbench?ticket=${id}`), ticket.id)
+  await shows(page, 'SPX')
+  await expect(legs(page)).toHaveCount(1)
+  expect(params(page).has('ticket')).toBe(false)
+  expect(await api.selection()).toEqual({ symbol: 'SPX', ticket: ticket.id })
+  // What the topic tells then moves nothing more.
+  topic.release(true)
+  await page.waitForTimeout(700)
+  await shows(page, 'SPX')
+  await expect(legs(page)).toHaveCount(1)
+  expect(errors).toEqual([])
+})
+
+test('a choice in a linked window whose topic is silent is taken by the answer of its route', async ({
+  page,
+  baseURL,
+  errors,
+}) => {
+  const api = await start(page, baseURL, { symbol: 'SPX' })
+  const topic = await heldTopics(page, (asked) => asked.selection !== undefined)
+  await page.goto('/?wire=json#/workbench?symbol=SPX')
+  await shows(page, 'SPX')
+  topic.hold()
+  await choose(page, 'SPY')
+  await expect(box(page)).toHaveAttribute('aria-busy', 'true')
+  await shows(page, 'SPY')
+  await expect(box(page)).toHaveAttribute('aria-busy', 'false')
+  expect(await api.selection()).toEqual({ symbol: 'SPY', ticket: null })
+  topic.release(true)
+  await page.waitForTimeout(700)
+  await shows(page, 'SPY')
+  expect(errors).toEqual([])
+})
+
+test('a second choice in an unlinked window ends the first: the window does not wait for it, nor pass through it', async ({
+  page,
+  baseURL,
+  errors,
+}) => {
+  // Read by the review: the first check went on for up to 20 s, and the window moved to its symbol
+  // before it moved to the second.
+  await start(page, baseURL, { symbol: 'SPX' })
+  const chains: string[] = []
+  const topic = await heldTopics(page, (asked) => {
+    if (asked.chain?.underlying) chains.push(asked.chain.underlying)
+    return asked.chain?.underlying === 'AAPL'
+  })
+  await page.goto('/?wire=json#/workbench?symbol=SPX&link=off')
+  await shows(page, 'SPX')
+  const sent = choices(page)
+  topic.hold()
+  await choose(page, 'AAPL')
+  await expect(box(page)).toHaveAttribute('aria-busy', 'true')
+  await expect.poll(() => chains.filter((symbol) => symbol === 'AAPL')).toHaveLength(1)
+  await choose(page, 'SPY')
+  await shows(page, 'SPY')
+  await expect(box(page)).toHaveAttribute('aria-busy', 'false')
+  topic.release()
+  await page.waitForTimeout(700)
+  await shows(page, 'SPY')
+  // The chain of the first was asked about once, by its check, and never shown.
+  expect(chains.filter((symbol) => symbol === 'AAPL')).toHaveLength(1)
+  expect(sent).toEqual([])
+  expect(errors).toEqual([])
+})
+
+test('a window that is linked while its unlinked choice is asked drops that choice, and shows the shared symbol', async ({
+  page,
+  baseURL,
+  errors,
+}) => {
+  // Reproduced by the review: the window moved to the symbol of its unlinked choice afterwards, as a
+  // linked window and with no request, while the selection and the other windows stayed.
+  const api = await start(page, baseURL, { symbol: 'SPY' })
+  const topic = await heldTopics(page, (asked) => asked.chain?.underlying === 'AAPL')
+  await page.goto('/?wire=json#/workbench?symbol=SPX&link=off')
+  await shows(page, 'SPX')
+  const sent = choices(page)
+  topic.hold()
+  await choose(page, 'AAPL')
+  await expect(box(page)).toHaveAttribute('aria-busy', 'true')
+  await link(page).click()
+  await shows(page, 'SPY')
+  await expect(box(page)).toHaveAttribute('aria-busy', 'false')
+  topic.release()
+  await page.waitForTimeout(700)
+  await shows(page, 'SPY')
+  await expect(refused(page)).toBeHidden()
+  expect(params(page).has('link')).toBe(false)
+  expect(await api.selection()).toEqual({ symbol: 'SPY', ticket: null })
+  expect(sent).toEqual([])
+  expect(errors).toEqual([])
+})
+
+/** The backend asks the broker nothing more: the count of its requests has stood for a second and a
+ * half. After a start it reads for a while, and a failure that a test aims at one request would meet
+ * another one. */
+async function brokerQuiet(page: Page): Promise<void> {
+  const count = async () => {
+    const health = (await (await page.request.get('/api/health')).json()) as {
+      broker: { requests_last_minute: number }
+    }
+    return health.broker.requests_last_minute
+  }
+  let last = await count()
+  let stood = 0
+  await expect
+    .poll(
+      async () => {
+        const now = await count()
+        stood = now === last ? stood + 1 : 0
+        last = now
+        return stood
+      },
+      { intervals: [500], timeout: 30_000 },
+    )
+    .toBeGreaterThanOrEqual(3)
+}
+
+test.describe('a choice of the symbol that the window shows (decision 3 of the review)', () => {
+  test.afterEach(async ({ page, baseURL, control }, info) => {
+    // Nothing that the backend kept as "not found" outlives the test: the failure that was not
+    // used is taken away, and the symbol is chosen, which drops what was kept of it. Where the test
+    // failed, the 404 may have met another request: the backend starts anew, with nothing kept.
+    await control.restMend()
+    await new Api(page, baseURL ?? '').follow({ symbol: 'T' }).catch(() => {})
+    if (info.status !== info.expectedStatus && info.title.startsWith('reaches the backend')) {
+      await control.restart(0)
+      await expect
+        .poll(
+          async () => (await page.request.get('/api/health').catch(() => null))?.ok() ?? false,
+          {
+            timeout: 30_000,
+          },
+        )
+        .toBe(true)
+    }
+  })
+
+  test('reaches the backend: a chain that said "unknown" is read again', async ({
+    page,
+    baseURL,
+    control,
+    errors,
+  }) => {
+    // The review's case: the symbol is read, then one 404 for its chain, which the backend keeps for
+    // the day. Until this session the page sent nothing for the symbol that is shared already.
+    test.setTimeout(90_000)
+    await logIn(page)
+    // A backend that holds nothing of the day: the next request of the broker is the chain's.
+    await control.restart(0)
+    await expect(page.getByTestId('connections-opened')).toHaveText('2', { timeout: 30_000 })
+    // What the browser reported while the backend was away is the restart's, by design of the test.
+    errors.length = 0
+    const api = new Api(page, baseURL ?? '')
+    await api.clear()
+    await api.follow({ symbol: 'T' })
+    await brokerQuiet(page)
+    await control.restFail(1, 404)
+    await page.goto('/#/workbench?symbol=T')
+    await expect(box(page)).toHaveValue('T')
+    const notes = page.getByTestId('chain-notes')
+    const unknown = notes.getByText('the broker knows no stock, ETF or index of this symbol')
+    await expect(unknown).toBeVisible()
+    const sent = choices(page)
+    await choose(page, 'T')
+    await shows(page, 'T')
+    await expect(unknown).toHaveCount(0)
+    expect(sent).toEqual([{ symbol: 'T' }])
+    expect(errors.filter((text) => !/404/.test(text))).toEqual([])
+  })
+
+  test('leaves the selection and its ticket as they are, and moves no window', async ({
+    page,
+    baseURL,
+    context,
+    errors,
+  }) => {
+    const api = await start(page, baseURL)
+    const ticket = await api.create('SPX', [option(1, 6200, 'call')])
+    await api.create('SPX', [option(-1, 5800, 'put')])
+    await api.select(ticket.id)
+    await page.goto('/#/workbench?symbol=SPX')
+    const second = await windowAt(context, '/#/workbench?symbol=SPX')
+    await shows(page, 'SPX')
+    await shows(second, 'SPX')
+    await expect(legs(page).getByTestId('ticket-quantity')).toHaveText('+1')
+    const sent = choices(page)
+    await choose(page, 'spx')
+    await expect.poll(() => sent).toEqual([{ symbol: 'SPX' }])
+    await expect(box(page)).toHaveAttribute('aria-busy', 'false')
+    await expect(box(page)).toHaveValue('SPX')
+    expect(await api.selection()).toEqual({ symbol: 'SPX', ticket: ticket.id })
+    await page.waitForTimeout(500)
+    for (const one of [page, second]) {
+      await shows(one, 'SPX')
+      await expect(legs(one).getByTestId('ticket-quantity')).toHaveText('+1')
+    }
+    expect(errors).toEqual([])
+  })
+})
+
+test('an address whose ticket is gone, typed while a change still waited, says both', async ({
+  page,
+  baseURL,
+  errors,
+}) => {
+  // Read by the review: `wordToSay` dropped the change that was not made where the address had a
+  // word too.
+  const api = await start(page, baseURL)
+  const one = await api.create('SPX', [option(1, 6200, 'call')])
+  await api.select(one.id)
+  await page.goto('/#/workbench?symbol=SPX')
+  await shows(page, 'SPX')
+  await expect(legs(page)).toHaveCount(1)
+  const held = await holdEdit(page)
+  await buyOne(page)
+  await held.come
+  await buyOne(page)
+  await page.evaluate(() => (location.hash = '#/workbench?symbol=SPX&ticket=000000000000'))
+  await expect(said(page)).toHaveText(
+    'The ticket of this address is not there any more. This window opened the SPX chain anew: a change of the SPX ticket that still waited was not made.',
+  )
+  held.go()
+  await expect.poll(async () => (await api.ticket(one.id)).revision).toBe(2)
+  await page.waitForTimeout(500)
+  expect((await api.ticket(one.id)).body.legs).toHaveLength(2)
+  expect(errors.filter((text) => !/404/.test(text))).toEqual([])
+})
+
+test('an edit that still waited when the workbench was left is not made, and that is said on the screen that is shown and back on the workbench', async ({
+  page,
+  baseURL,
+  errors,
+}) => {
+  // Seen by the review: two clicks, the first one held, to the Status screen and back: the ticket
+  // had the first leg alone, and nothing said so.
+  const api = await start(page, baseURL)
+  const one = await api.create('SPX', [option(1, 6200, 'call')])
+  await api.select(one.id)
+  await page.goto('/#/workbench?symbol=SPX')
+  await shows(page, 'SPX')
+  await expect(legs(page)).toHaveCount(1)
+  const words = 'The workbench was left: a change of the SPX ticket that still waited was not made.'
+  const popup = page.getByTestId('edit-said')
+  const held = await holdEdit(page)
+  await buyAt(page, 6050)
+  await held.come
+  await buyAt(page, 6100)
+  await page.goto('/#/status')
+  await expect(page.getByRole('main', { name: 'Status' })).toBeVisible()
+  await expect(popup).toBeVisible()
+  await expect(popup.getByRole('alert')).toHaveText(words)
+  held.go()
+  await expect.poll(async () => (await api.ticket(one.id)).revision).toBe(2)
+  // Its way leads back, where the ticket's line says it; the pop-up is gone.
+  await popup.getByRole('link', { name: 'Show the workbench' }).click()
+  await shows(page, 'SPX')
+  await expect(popup).toHaveCount(0)
+  await expect(said(page)).toHaveText(words)
+  await expect(legs(page)).toHaveCount(2)
+  // It was read there: another screen does not say it again.
+  await page.goto('/#/status')
+  await expect(page.getByRole('main', { name: 'Status' })).toBeVisible()
+  await page.waitForTimeout(300)
+  await expect(popup).toHaveCount(0)
+
+  // Closed on the other screen, it is not said on the workbench.
+  await page.goto('/#/workbench?symbol=SPX')
+  await shows(page, 'SPX')
+  await expect(legs(page)).toHaveCount(2)
+  const again = await holdEdit(page)
+  await buyAt(page, 6100)
+  await again.come
+  await buyAt(page, 6150)
+  await page.goto('/#/status')
+  await expect(popup.getByRole('alert')).toHaveText(words)
+  await popup.getByRole('button', { name: 'Close' }).click()
+  await expect(popup).toHaveCount(0)
+  again.go()
+  await page.goto('/#/workbench?symbol=SPX')
+  await shows(page, 'SPX')
+  await expect(legs(page)).toHaveCount(3)
+  await expect(said(page)).toHaveCount(0)
+  expect(errors).toEqual([])
+})
+
+// The word of a change that was not made (the review's three forms): the next answer of the queue
+// took it away, after 11 and 29 ms, and nothing was left to say that a leg is missing.
+
+test('the word of a refused click stays when a click made before it was said is answered', async ({
+  page,
+  baseURL,
+  errors,
+}) => {
+  const api = await start(page, baseURL)
+  const one = await api.create('SPX', [option(1, 6200, 'call')])
+  await api.select(one.id)
+  await page.goto('/#/workbench?symbol=SPX')
+  await shows(page, 'SPX')
+  await expect(legs(page)).toHaveCount(1)
+  let refuse: () => void = () => {}
+  let came: () => void = () => {}
+  const come = new Promise<void>((resolve) => (came = resolve))
+  const gate = new Promise<void>((resolve) => (refuse = resolve))
+  let first = true
+  await page.route(/\/api\/tickets\/[^/]+$/, async (route) => {
+    if (route.request().method() === 'PUT' && first) {
+      first = false
+      came()
+      await gate
+      await route.fulfill({
+        status: 503,
+        json: { code: 'unavailable', message: 'the test refuses the first click' },
+      })
+    } else await route.continue()
+  })
+  await buyAt(page, 6050)
+  await come
+  await buyAt(page, 6100)
+  refuse()
+  // The second click is made; the first is not, and that stays said.
+  await expect.poll(async () => (await api.ticket(one.id)).revision).toBe(2)
+  await expect(legs(page)).toHaveCount(2)
+  await page.waitForTimeout(300)
+  await expect(said(page)).toHaveText(
+    'The ticket was not changed: the test refuses the first click',
+  )
+  // A click made after the word takes it away, as ever.
+  await buyAt(page, 6050)
+  await expect(legs(page)).toHaveCount(3)
+  await expect(said(page)).toHaveCount(0)
+  expect(errors.filter((text) => !/503/.test(text))).toEqual([])
+})
+
+test('the word of a click that was not made stays when a click on the ticket that took the place is answered', async ({
+  page,
+  baseURL,
+  errors,
+}) => {
+  const api = await start(page, baseURL)
+  const one = await api.create('SPX', [option(1, 6200, 'call')])
+  const other = await api.create('SPX', [option(-1, 5800, 'put')])
+  await api.select(one.id)
+  await page.goto('/#/workbench?symbol=SPX')
+  await shows(page, 'SPX')
+  await expect(legs(page)).toHaveCount(1)
+  const held = await holdEdit(page)
+  await buyAt(page, 6050)
+  await held.come
+  await buyAt(page, 6100)
+  await api.select(other.id)
+  await expect(legs(page).getByTestId('ticket-quantity')).toHaveText('−1')
+  // A click on the ticket that is shown now, before the word of the one that waited is said.
+  await buyAt(page, 6150)
+  held.go()
+  await expect.poll(async () => (await api.ticket(other.id)).revision).toBe(2)
+  await expect(legs(page)).toHaveCount(2)
+  await page.waitForTimeout(300)
+  await expect(said(page)).toHaveText(NOT_MADE)
+  expect((await api.ticket(one.id)).body.legs).toHaveLength(2)
+  expect(errors).toEqual([])
+})
+
+test('the word of a click that Clear overtook stays when a click on the new ticket is answered', async ({
+  page,
+  baseURL,
+  errors,
+}) => {
+  const api = await start(page, baseURL)
+  const one = await api.create('SPX', [option(1, 6200, 'call')])
+  await api.select(one.id)
+  await page.goto('/#/workbench?symbol=SPX')
+  await shows(page, 'SPX')
+  await expect(legs(page)).toHaveCount(1)
+  // Clear makes its ticket and then selects it: both are held, one after the other.
+  const gates = { made: () => {}, selected: () => {} }
+  const comes = { made: () => {}, selected: () => {} }
+  const made = new Promise<void>((resolve) => (comes.made = resolve))
+  const selected = new Promise<void>((resolve) => (comes.selected = resolve))
+  const makeGate = new Promise<void>((resolve) => (gates.made = resolve))
+  const selectGate = new Promise<void>((resolve) => (gates.selected = resolve))
+  await page.route('**/api/tickets', async (route) => {
+    if (route.request().method() === 'POST') {
+      comes.made()
+      await makeGate
+    }
+    await route.continue()
+  })
+  let firstSelect = true
+  await page.route('**/api/selection', async (route) => {
+    if (route.request().method() === 'PUT' && firstSelect) {
+      firstSelect = false
+      comes.selected()
+      await selectGate
+    }
+    await route.continue()
+  })
+  await ticketPanel(page).getByRole('button', { name: 'Clear' }).click()
+  await made
+  // Before the answer of Clear: this click is of the ticket that Clear leaves, and is not made.
+  await buyAt(page, 6050)
+  gates.made()
+  await selected
+  await expect(legs(page)).toHaveCount(0)
+  // On the new ticket, before the word of the first is said.
+  await buyAt(page, 6100)
+  gates.selected()
+  await expect(legs(page)).toHaveCount(1)
+  await page.waitForTimeout(300)
+  await expect(said(page)).toHaveText(NOT_MADE)
+  expect((await api.ticket(one.id)).revision).toBe(1)
+  expect(errors).toEqual([])
+})
+
+test('the word of a ticket that was deleted elsewhere goes when a selection brings another ticket', async ({
+  page,
+  baseURL,
+  errors,
+}) => {
+  const api = await start(page, baseURL)
+  const one = await api.create('SPX', [option(1, 6200, 'call')])
+  await api.select(one.id)
+  await page.goto('/#/workbench?symbol=SPX')
+  await shows(page, 'SPX')
+  await expect(legs(page)).toHaveCount(1)
+  await api.delete(one.id)
+  await expect(said(page)).toHaveText('The ticket shown here was deleted elsewhere')
+  const later = await api.create('SPX', [option(-1, 5800, 'put')])
+  await api.select(later.id)
+  await expect(legs(page).getByTestId('ticket-quantity')).toHaveText('−1')
+  await expect(said(page)).toHaveCount(0)
+  expect(errors).toEqual([])
+})
+
+// The address (WP-1.8R, session 3; found by session 2 on 2026-12-24).
+
+test('the browser’s way back is not undone by a screen that writes its address in the same moment', async ({
+  page,
+  baseURL,
+  errors,
+}) => {
+  // `setParams` wrote the address of the screen that it still took for the shown one: between the
+  // browser's step back and `hashchange` it put its own address over the entry that was gone back to,
+  // and the window stayed. Forced here by a write at `popstate`: the link button, which writes
+  // `link=off`.
+  await start(page, baseURL, { symbol: 'SPX' })
+  const before = page.url()
+  await page.goto('/#/workbench?symbol=SPX')
+  await shows(page, 'SPX')
+  await page.evaluate(() =>
+    addEventListener(
+      'popstate',
+      () => document.querySelector<HTMLElement>('[data-testid="link"]')?.click(),
+      { once: true },
+    ),
+  )
+  await page.goBack()
+  await expect(page.getByRole('main', { name: 'Status' })).toBeVisible()
+  expect(page.url()).toBe(before)
+  // The entry that was left is as it was: nothing was written over it either.
+  await page.goForward()
+  await shows(page, 'SPX')
+  expect(params(page).has('link')).toBe(false)
+  expect(errors).toEqual([])
+})
+
+// A half-typed text of the ticket (the rule of session 2's look, 2026-12-24, for the name of a list):
+// the browser's way back drops it and says nothing. Tried first on 2026-12-25: no engine sent it, so
+// nothing was built, and this holds it.
+for (const [field, typed, read] of [
+  ['ticket-name', 'Half typed', (body: { name: string | null }) => body.name],
+  ['limit', '7.77', (body: { limit: number | null }) => body.limit],
+] as const) {
+  test(`a half-typed text of the ticket is dropped by the browser’s way back, and nothing is said: ${field}`, async ({
+    page,
+    baseURL,
+    errors,
+  }) => {
+    const api = await start(page, baseURL)
+    const ticket = await api.create('SPX', [option(1, 6200, 'call')])
+    await api.select(ticket.id)
+    await page.goto('/#/workbench?symbol=SPX')
+    await shows(page, 'SPX')
+    await expect(legs(page)).toHaveCount(1)
+    await expect(page.getByTestId('limit')).not.toHaveValue('')
+    const sent: unknown[] = []
+    page.on('request', (request) => {
+      if (request.method() === 'PUT' && /\/api\/tickets\/[^/]+$/.test(request.url())) {
+        sent.push(request.postDataJSON())
+      }
+    })
+    await page.getByTestId(field).fill(typed)
+    await page.goBack()
+    await expect(page.getByRole('main', { name: 'Status' })).toBeVisible()
+    await page.waitForTimeout(500)
+    expect(sent).toEqual([])
+    expect((await api.ticket(ticket.id)).revision).toBe(1)
+    // It was no change that waited: the window has nothing to say of it.
+    await expect(page.getByTestId('edit-said')).toHaveCount(0)
+    await page.goForward()
+    await shows(page, 'SPX')
+    // The field shows the ticket's again: its generated name, the limit that follows the mid.
+    await expect(page.getByTestId(field)).not.toHaveValue(typed)
+    await expect(page.getByTestId(field)).not.toHaveValue('')
+    await expect(said(page)).toHaveCount(0)
+    // Enter sends it, also where the way back comes at once.
+    await page.getByTestId(field).fill(typed)
+    await page.keyboard.press('Enter')
+    await page.goBack()
+    await expect.poll(async () => read((await api.ticket(ticket.id)).body)).not.toBeNull()
+    await expect.poll(async () => (await api.ticket(ticket.id)).revision).toBe(2)
+    await page.waitForTimeout(300)
+    await expect(page.getByTestId('edit-said')).toHaveCount(0)
+    expect(errors).toEqual([])
+  })
+}

@@ -210,6 +210,19 @@
     ticket.name(text === '' || text === generated ? null : text)
   }
 
+  /** The field is left: what was typed is sent. Not where the field itself went, with the screen or
+   * by the browser's way back: Chromium alone takes the focus from a field that leaves the document,
+   * and nothing was left by the person then. That is known a microtask later. The rule of the look of
+   * 2026-12-24 for the name of a list (WP-1.8R, session 3: until then the text was asked of a store
+   * that was closed with the screen, never sent, and counted as a change that still waited). */
+  function nameLeft(event: FocusEvent): void {
+    const field = event.currentTarget as HTMLInputElement
+    queueMicrotask(() => {
+      if (field.isConnected) nameSent()
+      else nameDraft = null
+    })
+  }
+
   function nameKey(event: KeyboardEvent): void {
     const field = event.currentTarget as HTMLInputElement
     if (event.key === 'Enter') field.blur()
@@ -414,7 +427,7 @@
       value={nameDraft ?? nameShown}
       onfocus={nameFocused}
       oninput={(event) => (nameDraft = event.currentTarget.value)}
-      onblur={nameSent}
+      onblur={nameLeft}
       onkeydown={nameKey}
     />
     <HeldForm {ticket} {chain} />

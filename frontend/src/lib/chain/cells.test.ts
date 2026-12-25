@@ -1,7 +1,20 @@
 // What is said of a row and of a fit beside their values: stale, not confirmed, the broker's.
 import { describe, expect, it } from 'vitest'
 import { GreeksSource } from '../../gen/s3t/wire/v1/chain_pb'
-import { fitState, rowMarks, sideMarks, unconfirmedWords } from './cells'
+import {
+  columnsOf,
+  DEFAULT_WIDTHS,
+  EXTRA,
+  fitState,
+  leastRowWidth,
+  leastWidth,
+  QUANTITY,
+  rowMarks,
+  sideMarks,
+  templateOf,
+  unconfirmedWords,
+  widthsOf,
+} from './cells'
 import { blankRows } from './table'
 
 /** Three strikes; the put of the last is not listed. Every listed side was received at 2000. */
@@ -109,5 +122,39 @@ describe('the words', () => {
     expect(unconfirmedWords('10:31:07 ET')).toBe(
       'Not confirmed since the stream came back at 10:31:07 ET',
     )
+  })
+})
+
+// WP-1.8R, session 3 (the review of 2026-12-23): in a column of 34 px "−1000" read "−100".
+describe('the column of the quantity mark', () => {
+  /** px, measured on 2026-12-25 in three engines: a character of a quantity at 9 px and 600. */
+  const CHARACTER = 6.1
+  /** px: the padding of the cell, the padding of the mark, the edge of the mark. */
+  const AROUND = 4 + 4 + 2
+
+  it('has room for the longest quantity that the backend takes, at 9 px', () => {
+    expect(QUANTITY - AROUND).toBeGreaterThanOrEqual('−1000'.length * CHARACTER)
+    const quantity = columnsOf(0).filter((column) => column.field === 'quantity')
+    expect(quantity.map((column) => leastWidth(column, DEFAULT_WIDTHS))).toEqual([42, 42])
+  })
+
+  it('is fixed, on both sides of the strike, and counts in the least width of a row', () => {
+    const columns = columnsOf(0)
+    const widths = widthsOf(6500, 4)
+    expect(
+      templateOf(columns, widths)
+        .split(' ')
+        .filter((part) => part === '42px'),
+    ).toHaveLength(2)
+    const others = columns.filter((column) => column.field !== 'quantity')
+    expect(leastRowWidth(columns, widths) - leastRowWidth(others, widths)).toBe(84)
+  })
+
+  it('leaves the four revealed columns their room at 1440 px, with strikes of four digits', () => {
+    // Measured 2026-12-25: the workbench leaves the chain 1,040 px at the most there. The chain opens
+    // at its least row width and 18 px (`Workbench.svelte`, `EDGE`); a revealed column is 60 px a side.
+    const opens = leastRowWidth(columnsOf(0), widthsOf(6500, 4)) + 18
+    expect(opens).toBe(558)
+    expect(opens + 4 * 2 * EXTRA).toBeLessThanOrEqual(1040)
   })
 })

@@ -40,8 +40,13 @@ export function startRoute(known: ReadonlySet<string>, fallback: string): () => 
 }
 
 /** Sets parameters of the screen shown, in the address too, without a step in the history: the
- * address always says what the window shows. An empty text takes a parameter away. */
+ * address always says what the window shows. An empty text takes a parameter away.
+ *
+ * **Nothing is written while the address names another screen** (WP-1.8R, session 3). The browser has
+ * then gone back or forward, and `hashchange` has not come yet: a screen that wrote its parameters in
+ * that moment put its own address over the entry that was gone to, and the window stayed where it was. */
 export function setParams(change: Params): void {
+  if (screenOf(location.hash, new Set([route.screen])) === null) return
   const params = Object.fromEntries(
     Object.entries({ ...route.params, ...change }).filter(([, text]) => text !== ''),
   )

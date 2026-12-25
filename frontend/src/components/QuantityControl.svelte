@@ -221,7 +221,15 @@
         typed = event.currentTarget.value
         wrong = null
       }}
-      onblur={() => send(true)}
+      onblur={(event) => {
+        // Not where the field itself went, with the screen (Chromium alone takes the focus then):
+        // nothing was left by the person. Known a microtask later (WP-1.8R, session 3).
+        const field = event.currentTarget
+        queueMicrotask(() => {
+          if (field.isConnected) send(true)
+          else drop()
+        })
+      }}
     />
   {:else}
     <output

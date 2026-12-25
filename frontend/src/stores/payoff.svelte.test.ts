@@ -118,12 +118,14 @@ class FakeTicket {
       without,
       payoff,
       estimated,
-    }: { without?: number; payoff?: boolean; estimated?: boolean } = {},
+      settled,
+    }: { without?: number; payoff?: boolean; estimated?: boolean; settled?: boolean } = {},
   ): void {
     const { id, revision, body } = this.record!
     const legs = body.legs ?? []
     const count = legs.filter((leg) => leg.quantity !== 0 && !leg.out)
-    const options = count.some((leg) => leg.strike != null)
+    // `settled`: every option leg that counts has settled, so the payoff has no horizon.
+    const options = !settled && count.some((leg) => leg.strike != null)
     this.ticket = create(TicketSchema, {
       id,
       revision,
@@ -367,6 +369,98 @@ describe('the answers of a ticket', () => {
     await pass()
     expect(asks('shifted')).toBe(2)
     expect(store.dated?.values[0][0]).toBe(1003)
+  })
+})
+
+// The review of 2026-12-23 (WP-1.8R, session 3). The first is tested here alone: the fake broker
+// settles nothing, so no browser shows it.
+describe('the probability of a ticket with stock whose option legs have settled', () => {
+  it('is gone with the evaluation that has no horizon, and is not shown as current', async () => {
+    await edited(COVERED)
+    expect(store.below).not.toBeNull()
+    expect(store.oddsState).toBe('current')
+    const asked = asks('below')
+    // The reviewer's case: twelve evaluations without a horizon.
+    for (let i = 1; i <= 12; i += 1) {
+      ticket.tell(NOW_US + i * 1_000_000, { settled: true })
+      await pass(1_000)
+    }
+    expect(asks('below')).toBe(asked)
+    expect(store.below).toBeNull()
+    expect(store.oddsState).toBe('none')
+    // The payoff of the stock is still asked and drawn.
+    expect(store.plain).not.toBeNull()
+    expect(store.gridState).toBe('current')
+  })
+
+  it('stays while an edit waits for its evaluation, and is asked again with a horizon', async () => {
+    await edited(COVERED)
+    ticket.tell(NOW_US + 1_000_000, { settled: true })
+    await pass()
+    expect(store.below).toBeNull()
+    await edited([...COVERED, option(1, 6200, 'call')], NOW_US + 2_000_000)
+    expect(store.below).not.toBeNull()
+    expect(store.oddsState).toBe('current')
+  })
+})
+
+describe('a shift per expiration whose expiration has no leg that counts any more', () => {
+  const LATER = 'SPXW:2027-01-29'
+  const later = (quantity: number, out = false): TicketLeg =>
+    ({ ...option(quantity, 6000, 'call', out), expiration: LATER }) as TicketLeg
+
+  it('asks no second grid, says no shift, and holds again when a leg of it counts', async () => {
+    await edited([...CONDOR, later(1)])
+    store.setShiftOf(LATER, 5)
+    await pass()
+    expect(store.isShifted).toBe(true)
+    expect(asks('shifted')).toBe(1)
+    // Its leg is left out: the review saw a second grid, equal to the plain one, at every refresh.
+    await edited([...CONDOR, later(1, true)])
+    expect(store.isShifted).toBe(false)
+    expect(store.ownShifts).toEqual({})
+    expect(store.shiftedGrid).toBeNull()
+    for (let i = 1; i <= 3; i += 1) {
+      ticket.tell(NOW_US + i * 6_000_000)
+      await pass(6_000)
+    }
+    expect(asks('shifted')).toBe(1)
+    // The value is kept, and holds again.
+    await edited([...CONDOR, later(1)], NOW_US + 30_000_000)
+    expect(store.isShifted).toBe(true)
+    expect(store.ownShifts).toEqual({ [LATER]: 5 })
+    expect(asks('shifted')).toBe(2)
+  })
+})
+
+describe('a refusal on a market that stands', () => {
+  it('is asked again after 5 s, six times at the most, with no control moved', async () => {
+    ticket.refuse = { plain: new CallFailed(503, '', 'no quote') }
+    await edited(CONDOR)
+    expect(asks('plain')).toBe(1)
+    expect(store.gridState).toBe('refused')
+    await pass(4_900)
+    expect(asks('plain')).toBe(1)
+    await pass(200)
+    expect(asks('plain')).toBe(2)
+    await pass(60_000)
+    expect(asks('plain')).toBe(7)
+    // What refused is mended: the next try is the last one needed.
+    ticket.refuse = {}
+    store.setRange({ kind: 'set', percent: 20 })
+    await pass()
+    expect(store.gridState).toBe('current')
+  })
+
+  it('is answered by the try that follows when the refusal is over', async () => {
+    ticket.refuse = { plain: new CallFailed(0, '', 'no answer') }
+    await edited(CONDOR)
+    expect(store.gridState).toBe('refused')
+    ticket.refuse = {}
+    await pass(5_100)
+    expect(store.plain).not.toBeNull()
+    expect(store.gridState).toBe('current')
+    expect(store.refused).toBeNull()
   })
 })
 

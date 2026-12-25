@@ -188,7 +188,7 @@ describe('the columns of a strike row', () => {
     expect(leastRowWidth(columnsOf(0), widthsOf(25000.5, 7))).toBeGreaterThan(narrow)
     expect(leastRowWidth(columnsOf(4), DEFAULT_WIDTHS)).toBe(narrow + 8 * EXTRA)
     const template = templateOf(columnsOf(0), DEFAULT_WIDTHS).split(' ').join('')
-    expect(template).toContain('34px56px48px34px')
+    expect(template).toContain('42px56px48px42px')
   })
 
   it('say a dash for a value that is not there, and nothing for a side that is not listed', () => {

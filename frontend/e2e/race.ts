@@ -8,6 +8,10 @@
  *   within 3 s of an edit was left out; then those of questions sent before the edit's own answer,
  *   which comes some milliseconds before the topic's message.)
  * - The moments are counts of the events in the order in which the test saw them.
+ * - **On both wires** (WP-1.8R, session 3): a page at `?wire=json` is told in text frames
+ *   (`ticketOfJson`). Until then only binary frames were read, so on the JSON wire the page was never
+ *   told for the rule, and after one edit from outside every later refusal of that ticket's questions
+ *   was left out to the end of the test.
  *
  * Pure, without Playwright: its unit tests are in `src/race.test.ts`. */
 import { BinaryReader, WireType } from '@bufbuild/protobuf/wire'
@@ -62,6 +66,21 @@ export function ticketOf(message: Uint8Array): { ticket: string; revision: numbe
     return { ticket, revision }
   }
   return null
+}
+
+/** The same of a message on the JSON wire (`?wire=json`): `{"id":11,"ticket":{"id":"…","revision":3}}`;
+ * null for a message of another topic, and for a text that is no message. */
+export function ticketOfJson(message: string): { ticket: string; revision: number } | null {
+  let read: unknown
+  try {
+    read = JSON.parse(message)
+  } catch {
+    return null
+  }
+  const ticket = (read as { ticket?: { id?: unknown; revision?: unknown } } | null)?.ticket
+  if (ticket === null || typeof ticket !== 'object' || typeof ticket.id !== 'string') return null
+  // proto3 JSON leaves out a number that is 0.
+  return { ticket: ticket.id, revision: typeof ticket.revision === 'number' ? ticket.revision : 0 }
 }
 
 /** Whether a question raced an edit from outside that the page was not told of when it asked. */

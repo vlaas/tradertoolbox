@@ -1,9 +1,9 @@
 // The rule of the browser tests for a refusal that raced an edit from outside (`e2e/race.ts`): the gap
 // between the edit's answer and the topic's message is some milliseconds, which no browser test can
 // force. The messages are encoded with the schema that the page reads.
-import { create, toBinary } from '@bufbuild/protobuf'
+import { create, toBinary, toJsonString } from '@bufbuild/protobuf'
 import { describe, expect, it } from 'vitest'
-import { type OutsideEdit, racing, ticketOf, type Told } from '../e2e/race'
+import { type OutsideEdit, racing, ticketOf, ticketOfJson, type Told } from '../e2e/race'
 import { ServerMessageSchema } from './gen/s3t/wire/v1/channel_pb'
 
 const url = 'http://127.0.0.1:4178/api/tickets/t1/grid'
@@ -72,6 +72,42 @@ describe('the ticket of a message', () => {
     })
     for (const message of [heartbeat, selection]) {
       expect(ticketOf(toBinary(ServerMessageSchema, message))).toBeNull()
+      expect(ticketOfJson(toJsonString(ServerMessageSchema, message))).toBeNull()
     }
+  })
+
+  // WP-1.8R, session 3 (the review of 2026-12-23): a page on the JSON wire was never told for the rule.
+  it('is read from the text that a page on the JSON wire receives', () => {
+    const message = create(ServerMessageSchema, {
+      id: 7,
+      snapshot: true,
+      body: {
+        case: 'ticket',
+        value: { id: '1100c89eb703', underlying: 'SPX', revision: 300, leg: [{ quantity: -1 }] },
+      },
+    })
+    expect(ticketOfJson(toJsonString(ServerMessageSchema, message))).toEqual({
+      ticket: '1100c89eb703',
+      revision: 300,
+    })
+    expect(ticketOfJson('not a message')).toBeNull()
+    expect(ticketOfJson('null')).toBeNull()
+  })
+
+  it('on the JSON wire a refusal is an error once the page was told there', () => {
+    const text = toJsonString(
+      ServerMessageSchema,
+      create(ServerMessageSchema, {
+        id: 7,
+        body: { case: 'ticket', value: { id: 't1', underlying: 'SPX', revision: 3 } },
+      }),
+    )
+    const heard = ticketOfJson(text)
+    expect(heard).not.toBeNull()
+    const told: Told[] = [{ ...heard!, at: 30 }]
+    expect(racing({ url, sent: 21, at: 24 }, [edit], told)).toBe(true)
+    expect(racing({ url, sent: 31, at: 33 }, [edit], told)).toBe(false)
+    // Without it, as the tests' tool had it: every later refusal was taken for a race.
+    expect(racing({ url, sent: 31, at: 33 }, [edit], [])).toBe(true)
   })
 })

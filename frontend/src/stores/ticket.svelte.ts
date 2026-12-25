@@ -139,7 +139,8 @@ export class TicketStore {
   /** `selections`: what the window follows, which outlives this store (`stores/following.svelte.ts`).
    * `open`: the ticket that the address of the window named. `none`: the address of an unlinked
    * window named a ticket that is gone, and it shows none (detail b). `word`: what is to be said of
-   * the ticket from the start. */
+   * the ticket from the start. `unread`: the word says that `open` could not be read, and goes when
+   * the ticket is told after all. */
   constructor(
     underlying: string,
     selections: Selections,
@@ -147,7 +148,8 @@ export class TicketStore {
       open = null,
       none = false,
       word = null,
-    }: { open?: string | null; none?: boolean; word?: string | null } = {},
+      unread = false,
+    }: { open?: string | null; none?: boolean; word?: string | null; unread?: boolean } = {},
     calls: Calls = CALLS,
   ) {
     this.underlying = underlying
@@ -159,7 +161,7 @@ export class TicketStore {
     )
     if (open !== null) this.working.open(open)
     else if (none) this.working.holdNone()
-    if (word !== null) this.working.tell(word)
+    if (word !== null) this.working.tell(word, unread && open !== null)
     this.unlisten = selections.listen((selection) => this.working.follow(selection))
   }
 

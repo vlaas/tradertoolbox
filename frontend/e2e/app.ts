@@ -1,5 +1,12 @@
 import { type APIResponse, test as base, expect, type Page, type Request } from '@playwright/test'
-import { type OutsideEdit, type PayoffQuestion, racing, ticketOf, type Told } from './race.ts'
+import {
+  type OutsideEdit,
+  type PayoffQuestion,
+  racing,
+  ticketOf,
+  ticketOfJson,
+  type Told,
+} from './race.ts'
 
 // What the tests of the app share: the password, a login through the screen, the errors of a
 // page, the test control of this engine's backend (backend/tools/e2e_backend.py), and the routes
@@ -80,9 +87,10 @@ export class Control {
 
   /** The fake broker answers its next `n` REST requests with 503: it cannot be asked. The client
    * tries a read five times. What the backend holds of the day is not asked again. (Not the
-   * control's `rest-throttle` with a long time: every later request of the backend waits for it.) */
-  restFail(n: number): Promise<void> {
-    return this.send('POST', `/rest-fail?n=${n}`)
+   * control's `rest-throttle` with a long time: every later request of the backend waits for it.)
+   * `status` 404: it knows nothing of what is asked, and the backend keeps that for the day. */
+  restFail(n: number, status = 503): Promise<void> {
+    return this.send('POST', `/rest-fail?n=${n}&status=${status}`)
   }
 
   /** No request fails any more. */
@@ -146,7 +154,7 @@ export const test = base.extend<{ control: Control; errors: string[] }>({
     const told: Told[] = []
     page.on('websocket', (socket) =>
       socket.on('framereceived', ({ payload }) => {
-        const ticket = typeof payload === 'string' ? null : ticketOf(payload)
+        const ticket = typeof payload === 'string' ? ticketOfJson(payload) : ticketOf(payload)
         if (ticket !== null) told.push({ ...ticket, at: next() })
       }),
     )
@@ -191,18 +199,31 @@ export function hide(page: Page, hidden: boolean): Promise<void> {
   }, hidden)
 }
 
-/** Stands between the page and the backend, on the JSON wire, and holds what the topics of the lists tell
- * (`watchlists`, and `quotes` of a list) between `hold` and `release`: a topic that is slower than the
- * answers of the routes (the review of 2026-12-23). To be called before the page is opened at an address
- * with `?wire=json`; what comes in another form goes through as it is. `change` can make another message
- * of one of these topics, for what the fake broker does not say. */
-export async function listTopics(
+/** A subscription as the page asks for it on the JSON wire: its number and its topic. */
+export interface AskedTopic {
+  id: number
+  watchlists?: unknown
+  quotes?: { list?: string }
+  selection?: unknown
+  chain?: { underlying?: string }
+  ticket?: { id?: string }
+}
+
+/** Stands between the page and the backend, on the JSON wire, and holds what some topics tell between
+ * `hold` and `release`: a topic that is open and silent, or slower than the answers of the routes (the
+ * review of 2026-12-23). `which` says of a subscription whether its topic is one of them. To be called
+ * before the page is opened at an address with `?wire=json`; what comes in another form goes through
+ * as it is. `change` can make another message of one of these topics, for what the fake broker does
+ * not say. `hold` may be called before the page is opened: the topic then tells nothing from the start.
+ * `release(true)` gives the newest of what was held alone, as a backend does that was slow to tell. */
+export async function heldTopics<Message = unknown>(
   page: Page,
-  change?: (message: { quotes?: { metrics?: Record<string, unknown[]> } }) => void,
-): Promise<{ hold(): void; release(): void }> {
+  which: (asked: AskedTopic) => boolean,
+  change?: (message: Message) => void,
+): Promise<{ hold(): void; release(newest?: boolean): void }> {
   interface Said {
     id?: number
-    subscribe?: { id: number; watchlists?: unknown; quotes?: { list?: string } }
+    subscribe?: AskedTopic
   }
   const read = (data: string | Buffer): Said | null => {
     try {
@@ -218,10 +239,12 @@ export async function listTopics(
   await page.routeWebSocket(/\/api\/ws$/, (ws) => {
     const server = ws.connectToServer()
     ids.clear()
+    // What an older connection held is of no subscription of this one.
+    held.length = 0
     deliver = (data) => ws.send(data)
     ws.onMessage((data) => {
       const asked = read(data)?.subscribe
-      if (asked && (asked.watchlists !== undefined || asked.quotes?.list)) ids.add(asked.id)
+      if (asked && which(asked)) ids.add(asked.id)
       server.send(data)
     })
     server.onMessage((data) => {
@@ -230,7 +253,7 @@ export async function listTopics(
         ws.send(data)
         return
       }
-      change?.(message as Parameters<typeof change>[0])
+      change?.(message as Message)
       const told = change ? JSON.stringify(message) : String(data)
       if (holding) held.push(told)
       else ws.send(told)
@@ -240,11 +263,23 @@ export async function listTopics(
     hold: () => {
       holding = true
     },
-    release: () => {
+    release: (newest = false) => {
       holding = false
-      for (const data of held.splice(0)) deliver(data)
+      for (const data of held.splice(0).slice(newest ? -1 : 0)) deliver(data)
     },
   }
+}
+
+/** `heldTopics` for the topics of the lists: `watchlists`, and `quotes` of a list. */
+export function listTopics(
+  page: Page,
+  change?: (message: { quotes?: { metrics?: Record<string, unknown[]> } }) => void,
+): Promise<{ hold(): void; release(): void }> {
+  return heldTopics(
+    page,
+    (asked) => asked.watchlists !== undefined || Boolean(asked.quotes?.list),
+    change,
+  )
 }
 
 export interface Leg {

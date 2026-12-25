@@ -593,3 +593,145 @@ test('an answer that the page cannot mend is said, and the ticket stays as it wa
   await expect(said).toHaveCount(0)
   expect(legs(await api.working())).toEqual([`2 ${low} call`])
 })
+
+// The quantity mark of the chain (WP-1.8R, session 3; the review of 2026-12-23). Its column was 34 px
+// wide and its type 12 px: "−1000" read "−100", and "−999" lost half a digit. And the cell had one
+// mark: a new leg of a contract, at zero, left out or counting, took it from the held leg, which stayed
+// in the title alone (decided 2026-12-23, owner: a held leg is always marked).
+
+/** Where a mark stands: inside its cell, its text inside the mark, and the size of its type in px. */
+async function fitted(mark: Locator): Promise<{ inCell: boolean; textIn: boolean; size: number }> {
+  return mark.evaluate((element) => {
+    const cell = element.closest('[data-col]')!.getBoundingClientRect()
+    const box = element.getBoundingClientRect()
+    const range = document.createRange()
+    range.selectNodeContents(element)
+    const text = range.getBoundingClientRect()
+    const within = (a: DOMRect, b: DOMRect) =>
+      a.left >= b.left - 0.1 &&
+      a.right <= b.right + 0.1 &&
+      a.top >= b.top - 0.1 &&
+      a.bottom <= b.bottom + 0.1
+    return {
+      inCell: within(box, cell),
+      textIn: text.left >= box.left && text.right <= box.right,
+      size: Number.parseFloat(getComputedStyle(element).fontSize),
+    }
+  })
+}
+
+test('a quantity mark is never cut: a thousand contracts are read whole, new and held', async ({
+  page,
+  baseURL,
+  errors,
+}) => {
+  const { api, low, high } = await open(page, baseURL)
+  const option = (quantity: number, strike: number, right: 'call' | 'put', held = false): Leg => ({
+    quantity,
+    expiration: FIRST,
+    strike,
+    right,
+    held,
+    ...(held ? { cost: 1.5 } : {}),
+  })
+  const ticket = await api.create('SPX', [
+    option(-1000, low, 'put'),
+    option(1000, low, 'call'),
+    option(-999, high, 'call'),
+    option(250, high, 'put', true),
+  ])
+  await api.select(ticket.id)
+  const marks: [Locator, string][] = [
+    [cell(page, low, 'put.quantity').getByTestId('quantity'), '−1000'],
+    [cell(page, low, 'call.quantity').getByTestId('quantity'), '+1000'],
+    [cell(page, high, 'call.quantity').getByTestId('quantity'), '−999'],
+    [cell(page, high, 'put.quantity').getByTestId('quantity-held'), '+250'],
+  ]
+  for (const [mark, text] of marks) {
+    await expect(mark).toHaveText(text)
+    const { inCell, textIn, size } = await fitted(mark)
+    expect([text, inCell, textIn]).toEqual([text, true, true])
+    // Four characters near the full size; five smaller, and never below 9 px.
+    if (text.length <= 4) expect(size).toBeGreaterThanOrEqual(11.5)
+    else expect(size).toBeGreaterThanOrEqual(9)
+  }
+  // A short one is as it was.
+  await api.replace(await api.ticket(ticket.id), [option(1, low, 'call')])
+  const short = cell(page, low, 'call.quantity').getByTestId('quantity')
+  await expect(short).toHaveText('+1')
+  expect(await fitted(short)).toEqual({ inCell: true, textIn: true, size: 12 })
+  expect(errors).toEqual([])
+})
+
+test('a held leg is marked beside every new leg of its contract: at zero, left out and counting', async ({
+  page,
+  baseURL,
+  errors,
+}) => {
+  const { api, low, high } = await open(page, baseURL)
+  const held = (quantity: number, strike: number): Leg => ({
+    quantity,
+    expiration: FIRST,
+    strike,
+    right: 'call',
+    held: true,
+    cost: 1.5,
+  })
+  const fresh = (quantity: number, strike: number, out = false): Leg => ({
+    quantity,
+    expiration: FIRST,
+    strike,
+    right: 'call',
+    held: false,
+    out,
+  })
+  const ticket = await api.create('SPX', [held(3, high), held(-1000, low)])
+  await api.select(ticket.id)
+  const at = (strike: number) => cell(page, strike, 'call.quantity')
+  await expect(at(high).getByTestId('quantity-held')).toHaveText('+3')
+  await expect(at(high).getByTestId('quantity')).toHaveCount(0)
+  // The review's three: a new leg at zero, a new leg left out, a new leg that counts.
+  const cases: [Leg, string, RegExp | null][] = [
+    [fresh(0, high), '0', /idle/],
+    [fresh(1, high, true), '+1', /idle/],
+    [fresh(1, high), '+1', null],
+  ]
+  for (const [leg, text, idle] of cases) {
+    await api.replace(await api.ticket(ticket.id), [held(3, high), held(-1000, low), leg])
+    const mark = at(high).getByTestId('quantity')
+    await expect(mark).toHaveText(text)
+    if (idle) await expect(mark).toHaveClass(idle)
+    else await expect(mark).not.toHaveClass(/idle/)
+    const kept = at(high).getByTestId('quantity-held')
+    await expect(kept).toHaveText('+3')
+    await expect(kept).toBeVisible()
+    // Both are read whole, the held one above the new one.
+    for (const one of [kept, mark]) {
+      const { inCell, textIn, size } = await fitted(one)
+      expect([inCell, textIn, size]).toEqual([true, true, 10])
+    }
+    const [above, below] = await Promise.all([kept.boundingBox(), mark.boundingBox()])
+    expect(above!.y + above!.height).toBeLessThanOrEqual(below!.y + 0.1)
+    await expect(at(high)).toHaveAttribute('title', /held \+3/)
+  }
+  // The longest of both: a held −1000 that a new +1000 closes.
+  await api.replace(await api.ticket(ticket.id), [
+    held(3, high),
+    held(-1000, low),
+    fresh(1000, low),
+  ])
+  for (const [testid, text] of [
+    ['quantity-held', '−1000'],
+    ['quantity', '+1000'],
+  ]) {
+    const mark = at(low).getByTestId(testid)
+    await expect(mark).toHaveText(text)
+    const { inCell, textIn, size } = await fitted(mark)
+    expect([text, inCell, textIn]).toEqual([text, true, true])
+    expect(size).toBeGreaterThanOrEqual(9)
+  }
+  await expect(at(low)).toHaveAccessibleName(
+    `Quantity of the ${low} call: +1000, held −1000; Enter changes it`,
+  )
+  expect(errors).toEqual([])
+})

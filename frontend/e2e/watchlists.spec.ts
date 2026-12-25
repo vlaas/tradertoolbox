@@ -1243,10 +1243,12 @@ test('a double click on a row opens the workbench of its symbol in this window; 
   await page.goBack()
   await expect(nameField(page)).toHaveValue('Core')
   expect(params(page).get('list')).toBe(list)
-  // The symbol that the windows show already: nothing is asked. And by the keys.
+  // The symbol that the windows show already is asked all the same, once: the backend then drops what
+  // it kept as "not found" of it (decision 3 of the review of 2026-12-23; until WP-1.8R, session 3,
+  // nothing was asked). And by the keys.
   await row(page, 'AAPL').dblclick()
   await shows(page, 'AAPL')
-  expect(chosen).toHaveLength(1)
+  expect(chosen).toEqual([{ symbol: 'AAPL' }, { symbol: 'AAPL' }])
   await page.goBack()
   await expect(row(page, 'SPY')).toBeVisible()
   await rows(page).getByRole('listbox').focus()
@@ -2066,13 +2068,15 @@ test('a click on the place of the link moves it there, as a click on the row doe
   // The keys go on from that row.
   await page.keyboard.press('ArrowUp')
   await expect(row(page, 'SPY')).toHaveAttribute('aria-selected', 'true')
-  // Two clicks are one choice and no way to the workbench; where the link stands nothing is asked.
+  // Two clicks are one choice and no way to the workbench. Where the link stands the symbol is asked
+  // all the same, once: the backend then drops what it kept as "not found" of it (decision 3 of the
+  // review of 2026-12-23; until WP-1.8R, session 3, nothing was asked there).
   await mark(page, 'T').dblclick()
   await shows(bench, 'T')
   await mark(page, 'T').click()
   await page.waitForTimeout(400)
   await expect(page.getByRole('main', { name: 'Watchlists' })).toBeVisible()
-  expect(chosen).toEqual([{ symbol: 'AAPL' }, { symbol: 'T' }])
+  expect(chosen).toEqual([{ symbol: 'AAPL' }, { symbol: 'T' }, { symbol: 'T' }])
   // A symbol that is not opened is said at its row, and the link stays.
   await mark(page, 'BRK/B').click()
   await expect(page.getByTestId('row-said')).toHaveText(

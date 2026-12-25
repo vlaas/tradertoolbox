@@ -13,7 +13,9 @@
   //   the line's spacer, so the mark moves nothing when it comes, and it is cut to its room with
   //   its whole sentence in its title.
   // - **An edit of a watchlist that was not made** after its screen was left is said in a pop-up under the
-  //   menu of the screens (`EditSaid`; WP-1.8R, session 2): it takes no place of the line.
+  //   menu of the screens (`EditSaid`; WP-1.8R, session 2): it takes no place of the line. So is **an edit
+  //   of a ticket that still waited when the workbench was left** (session 3; `stores/benchsaid.svelte.ts`).
+  //   Each is said until it is closed or its screen is shown again, with a way to that screen.
   // - The choice of time, "ET ▾" (UI-12), and the account's nickname (GEN-03) as the menu that
   //   holds Log out. The mark of GEN-11 stands in the status bar alone (the owner, 2026-12-11: in
   //   the line it said the same twice).
@@ -22,6 +24,7 @@
   // go first, then the screen's controls.
   import { hashOf } from '../lib/route'
   import { SCREENS } from '../screens/registry'
+  import { benchSaid } from '../stores/benchsaid.svelte'
   import { backTo, route } from '../stores/route.svelte'
   import { logOut, session } from '../stores/session.svelte'
   import { status } from '../stores/status.svelte'
@@ -30,7 +33,7 @@
   import ConnectionMark from './ConnectionMark.svelte'
   import PopupButton from './PopupButton.svelte'
   import TimePicker from './TimePicker.svelte'
-  import EditSaid from './watchlists/EditSaid.svelte'
+  import EditSaid, { type Saying } from './watchlists/EditSaid.svelte'
 
   let { current }: { current: string } = $props()
   let bar = $state<HTMLElement>()
@@ -42,6 +45,32 @@
   function addressOf(id: string): string {
     return hashOf(id, id === current ? route.params : backTo(id))
   }
+
+  /** What was not made on a screen that is not shown, for the pop-up under the line. */
+  const sayings = $derived.by(() => {
+    const found: Saying[] = []
+    if (listEdits.topic === null && listEdits.said.length) {
+      found.push({
+        key: 'lists',
+        words: listEdits.said.join(' '),
+        calm: listEdits.calm,
+        href: hashOf('watchlists', { list: listEdits.about }),
+        way: listEdits.about ? 'Show the list' : 'Show the watchlists',
+        close: () => listEdits.close(),
+      })
+    }
+    if (current !== 'workbench' && benchSaid.said !== null) {
+      found.push({
+        key: 'workbench',
+        words: benchSaid.said,
+        calm: false,
+        href: addressOf('workbench'),
+        way: 'Show the workbench',
+        close: () => benchSaid.close(),
+      })
+    }
+    return found
+  })
 
   /** A window of its own at the size of this one; it builds only the screen of its address
    * (`Shell.svelte`). Without an opener: it is a window of the session, not of this page. */
@@ -119,8 +148,8 @@
     </PopupButton>
   </div>
 </header>
-{#if listEdits.topic === null && listEdits.said.length}
-  <EditSaid anchor={() => bar?.querySelector<HTMLElement>('[data-testid="screens"]')} />
+{#if sayings.length}
+  <EditSaid {sayings} anchor={() => bar?.querySelector<HTMLElement>('[data-testid="screens"]')} />
 {/if}
 
 <style>

@@ -7,7 +7,22 @@
  *
  * The widths: the middle is fixed, every other column takes an equal share and has a least
  * width that its longest text needs. The longest price of a chain is that of an option deep in
- * the money, about the highest strike: its digits and two decimals. */
+ * the money, about the highest strike: its digits and two decimals.
+ *
+ * **The column of the quantity mark is 42 px** (WP-1.8R, session 3; 34 until then, and "−1000" read
+ * "−100"). A mark is never cut: its type is fitted to its characters (`StrikeRow.svelte`). Measured
+ * on 2026-12-25 in Chromium, Firefox and WebKit, which agree to 0.1 px (macOS, `system-ui`, tabular
+ * figures): a character of a quantity is 7.9 px wide at 12 px and 600, 6.7 px at 10 px, 6.1 px at
+ * 9 px. The column leaves 32 px to the text (its padding 4, the mark's 4, the mark's edge 2): three
+ * characters at 12 px (23.7), four at 11.6 px, and five, the longest that the backend takes
+ * ("−1000"), at 9.3 px (31.3, computed). Where a contract has a held leg and a new one, both marks
+ * stand one above the other at 10 px (decided 2026-12-25, owner): side by side they fit two
+ * characters each and no more.
+ *
+ * **Not wider, for the revealed columns** (decided 2026-12-25, owner; 46 px was built first). At 1440
+ * px the workbench leaves the chain 1,040 px at the most (measured), and the four revealed columns
+ * need 480 px beside the width it opens with. With SPX that is 558 px at this column's width, so 2 px
+ * are to spare; at 46 px it was 566, and gamma could not be reached. */
 import { GreeksSource } from '../../gen/s3t/wire/v1/chain_pb'
 import { count, MISSING } from '../format'
 import { fixed, ivText, strikeText } from './figures'
@@ -100,7 +115,7 @@ export const DEFAULT_WIDTHS: Widths = { price: 6, strike: 4 }
  * same, and the padding of a cell on both sides. */
 const DIGIT = 7.8
 const PAD = 10
-const QUANTITY = 34
+export const QUANTITY = 42
 const IV = 48
 const DELTA = 46
 /** A revealed column: a count up to 999,999, or a Greek. */

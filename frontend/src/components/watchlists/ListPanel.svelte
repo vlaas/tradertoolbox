@@ -339,11 +339,9 @@
     active = symbol
     unopened = null
     going = null
-    // The windows show it already: nothing is asked, and their ticket stays.
-    if (symbol === shared && !choosing) {
-      last = { symbol, words: null }
-      return
-    }
+    // Also for the symbol that the windows show already: the backend then sets what is set, tells
+    // nobody, and drops what it kept as "not found" of it (decision 3 of the review of 2026-12-23;
+    // until WP-1.8R, session 3, nothing was asked then). The ticket of the windows stays.
     wanted = symbol
     asked = symbol
     if (choosing) return

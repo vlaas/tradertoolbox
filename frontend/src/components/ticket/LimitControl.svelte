@@ -6,7 +6,8 @@
   //
   // - What is typed is a draft while the field has the focus: the messages of the ticket, which
   //   come about twice a second, do not overwrite it. Enter or leaving the field sends it, when it
-  //   differs from what the field showed at the focus; Esc puts the field back.
+  //   differs from what the field showed at the focus; Esc puts the field back. A field that goes
+  //   itself, with the screen or by the browser's way back, drops it (`left`; WP-1.8R, session 3).
   // - A step is an edit made when its turn comes, from the limit the record has then: five quick
   //   clicks are five cents.
   // - **A limit belongs to the new legs that count** (WP-1.7R, parts 1a and 3b; decided 2026-12-14
@@ -51,6 +52,16 @@
     const typed = typedLimit(was, totals?.mid, ticket.behind)
     if ('error' in typed) ticket.say(typed.error)
     else ticket.limit(typed.limit)
+  }
+
+  /** The field is left. Chromium alone takes the focus from a field that leaves the document: nothing
+   * was left by the person then, and nothing is sent. Known a microtask later (as the ticket's name). */
+  function left(event: FocusEvent): void {
+    const field = event.currentTarget as HTMLInputElement
+    queueMicrotask(() => {
+      if (field.isConnected) send()
+      else draft = null
+    })
   }
 
   function keydown(event: KeyboardEvent): void {
@@ -108,7 +119,7 @@
       value={none ? text : (draft ?? text)}
       onfocus={focused}
       oninput={(event) => (draft = event.currentTarget.value)}
-      onblur={send}
+      onblur={left}
       onkeydown={keydown}
     />
     <span class="side" data-testid="limit-side"

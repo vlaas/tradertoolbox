@@ -1768,3 +1768,206 @@ describe('Clear, New and Copy (decisions 4 and 5, details c and f)', () => {
     expect(working.said).toBe(NOT_MADE)
   })
 })
+
+// The review of 2026-12-23 (WP-1.8R, session 3). Until then every answer of the queue took the word
+// to the user away: the word of a click that was refused, or not made, was gone some milliseconds
+// later where another click had been waiting behind it, and nothing said that a leg is missing.
+describe('the word of a change that was not made (WP-1.8R, session 3)', () => {
+  it('of a refused click stays when a click asked before it was said is answered', async () => {
+    const { backend, working } = await setUp()
+    await working.edit(buy(CALL))
+    backend.fail.set('replace', [new CallFailed(503, 'not_valued', 'no data')])
+    const gate = backend.hold('replace')
+    const first = working.edit(buy(CALL))
+    await gate.reached
+    const second = working.edit(buy(PUT))
+    gate.open()
+    await Promise.all([first, second])
+    expect(legsOf(working)).toEqual([leg(CALL, 1), leg(PUT, 1)])
+    expect(working.said).toBe('The ticket was not changed: no data')
+    // An edit that the person makes after the word takes it away, as ever.
+    await working.edit(buy(PUT))
+    expect(working.said).toBeNull()
+  })
+
+  it('of a click that waited stays when a click on the ticket that took the place is answered', async () => {
+    const { backend, working } = await setUp('SPX', false)
+    backend.put('a', [])
+    backend.put('b', [])
+    working.follow({ symbol: 'SPX', ticket: 'a' })
+    const gate = backend.hold('replace')
+    const first = working.edit(buy(CALL))
+    await gate.reached
+    const waited = working.edit(buy(PUT))
+    working.follow({ symbol: 'SPX', ticket: 'b' })
+    // Asked on the ticket that is shown now, before the word of the one that waited is said.
+    const later = working.edit(buy(PUT))
+    gate.open()
+    await Promise.all([first, waited, later])
+    expect(backend.tickets.get('b')?.body.legs).toEqual([leg(PUT, 1)])
+    expect(backend.tickets.get('a')?.body.legs).toEqual([leg(CALL, 1)])
+    expect(working.said).toBe(NOT_MADE)
+  })
+
+  it('of a click that Clear overtook stays when a click on the new ticket is answered', async () => {
+    const { backend, working } = await setUp()
+    await working.edit(buy(CALL))
+    const made = backend.hold('create', 2)
+    const selected = backend.hold('select', 2)
+    const clear = working.fresh(emptied)
+    await made.reached
+    // Before the answer of Clear: of the ticket that Clear leaves, and not made (decision 7).
+    const before = working.edit(buy(PUT))
+    made.open()
+    await selected.reached
+    expect(working.id).toBe('t2')
+    const after = working.edit(sell(CALL))
+    selected.open()
+    await Promise.all([clear, before, after])
+    expect(backend.tickets.get('t1')?.body.legs).toEqual([leg(CALL, 1)])
+    expect(backend.tickets.get('t2')?.body.legs).toEqual([leg(CALL, -1)])
+    expect(working.said).toBe(NOT_MADE)
+  })
+
+  it('a delete that was asked before the word was said leaves it too', async () => {
+    const { backend, working } = await setUp()
+    await working.edit(buy(CALL))
+    backend.put('other', [leg(PUT)])
+    backend.fail.set('replace', [new CallFailed(503, 'not_valued', 'no data')])
+    const gate = backend.hold('replace')
+    const first = working.edit(buy(CALL))
+    await gate.reached
+    const removed = working.discard('other')
+    gate.open()
+    await Promise.all([first, removed])
+    expect(working.said).toBe('The ticket was not changed: no data')
+  })
+})
+
+describe('the word of a ticket that was deleted elsewhere (WP-1.8R, session 3)', () => {
+  it('goes when a selection brings another ticket into the place', async () => {
+    const { backend, working } = await setUp('SPX', false)
+    backend.put('a', [leg(CALL, 2)])
+    working.follow({ symbol: 'SPX', ticket: 'a' })
+    working.told(create(TicketSchema, { id: 'a', underlying: 'SPX', revision: 1 }))
+    backend.tickets.delete('a')
+    working.follow(NOTHING)
+    await settled()
+    expect(working.said).toBe(GONE)
+    backend.put('b', [leg(PUT)])
+    working.follow({ symbol: 'SPX', ticket: 'b' })
+    expect(working.id).toBe('b')
+    expect(working.said).toBeNull()
+  })
+
+  it('stays where the selection names the ticket that took its place already, and another word stays', async () => {
+    const { backend, working } = await setUp('SPX', false)
+    backend.put('b', [leg(PUT)])
+    backend.put('a', [leg(CALL, 2)])
+    working.follow({ symbol: 'SPX', ticket: 'a' })
+    working.told(create(TicketSchema, { id: 'a', underlying: 'SPX', revision: 1 }))
+    backend.tickets.delete('a')
+    working.follow(NOTHING)
+    await settled()
+    expect(working.id).toBe('b')
+    const words = `${GONE}; this is the last changed of the others`
+    expect(working.said).toBe(words)
+    working.follow({ symbol: 'SPX', ticket: 'b' })
+    expect(working.said).toBe(words)
+    // A word of something else is not the loss's: it stays above the ticket that comes.
+    working.tell('a limit needs a side')
+    backend.put('c', [])
+    working.follow({ symbol: 'SPX', ticket: 'c' })
+    expect(working.said).toBe('a limit needs a side')
+  })
+})
+
+describe('a ticket that is followed by its id alone (WP-1.8R, session 3)', () => {
+  const UNREAD = 'The ticket of this address was not opened: no answer'
+
+  it('is told by its topic, and the word that it could not be read goes', async () => {
+    const { backend, working } = await setUp('SPX', false, false)
+    backend.put('newer', [leg(PUT)])
+    working.open('mine')
+    working.tell(UNREAD, true)
+    expect(working.said).toBe(UNREAD)
+    working.told(create(TicketSchema, { id: 'mine', underlying: 'SPX', revision: 4 }))
+    expect(working.record?.id).toBe('mine')
+    expect(working.said).toBeNull()
+  })
+
+  it('is read by the first click, which is made on it and on no other', async () => {
+    const { backend, working } = await setUp('SPX', false, false)
+    backend.put('mine', [leg(CALL)])
+    backend.put('newer', [leg(PUT)])
+    working.open('mine')
+    working.tell(UNREAD, true)
+    // The symbol's list does not come either.
+    backend.fail.set('list', [new CallFailed(503, 'unavailable', 'no answer')])
+    working.follow(NOTHING)
+    await settled()
+    expect(working.id).toBe('mine')
+    expect(working.record).toBeNull()
+    expect(working.said).toBe(UNREAD)
+    await working.edit(buy(PUT))
+    expect(backend.tickets.get('mine')?.body.legs).toEqual([leg(CALL), leg(PUT)])
+    expect(backend.tickets.get('newer')?.revision).toBe(1)
+    expect(working.said).toBeNull()
+  })
+
+  it('whose read fails again says why, and the click lands nowhere', async () => {
+    const { backend, working } = await setUp('SPX', false, false)
+    backend.put('mine', [leg(CALL)])
+    backend.put('newer', [leg(PUT)])
+    working.open('mine')
+    working.follow(NOTHING)
+    backend.fail.set('list', [new CallFailed(503, 'unavailable', 'no answer')])
+    await settled()
+    backend.fail.set('read', [new CallFailed(503, 'unavailable', 'no answer')])
+    backend.log = []
+    await working.edit(buy(PUT))
+    expect(backend.log).toEqual(['read mine'])
+    expect(working.id).toBe('mine')
+    expect(working.said).toBe('The ticket was not changed: no answer')
+  })
+
+  it('a word that comes after takes the place of the one that it could not be read', async () => {
+    const { backend, working } = await setUp('SPX', false, false)
+    backend.put('mine', [leg(CALL)])
+    working.open('mine')
+    working.tell(UNREAD, true)
+    working.tell('a limit needs a side')
+    working.told(create(TicketSchema, { id: 'mine', underlying: 'SPX', revision: 1 }))
+    expect(working.said).toBe('a limit needs a side')
+  })
+
+  it('of another symbol is not taken: an unlinked window shows none, and a click is not made on it', async () => {
+    const { backend, working } = await setUp('SPX', false, false)
+    backend.put('theirs', [leg(CALL)], 1, 'SPY')
+    backend.put('spx', [leg(PUT)])
+    working.open('theirs')
+    working.told(create(TicketSchema, { id: 'theirs', underlying: 'SPY', revision: 1 }))
+    expect(working.record).toBeNull()
+    await settled()
+    expect(backend.log).toEqual(['list SPX'])
+    expect(working.id).toBeNull()
+    expect(working.record).toBeNull()
+    expect(backend.tickets.get('theirs')?.revision).toBe(1)
+  })
+
+  it('of another symbol that a click reads is left as it is', async () => {
+    const { backend, working } = await setUp('SPX', false, false)
+    backend.put('theirs', [leg(CALL)], 1, 'SPY')
+    working.open('theirs')
+    working.follow(NOTHING)
+    backend.fail.set('list', [new CallFailed(503, 'unavailable', 'no answer')])
+    await settled()
+    backend.log = []
+    await working.edit(buy(PUT))
+    expect(backend.log).toEqual(['read theirs', 'list SPX'])
+    expect(working.id).toBeNull()
+    expect(backend.tickets.get('theirs')?.revision).toBe(1)
+    expect(backend.tickets.size).toBe(1)
+    expect(working.said).toBe(NOT_MADE)
+  })
+})

@@ -20,6 +20,13 @@
   //   muted and tints nothing: it is not changed from the chain. A click and the keys are the
   //   grid's (`ChainGrid.svelte`): the cell of the quantity opens the control, with a mark or
   //   without one.
+  // - **A held leg is always marked, and a new leg's mark never replaces it** (decided 2026-12-23,
+  //   owner; WP-1.8R, session 3). Until then the cell had one mark, and a new leg of the contract, at
+  //   zero, left out or counting, took it: the held quantity was in the title alone. Where a contract
+  //   has both, the two marks stand one above the other, the held one first (decided 2026-12-25).
+  // - **A mark is never cut** (the review of 2026-12-23: "−1000" read "−100"): its type is fitted to
+  //   its count of characters against the width of the cell, as the ticket's prices are
+  //   (`TicketPanel.svelte`, `.fit`). The widths are in `lib/chain/cells.ts`.
   import { onDestroy, untrack } from 'svelte'
   import { actionOf, cellText, type Column, rowMarks } from '../../lib/chain/cells'
   import { fixed, strikeText } from '../../lib/chain/figures'
@@ -241,17 +248,28 @@
       data-at="{expiration}|{row}|{column.id}"
     >
       {#if column.field === 'quantity'}
-        {#if mark !== undefined && mark.fresh !== null}
-          <span
-            class="mark"
-            class:plus={mark.fresh > 0}
-            class:idle={!mark.freshCounts}
-            data-testid="quantity">{signed(mark.fresh)}</span
-          >
-        {:else if mark !== undefined && mark.held !== null}
-          <span class="mark held" class:idle={!mark.heldCounts} data-testid="quantity-held"
-            >{signed(mark.held)}</span
-          >
+        {#if mark !== undefined && (mark.fresh !== null || mark.held !== null)}
+          <span class="marks" class:both={mark.fresh !== null && mark.held !== null}>
+            {#if mark.held !== null}
+              {@const text = signed(mark.held)}
+              <span
+                class="mark held"
+                class:idle={!mark.heldCounts}
+                style:--chars={text.length}
+                data-testid="quantity-held">{text}</span
+              >
+            {/if}
+            {#if mark.fresh !== null}
+              {@const text = signed(mark.fresh)}
+              <span
+                class="mark"
+                class:plus={mark.fresh > 0}
+                class:idle={!mark.freshCounts}
+                style:--chars={text.length}
+                data-testid="quantity">{text}</span
+              >
+            {/if}
+          </span>
         {/if}
       {:else}
         {text}{#if column.field === 'delta' && side?.broker}<abbr title="the broker's Greeks"
@@ -410,13 +428,28 @@
   .quantity {
     justify-content: center;
     padding: 0 2px;
+    container-type: inline-size;
   }
+  .marks {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    align-items: center;
+    min-width: 0;
+  }
+  /* A mark is never cut: a quantity that is longer than its room takes a smaller type, by its count of
+     characters against the width of the cell less the mark's own edge and padding (6 px). A character
+     is 0.66 to 0.68 of the type's size wide (measured, `lib/chain/cells.ts`). */
   .mark {
+    --most: 12px;
+    box-sizing: border-box;
     min-width: 26px;
-    padding: 0 3px;
-    font-size: 12px;
+    max-width: 100%;
+    padding: 0 2px;
+    font-size: max(8px, min(var(--most), calc((100cqi - 6px) / (var(--chars, 2) * 0.69))));
     font-weight: 600;
     line-height: 18px;
+    white-space: nowrap;
     text-align: center;
     color: var(--fg);
     background: var(--sold);
@@ -444,5 +477,10 @@
   }
   .mark.held.idle {
     border: 1px dashed var(--border);
+  }
+  /* A held leg and a new one of one contract: both marks in the row's height, the held one above. */
+  .both .mark {
+    --most: 10px;
+    line-height: 10px;
   }
 </style>
