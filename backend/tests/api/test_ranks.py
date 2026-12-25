@@ -65,6 +65,7 @@ def metrics_requests(rig: ApiRig, since: int = 0) -> list[int]:
     return found
 
 
+@pytest.mark.usefixtures("store_in_step")
 async def test_the_lists_symbols_are_kept_at_the_time_of_day_with_no_window_open(
     tmp_path: Path, clock: VirtualClock
 ) -> None:

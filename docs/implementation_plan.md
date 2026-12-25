@@ -8781,6 +8781,8 @@ Found but not planned into a package yet.
     **A third test of the file has the same fault, found and not changed** (the session was for two):
     `test_the_lists_symbols_are_kept_at_the_time_of_day_with_no_window_open` fails with reads 20 ms slower, its
     `read_at` one second late. With the fixture's runner put in, in the process only, it passes.
+    **Mended 2026-12-26 with `store_in_step` alone:** with reads 20 ms slower it fails without it and passes with it.
+    100 of 100 alone (load 1.9 to 4.0), 100 of 100 with 20 busy processes and other work (20 to 116); file: 4 of 4 (14).
   - **Found and not built:**
     - *An unlinked window cannot drop a kept "not found"* (P7; decided 2026-12-25, owner: not here). The one place
       of the backend that drops it is `Tickets.select`, behind the route that sets the selection. Proposed for a
