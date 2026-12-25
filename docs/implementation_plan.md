@@ -9486,6 +9486,31 @@ read.
     where Chromium had 6 late frames of 1,794 at 400 rows while scrolling (0 and 2 in the rows
     before; one run, not looked into).
   - **The next action:** the small session of decision 1; then WP-1.8Q (Opus 5.5). On 2026-12-28 the owner's live backend and the comparing check.
+- **The small session of decision 1 is done 2026-12-26** (`dbfc6f1`, on Sonnet 5.6; its lines stand in
+  section 8, "From WP-1.8R, session 3", under the items it mended). The two tests of
+  `tests/api/test_ranks.py` wait for each transaction of the state file (`store_in_step`);
+  `rest-fail` takes a path (`Aimed`, in the tool alone), and the browser test of the kept "not
+  found" aims its 404 at the chain's request; `brokerQuiet` is gone. No file under
+  `backend/src` or `frontend/src` is in the commit (the diff's list, and the diff of the tool
+  and the two tests read). Its figures: each of the two tests 100 of 100 alone and 100 of 100
+  beside the browser suite; that browser test 20 of 20 in each engine; `make check` once,
+  2,575 backend tests and 744 of the frontend; **and the whole browser suite in one run: 914
+  passed, 1 skipped by its own rule** (load 3.0 to 3.1). That is the single run of the whole
+  suite that the tree did not have after session 3.
+  - **Seen by the coordinating session, 2026-12-26:** the tree is clean and holds `dbfc6f1`; no
+    test process runs; the three test files that the two small sessions changed
+    (`tests/api/test_ranks.py`, `tests/tools/test_e2e_backend.py`,
+    `tests/analysis/test_interest.py`) passed once, 36 tests in 80 s (load average 1.07 before,
+    0.94 after). Nothing else was run: the suites' figures are the session's.
+  - **Found by that session and not changed, placed as a proposal and decided by the owner on
+    2026-12-26, as proposed:** a third test
+    of the file has the same fault,
+    `test_the_lists_symbols_are_kept_at_the_time_of_day_with_no_window_open`: it fails with
+    the state file's reads 20 ms slower, shown in the process only; it has not failed in a
+    run. Proposed: the same fixture on it, one line, with 100 runs alone and beside a load,
+    by the same small session taken up again or with the next work on the backend's tests.
+    It does not hold up WP-1.8Q.
+  - **WP-1.8Q can start.**
   - **The next action: session 1 of WP-1.8R** (Fable 5.2). WP-1.4F, a study that changes no code,
     can run beside it; it has not started.
   - **For WP-1.9:** the block's list "For the text of WP-1.9" joins what is to be gathered.
