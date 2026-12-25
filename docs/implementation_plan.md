@@ -1849,7 +1849,10 @@ together on the screen, with R1b; held positions; the payoff's UX and behaviour;
 for the delete of a list and for a copy that replaces one. Placed there on 2026-12-25 (owner):
 a revision for the order of the lists; the second of two broker lists of one name; "The
 broker's matches are missing" that stays for the same text after the broker is back; the
-edits that a closed window drops without a word; and the price of RUT from the broker's REST
+edits that a closed window drops without a word, and the word of a workbench that was left;
+a request by which an unlinked window drops a kept "not found" (WP-1.8R, session 3); the
+payoff's strike marks that are cut with many large legs, with the payoff's UX; and the price
+of RUT from the broker's REST
 quote, as a small package of the backend with one entry more on the allow-list (the source
 decided 2026-12-25; WP-1.4F, note B, addendum of 2026-12-25, proposal 1).
 
@@ -9425,6 +9428,42 @@ read.
   - **The next action:** session 3 of WP-1.8R. On 2026-12-28: the owner's live backend, and the
     check of decision 2 in a short session; then the mark of an old platform number is
     decided (decision 7 of 2026-12-25).
+- **Session 3 of WP-1.8R is done 2026-12-25, and with it the package** (`962dd63`, closed after the
+  owner's look in `a329fb4`; section 8, "From WP-1.8R, session 3"), on Fable 5.2, the chain's
+  mark in the same session (the owner's `/context` at the checkpoint: 46 %). The owner's look:
+  "Everything seems to be good on the look". The coordinating session read its block and the
+  diff's list, and ran nothing again. The session's close on the final tree: `make check`
+  twice (2,574 backend tests and 744 of the frontend), `make properties` once (46), PRF-08 and
+  PRF-02 again, and the browser suite, which passed in two runs and not in one: 905 passed
+  and 9 of `a11y.spec.ts` ran into their time limits beside a job of the owner's (load 9 to
+  18), then `a11y.spec.ts` by itself, 96 passed. Those are the session's figures; the cause is
+  the known one and is explained, so nothing was run again. The counts agree with the tests
+  it names (24 of the app; 21 browser tests in three engines). No file of the backend, the
+  wire or the generated trees is in the commits. **No single run of the whole browser suite
+  has passed on this tree;** the close of WP-1.8Q runs it next.
+  - **What it found and did not build, placed as proposals on 2026-12-25 and decided by the
+    owner the same day, each as proposed:**
+    1. *Two tests of WP-1.8H wait in real time for the state file's thread* and failed once each
+       under load (`tests/api/test_ranks.py`: the whole read of fifty lists; a chain that does
+       not wait for the daily read). And *the test control's `rest-fail` cannot be aimed at one
+       request,* so the browser test of the kept "not found" waits until the broker's requests
+       have stood for 1.5 s. Proposed: one small session of the backend's tests and its test
+       tool, on Sonnet 5.5, before WP-1.8Q closes with its runs: the two tests wait for the
+       store and not for the clock, with no bound widened; `rest-fail` takes a path, and that
+       browser test uses it. Three sources of a void run fewer before the acceptance.
+    2. *An unlinked window cannot drop a kept "not found"* (the owner's decision of the
+       session: not there). It needs a request of the backend that drops the kept answers of a
+       symbol, reads its chain again and sets nothing. Proposed: after R1 (section 5). Until
+       then such a symbol opens in a linked window, or the next New York day; and whether the
+       live broker ever answers 404 for a symbol it knows is looked at in WP-1.9.
+    3. *The payoff's strike marks cut with many large legs:* to the session on the payoff's UX,
+       after R1, which has "strikes close together" already.
+    4. *A window that is closed or loaded anew drops the word of the workbench that was left:*
+       after R1, with the same of the lists' edits.
+  - **For WP-1.9, from session 3:** the block's list; and PRF-08 once more on an idle machine,
+    where Chromium had 6 late frames of 1,794 at 400 rows while scrolling (0 and 2 in the rows
+    before; one run, not looked into).
+  - **The next action:** the small session of decision 1; then WP-1.8Q (Opus 5.5). On 2026-12-28 the owner's live backend and the comparing check.
   - **The next action: session 1 of WP-1.8R** (Fable 5.2). WP-1.4F, a study that changes no code,
     can run beside it; it has not started.
   - **For WP-1.9:** the block's list "For the text of WP-1.9" joins what is to be gathered.
