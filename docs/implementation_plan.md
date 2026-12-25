@@ -8650,6 +8650,9 @@ Found but not planned into a package yet.
       30 s without a break, and the sweep gives the batch up by its other rule (`SEND_S`), as it should.
     - *Proposed, not built:* the rig of that test gives the session a seeded draw, or the test allows the end by
       `SEND_S`. The service is right as it is. Nothing was changed for it here.
+    - *Mended 2026-12-25,* in the test alone: the waits of its stream session before a reconnect are fixed at 1 s
+      (`ShortDraws`), the assertions as they were. Alone 100 of 100 passed (load average 0.89 to 1.92), the file
+      10 of 10 (30 tests; 1.13 to 1.62), `make check` once with 2,574 and 720 tests (1.42 before, 1.58 after).
   - **For R3** (VOL-09, VOL-04): the schedule is lifted out of the keeper for the snapshot and the sweep of the open
     interest; the table is read for the broker's rank over time; a health figure of the record comes with the screen
     that shows it.

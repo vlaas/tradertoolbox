@@ -4,6 +4,7 @@ whole backend on a virtual clock."""
 
 import asyncio
 import math
+import random
 from datetime import UTC, date, datetime, time
 from pathlib import Path
 from typing import cast
@@ -818,6 +819,14 @@ async def test_a_batch_whose_session_is_lost_for_long_is_given_up_as_not_sent(
 # --- the review of 2026-12-23 (WP-1.8R): a stream that drops again and again ------------------
 
 
+class ShortDraws(random.Random):
+    """Fixed draws for a stream session's wait before a reconnect: 1 s, or the bound where that
+    is shorter."""
+
+    def uniform(self, a: float, b: float) -> float:
+        return min(b, 1.0)
+
+
 async def test_a_stream_that_drops_again_and_again_does_not_hold_a_batch_past_its_turn(
     tmp_path: Path,
 ) -> None:
@@ -828,9 +837,16 @@ async def test_a_stream_that_drops_again_and_again_does_not_hold_a_batch_past_it
     batch is given up as one that was not sent, when it is not held 90 s after it, or
     ``wait_s`` later where a session holds it just then. When the stream holds, the expiration
     is swept: the end is as right as before. The expiration is one batch here, so that the end
-    of the batch is the end of the sweep, which the service shows."""
+    of the batch is the end of the sweep, which the service shows.
+
+    Every loss is short: the session's waits before a reconnect are fixed here (2026-12-25).
+    Drawn at random, they kept the stream away for 30 s in about 1 run in 30, and the batch was
+    then given up by the other rule, ``SEND_S``: rightly, and not what this test is about."""
     async with chains(tmp_path, CHAIN + "[interest]\nbatch = 400\n") as rig:
         fake, clock = rig.surface.api.fake.dxlink, rig.surface.api.clock
+        session = rig.surface.api.fake._session  # type: ignore[attr-defined]
+        assert session is not None
+        session._rng = ShortDraws()
         key, e, streams = await expiration(rig)
         assert 200 < len(streams) <= 400
         shown = Window(key, e.strikes[100], e.strikes[104])
