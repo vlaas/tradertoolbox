@@ -1640,6 +1640,30 @@ part 1 cut in two as the coordinating session proposed)
   (decided 2026-12-23, owner: "would be good to have"). Part 5 found that only the menu leads
   there. Where the link stands in the pop-up and what it says is put to the owner in the
   session's plan.
+- *For session 3, found by the coordinating session on 2026-12-23 (read in the code; proposed,
+  not decided).* Decision 3 of the review drops a kept "not found" when a person chooses the
+  symbol, and session 1 built it behind `PUT /selection`. The page does not send that request
+  in the two cases where the person needs it. A linked window whose symbol is shared already
+  asks nothing (`stores/following.svelte.ts`, `share`: "It is shared already: nothing is
+  asked"; decision 4 of part 3's details). An unlinked window never sends it: its choice asks
+  the topic `chain`. So a person whose open chain says "unknown" and who types the symbol
+  again gets nothing of the decision; only another symbol and the way back would do it.
+  Proposed: session 3 puts to the owner how such a choice reaches the backend, with its
+  failing test first (the review's case: SPY read, then one 404 for its chain), and without
+  an unlinked window writing the selection.
+- *For session 3, from session 2 (2026-12-24; section 8, "From WP-1.8R, session 2"; proposed, not
+  decided).* The browser's way back can be undone by the page: `setParams` in
+  `stores/route.svelte.ts` writes the address of the screen it still takes for the shown one
+  (forced in the three engines by a script; that it was the cause of one failure of an older
+  test is likely and not proven). Proposed there: it writes nothing while the address names
+  another screen. And the rule of session 2's look, that the way back drops a half-typed
+  text, is built for the name of a list alone: the ticket's name and its limit are sent by
+  `onblur` too, so Chromium most likely sends them (read, not tried). Session 3 tries it and
+  puts the rule to the owner.
+- *Session 3 has grown by these three.* Its checkpoint stands after the fixes of the stores
+  (`Following`, `Working`) with their tests, before the payoff's, the chain's mark and the
+  address; where `/context` reads high there, the chain's mark with its look goes into a
+  session of its own (proposed).
 - *Not here:* what the block lists under "May wait until after R1". What it lists "For the text
   of WP-1.9" goes into that text.
 - *Closes:* no requirement is open for it; SUB-05, UI-01, UI-02, API-07, WB-09 and UI-04 stay
@@ -1783,7 +1807,9 @@ Placed after R1 on 2026-12-23 (owner), each a session to be planned when R1 is a
 their choice and order, sorting and filtering, and with it the beta-weighted figures, since
 both need the broker's beta; how the expected P/L is shown and named and the two models
 together on the screen, with R1b; held positions; the payoff's UX and behaviour; a revision
-for the delete of a list and for a copy that replaces one.
+for the delete of a list and for a copy that replaces one. Proposed for the same place on
+2026-12-25, not decided: a revision for the order of the lists; the second of two broker lists
+of one name; the price of RUT from the broker's REST quote (WP-1.4F).
 
 | Release | Content of the plan | First |
 |---|---|---|
@@ -9002,6 +9028,63 @@ read.
     session 2 is on that screen and can take it in. **Nothing that the coordinating session
     proposed is open now;** what is left is the owner's own, and what the plans of the
     sessions to come put to the owner.
+- **Session 1 of WP-1.8R is done 2026-12-23** (`fcaceea`, `211de30`; section 8, "From WP-1.8R,
+  session 1"). The coordinating session read its block and the diff's list, and ran nothing
+  again: the session's close was `make check` twice (2,533 backend tests and 710 of the
+  frontend), `make properties` twice (46 each time) and `make e2e` in full (758 passed, 1
+  skipped by its own rule, the counts of part 5). Those are the session's figures. Counted
+  with git: 26 new test functions of the backend and none taken away (the session's 48 tests
+  more count their parameters); no file of `frontend/src` outside the generated tree, and no
+  browser test, is in the two commits. Its 17 proposals were taken by the owner as proposed.
+  Sessions 2 and 3 were not started then (written 2026-12-23).
+  - **Found by the coordinating session, read in the code:** the page does not send the choice
+    that drops a kept "not found" where a person needs it (a linked window on the symbol that
+    is shared already; an unlinked window always). Session 1's block had said that this was
+    not looked at. Proposed for session 3, with the windows (section 4, WP-1.8R).
+  - **To know for WP-1.9:** a chain that is opened behind 150 views of lists waited 74 s on the
+    virtual clock after the fix (138 s before); nothing is decided for that wait, and what a
+    chain waits behind one list of 100 new symbols was not measured.
+  - **The next action: session 2 of WP-1.8R,** the page's lists with the link from the pop-up
+    (Opus 5.5). Read for its starting prompt: the review's area F, and session 1's list of
+    what the page can read now. WP-1.4F has not started; it can still run beside.
+- **Session 2 of WP-1.8R is done 2026-12-24** (`d79dd52`; section 8, "From WP-1.8R, session 2"),
+  looked at by the owner twice ("Now everything looks good"). The coordinating session read
+  its block and the diff's list, and ran nothing again: the session's close on the final tree
+  was `make check` twice (2,533 backend tests and 720 of the frontend) and the browser suite
+  in full as three parts side by side (851 passed, 1 skipped by its own rule); `make
+  properties` once, before the look's three changes, with no file of the backend touched.
+  Those are the session's figures. The counts agree with the tests it names (10 of the app;
+  31 browser tests in three engines). No file of the backend, the wire or the generated trees
+  is in the commit. It ran on Opus 5.6; the plan had said Opus 5.5.
+  - **What it found and did not build, placed as proposals (2026-12-25; not decided):** the way
+    back that the page can undo, and a half-typed name or limit of the ticket, for session 3
+    (section 4); a revision for the order of the lists, and the second of two broker lists of
+    one name, after R1 with the lists' other points of the backend (section 5); "The broker's
+    matches are missing" that stays for the same text, and the edits that a closed window
+    drops, after R1.
+- **WP-1.4F is done 2026-12-25** (`9adf562`, `ab228cf`; section 8, "From WP-1.4F"; note B, addendum of
+  2026-12-25), on Opus 5.6. No code. Its stated live checks were run on the owner's word: one
+  stream session of 60 s with 17 subscriptions and 7 REST requests, on a closed market. The
+  coordinating session read the plan's block and not the addendum. **One half of a check is
+  due on 2026-12-28 after 10:30 New York** (the stamps of the IV figures once more, 2
+  requests), for the owner to allow.
+  - **Its six proposals wait for the owner.** As the coordinating session would place them
+    (2026-12-25; proposed):
+    1. *The price of RUT from the REST quote:* the source as proposed. Built after R1, as a
+       small package of the backend with one entry more on the allow-list; how often the quote
+       is renewed is seen first, on the trading day of WP-1.9. It settles the owner's open
+       point on the strikes of an index without a price.
+    2. *The rules for the candle module:* carried to the planning of R2; nothing to decide now.
+    3. *The broker's IV rank of each day, kept* (the owner's wish of 2026-12-25): a small
+       package of the backend now, beside the page's sessions, since a day that is not kept is
+       lost. Each figure is kept with the broker's own stamp: on 2026-12-24 the figures of 67
+       of 70 documents were two sessions old. Which symbols, and where it is kept, in its plan.
+    4. *Open interest* and 6. *the holds of the feed:* no change, as proposed.
+    5. *A mark on a platform number whose broker figures are old:* decided after the check of
+       2026-12-28; until then the comparison of WP-1.9 notes the stamp beside each number.
+- **The next action: session 3 of WP-1.8R** (Fable 5.2): the windows, the workbench and the
+  chain's mark, with the three things found since (section 4). Read for its starting prompt:
+  the review's areas D and E. After it WP-1.8Q, the gathering of WP-1.9's text, WP-1.9.
   - **The next action: session 1 of WP-1.8R** (Fable 5.2). WP-1.4F, a study that changes no code,
     can run beside it; it has not started.
   - **For WP-1.9:** the block's list "For the text of WP-1.9" joins what is to be gathered.
