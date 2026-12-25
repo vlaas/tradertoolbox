@@ -283,7 +283,7 @@ Only counts and value types were taken, no prices. All measured.
   (2026-11-23). The rule behind that midnight is not known.
 - So a snapshot ends in one of two ways: "snapshot end" with remove (10) when the history
   is complete from the start asked for (seen live 2026-11-23), "snapshot snip" with remove
-  (18) when it was cut.
+  (18) when it was cut. *Narrowed 2026-12-25: one history that was cut ended with 10.*
 - **The snip marker comes again during the day.** An update of the bar in progress carries
   the flag 1, and the next event of the symbol is the marker with the flags 18 and the
   same time as before. Per day between 1 and 7,907 such pairs.
@@ -855,7 +855,8 @@ The platform's stream, from the owner's four messages:
   adds that of RUT.
 - **A candle event of `RUT{=d}` came:** the bar of the day (its time is the day's midnight UTC),
   with four prices, the last between the low and the high, a count in the thousands, and no
-  volume. The page showed a price of RUT; the close of that bar is the likely source. The order
+  volume. The page showed a price of RUT; the close of that bar is the likely source (*corrected
+  2026-12-25: its session carries the index's Trade and Summary too; the last addendum*). The order
   of the fields is read from the values: the capture's own field list was not given.
 - **Quotes came compact with five values each:** the symbol, two prices and two sizes. The
   application asks twelve fields of a quote, the times among them.
@@ -869,6 +870,8 @@ Not explained:
 - **Why the two sessions differ.** The host of the platform's stream, what it authenticates
   with, and its rights are not known here.
 - **"XCBO",** which the owner saw on the page beside RUT. It is in none of the four messages.
+
+*Both are answered in the addendum of 2026-12-25, the first as far as a capture can.*
 
 ### Other leads of the same day
 
@@ -1124,3 +1127,211 @@ counts, names or symbols is written here.
   of a share class other than this one; a list with an option or a crypto pair among its entries
   (the kinds `Equity Option`, `Future Option` and `Cryptocurrency` of an entry were not seen in a
   person's list); a rank above 100 live.
+
+## Addendum 2026-12-25 (WP-1.4F): what the platform's stream carries
+
+Read from one capture that the owner made of the web platform's page: 2026-12-24, 18:39 to 18:50 New
+York, market closed since 13:00 (an early close). The capture lies outside the repository. It was
+read by scripts that print kinds, names, counts and times, and they are not in the repository
+either. No live call was made, and the application made no connection to the platform's hosts. One
+page, one evening. Counts are measured on this capture; what is inferred says so.
+
+**What a closed market hides:** every option sent exactly one event per subscription and type, its
+current value. So the capture says what is asked and what is carried. It says nothing about how
+often a quote or a Greeks event comes.
+
+### In short
+
+- **The platform's session carries the index RUT whole:** Trade, Summary and Profile with values,
+  and every candle asked. The daily candle is not its only source of a price, as the addendum of
+  2026-12-04 took for likely. The requests are of the kinds the API's session was asked on
+  2026-12-03 and left unanswered, so the difference lies in what the two sessions may see.
+- **The IV rank is a symbol of the stream:** `SPY.IVR`, with a Trade event for the current figure
+  and candles for its history. The API's session was never asked for it.
+- **"XCBO" is the listed market** in the broker's REST documents, the code of Cboe. It is not in the
+  stream.
+- **The broker's IV figures were two sessions old** in 67 of 70 metrics documents that the page
+  read.
+- **A candle history that was cut at 8,000 bars can end with the marker of a complete one.**
+
+### The two sessions
+
+| | The platform's page (the capture) | The API's session (this note; the application) |
+|---|---|---|
+| Stream host | `tasty-live-dxlink-md-ws.dxfeed.com`, path `/realtime` | `tasty-openapi-dxlink-md-ws.dxfeed.com` |
+| Token | `GET /quote-streamer-tokens`; level `live`; valid 24 h; opaque, no JWT | `GET /api-quote-tokens`; level `api`; valid 24 h |
+| REST host | `api.tastytrade.com`, after a login of the person (`/sessions/validate`, `/sessions/short-lived-tokens`) | the same host, with an OAuth grant that is read-only |
+| Sessions | two at once on one token: the page and the chart window | one |
+| Client version | `0.1-DXF-JS/0.3.0`, keepalive 60 s; the server says `1.0-2.8.3` | the same client version; the server's was not noted |
+| Channels | the page: three, one for candles, one for everything else, one with the contract `HISTORY` that was never used. The chart: one | six, one per event type |
+| Aggregation period | the page asks 0.1 s and is granted 0.1 s; the chart asks none and is told 0 | asks 0.5 s and is granted 0.5 s |
+| Field lists | short (below); accepted as asked, but for `eventId` of the candle, which the server left out | the full lists; accepted as asked |
+| Pairs | at most 4,028 held at once | 2,211 held in the day run |
+| Changes | 13,733, 11,760 and 10,197 in its first three minutes, at most 258 additions in a message; no error came | 1,000 a second tried once, within the published 10,000 a minute |
+
+- **What differs and could explain RUT is the level of the token and the host.** That the level
+  `live` carries what `api` does not is inferred from RUT; no document says it.
+- **The platform's page went over 10,000 changes a minute without an error.** That is its session,
+  not the API's. The application stays inside the published limit (decided 2026-11-27).
+- **How the page's REST requests authenticate was not seen:** the export leaves out the
+  authorization header and the cookies.
+
+### What the page asks for what it shows
+
+"Capture" means seen in the capture. "Note B" means read in this note, with the date of the addendum
+or the section. "Never tried" means that no check of the API's session asked it.
+
+| What the page shows | What it asks | On the platform's session (capture) | On the API's session |
+|---|---|---|---|
+| Price of a stock or ETF | Trade and TradeETH (price, day volume, size), Quote (4 fields), Summary (day's open, high, low, previous close), Profile (10 fields), Greeks | all but Greeks; the first answer after 0.14 s | Quote, Trade, Summary and Profile: carried (note B, 2026-11-23). TradeETH: silent in the one probe of 12 s (note B, section 5) |
+| Price of the index SPX | the same six | Trade, Summary and Profile with values, Quote with both prices; no TradeETH | Trade and Quote: carried (note B, section 5); all four were held in the day run (2026-12-01) |
+| **Price of the index RUT** | the same six | **Trade, Summary and Profile with values;** a Quote without prices; no TradeETH | **silent:** Quote, Trade, Summary and Profile (note B, 2026-12-04) |
+| The index VIX | the same six | as RUT | never tried |
+| Daily chart beside the chain | Candle `RUT{=d}` from two years back, one at a time, for the open symbol | 501 bars and the marker | SPX: carried. RUT: silent (note B, 2026-12-04) |
+| Chart window, 1, 5, 15 minutes and 1 hour | Candle `RUT{=15m,tho=true,a=s}` and the like: regular session only, aligned to the open | carried, with an IV on nearly every bar | the attributes: carried for SPY (note B, section 6 and 2026-11-22). RUT: never tried in this form |
+| Chart window, tick bars | Candle `RUT{=2t,a=s}`, `RUT{=144t,a=s}`, from five days back | carried: 8,000 and 117 bars, without IV | never tried, for any symbol |
+| **IV rank** | Trade on `SPY.IVR`, for every symbol of the lists and the open one | carried: 67 of 68 symbols | never tried |
+| **History of the IV rank** | Candle `RUT.IVR{=d}`, `{=h,…}`, `{=15m,…}` | carried: 522, 1,428 and 868 bars | never tried |
+| A row of the chain | per contract six types: Quote (bid, ask, sizes), Greeks (IV and five Greeks), Summary, Trade, TradeETH, TheoPrice (price) | all; TradeETH for 1,131 of 2,898 symbols asked | Quote, Greeks and Summary of options: carried (note B, 2026-11-24, 2026-12-01). TheoPrice: carried (section 5). Trade and TradeETH of an option: no answer is counted in this note |
+| Open interest | Summary, `openInterest`, held while the row is in view | a number for every contract | carried (note B, 2026-12-08) |
+| Volume | `dayVolume` of Trade and of TradeETH | carried; missing where nothing traded | Trade: carried (section 5) |
+| The list of expirations | for **every** expiration the same six types of 6 contracts, the calls and puts of 3 strikes; for SPX 63 expirations, 378 contracts | carried | the same types as a row |
+| IV of an expiration | no event: REST `/market-metrics`, `option-expiration-implied-volatilities`, one read when the symbol opens | 63 entries for SPX, 32 for RUT | the same document (note B, 2026-11-28) |
+| The numbers of a ticket | nothing new from the stream. Two REST requests of the margin dry-run, which the page sends by itself | no answer has a key for a POP, a P50 or a CVaR | the dry-run: never tried, and not to be tried yet |
+| "XCBO" | REST: `listed-market` of `/instruments/equities/RUT` and of the metrics, `exchange` of `/instruments/search` | the same for SPX | `listed-market`: seen in the metrics of the API (note B, 2026-12-19) |
+
+- **The Greeks of an underlying were asked for 76 symbols and none was answered,** a stock, an ETF
+  or an index. An unanswered pair is no error.
+- **What the three strikes of an expiration are for** was not seen. The page's own script has a
+  calculator of an expected move that is given the quotes, and a row of the list has a field for its
+  range; that the strikes serve it is inferred.
+- **That a row of the list shows the IV of the metrics** is read in the page's script, which puts
+  that list into its expirations. It was not compared with the screen.
+- **The numbers of the ticket are computed in the page** (inferred from the missing requests). That
+  agrees with how `tt` reproduces them from the broker's figures.
+
+### Candles
+
+- **One request per resolution, and zooming out asks nothing more.** Each choice of a resolution
+  removed one candle and added one. The starts asked: 90 days for 1 and 5 minutes, 43 days for 15
+  minutes, 285 days for 1 hour, 5 days for ticks, two years for the daily chart.
+- **The marker with the flags 10 has exactly the time of the start asked,** to the millisecond, in
+  all 11 histories that ended so. That was open since 2026-11-24.
+- **Flags 10 do not prove that a history is complete.** `RUT{=2t}` was asked from 2026-12-19, sent
+  8,000 bars, the oldest of 2026-12-21, 15:17 UTC, and ended with 10. The bars of 144 ticks begin at
+  14:30 on that day, so there were older ticks. The 1-minute histories that were cut at 8,000 ended
+  with 18, as measured before. This narrows the rule of the addendum of 2026-11-24.
+- **The 1-hour bars with `a=s` and `tho=true` start at the regular open** and reached back to the
+  start asked, 285 days (1,380 bars of RUT).
+- Bars of an index have no volume, VWAP, bid or ask volume. The page's own daily candle does not ask
+  the IV; the chart window does, and every bar of RUT from 5 minutes to 1 hour had one, and all but
+  one of 1 minute.
+
+### The IV rank in the stream
+
+- **The figure is the broker's main rank times 100:** within 5 points of the metrics document read
+  in the same minutes for 67 of 67 symbols, within 1 point for 41, and with the same sign for all.
+  The field named `tw` is within 5 for 15.
+- **It can be below 0:** for 10 of the 67, in the stream and in the metrics document alike. The
+  addendum of 2026-12-19 had counted none below 0 in its documents.
+- **It is sent again about every 10 s, changed or not,** also on the closed market: 62 symbols did,
+  5 were answered once and no more (RUT and VIX among them). The figure changed for 10 symbols in
+  the eleven minutes.
+- **The history:** the daily bars of `RUT.IVR` were asked from two years back, and all came. How far
+  back it reaches is not known. Of its 522 bars 7 closed below 0 and 3 above 100. **It has a bar for
+  every weekday,** also for the 21 on which the market was closed and RUT itself has none.
+
+### The IV figures of the metrics
+
+- **On the evening of 2026-12-24, 67 of the 70 documents had `implied-volatility-updated-at` of
+  2026-12-22,** 20:46 to 20:57 UTC, two had 2026-12-23, and one was more than a year old. SPX, SPY
+  and RUT are among the 67. Their lists still held the expirations of 22 and 23 December.
+- In those 69 the rank's stamp and the document's own were of 2026-12-24. So the two stamps, which
+  lay milliseconds apart on 2026-12-19, can lie two sessions apart.
+- The rhythm of 30 minutes (2026-11-30) did therefore not hold on 23 and 24 December. Why is not
+  known: a fault of the broker's, or its rule before the holidays.
+- **The page read each document once** and did not renew it in the eleven minutes.
+
+### What the page holds and lets go
+
+- **The rows of an open expiration:** 26 to 58 contracts where nothing moved for 3 s, and never more
+  than 58 (29 strikes), while a scroll touched several hundred of an SPXW expiration. While the owner
+  scrolled, most rows went in the messages that added others. So a row out of view is not held for
+  seconds, as the application holds it. When it left the view is not in the capture; this is
+  inferred from the count that stays small.
+- **An expiration that is closed** falls back to its 6 contracts of the list in one message.
+- **The list of the symbol before** is let go 10 to 18 s after the change of the symbol. Its candle
+  goes at once.
+- **A row that is let go loses all six types,** its open interest too.
+- **No release for a hidden page was seen.** The last subscription message came 111 s before the
+  end, while the stream went on. Whether the page was hidden in that time is not in the capture.
+
+### Stated checks for the owner to allow
+
+None was made. Each is a one-off script outside the application, read-only, printing counts,
+seconds, names of filled fields and dates of bars, and no value. The application's stream client is
+not changed for them.
+
+1. **The API's session against the table. One stream session of 60 s, 17 subscriptions** (6 of them
+   candles), 3 REST requests (the access token, the quote token, one option chain for a contract).
+   Any weekday; no regular session is needed, since a symbol sends its current value at once.
+   - Trade of `SPX` (the control), `RUT`, `VIX`, `SPY.IVR`, `SPX.IVR`, `RUT.IVR`; Summary of `RUT`
+     and `VIX`.
+   - TradeETH of `SPY`; Trade and TradeETH of one SPY option near the money.
+   - Candles: `SPX{=d}` from ten days back (the control), `VIX{=d}` from ten days back,
+     `RUT{=15m,tho=true,a=s}` from ten days back, `RUT.IVR{=d}` from ten days back, `SPY.IVR{=d}`
+     from time 0 (its depth), `SPY{=2t}` from the start of the day before.
+   - It settles the rows "never tried" of the table but the dry-run, and whether RUT is still
+     silent.
+2. **A price of RUT over REST. 2 requests** (the access token; `/market-data/by-type` for RUT, SPX
+   and VIX). It says whether the document has a last price and a previous close for RUT, and how old
+   they are. The path is not on the application's allow-list; the name of its parameter for an index
+   is read in the published documentation first.
+3. **The age of the IV figures. 4 requests:** `/market-metrics` for SPY, SPX and RUT now, and again
+   on Monday 2026-12-28 after 10:30 New York, each with an access token. It says whether the
+   renewals have come back. Printed: the stamps.
+
+### Proposals (none is decided)
+
+1. **An index without a price (RUT).** No other symbol or event type is left to try on the API's
+   session: the platform asks the same ones. So the first guess of the strikes comes from elsewhere:
+   - *If check 2 finds a price:* a REST read, used only to choose which strikes to ask. The forward
+     then comes from parity, as for every index.
+   - *If not:* a first ladder of one near expiration, every n-th strike with both sides, and the
+     strike where the call's and the put's mids cross.
+   - In both cases the top line names what it shows: the price implied by the options, not the
+     index.
+2. **The candle module (R2).**
+   - Ask one history per resolution, at its full depth; zooming asks nothing.
+   - Do not read completeness from the flags: compare the number of bars with 8,000 and the oldest
+     bar with the start asked.
+   - Leave tick bars out of R2, as CND-01 does.
+   - Consider the broker's hourly bars with `a=s` for the depth of CND-03: 9 months of the regular
+     session, against 90 days of bars built from 30 minutes. They have no extended hours, so they
+     complete the built bars and do not replace them.
+3. **The history of the IV rank (R3; the owner's wish of 2026-12-25).**
+   - *If check 1 finds `.IVR` on the API's session:* take it as a series of the broker's, named so,
+     beside CND-11 and apart from the application's own rank (VOL-02, VOL-04). Drop its bars of days
+     without trading by the calendar, and give the axis room below 0 and above 100.
+   - *If not:* keep the broker's rank of each day from the metrics, from now on, and compute the own
+     rank from the daily candle's IV since 2016 (VOL-03). For RUT the second way is closed as long
+     as its candles are silent.
+   - Either way a rank below 0 is a value and not a fault. Whether the application shows one rightly
+     was not looked at.
+4. **Open interest (SUB-06): no change.** The platform has no better source: it holds the Summary of
+   each contract in view, and no REST answer in the capture has a key for open interest.
+5. **The IV figures.**
+   - The source is the right one: the page reads the same metrics document, and no event carries an
+     IV of an expiration.
+   - Say it on a platform number when the broker's IV figure is older than the session before. Today
+     each number states the time of the figures; an age of two sessions deserves a mark. After check
+     3.
+   - The rule of renewal (2026-11-30) asks less often while nothing changes. That is right for such
+     days; nothing is to be changed for them.
+6. **The holds of the feed (15 s; 10 s for a hidden page): no change.** The 10 to 18 s that the page
+   keeps the list of the symbol before are near the 15 s. That it holds no rows after a scroll costs
+   it a new subscription for each way back; the application's hold saves that.
+
+**Not covered:** the rates of quotes and Greeks and whether the page shows the Greeks as they come
+(a capture in regular hours would say); futures and their options; what the page does when it is
+hidden; the terms of the broker for its streams, which are still not read.
