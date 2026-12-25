@@ -9240,6 +9240,57 @@ read.
 - **The order from here:** session 3 of WP-1.8R; WP-1.8H (or first, by decision 5); the check of
   2026-12-28; WP-1.8Q; the gathering of WP-1.9's text, with the look at RUT's quote of
   decision 2; WP-1.9.
+- **WP-1.8H is done 2026-12-25** (`bec38a9`; section 8, "From WP-1.8H"), on Fable 5.2, before
+  session 3 of WP-1.8R, which has not started. The coordinating session read its block and
+  the diff's list, and ran nothing again: the close on the final tree was `make check` twice
+  (2,574 backend tests and 720 of the app), `make properties` twice (46 each time) and `make
+  e2e` in full (851 passed, 1 skipped by its own rule). Those are the package's figures.
+  Counted with git: 36 new test functions of the backend (the package's 41 tests more count
+  their parameters). The backend alone: no file of the page, the wire or the generated trees
+  is in the commit; `CLAUDE.md` has the command of `tools/rank_days.py`. Its ten proposals
+  were taken by the owner as proposed.
+  - **What it means for the owner, as the block says:** nothing is kept until a backend runs
+    on the live broker with own lists of that source in its state file; the first read is at
+    its start. The state file goes to schema 6 at the next start, and code of before refuses
+    it. So the rank of 2026-12-28 is kept only if such a backend runs that day or before the
+    broker stamps the next one. **Nothing of the application has run on the live broker with
+    lists yet; whether it does before WP-1.9 is the owner's to decide.**
+  - **An unstable test, found beside it, placed as a proposal (2026-12-25), taken by the owner and
+    mended the same day** (`2c07d42`, a small session on Sonnet 5.6, in the test alone: fixed
+    draws in its rig, `ShortDraws`; alone 100 of 100 passed, its file 10 of 10, `make check`
+    once with 2,574 and 720 tests; the session's figures). As it was proposed:
+    `tests/analysis/test_interest.py`,
+    `test_a_stream_that_drops_again_and_again_does_not_hold_a_batch_past_its_turn`, of WP-1.8R,
+    session 1: about 1 run in 30 fails (29 of 30 passed, twice), so about one `make check` in
+    thirty is void. The cause was shown once by forcing it: the session's wait before a
+    reconnect is a random draw that the rig does not seed, and a long draw ends the batch by
+    the sweep's other rule, rightly. Proposed: the rig of that test gives its session fixed
+    draws, so that the case it is about is the one that runs; not the other remedy, a test
+    that allows either end, which would no longer show the 90 s. In a small session of the
+    backend's tests alone, on Sonnet 5.5, before session 3 of WP-1.8R closes with its runs. It
+    is one test's rig, and not the seed for the fake's reconnect that was decided against.
+  - **For WP-1.9, from WP-1.8H:** on the trading day, `tools/rank_days.py` after 16:45 New York
+    says what the first live read kept and at which hours the broker stamped the ranks.
+  - **Decided by the owner on 2026-12-25, after WP-1.8H,** put as three questions:
+    1. *A backend runs on the live broker with the owner's lists from Monday 2026-12-28,* so
+       that the rank is kept: once a trading day after 16:45 New York is enough, and no window
+       is needed once a list is there. It is the first run of the application on the live
+       broker with lists, ahead of WP-1.9, read-only. What is seen to be odd on it is written
+       down for WP-1.9 and not mended in passing.
+    2. *The check of 2026-12-28 is made both ways* (not as recommended, which was the record
+       alone): the stamps are read from the record (`tools/rank_days.py --symbol`), and the
+       broker's metrics are read again and compared with what the record kept, since that may
+       tell something new: whether a kept row is what the broker states later, and when a
+       stamp moves. The owner's word: the 2 requests of the check can be more where it needs
+       them. It stays a stated check: the session says its number of requests before it runs,
+       and the owner allows it then. It prints stamps, counts and whether a figure is the
+       same; no value goes into a file.
+    3. *The two small points that WP-1.8H left open stay as they are until R3:* a symbol put on
+       a list after the day's read waits for the next day's; a rank that a chain or a shown
+       list reads outside the daily read is not written into the record.
+  - **The next action:** session 3 of WP-1.8R. On 2026-12-28: the owner's live backend, and the
+    check of decision 2 in a short session; then the mark of an old platform number is
+    decided (decision 7 of 2026-12-25).
   - **The next action: session 1 of WP-1.8R** (Fable 5.2). WP-1.4F, a study that changes no code,
     can run beside it; it has not started.
   - **For WP-1.9:** the block's list "For the text of WP-1.9" joins what is to be gathered.
