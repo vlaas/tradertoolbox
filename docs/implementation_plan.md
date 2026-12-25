@@ -8709,6 +8709,11 @@ Found but not planned into a package yet.
     start the backend reads for some seconds, and in a long run the 404 met another request in two engines. The test
     waits until the count of the broker's requests has stood for 1.5 s (`brokerQuiet`), and where it fails its
     backend is started anew, so that nothing is kept for the tests after it.
+    **Aimed since later the same day** (decision 1 of 2026-12-25): the 404 meets `/option-chains/T/nested` and no
+    other request. `brokerQuiet` and the start anew after a failure are gone. **Passed 20 of 20 in each of the
+    three engines** (load average 1.5 before, 3.9 after), and once in each inside the whole browser suite, which
+    passed in one run: **914 passed, 1 skipped** (load 3.0 before, 3.1 after, with the backend's repeats below
+    beside it for its first 16 minutes).
   - **What the tests hold back.** `heldTopics` in `e2e/app.ts` (the core of `listTopics`, which keeps its name)
     takes the topic by a predicate on the subscription: `selection`, `chain` of a symbol, `ticket`. `release(true)`
     gives the newest held message alone, as a backend does that was slow to tell. `Control.restFail(n, status)`.
@@ -8762,6 +8767,20 @@ Found but not planned into a package yet.
     ("it did not happen" after its 2 s, load 10) and `test_a_chain_that_a_person_opens_does_not_wait_for_the_daily_read`
     (a step of 2.05 s where 2.0 is expected, load 18). Both passed in the three runs at loads of 3 to 8. Not
     changed: the backend's, and no bound is widened here.
+    **Mended later the same day, in the two tests alone.** One cause for both: the virtual clock moved while the
+    state file's thread was still working. The whole read then began late on that clock, and its 198 s no longer
+    fitted. In the other test the first request could go just before a step of the clock and the pause after it
+    begin just after, so one step was 2.05 s. Each was shown before the mend, in the process and with no edit of
+    the tree: every read of the state file 20 ms slower; the thread's answer held until a chosen turn of the loop
+    (2.05 s in 2 of 3 tries). The loop of the two tests now waits for each transaction itself (`store_in_step`),
+    as `InPlace` does for the pool. No bound is widened and no assertion is taken away. Reads 0.1 s slower, or one
+    0.5 s slower, now pass; the hold by turns cannot be made any more, since no turn passes during a transaction.
+    **Each of the two, one process a run:** 100 of 100 alone (load 1.0 to 3.5), 100 of 100 beside the whole
+    browser suite (3.0 to 9.0), 30 of 30 beside 20 busy processes (13 to 21). `make check` once: 2,575 backend
+    tests and 744 of the frontend passed (15.5 before, falling from the busy processes, 1.8 after).
+    **A third test of the file has the same fault, found and not changed** (the session was for two):
+    `test_the_lists_symbols_are_kept_at_the_time_of_day_with_no_window_open` fails with reads 20 ms slower, its
+    `read_at` one second late. With the fixture's runner put in, in the process only, it passes.
   - **Found and not built:**
     - *An unlinked window cannot drop a kept "not found"* (P7; decided 2026-12-25, owner: not here). The one place
       of the backend that drops it is `Tickets.select`, behind the route that sets the selection. Proposed for a
@@ -8772,6 +8791,9 @@ Found but not planned into a package yet.
       part 3b. The known "strikes close together", worse than written.
     - *A failure of the test control cannot be aimed at one request* (`rest-fail` takes a count and a status). A
       path would make the 404 test sure without its wait. The backend's tool, not changed here.
+      **Built later the same day:** `rest-fail` takes `path=`, a request's path without its query; without it, as
+      before. It is in the tool (`Aimed`), not in the fake, so no file under `backend/src` changed. One test of
+      the tool more.
     - *A window that is closed or loaded anew* drops the word of the workbench that was left, as it drops the
       lists' edits that wait.
     - *A refusal's word stays above a ticket that a later selection brings.* Only the word of a loss goes (P11): a

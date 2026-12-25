@@ -1281,49 +1281,12 @@ test('a window that is linked while its unlinked choice is asked drops that choi
   expect(errors).toEqual([])
 })
 
-/** The backend asks the broker nothing more: the count of its requests has stood for a second and a
- * half. After a start it reads for a while, and a failure that a test aims at one request would meet
- * another one. */
-async function brokerQuiet(page: Page): Promise<void> {
-  const count = async () => {
-    const health = (await (await page.request.get('/api/health')).json()) as {
-      broker: { requests_last_minute: number }
-    }
-    return health.broker.requests_last_minute
-  }
-  let last = await count()
-  let stood = 0
-  await expect
-    .poll(
-      async () => {
-        const now = await count()
-        stood = now === last ? stood + 1 : 0
-        last = now
-        return stood
-      },
-      { intervals: [500], timeout: 30_000 },
-    )
-    .toBeGreaterThanOrEqual(3)
-}
-
 test.describe('a choice of the symbol that the window shows (decision 3 of the review)', () => {
-  test.afterEach(async ({ page, baseURL, control }, info) => {
+  test.afterEach(async ({ page, baseURL, control }) => {
     // Nothing that the backend kept as "not found" outlives the test: the failure that was not
-    // used is taken away, and the symbol is chosen, which drops what was kept of it. Where the test
-    // failed, the 404 may have met another request: the backend starts anew, with nothing kept.
+    // used is taken away, and the symbol is chosen, which drops what was kept of it.
     await control.restMend()
     await new Api(page, baseURL ?? '').follow({ symbol: 'T' }).catch(() => {})
-    if (info.status !== info.expectedStatus && info.title.startsWith('reaches the backend')) {
-      await control.restart(0)
-      await expect
-        .poll(
-          async () => (await page.request.get('/api/health').catch(() => null))?.ok() ?? false,
-          {
-            timeout: 30_000,
-          },
-        )
-        .toBe(true)
-    }
   })
 
   test('reaches the backend: a chain that said "unknown" is read again', async ({
@@ -1336,7 +1299,7 @@ test.describe('a choice of the symbol that the window shows (decision 3 of the r
     // the day. Until this session the page sent nothing for the symbol that is shared already.
     test.setTimeout(90_000)
     await logIn(page)
-    // A backend that holds nothing of the day: the next request of the broker is the chain's.
+    // A backend that holds nothing of the day, so that the chain of T is read again.
     await control.restart(0)
     await expect(page.getByTestId('connections-opened')).toHaveText('2', { timeout: 30_000 })
     // What the browser reported while the backend was away is the restart's, by design of the test.
@@ -1344,8 +1307,7 @@ test.describe('a choice of the symbol that the window shows (decision 3 of the r
     const api = new Api(page, baseURL ?? '')
     await api.clear()
     await api.follow({ symbol: 'T' })
-    await brokerQuiet(page)
-    await control.restFail(1, 404)
+    await control.restFail(1, 404, '/option-chains/T/nested')
     await page.goto('/#/workbench?symbol=T')
     await expect(box(page)).toHaveValue('T')
     const notes = page.getByTestId('chain-notes')

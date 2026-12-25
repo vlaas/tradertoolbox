@@ -9,7 +9,7 @@ import pytest
 import e2e_backend
 from s3t.broker.fake.broker import FakeBroker
 from s3t.broker.fake.clock import FakeClock
-from s3t.broker.interface import BrokerUnavailable, RateLimited
+from s3t.broker.interface import BrokerUnavailable, NotFound, RateLimited
 
 pytestmark = pytest.mark.anyio
 
@@ -42,3 +42,19 @@ async def test_the_control_makes_a_read_of_the_broker_fail_and_mends_it() -> Non
     assert len(await fake.watchlists()) == 4
     with pytest.raises(e2e_backend.Refused):
         control.act("POST", "/rest-mend", {})
+
+
+async def test_a_failure_with_a_path_meets_a_request_of_that_path_and_no_other() -> None:
+    control, fake = controlled()
+    aimed = {"n": "1", "status": "404", "path": "/option-chains/T/nested"}
+    assert control.act("POST", "/rest-fail", aimed) == "204 No Content"
+    assert (await fake.search_symbols("SPY"))[0].symbol == "SPY"
+    assert (await fake.equity("T")).symbol == "T"
+    assert (await fake.option_chain("SPY")).underlying == "SPY"
+    with pytest.raises(NotFound):
+        await fake.option_chain("T")
+    assert (await fake.option_chain("T")).underlying == "T"  # the one is used up
+    # What is not used yet is dropped with the rest.
+    control.act("POST", "/rest-fail", aimed)
+    control.act("DELETE", "/rest-fail", {})
+    assert (await fake.option_chain("T")).underlying == "T"

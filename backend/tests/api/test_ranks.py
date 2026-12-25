@@ -4,14 +4,17 @@ a virtual clock; the read's time of day is set into the test's session."""
 
 import asyncio
 from collections.abc import Callable
+from concurrent import futures
 from datetime import date, timedelta
 from pathlib import Path
+from typing import Any
 
 import pytest
 
 from s3t.broker.fake.clock import VirtualClock
 from s3t.config import Config
 from s3t.store.ranks import list_reads
+from s3t.store.state import StateStore
 from s3t.store.watchlists import Entry, add_list
 
 from .conftest import ASOF, FAKE, ApiRig, make_config, running
@@ -32,6 +35,25 @@ async def until(rig: ApiRig, done: Callable[[], bool]) -> None:
         await rig.clock.settle(5)
         await asyncio.sleep(0.001)
     raise AssertionError("it did not happen")
+
+
+async def run_in_step(
+    store: StateStore, fn: Callable[..., Any], /, *args: Any, **kwargs: Any
+) -> Any:
+    """A transaction on the state file's thread, for which the loop stands (2026-12-25). Then it
+    yields once, as :class:`InPlace` does for the pool."""
+    done = store._executor.submit(fn, *args, **kwargs)
+    futures.wait([done])
+    await asyncio.sleep(0)
+    return done.result()
+
+
+@pytest.fixture
+def store_in_step(monkeypatch: pytest.MonkeyPatch) -> None:
+    """For a test that states when the daily read's requests go. The state file's thread takes
+    real time and the clock is the test's: a step made while a transaction was under way moved the
+    requests on the clock, by as much as the machine was loaded. So no step is made then."""
+    monkeypatch.setattr(StateStore, "_run", run_in_step)
 
 
 def metrics_requests(rig: ApiRig, since: int = 0) -> list[int]:
@@ -163,6 +185,7 @@ async def chain_wait(
         return waited, went
 
 
+@pytest.mark.usefixtures("store_in_step")
 async def test_a_chain_that_a_person_opens_does_not_wait_for_the_daily_read(
     tmp_path: Path,
 ) -> None:
@@ -186,6 +209,7 @@ async def test_a_chain_that_a_person_opens_does_not_wait_for_the_daily_read(
     assert unpaced > alone + 1.0 and len(went) > 10
 
 
+@pytest.mark.usefixtures("store_in_step")
 async def test_the_whole_read_of_fifty_lists_is_a_hundred_requests_two_seconds_apart(
     tmp_path: Path, clock: VirtualClock
 ) -> None:
@@ -202,7 +226,7 @@ async def test_the_whole_read_of_fifty_lists_is_a_hundred_requests_two_seconds_a
         await until(rig, lambda: rig.backend.ranks.status().complete)
         sent = [r.at for r in rig.fake.rest.requests if r.path == "/market-metrics"]
         assert metrics_requests(rig) == [50] * 100
-        # The read begins when the state file has answered, which takes real time here.
+        # The read begins when the state file has answered, in no time of this clock.
         assert 0 <= sent[0] - began - BEGINS < 2 and sent[-1] - sent[0] == 198.0
         assert {round(b - a, 6) for a, b in zip(sent, sent[1:], strict=False)} == {2.0}
         status = rig.backend.ranks.status()

@@ -88,9 +88,11 @@ export class Control {
   /** The fake broker answers its next `n` REST requests with 503: it cannot be asked. The client
    * tries a read five times. What the backend holds of the day is not asked again. (Not the
    * control's `rest-throttle` with a long time: every later request of the backend waits for it.)
-   * `status` 404: it knows nothing of what is asked, and the backend keeps that for the day. */
-  restFail(n: number, status = 503): Promise<void> {
-    return this.send('POST', `/rest-fail?n=${n}&status=${status}`)
+   * `status` 404: it knows nothing of what is asked, and the backend keeps that for the day.
+   * With a `path` (`/option-chains/T/nested`): the next `n` requests of that path, and no other. */
+  restFail(n: number, status = 503, path?: string): Promise<void> {
+    const aim = path === undefined ? '' : `&path=${encodeURIComponent(path)}`
+    return this.send('POST', `/rest-fail?n=${n}&status=${status}${aim}`)
   }
 
   /** No request fails any more. */

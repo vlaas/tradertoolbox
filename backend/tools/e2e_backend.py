@@ -37,13 +37,17 @@ routes does not see it. It answers with no body:
   of 2026-12-08). ``DELETE /summary-day``: the fake's day again. 204.
 - ``POST /rest-fail?n=5&status=503``: the fake broker answers its next ``n`` REST requests with
   that status, whatever they ask (``FakeTastytrade.fail``; 503 unless given).
+  ``POST /rest-fail?n=1&status=404&path=/option-chains/T/nested``: its next ``n`` requests of that
+  path, and no other request (:class:`Aimed`). The path is the request's, decoded and without its
+  query. For a test that means one document: after a start the backend reads for a while, and a
+  failure without a path meets whatever it asks next.
   ``POST /rest-throttle?n=1&retry_after=600``: its next ``n`` requests are answered 429 with that
   ``Retry-After`` in seconds, none unless given (``throttle``). The client tries a read five
   times and waits between its tries, and it does not wait for a stated time above a minute: so
   ``n=5`` of the first, or one of the second with a long time, makes one read fail, and a larger
-  ``n`` every read for a while. ``DELETE /rest-fail``: no request fails any more
-  (``mend``). 204. For the page's tests of a search, of the copy of a broker's list and of a
-  chosen symbol while the broker cannot be asked (WP-1.8, parts 3 to 5): what an instrument, a
+  ``n`` every read for a while. ``DELETE /rest-fail``: no request fails any more, with a path or
+  without (``mend``). 204. For the page's tests of a search, of the copy of a broker's list and of
+  a chosen symbol while the broker cannot be asked (WP-1.8, parts 3 to 5): what an instrument, a
   chain or the metrics said earlier that day is held by the backend and is not asked again.
 - ``POST /age?hours=47``: the wall clock of the backend is that much later from now on, and stays
   so over a restart. It is the clock of the login, so a session ages by it (SEC-01: 48 hours
@@ -58,14 +62,18 @@ import asyncio
 import contextlib
 import sys
 import tempfile
+from collections import deque
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from urllib.parse import parse_qsl, urlsplit
+
+import httpx
 
 from s3t.__main__ import install_logging
 from s3t.api.app import create_app
 from s3t.api.server import SIGNALS, listen, serve
 from s3t.broker.fake.broker import FakeBroker
+from s3t.broker.fake.rest import FakeTastytrade
 from s3t.config import Config, load_config
 from s3t.store.state import StateStore
 from s3t.system.backend import Backend, Time, make_broker, open_backend
@@ -98,6 +106,25 @@ class Refused(Exception):
         self.status = status
 
 
+class Aimed:
+    """The failures of ``rest-fail`` with a path. It stands before the answers of one fake broker,
+    so a start anew, which makes a new fake, drops what was not used."""
+
+    def __init__(self, rest: FakeTastytrade) -> None:
+        self.rest = rest
+        self.waiting: dict[str, deque[int]] = {}
+        """The statuses still to be given, by path."""
+        self._plain = rest.handle  # what the transport called until now
+        rest.transport.handler = self._answer
+
+    def _answer(self, request: httpx.Request) -> httpx.Response:
+        statuses = self.waiting.get(request.url.path)
+        if statuses:
+            error = {"code": "unavailable", "message": "Service unavailable"}
+            return httpx.Response(statuses.popleft(), json={"error": error})
+        return self._plain(request)
+
+
 class Control:
     """What the tests may do to the running backend."""
 
@@ -108,6 +135,7 @@ class Control:
         """Set by a restart: how long the backend stays away."""
         self.aged = timedelta(0)
         """How much later than the true time the backend's wall clock is."""
+        self._aimed: Aimed | None = None
 
     def now(self) -> datetime:
         return datetime.now(UTC) + self.aged
@@ -118,6 +146,13 @@ class Control:
         broker = self.backend.broker
         assert isinstance(broker, FakeBroker)
         return broker
+
+    def _aim(self) -> Aimed:
+        """The failures with a path of the fake broker that answers now."""
+        rest = self._fake().rest
+        if self._aimed is None or self._aimed.rest is not rest:
+            self._aimed = Aimed(rest)
+        return self._aimed
 
     def act(self, method: str, path: str, query: dict[str, str]) -> str:
         if (method, path) == ("POST", "/restart"):
@@ -155,7 +190,11 @@ class Control:
         elif (method, path) == ("DELETE", "/summary-day"):
             self._fake().dxlink.ticks.fixed_summary_day = None
         elif (method, path) == ("POST", "/rest-fail"):
-            self._fake().rest.fail(int(query.get("n", "1")), int(query.get("status", "503")))
+            n, status = int(query.get("n", "1")), int(query.get("status", "503"))
+            if "path" in query:
+                self._aim().waiting.setdefault(query["path"], deque()).extend([status] * n)
+            else:
+                self._fake().rest.fail(n, status)
         elif (method, path) == ("POST", "/rest-throttle"):
             after = query.get("retry_after")
             self._fake().rest.throttle(
@@ -163,6 +202,8 @@ class Control:
             )
         elif (method, path) == ("DELETE", "/rest-fail"):
             self._fake().rest.mend()
+            if self._aimed is not None:
+                self._aimed.waiting.clear()
         else:
             raise Refused("404 Not Found")
         return "204 No Content"
