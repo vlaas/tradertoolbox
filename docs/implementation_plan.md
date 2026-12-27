@@ -8859,7 +8859,7 @@ Found but not planned into a package yet.
     "actually much better", then right-aligned: "This version is very good. Lets keep it." At the right end the rank's
     narrow column would have stood close to Ask again, so it has room for six characters: with prices of six characters
     every distance is the same (tested, to 1 px). The first arrangement was kept on a local branch,
-    `wp-1.8q-two-lines`, which is not pushed.
+    `wp-1.8q-two-lines`, until the owner had decided; the branch was deleted on 2026-12-27.
   - **The pairs (SUB-05):** the subscription wants 3, and an open chain has two of them. Counted beside an open chain: 180
     and 181 pairs of the feed with SPX, 83 and 84 with AAPL. The browser test counts the same: one pair more, none for a
     hidden window, none for a symbol that is not known.
