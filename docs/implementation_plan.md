@@ -9593,6 +9593,33 @@ read.
     by the same small session taken up again or with the next work on the backend's tests.
     It does not hold up WP-1.8Q.
   - **WP-1.8Q can start.**
+- **The third test is mended 2026-12-26** (`908cc3e`, on Sonnet 5.6: the fixture on it, one line; 100 of
+  100 alone and 100 of 100 beside a load of 20 to 116; the session's figures). Its load run
+  went beside WP-1.8Q's work; WP-1.8Q's block names the run that it stopped for it.
+- **WP-1.8Q is done 2026-12-27** (`e0f4fa1`; the trial branch deleted, `a21139d`; section 8, "From
+  WP-1.8Q"), on Opus 5.6, in the page alone, with a `quotes` subscription of the symbol. The
+  owner's look changed the arrangement to two lines for all five figures, right-aligned
+  ("This version is very good. Lets keep it."). WB-18 is new. The coordinating session read
+  its block and the diff's list, and ran nothing again: on the final page the session ran
+  the browser suite in full in one run, alone (950 passed, 1 skipped by its own rule) and
+  `make check` twice (2,575 backend tests and 753 of the frontend); `make properties` once
+  the day before, with no file of the backend touched. Those are the session's figures. The
+  counts agree with the tests it names (9 of the app; 12 browser tests in three engines). No
+  file of the backend, the wire or the generated trees is in the commits. The tree is clean
+  and no test process runs (seen 2026-12-27).
+  - **What it found and did not build, placed as a proposal on 2026-12-27 and decided by the
+    owner the same day, as proposed:** a row
+    of a watchlist shows the two numbers of an index's quote as Bid and Ask (SPX on the fake:
+    5,955.68 and 6,051.74 beside a last trade of 6,003.71). They are no prices, and the top
+    line says "—" for them since this package. Proposed: the same dash in a list's rows
+    (`ListRows`, the pop-up's and the screen's), with its title, in a small session of the
+    page before the owner's lists are looked at on the live broker; on Sonnet 5.5, since it
+    is one rule that is written down.
+  - **For WP-1.9, from WP-1.8Q:** the block's list; PRF-08 with the subscription added.
+- **Every package before WP-1.9 is done** (2026-12-27): WP-1.8, the fourth review, WP-1.8R, WP-1.4F,
+  WP-1.8H, WP-1.8Q. **Left before the acceptance:** the small session above; on 2026-12-28 the owner's backend on the live broker with lists, the comparing check and
+  the decision on the mark of an old platform number; and the coordinating session's own
+  work, the gathering of what the packages left into the text of WP-1.9 (section 4).
   - **The next action: session 1 of WP-1.8R** (Fable 5.2). WP-1.4F, a study that changes no code,
     can run beside it; it has not started.
   - **For WP-1.9:** the block's list "For the text of WP-1.9" joins what is to be gathered.
