@@ -9785,6 +9785,24 @@ read.
   expiry), part 2 the trading day with the owner at the screen, and the record. The results
   of 2026-12-28 are added after that day. **Not looked for:** what the blocks before WP-1.4D
   left; the text of WP-1.9 as it was has what WP-0.9 and WP-1.5 carried.
+- **The small session on an index's row is done 2026-12-27** (`3bb5fe4`, on Sonnet 5.6; its lines stand
+  in section 8, "From WP-1.8Q", under "Found and not built"). In the page alone: a list's row
+  uses the top line's two functions (`sideOf`, `receiptsOf` of `lib/topquote.ts`), so the
+  rule is in one place (the diff read). Its figures: two new browser tests seen failing on
+  the page of before in the three engines; `topquote`, `watchlists`, `search` and `a11y`
+  passed in the three engines; `make check` once (2,575 and 753). The whole browser suite was
+  not run after it; part 1 of WP-1.9 runs it.
+  - **What it did not cover, for the look of 2026-12-28:** a row tells an index by its entry's
+    kind, which is the broker's word at the search or the copy. An index that a list stores as
+    `equity` would still show the two numbers. The live check of 2026-12-19 saw indexes stated
+    as such among the entries of the owner's lists (section 8, "From the session on the scope
+    of WP-1.8"), so it is not expected; the row of SPX in a copied list says it on the first
+    look. Mending it otherwise needs the instrument's kind in the list's rows, the backend and
+    the wire: not placed unless the look shows it. The Status screen's own quote list shows
+    the two numbers as before; nothing is proposed for it.
+  - **The commit before it** (`4886d65`, the coordinating session's) was made through a temporary
+    index, since the small session had staged its own files in the shared index; its staging
+    was put back and compared, the same before and after.
   - **The next action: session 1 of WP-1.8R** (Fable 5.2). WP-1.4F, a study that changes no code,
     can run beside it; it has not started.
   - **For WP-1.9:** the block's list "For the text of WP-1.9" joins what is to be gathered.
