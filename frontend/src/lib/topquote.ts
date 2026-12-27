@@ -6,7 +6,8 @@
  *   can compute with another price, the middle of the quote of a stock or an ETF: the title names it.
  * - **An index has no bid and no ask.** The feed sends two numbers for some, which are no prices
  *   (market.proto, `QuoteRows.last`; note B, section 5): they are not shown, and an index is judged live
- *   by its trade alone.
+ *   by its trade alone. A watchlist's row holds to both by the same functions, `sideOf` and
+ *   `receiptsOf` (`ListRows.svelte`).
  * - A figure longer than its place is cut there, and its title has it whole (`cutTitle`, the lists'
  *   rule). */
 import { decimal, MISSING } from './format'
@@ -72,6 +73,20 @@ function lastTitle(said: Said, last: string): string {
   return whole === undefined ? words : `${whole}. ${words}`
 }
 
+/** Bid or Ask as it is shown, in a place of `fits` characters: of an index a dash that says why. */
+export function sideOf(
+  symbol: string,
+  kind: string,
+  price: number | null | undefined,
+  fits: number,
+): Figure {
+  if (kind === 'index') {
+    return { text: MISSING, title: `${symbol} is an index: it has no bid and no ask` }
+  }
+  const text = decimal(price)
+  return { text, title: cutTitle(text, fits) }
+}
+
 /** The figures of the quote but the broker's rank, which comes with the chain (`rankWords`). */
 export function topQuote(said: Said): Record<'last' | 'change' | 'bid' | 'ask', Figure> {
   const { symbol, kind, row } = said
@@ -79,13 +94,6 @@ export function topQuote(said: Said): Record<'last' | 'change' | 'bid' | 'ask', 
   const change = changeWords(row?.last ?? null, row?.prevClose ?? null)
   const against = `Against the previous close, ${decimal(row?.prevClose)}`
   const whole = cutTitle(change, PLACES.price)
-  const side = (price: number | null | undefined): Figure => {
-    if (kind === 'index') {
-      return { text: MISSING, title: `${symbol} is an index: it has no bid and no ask` }
-    }
-    const text = decimal(price)
-    return { text, title: cutTitle(text, PLACES.price) }
-  }
   return {
     last: { text: last, title: lastTitle(said, last) },
     change: {
@@ -93,7 +101,7 @@ export function topQuote(said: Said): Record<'last' | 'change' | 'bid' | 'ask', 
       title:
         change === MISSING ? undefined : whole === undefined ? against : `${whole}. ${against}`,
     },
-    bid: side(row?.bid),
-    ask: side(row?.ask),
+    bid: sideOf(symbol, kind, row?.bid, PLACES.price),
+    ask: sideOf(symbol, kind, row?.ask, PLACES.price),
   }
 }

@@ -3,7 +3,8 @@ import { Api, expect, heldTopics, hide, logIn, test } from './app.ts'
 
 // The symbol's quote in the workbench's top line (WP-1.8Q; WB-18; product definition 6.3, "Decided
 // 2026-12-26"): Last, Chg %, Bid, Ask and the broker's IV rank, by position at the three sizes; an
-// index, a quote that is not live, and the pairs that the quote asks.
+// index, a quote that is not live, and the pairs that the quote asks. And that a watchlist's row holds an
+// index to the same rule as the line does.
 
 const SIZES = [
   { width: 1440, height: 900 },
@@ -317,6 +318,94 @@ test('an index has no bid and no ask, and says so; its last trade is the price o
     'Last trade of SPX, an index. The chain computes with it.',
   )
   expect(errors).toEqual([])
+})
+
+/** The rows of the list in view: SPX has no bid and no ask and says so as the top line does; AAPL, a
+ * stock, has its two prices and no title on them. */
+async function indexHasNoSides(page: Page): Promise<void> {
+  const row = (symbol: string): Locator =>
+    page.getByTestId('list-rows').locator(`[role="option"][data-symbol="${symbol}"]`)
+  const cell = (symbol: string, column: string): Locator =>
+    row(symbol).locator(`[data-col="${column}"]`)
+  for (const symbol of ['SPX', 'AAPL']) {
+    await expect(row(symbol)).toHaveAttribute('data-state', 'live')
+    await expect(cell(symbol, 'last')).toHaveText(/^[\d,]+\.\d\d$/)
+  }
+  for (const column of ['bid', 'ask']) {
+    await expect(cell('SPX', column)).toHaveText('—')
+    await expect(cell('SPX', column)).toHaveAttribute(
+      'title',
+      'SPX is an index: it has no bid and no ask',
+    )
+  }
+  await expect(row('SPX')).toHaveAccessibleName(
+    /^SPX: last [\d,]+\.\d\d, change [+-]?\d+\.\d\d%, bid —, ask —, /,
+  )
+  await expect(cell('AAPL', 'bid')).toHaveText('200.11')
+  await expect(cell('AAPL', 'ask')).toHaveText('200.15')
+  for (const column of ['bid', 'ask']) {
+    await expect(cell('AAPL', column)).not.toHaveAttribute('title')
+  }
+  await expect(row('AAPL')).toHaveAccessibleName(
+    /^AAPL: last [\d,]+\.\d\d, change [+-]?\d+\.\d\d%, bid 200\.11, ask 200\.15, /,
+  )
+}
+
+const INDEX_AND_STOCK = [
+  { symbol: 'SPX', kind: 'index' },
+  { symbol: 'AAPL', kind: 'equity' },
+]
+
+test("a list's row of an index has a dash for bid and for ask, in the pop-up and on the screen of the lists", async ({
+  page,
+  baseURL,
+  control,
+  errors,
+}) => {
+  const api = await start(page, baseURL, 'SPX')
+  await api.clearLists()
+  const list = await api.makeList('One', INDEX_AND_STOCK)
+  try {
+    await control.quote('AAPL', 200.11, 200.15)
+    await page.goto('/#/workbench?symbol=SPX')
+    await shows(page, 'SPX')
+    await box(page).click()
+    await indexHasNoSides(page)
+    await page.goto(`/#/watchlists?list=${list.id}`)
+    await indexHasNoSides(page)
+  } finally {
+    await control.release('AAPL')
+    await api.clearLists()
+  }
+  expect(errors).toEqual([])
+})
+
+test("a list's row of an index is judged live by its trade alone, as the top line is", async ({
+  page,
+  baseURL,
+  control,
+}) => {
+  test.setTimeout(90_000)
+  const api = await start(page, baseURL, 'SPX')
+  await api.clearLists()
+  const list = await api.makeList('One', INDEX_AND_STOCK)
+  const row = (symbol: string): Locator =>
+    page.getByTestId('list-rows').locator(`[role="option"][data-symbol="${symbol}"]`)
+  try {
+    await page.goto(`/#/watchlists?list=${list.id}`)
+    for (const symbol of ['SPX', 'AAPL']) {
+      await expect(row(symbol)).toHaveAttribute('data-state', 'live')
+    }
+    await control.noQuote('SPX')
+    await control.dropStream(3)
+    await expect(row('SPX')).toHaveAttribute('data-state', 'stale')
+    // The stream is back once the stock's row is live again.
+    await expect(row('AAPL')).toHaveAttribute('data-state', 'live', { timeout: 40_000 })
+    await expect(row('SPX')).toHaveAttribute('data-state', 'live')
+  } finally {
+    await control.quoteAgain('SPX')
+    await api.clearLists()
+  }
 })
 
 for (const [symbol, stale] of [

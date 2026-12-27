@@ -11,6 +11,9 @@
   //   of its prices, after a second; its rank and its earnings date are read before it. Where the
   //   broker's metrics give none, the titles say why (`MetricRows.missing`; WP-1.8R, session 2). A price
   //   that its column cuts has the whole figure as title.
+  // - **An index has no bid and no ask,** as in the top line and by its functions (`lib/topquote.ts`): a
+  //   dash that says why, and the row is judged live by the trade alone. What an index is, the list's
+  //   entry says by its kind.
   // - **An entry that is not quoted** (a future, an option, crypto) is muted, says its kind and "not
   //   shown yet", and is no choice: it asks for nothing (decision 12 of the scope).
   // - The rows are the options of a listbox: the keys are those of whoever holds it (the box's, by
@@ -35,6 +38,7 @@
   import { marketDate } from '../lib/chain/figures'
   import { decimal } from '../lib/format'
   import type { Choice } from '../lib/search'
+  import { receiptsOf, sideOf } from '../lib/topquote'
   import { shownZone } from '../stores/settings.svelte'
   import { status } from '../stores/status.svelte'
   import { ListQuotes } from '../stores/watchlists.svelte'
@@ -124,15 +128,16 @@
     >
       {#each entries as entry, i (entry.symbol)}
         {@const q = view?.quotes.rows.get(entry.symbol)}
-        {@const state =
-          q && store ? store.rowState([q.quoteReceivedUs, q.tradeReceivedUs]) : 'none'}
+        {@const state = store?.rowState(receiptsOf(q, entry.kind)) ?? 'none'}
         {@const note = entry.quoted ? noteOf(entry.symbol) : null}
         {@const m = view?.metrics.get(entry.symbol)}
         {@const unread = unreadWords(m?.missing ?? '', entry.symbol)}
         {@const rank = unread ?? rankWords(m?.rank, m?.rankAtUs, entry.symbol, shownZone())}
         {@const earnings =
           unread ?? earningsWords(m?.earnings ?? null, m?.earningsTime ?? null, today)}
-        {@const [last, bid, ask] = [decimal(q?.last), decimal(q?.bid), decimal(q?.ask)]}
+        {@const last = decimal(q?.last)}
+        {@const bid = sideOf(entry.symbol, entry.kind, q?.bid, 8)}
+        {@const ask = sideOf(entry.symbol, entry.kind, q?.ask, 8)}
         {@const change = changeWords(q?.last ?? null, q?.prevClose ?? null)}
         {@const said = !entry.quoted
           ? unquotedWords(entry.kind)
@@ -153,7 +158,7 @@
           aria-disabled={!entry.quoted}
           aria-label={said !== null
             ? `${entry.symbol}: ${said}`
-            : `${entry.symbol}: ${waits ? 'no quote yet' : `last ${last}, change ${change}, bid ${bid}, ask ${ask}`}, ${metricsSaid(m, rank.short, earnings.short)}`}
+            : `${entry.symbol}: ${waits ? 'no quote yet' : `last ${last}, change ${change}, bid ${bid.text}, ask ${ask.text}`}, ${metricsSaid(m, rank.short, earnings.short)}`}
           data-symbol={entry.symbol}
           data-state={entry.quoted ? state : 'unquoted'}
           onmousedown={pressed}
@@ -171,8 +176,8 @@
             {:else}
               <span class="n mono" data-col="last" title={cutTitle(last, 9)}>{last}</span>
               <span class="n mono" data-col="change" title={cutTitle(change, 7)}>{change}</span>
-              <span class="n mono" data-col="bid" title={cutTitle(bid, 8)}>{bid}</span>
-              <span class="n mono" data-col="ask" title={cutTitle(ask, 8)}>{ask}</span>
+              <span class="n mono" data-col="bid" title={bid.title}>{bid.text}</span>
+              <span class="n mono" data-col="ask" title={ask.title}>{ask.text}</span>
             {/if}
             <span class="n mono" data-col="rank" title={rank.whole}>{rank.short}</span>
             <span class="n" data-col="earnings" title={earnings.whole}>{earnings.short}</span>

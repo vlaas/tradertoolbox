@@ -9024,6 +9024,17 @@ Found but not planned into a package yet.
   - **Found and not built, for the coordinating session to place:** *a watchlist's row shows the two numbers of an index's
     quote as Bid and Ask* (SPX on the fake: 5,955.68 and 6,051.74 beside a last trade of 6,003.71). They are no prices
     (`market.proto`; note B, section 5), and the top line now says "—" for them. Proposed: the same dash in the rows of a list.
+    - **Built 2026-12-27,** on Sonnet 5.6, in the page alone (WB-09). A list's row uses the line's two functions of
+      `lib/topquote.ts`, `sideOf` and `receiptsOf`: an index has a dash for Bid and for Ask with the line's title, the
+      row's accessible name says the same, and the row is judged live by its trade alone. A stock's row is as it was.
+      Two tests in `e2e/topquote.spec.ts`, seen failing on the page of before in the three engines, 6 of 6; no older test
+      changed. `topquote` 36, `watchlists` 144, `search` 54 and `a11y` 102 passed (load average 1.9 to 5.2);
+      `make check` once: 2,575 backend tests and 753 of the frontend (2.9 before, 1.8 after).
+    - **Not covered:** the row tells an index by its entry's kind, the broker's word at the search or the copy; the line
+      by the instrument. An index stored as `equity` would still show the two numbers (note B: `/market-data/by-type` says
+      `Equity` for SPX and RUT; what a watchlist states for them was not measured). Closing that needs the instrument's
+      kind in the list's rows: the backend and the wire. The Status screen's quote list shows the two numbers as before.
+      Not verified: nothing live; the rows were not looked at by eye.
   - **The suites, 2026-12-26 and 27, each with the load average before and after.**
     - **On the final page, 2026-12-27** (the tree's checksum the same before and after them): **the browser suite in full in
       one run, alone: 950 passed, 1 skipped by its own rule,** in 26.6 minutes (2.9 before, 3.5 after);
