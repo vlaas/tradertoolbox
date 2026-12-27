@@ -80,7 +80,7 @@ names its split point.
 | WP-1.8R | Fixes from the review of 2026-12-23 | L | **done 2026-12-25, all three sessions.** **Session 1 done 2026-12-23** (the backend and the wire, with the package's one `make gen`; section 8, "From WP-1.8R, session 1", which lists what the page can read now); **session 2 done 2026-12-24** (the page's lists, and the link from the box's pop-up to the screen "Watchlists"; in the page alone; section 8, "From WP-1.8R, session 2", with what session 3 is to know and a fault of the browser's way back that it found); **session 3 done 2026-12-25** (the windows, the workbench and the chain's mark, with the three things found after the review; in the page alone; section 8, "From WP-1.8R, session 3"); PRF-08 and PRF-02 taken again and the owner's look the same day ("Everything seems to be good on the look"). **Decided as a package on 2026-12-23 (owner), in three sessions** (requirements, section 3, "The review of 2026-12-23"; section 8, "From the review of 2026-12-23"; section 4): session 1, the backend (part 1) with the wire and the package's one `make gen` as its last step (part 2), on Fable 5.2; session 2, the page's lists (part 3a), on Opus 5.5; session 3, the windows, the workbench and the chain's mark (part 3b), on Fable 5.2. The fixes named in each part are proposals but for the six points decided with the package; each part's plan puts them to the owner. The order: session 1, then 2, then 3 (decided 2026-12-23, owner) |
 | WP-1.8H | The broker's IV rank kept by day | S | done 2026-12-25 (below; section 8, "From WP-1.8H"). On the fake broker: no live read was made, and the first one is the owner's backend on a trading day. **Decided as a package on 2026-12-25 (owner):** in the backend alone, on Fable 5.2, right after session 3 of WP-1.8R where that ends before the close of Monday 2026-12-28, else before it: a day that is not kept is lost. From WP-1.4F (note B, addendum of 2026-12-25, proposal 3); the first piece of R3's daily record (section 4) |
 | WP-1.8Q | The symbol's quote in the top line | S | **done 2026-12-27,** on Opus 5.6, in the page alone (section 8, "From WP-1.8Q"; WB-18 is new); at the owner's look the five figures became two lines each, right-aligned; the closing runs passed on that page. **Decided as a package on 2026-12-23 (owner): in R1,** after the fixes of the fourth review and before WP-1.9; the room of the line, the source of the figures and what Last is were put to the owner first (2026-12-26). Asked by the owner at the look of WP-1.8, part 4 (section 8, "From WP-1.8, part 4"; section 4) |
-| WP-1.9 | R1 acceptance | M | not started. On Fable 5.2 (decided 2026-12-23, owner). Before it: the fourth review and its fixes, WP-1.4F and WP-1.8Q (section 10) |
+| WP-1.9 | R1 acceptance | L | not started. **In two parts (decided 2026-12-27, owner):** part 1 without a market (the suites, the measurements on an idle machine, OptionStrat at expiry), part 2 the trading day with the owner at the screen, and the record; sized M in the plan of 2026-11-22. What the packages left for it is gathered in its text (section 4, 2026-12-27). On Fable 5.2 (decided 2026-12-23, owner). Before it: the fourth review and its fixes, WP-1.4F and WP-1.8Q (section 10) |
 
 Later releases are planned in section 5 at a coarser grain and get their packages when the
 release before them is accepted.
@@ -1730,7 +1730,7 @@ part 1 cut in two as the coordinating session proposed)
   (requirements, section 3, "WP-1.8Q"; section 8, "From WP-1.8Q"). It closes WB-18, which is new. Not verified: anything
   on the live broker.
 
-**WP-1.9 R1 acceptance** (M)
+**WP-1.9 R1 acceptance** (L; in two parts, decided 2026-12-27, owner; M in the plan of 2026-11-22)
 - *Do:* the OptionStrat checklist over the named structures; the end-to-end suite in three
   browsers; the layout assertions; the PRF measurements of R1 on an idle machine; a trial on
   a trading day with the real broker; the chain's Greek units against Tastytrade's chain.
@@ -1801,6 +1801,150 @@ part 1 cut in two as the coordinating session proposed)
     - any text cut off at the window's edge;
     - a row that stays live although its symbol has stopped moving;
     - any request in the browser's console that fails, and any error in the backend's log.
+- *Gathered by the coordinating session on 2026-12-27: what the packages since WP-1.4 left for
+  the acceptance.* Each line names the block of section 8 that has the detail ("From" and the
+  package). Nothing here is new work: it is what was built and never seen on a market, what
+  was estimated and never measured, and what a session asked to be looked at. What a line
+  expects is what its block says; a difference is written into `docs/acceptance/R1.md` and
+  mended in a package of its own, not in passing. The results of 2026-12-28 (the first run
+  with lists on the live broker, and the check of the IV figures' stamps) are added after it.
+  - **Two parts, and the size L (proposed and decided 2026-12-27, owner).** Part 1 needs no market: the suites,
+    the measurements on an idle machine and the comparison at expiry. Part 2 is the trading
+    day with the owner at the screen, in regular hours and once in the late session, and the
+    record. The lists below are in that order.
+  - **Part 1, the suites** (QA-03): `make check`, `make properties` and the browser suite in
+    full in one run, in the three engines, each with the load average. The last full runs on
+    the tree are WP-1.8Q's (950 browser tests passed, 1 skipped).
+  - **Part 1, the measurements, on an idle machine** (QA-08: the load, the CPU time beside the
+    wall time, the machine):
+    - PRF-01 (`tools/timings.py grid`) and an evaluation by its size (`sized`), after the
+      margin's pairing of WP-1.7R, part 1a.
+    - PRF-02 (`make prf02`), also on a LAN and in Safari, with its CPU time (WP-1.7, part B).
+      It was 97 ms at the most on 2026-12-25 and 63 ms on 2026-12-17, on the loopback address.
+    - PRF-03 (`tools/timings.py chain`, also on a recording).
+    - PRF-05 on a real surface (`tools/surface_study.py replay ... --speed 1 --refresh 30
+      --minutes 10`): a real surface was never timed on an idle machine (WP-1.4, part 2).
+    - PRF-08 (`make prf08`): with the top line's subscription added (WP-1.8Q); Chromium's 6 late
+      frames of 1,794 at 400 rows while scrolling, seen in one run on 2026-12-25 (WP-1.8R,
+      session 3); and in Safari itself, as the list above says.
+    - How long a market-implied number is not live after the stream comes back (`make
+      notlive`; 28.7 s at the most on the fake broker, WP-1.6).
+    - The counts and the waits of the demand (`tools/timings.py demand`), for the comparison
+      with the day's counts below.
+  - **Part 1, OptionStrat at expiry** (WB-11, QA-06): the eight structures again with the kept
+    tools (`tools/expiry_figures.py`, `frontend/tools/optionstrat.ts`; `docs/acceptance/R1.md`,
+    section 1). A stated check of an outside site, by hand only. Mids on the half cent: the
+    application has one rule for them now, and OptionStrat rounds the prices it shows (WP-1.7R,
+    part 3b).
+  - **Part 2, with live quotes, against OptionStrat and the platform** (`docs/acceptance/R1.md`,
+    1.2, names what waited for them): the lines before expiry; the Greeks; a calendar or a
+    diagonal; the chain's Greek units against the platform's chain (they need no conversion;
+    beyond 90 days the application's IV and delta of a stock or ETF option differ from the
+    platform's by a few points, and that is expected: WP-1.4G). Beside every platform number
+    the stamp of the broker's IV figures is written: on 2026-12-24 the platform itself worked
+    with figures of two sessions before (WP-1.4F). The margin's estimate against the broker's
+    figure on a position with two short strikes of one cost (the review of 2026-12-23,
+    reviewer C).
+  - **Part 2, the counts of the feed** (`/api/health`, `subscriptions`, and the Status screen):
+    - The pairs of a ticket with one window and of a list, and the time of a ticket's first
+      market-implied number, against the fake broker's 126 pairs, 338 to 815, 0.5 s and 2.9 s
+      (WP-1.4D, part 2). A second ticket of the symbol in an unlinked window: 4 pairs more on
+      the same expiration and 98 on another, on the fake (WP-1.8, part 3b, the build). The top
+      line's quote: one pair more beside an open chain (WP-1.8Q).
+    - The four figures to judge, as their block says how: the rest of 1 s, the hold of 15 s,
+      the bound of 1,000 held pairs, the hidden time of 10 s (WP-1.5, part 2, the backend
+      half). The pairs of a window that moves to another symbol stay for the hold (WP-1.8,
+      part 3).
+  - **Part 2, the chain** (beside the list of WP-1.5 above):
+    - The open interest: the head of an opened expiration says the day before until 07:45 New
+      York and the day after it; a view open over 07:45 sweeps again within 5 s; the time of
+      the sweep of an SPX expiration (the backend session, second half).
+    - The last trading instant of an AM-settled index option: `stops-trading-at` was 17:00 on
+      the day before for an SPX and an SPXO contract on 2026-12-19, where November saw 16:15
+      and 16:00. What the chain's head then says is to be looked at (WP-1.8, part 1).
+    - Quantities of three and four digits in the chain's mark, and a held leg with a new one
+      of its contract, on the owner's screen and fonts (WP-1.8R, session 3).
+    - A chain that says "Not known to the broker": the symbol typed again in a linked window,
+      and by a click on its row of a list, reads it again; an unlinked window cannot, which is
+      placed after R1. Whether the live broker ever answers 404 for a symbol it knows (the
+      review of 2026-12-23, reviewer A; WP-1.8R, session 3).
+  - **Part 2, at the forced drop** (beside the list above):
+    - The refill's own time and pace and the rate errors of the drop are written by the day
+      run. Not measured yet: a refill near the minute's cap, two refills close together, a
+      drop at the open (the backend session, second half, "from B").
+    - An expiration of more than 200 contracts with the OI column shown, so that its sweep
+      runs when the drop comes: "being collected" through the return, then the day with every
+      cell filled; away for 30 s or more, "OI not collected, asked again". Not good: a day
+      with empty cells, or "not collected" for ten minutes while the stream is connected (the
+      small backend session).
+    - A second drop soon after the first, with a sweep under way (the review of 2026-12-23).
+  - **Part 2, the ticket, the probabilities and the payoff:**
+    - How many of the ten tries a newly chosen date needs; how long "estimated" stands after a
+      click, and whether a wide quote makes it last; whether the IVs of real legs reach the
+      floor at ordinary shifts; the auto range on a forward that jitters (WP-1.7R, part 3a).
+    - The prices of a stock's row, fitted to their cells, seen on made-up quotes to 1,234.56
+      only (WP-1.7R, part 3b).
+    - A ticket with stock and an option of the day, the page open across the settlement: the
+      probability at the pointer goes. No browser has seen it (WP-1.8R, session 3).
+    - A refusal of the grid outside market hours: asked again six times in half a minute, then
+      not. The grids of a minute while a leg's quote comes and goes (the review of 2026-12-23;
+      WP-1.8R, session 3).
+  - **Part 2, the windows:**
+    - A wrong symbol, and a match of the search that the box then refuses; how long the choice
+      of a symbol that was not seen before takes; the 20 s of a choice while the broker is
+      slow (WP-1.8, part 3).
+    - Several windows on two monitors through the day: whether a click in a window of another
+      symbol, which moves every linked window, is what the owner wants, or whether windows are
+      mostly unlinked (WP-1.8, part 3).
+    - A choice in an unlinked window that is linked a moment later; Clear and the first clicks
+      after it; a reload of an unlinked window on its own ticket over a slow link; windows
+      that the browser restores with old addresses; a window opened at `ticket=ID` while the
+      backend starts; a choice while the topic `selection` is slow, where the window moves
+      after 2 s by the answer; an edit that waits when the workbench is left (the review of
+      2026-12-23; WP-1.8R, session 3).
+  - **Part 2, the search:** how the pause of 400 ms feels to type with; the matches on a moving
+    market; a long own list that leaves the broker's group empty (WP-1.8, part 4). A search for
+    `S&P` and `AT&T`, which the application does not send and says so, and whether the broker's
+    search would take them; whether a search names a symbol twice; `spy` in small letters in
+    the box and as an entry (the review of 2026-12-23; WP-1.8R, session 1).
+  - **Part 2, the owner's lists:**
+    - The copy of the real lists: their futures, options and crypto, a list of more than 100
+      entries, `listed` against `copied`, an entry that is none here and is named in the
+      dialog, an entry over 32 characters, two lists of one name at the broker (WP-1.8, part
+      5; WP-1.8R, sessions 1 and 2).
+    - How long the first showing of a copied list takes (about 50 s for 100 symbols, computed)
+      and how long "no quote yet" stands; "…" and the reasons of a missing rank; a rank above
+      100 against the platform; rows of NDX or BRK/A and of a stock below 1; an index's row,
+      whose bid and ask are a dash (WP-1.8, part 5; WP-1.8R, session 2; WP-1.8Q).
+    - A list of about 100 shown for an hour in one window and in two, with the count of the
+      metrics requests; how long a chain waits that is opened while a list of 100 new symbols
+      is first shown (behind 150 views it waited 74 s on the virtual clock; one list was not
+      measured); the time of a message with 100 quoted rows; a click into the box while that
+      list is shown, where 300 pairs are given up at the first key (the review of 2026-12-23;
+      WP-1.8R, session 1).
+    - The days to an earnings date, counted from the data's day (WP-1.8, part 4).
+    - A double click on a symbol that was not opened before; the drag with a real mouse and a
+      trackpad, in Safari too; a key held with the system's own repeat, on a list that can be
+      spared; two machines that edit one list (WP-1.8, part 5; the review of 2026-12-23).
+    - In the backend's log, none of these is expected: "metrics: those of N symbols could not
+      be read"; "kept for the day" naming a symbol that exists; "market metrics: the document
+      of ... was left out"; "watchlists: N entries without a symbol and M lists without a name
+      left out" (the review of 2026-12-23; WP-1.8R, session 1).
+  - **Part 2, the quote in the top line:** SPX, an ETF and a stock beside the platform's; RUT,
+    which has no price on the API's stream, and VIX, whose quote has no prices; the change
+    before the open and after the close, when the previous close turns to the new day; the
+    title of Last while the price moves (WP-1.8Q).
+  - **Part 2, after 16:45 New York:** `tools/rank_days.py` says what the day's read of the
+    broker's IV rank kept, and at which hours the broker stamped the ranks (WP-1.8H).
+  - **Part 2, a stated check outside the application, for the owner to allow that day:** how
+    often the broker's REST quote of RUT is renewed in the session (`/market-data/by-type`,
+    which is not on the allow-list; a one-off script, as WP-1.4F's were). The price of RUT is
+    built after R1 and its pace hangs on this (decided 2026-12-25, owner).
+  - **Where a day offers it, not on one day:** a stock's options, a half day, a holiday, the day
+    of expiry and a futures option, for the rule of the day of the open interest; in summer
+    time (from 2027-03-14) whether the figure still turns at 06:30 New York (the backend
+    session, second half). A ticket that a tool deletes goes from every window with the word:
+    R1 has no such tool (WP-1.7R, part 3b).
 
 Order: WP-1.1 and WP-1.5 part 1 can start at once. WP-1.2 needs WP-1.1. WP-1.3 needs only
 the pricing core. WP-1.3R comes before every package below it (decided 2026-11-28). WP-1.4 needs
@@ -9620,6 +9764,16 @@ read.
   WP-1.8H, WP-1.8Q. **Left before the acceptance:** the small session above; on 2026-12-28 the owner's backend on the live broker with lists, the comparing check and
   the decision on the mark of an old platform number; and the coordinating session's own
   work, the gathering of what the packages left into the text of WP-1.9 (section 4).
+- **The text of WP-1.9 is gathered, 2026-12-27** (section 4, WP-1.9, "Gathered by the coordinating
+  session"): what the packages since WP-1.4 left for the acceptance, each line with the block
+  of section 8 it comes from, in the order of the work. Read for it: the 23 places of this
+  plan that leave something for WP-1.9, and the blocks of WP-1.7, part B, and WP-1.8, part 1,
+  which say it in other words. Nothing was added that no block says. **Proposed with it and
+  decided by the owner the same day:** WP-1.9 in two parts and of the size L (it is M in the plan of 2026-11-22): part
+  1 without a market (the suites, the measurements on an idle machine, OptionStrat at
+  expiry), part 2 the trading day with the owner at the screen, and the record. The results
+  of 2026-12-28 are added after that day. **Not looked for:** what the blocks before WP-1.4D
+  left; the text of WP-1.9 as it was has what WP-0.9 and WP-1.5 carried.
   - **The next action: session 1 of WP-1.8R** (Fable 5.2). WP-1.4F, a study that changes no code,
     can run beside it; it has not started.
   - **For WP-1.9:** the block's list "For the text of WP-1.9" joins what is to be gathered.
