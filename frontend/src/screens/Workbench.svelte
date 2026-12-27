@@ -36,11 +36,12 @@
   //   new one are made when the page is shown.
   // - At laptop size the window does not scroll and the chain scrolls inside its area; below
   //   1024 by 600 the areas stack and the page scrolls (UI-08).
-  // - **Its controls stand in the top line** (WP-1.7S, S1; decided 2026-12-11): the symbol box,
-  //   the last price with its source, the kind, the place of the IV rank, then the chain's
+  // - **Its controls stand in the top line** (WP-1.7S, S1; decided 2026-12-11): the symbol box, the
+  //   quote of the symbol with the broker's IV rank (`SymbolQuote`; WP-1.8Q), then the chain's
   //   state when it is not live. The chain's state is not repeated while the top line says that
   //   the connection is lost (the owner, 2026-12-11). The word "Symbol" is the box's placeholder
-  //   and its name (the owner, 2026-12-11: its room went to the line's states).
+  //   and its name (the owner, 2026-12-11: its room went to the line's states). Below 1024 px of
+  //   width the quote and the state have a row of their own (the owner, 2026-12-26).
   import { onDestroy, untrack } from 'svelte'
   import Chain from '../components/chain/Chain.svelte'
   import Divider from '../components/Divider.svelte'
@@ -48,25 +49,17 @@
   import PayoffPanel from '../components/payoff/PayoffPanel.svelte'
   import type { View } from '../lib/payoff/table'
   import SymbolBox from '../components/SymbolBox.svelte'
+  import SymbolQuote from '../components/SymbolQuote.svelte'
   import ProbabilitiesPanel from '../components/probabilities/ProbabilitiesPanel.svelte'
   import TicketPanel from '../components/ticket/TicketPanel.svelte'
   import { MARKET_IMPLIED, type Model, REPLICA } from '../lib/ticket/numbers'
   import { collapsedOf, type Collapsed, type Panel } from '../lib/collapse'
-  import {
-    columnsOf,
-    EXTRA,
-    leastRowWidth,
-    MOST_EXTRAS,
-    unconfirmedWords,
-  } from '../lib/chain/cells'
-  import { decimal, timeZoned } from '../lib/format'
-  import { rankWords } from '../lib/listrows'
+  import { columnsOf, EXTRA, leastRowWidth, MOST_EXTRAS } from '../lib/chain/cells'
   import { connectionLost } from '../lib/statusline'
   import { ChainStore } from '../stores/chain.svelte'
   import { connection } from '../stores/connection.svelte'
   import { Following } from '../stores/following.svelte'
   import { route, setParams } from '../stores/route.svelte'
-  import { shownZone } from '../stores/settings.svelte'
   import { TicketStore } from '../stores/ticket.svelte'
 
   const SYMBOL_KEY = 's3t.workbench.symbol'
@@ -121,26 +114,6 @@
 
   // One chain per symbol: a change of the underlying is a new subscription.
   let store = $state.raw<ChainStore>()
-  /** Why the price in the bar is not live: the chain's reason, or its own receipt. */
-  const lastWords = $derived(
-    store === undefined
-      ? ''
-      : store.reason !== null
-        ? `Not live: ${store.reason}`
-        : unconfirmedWords(timeZoned(store.liveSinceUs, shownZone())),
-  )
-  /** The broker's IV rank of the underlying, named as the broker's with its time (GEN-06, UI-12;
-   * decided 2026-12-19, decision 11; its words with the plan of WP-1.8, part 4, P5). */
-  const rank = $derived(
-    store?.head
-      ? rankWords(
-          store.head.brokerIvRank,
-          store.head.brokerIvRankAtUs,
-          store.underlying,
-          shownZone(),
-        )
-      : { short: '—', whole: 'IV rank: not available yet' },
-  )
   /** The chain's state in the top line: why its values are not live (UI-05), but not the loss of
    * the connection, which the top line says itself. */
   const chainWords = $derived(
@@ -270,34 +243,15 @@
 
 <LendTopLine>
   <SymbolBox {following} />
-  {#if store?.head}
-    <!-- Muted with the chain, and by its own receipt (UI-05; WP-1.5R). -->
-    <span
-      class="last"
-      data-testid="last"
-      data-old={store.spotLive ? undefined : true}
-      title={store.spotLive ? undefined : lastWords}
-    >
-      <span class="muted">Last</span>
-      <span class="mono">{decimal(store.head.spot)}</span>
-      {#if store.head.spotSource && store.head.spotSource !== 'none'}
-        <span class="muted">({store.head.spotSource})</span>
-      {/if}
-    </span>
-    {#if store.head.kind}<span class="muted kind">{store.head.kind}</span>{/if}
-  {/if}
-  <!-- The place of the IV rank, near the last price (the owner, 2026-12-04), with a placeholder
-       until it comes (the owner, 2026-12-11), so that it moves nothing then. Since WP-1.8, part 4
-       the broker's figure, rounded to a whole number and not cut above 100: "IVR 113" has the width
-       of "IVR 100". -->
-  <span class="rank" title={rank.whole} data-testid="rank"
-    ><span class="muted">IVR</span> {rank.short}</span
-  >
-  {#if chainWords}
-    <span class="chip state" title="The chain is not live: {chainWords}" data-testid="chain-state"
-      >{chainWords}</span
-    >
-  {/if}
+  <!-- Together, so that they can take a row of their own (`.told` in the style). -->
+  <div class="told">
+    <SymbolQuote chain={store} />
+    {#if chainWords}
+      <span class="chip state" title="The chain is not live: {chainWords}" data-testid="chain-state"
+        >{chainWords}</span
+      >
+    {/if}
+  </div>
 </LendTopLine>
 
 <div class="workbench" class:maximised>
@@ -377,28 +331,12 @@
     height: 100%;
   }
   /* The controls in the top line (WP-1.7S, S1): drawn there, styled here. */
-  .last {
-    display: inline-flex;
-    flex: none;
-    align-items: baseline;
-    gap: var(--space-3);
-    white-space: nowrap;
-  }
-  .kind {
-    flex: none;
-  }
-  .last .mono {
-    font-size: 15px;
-  }
-  .last[data-old] .mono {
-    color: var(--muted);
-  }
-  /* The width of "IVR 100" at the size of the line (measured 2026-12-11). */
-  .rank {
-    flex: none;
-    width: 44px;
-    font-size: 12px;
-    white-space: nowrap;
+  .told {
+    display: flex;
+    flex: 0 1 auto;
+    align-items: center;
+    gap: var(--space-4);
+    min-width: 0;
   }
   /* It comes and goes: it gives way first, cut to its room, its whole text in its title. */
   .state {
@@ -513,6 +451,13 @@
   }
   .maximised .top {
     display: none;
+  }
+  /* The quote's own row, the last of the line (`TopBar.svelte`; the owner, 2026-12-26). */
+  @media (width < 1024px) {
+    .told {
+      flex-basis: 100%;
+      order: 1;
+    }
   }
   /* Below laptop size the areas stack and the page scrolls (UI-08). The chain keeps a height of
      its own there: its rows are placed by it. */

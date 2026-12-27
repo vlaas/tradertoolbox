@@ -817,7 +817,7 @@ test('stock is added on SPY, and not offered on an index', async ({ page, baseUR
   // the held form offers stock there (decided 2026-12-11). The chain's head says the kind.
   await page.goto('/#/workbench?symbol=SPX')
   await expect(panel(page)).toContainText('No legs yet')
-  await expect(page.getByRole('banner')).toContainText('index')
+  await expect(page.getByTestId('last')).toHaveAttribute('title', /^Last trade of SPX, an index\. /)
   await expect(panel(page).getByRole('button', { name: /^\+H/ })).toBeVisible()
   await expect(panel(page).getByRole('button', { name: /^\+S/ })).toHaveCount(0)
   await panel(page).getByRole('button', { name: /^\+H/ }).click()

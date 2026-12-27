@@ -7,8 +7,10 @@ import { nearest45, serveMadeUp, staleOf, STRIKES, UNDERLYING } from './madeup.t
 // contrast of 4.5:1 for text, in both themes, on every screen and state of the shell (decided
 // 2026-11-27, owner, WP-0.8 review).
 
-async function violations(page: Page): Promise<string[]> {
-  const { violations } = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze()
+/** `within`: a part of the page alone, by its selector. */
+async function violations(page: Page, within?: string): Promise<string[]> {
+  const axe = new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa'])
+  const { violations } = await (within === undefined ? axe : axe.include(within)).analyze()
   return violations.map(
     (v) =>
       `${v.id} (${v.impact}): ${v.nodes
@@ -88,6 +90,25 @@ for (const colorScheme of ['dark', 'light'] as const) {
       await page.keyboard.press('ArrowRight')
       await expect(page.locator('[data-col="strike"]:focus')).toBeVisible()
       expect(await violations(page)).toEqual([])
+    })
+
+    test('the workbench: the quote in the top line, live and not, in one row and in two', async ({
+      page,
+      control,
+    }) => {
+      test.setTimeout(60_000)
+      await logIn(page, '/#/workbench?symbol=AAPL', 'Workbench')
+      const quote = page.getByTestId('quote')
+      for (const state of ['live', 'stale']) {
+        if (state === 'stale') await control.dropStream(12)
+        await expect(quote).toHaveAttribute('data-state', state)
+        for (const width of [1440, 800]) {
+          await page.setViewportSize({ width, height: 900 })
+          expect(await violations(page, 'header.topbar')).toEqual([])
+        }
+      }
+      // For the tests after it: the stream is there again.
+      await expect(quote).toHaveAttribute('data-state', 'live', { timeout: 40_000 })
     })
 
     test('the workbench: a symbol that is not known', async ({ page }) => {

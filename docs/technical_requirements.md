@@ -6498,6 +6498,45 @@ of a day that is not kept is lost. The session's plan put ten proposals to the o
 
 No requirement is closed by it. `s3t.refdata.metrics`, the topics, the wire and the allow-list are as they were.
 
+**WP-1.8Q (2026-12-26 and 27): the symbol's quote in the workbench's top line.** Built in one session on Opus 5.6, in the page
+alone (plan, section 8, "From WP-1.8Q"). The owner asked for it at the look of WP-1.8, part 4. Three points were put to
+the owner with the measured widths before the plan, **decided 2026-12-26 (owner), each as proposed** (1 to 3); the others
+were approved with the plan the same day, each as proposed (4 to 11). **At the look on 2026-12-27 the owner changed the
+arrangement of the figures (4 and 5):**
+
+1. **The room: one row at laptop size, and a row of its own below 1024 px of width.** The words "(trade)" and "index"
+   left the line for titles; the application's name stays. The bar is 38 px high at 1440 by 900 and 1024 by 600 as
+   before, and 66 px at 800 by 560 (38 before), where the page scrolls. At 1024 the mark of a lost connection is cut
+   ("Backend lost …"); its title and the status bar have it whole. Not taken: the name out of the line at 1024; one
+   row at every size, without the name below 1440 and without Bid and Ask at 800.
+2. **The source: a subscription of the topic `quotes`** of the one symbol, on the page. It wants three pairs, the quote,
+   the trade and the summary. An open chain has the first two, so the feed holds one more (measured: 180 and 181 with SPX,
+   83 and 84 with AAPL). Not taken: fields of the chain's head, which cost the same pair and a `make gen`.
+3. **Last is the last trade,** as in a watchlist's row, and the change is counted from it. Until then the line showed the
+   price that the chain computes with, which is the middle of bid and ask for a stock or an ETF. The title of Last
+   names that price: "Last trade of AAPL, a stock. The chain computes with 200.13, the middle of bid and ask."
+4. **The look: five figures in two lines, all alike.** Every label stands over its figure, the label at 10 px, the figure
+   at 13 px, both at the right end of their column. The change has no colour, as in the lists (UI-06). **Changed at the
+   look (2026-12-27, owner).** Built first after the owner's words of 2026-12-22: Last and IVR at 15 px with their labels
+   beside them, the others at 11 px with their labels above. The distances were then uneven, and the one before IVR was
+   too narrow (8 px, where the others had 24 to 52). The owner asked for two lines for every figure, tried on a branch
+   beside the other, then for the right end instead of the left.
+5. **Every figure has a place of fixed width:** 9 characters for a price ("25,004.28") and for the change, so that the
+   columns are of one width, and 6 for the rank, which needs 3: it then stands as far from Ask as prices of six
+   characters from one another (29 px, computed from the widths). A longer figure is cut there and is whole in its
+   title, as in a list.
+6. **An index has a dash for Bid and for Ask,** titled "SPX is an index: it has no bid and no ask". The feed sends two
+   numbers for some, which are no prices (note B, section 5).
+7. **What is not live is muted** (UI-05): the four figures of the stream together, by the rule of a list's row, and the
+   title of Last says why. Two things differ from a row. An index is judged by its trade alone, since its quote is not
+   shown. The rank is not muted: it is no value of the stream, and its title has its time.
+8. **Until the first quote there are dashes,** titled "No quote yet", or with the backend's word for a symbol without data.
+9. **It asks once the chain's head names the kind of the symbol.** So a symbol that the broker does not know asks for no
+   pair, and the numbers of an index's quote are never shown for a moment. A hidden page gives the subscription up.
+10. **The row of its own is a matter of the width alone:** a low window of 1024 px or more keeps the one row, where the
+    other rules for small windows look at the height too. The chain's state goes to that row with the quote.
+11. **WB-18 is new, and SUB-05 has a sentence more** (sections 4.13 and 4.3).
+
 ## 4. Requirements
 
 ### 4.1 General
@@ -6538,7 +6577,7 @@ No requirement is closed by it. `s3t.refdata.metrics`, the topics, the wire and 
 | SUB-02 | The subscription manager is the only caller of subscribe and unsubscribe. It keeps the session inside the configured subscription limit (10,000 granted and a hard cap of 11,000 by default, decided 2026-11-23; 25,000 are published), 100 candle subscriptions and the change-rate limit, with a configured reserve. | R0 | T |
 | SUB-03 | Demand has priority classes, the most important first: open positions and alerts, visible views, the recorder, background work. When the budget is short the classes give way from the end: background work is delayed first; then the recorder is reduced; then the views; open positions and alerts last. The consumer is told. Background work is not delayed without end: a piece of it that has waited for its time (15 minutes by default) is granted ahead of the recorder, and of the recorder alone. A day on which the recorder was reduced says so in its metadata: every time span in which it had fewer pairs than it asked for, with the pairs asked and granted. Its data can be bought again, as long as the gap is known. Whether the views come before the positions and alerts is a setting; they do not by default. Two kinds of pair are in no class and nobody is reduced for them: pairs that the feed holds after a release (SUB-04), which give way first, and pairs that rest. A pair rests when its consumer marked it as following a control that moves (a scroll, a date) and it has stood in the demand for less than a configured time (1 s by default); it is granted at once when the connection holds it already. A number whose quotes the budget cuts has no value and says so. Reworded 2026-12-04 (owner): the order of the classes, which was recorder, positions and alerts, views, background; the rest; the bound of the delay; the recorder's mark; the setting. | R0; the bound of the delay with R3, the setting with R5, the recorder's mark with the Recorder release | T |
 | SUB-04 | A pair that left every demand stays subscribed for a hold (15 s by default) when its consumer asked for that at its registration, so that a view, a ticket or a list that comes back costs no subscription change and has its values without a wait for the broker. The feed holds such pairs for every consumer, at most a configured number (1,000 by default), the oldest going first, and never beyond the budget. A page that stays hidden for a configured time (10 s by default) gives up what it shows: its quotes, chain and ticket subscriptions end, their pairs go into the hold, and they are asked again when the page is shown. Reworded 2026-12-04 (WP-1.4D; owner): the hidden page added. | R1 | T |
-| SUB-05 | A pair is subscribed when something shown or computed now needs it, and released when the need is over. A chain view asks the quotes of the rows in view of its open expirations; five strikes of each expiration whose row of the list is in view; open interest and volume of the rows while those columns are shown; the broker's Greeks of a row only where the own inversion fails. It states this again when it changes, on the same subscription. A ticket asks its own contracts, and the smile (a core of 12 strikes and the wings) of each expiration that a leg is in and of the two expirations around a date that is shown. Nothing is asked of an expiration that nothing shows or uses, and never a whole chain of a large root. The chain that the maximised payoff hides counts as shown: it keeps the view it stated, so that it comes back as it was (2026-12-16, owner; WP-1.7R, part 3a). A number is the same whatever else is open. The figures here and the times of SUB-03 and SUB-04 are where the work starts: they are settings, to be tuned when the screens are used. Reworded 2026-12-04 (WP-1.4D; owner); it was "a chain view subscribes by expiration and strike window, never a whole chain of a large root". Added 2026-12-19 (owner; section 3, "The scope of WP-1.8"; built with its part 2, on the fake broker): a watchlist asks the quote, the trade and the summary of its symbols while it is shown, of all of them, and nothing while it is closed; an entry that the application does not quote asks nothing. | R1 | T |
+| SUB-05 | A pair is subscribed when something shown or computed now needs it, and released when the need is over. A chain view asks the quotes of the rows in view of its open expirations; five strikes of each expiration whose row of the list is in view; open interest and volume of the rows while those columns are shown; the broker's Greeks of a row only where the own inversion fails. It states this again when it changes, on the same subscription. A ticket asks its own contracts, and the smile (a core of 12 strikes and the wings) of each expiration that a leg is in and of the two expirations around a date that is shown. Nothing is asked of an expiration that nothing shows or uses, and never a whole chain of a large root. The chain that the maximised payoff hides counts as shown: it keeps the view it stated, so that it comes back as it was (2026-12-16, owner; WP-1.7R, part 3a). A number is the same whatever else is open. The figures here and the times of SUB-03 and SUB-04 are where the work starts: they are settings, to be tuned when the screens are used. Reworded 2026-12-04 (WP-1.4D; owner); it was "a chain view subscribes by expiration and strike window, never a whole chain of a large root". Added 2026-12-19 (owner; section 3, "The scope of WP-1.8"; built with its part 2, on the fake broker): a watchlist asks the quote, the trade and the summary of its symbols while it is shown, of all of them, and nothing while it is closed; an entry that the application does not quote asks nothing. Added 2026-12-26 (owner; section 3, "WP-1.8Q"): the workbench asks the quote, the trade and the summary of its symbol while it is shown. | R1 | T |
 | SUB-06 | Open interest is one figure a trading day: the feed publishes it once, before the session (06:30 New York, measured), and it stands still until the next day's. So it is collected once a day and kept: a value collected after the figure's turn (07:45 New York by default, a setting) serves every view until the next trading day's turn and is shown as the figure of that day; a value collected before it is the figure of the trading day before. It is never held as a standing subscription. It is collected for an expiration when that expiration is opened for the first time that day in a view that shows open interest, by a quick sweep of its contracts or together with other data that is read then. For the underlyings that are marked for it in a watchlist, the open interest of every expiration is collected by background work that sweeps at a bounded rate. A function that is known to ask many pairs (such a sweep, the view of a whole surface, the daily snapshot) runs with a time limit or in bounded batches and leaves nothing subscribed. Reworded 2026-12-04 (owner); it was "open interest is collected by a daily sweep and not held as a standing subscription". Reworded 2026-12-08 (owner): the day of a figure; it was "Open interest does not change during a day, so it is collected once a day and kept: a value that was collected serves every view for the rest of that day, and is never held as a standing subscription". | R1 for an opened expiration; R3 for the marked underlyings and the other functions | T |
 | SUB-07 | The manager reports its use (per class and in total) to the app, and the pairs it holds after a release beside it. The health record has the same per consumer, with the consumer's hold, why released pairs went, and the pairs that rest. Reworded 2026-12-04 (WP-1.4D; owner): the health record's part added. | R0 | T |
 
@@ -6947,6 +6986,7 @@ The layout is that of the product definition, section 6.3.
 | WB-15 | A held leg shows its purchase price by default, with a switch to the current price. The switch is one for all held legs of the ticket (made exact 2026-11-28). It also sets the basis of their profit and loss: from the purchase price, or from now. Net, natural and limit prices cover the new legs only, and are of one unit: the new legs divided by what their quantities have in common (decided 2026-11-28). | R1 | T |
 | WB-16 | Pointing at a price in the payoff graph shows the price, the probability of the underlying being below and above it at expiry and on the selected date, and the P/L there. | R1 | T |
 | WB-17 | A range control sets how far the price axis of the payoff graph and table reaches. Where the expiry line leaves the graph still rising or falling, a mark states it: unlimited, or the value reached at a price of zero. | R1 | T |
+| WB-18 | The workbench's top line shows the quote of its symbol: the last trade, its change in percent against the previous close, bid, ask and the broker's IV rank. An index shows no bid and no ask. A figure that is not live is marked as in a watchlist's row. No button moves and nothing wraps when a figure changes its width; below 1024 px of width the quote has a row of its own. New 2026-12-26 (owner; section 3, "WP-1.8Q"). | R1 | T |
 
 State after WP-1.3 (2026-11-28): the backend part of WB-12 to WB-15 is closed by tests: the limit
 that follows the mid or is entered and is then the entry price; stock as a leg; held legs with
@@ -7013,6 +7053,9 @@ seen by the owner on the fake broker at two looks.
   from the broker on the screen "Watchlists", and each edit is seen in a second window and in the box's
   pop-up. What the backend refuses is said, and no edit is lost without a word. Nothing is written to the
   broker. **With it WB-09 is closed.** Not verified live.
+- **WB-18 is met since 2026-12-27** (WP-1.8Q; section 3, "WP-1.8Q"), on the fake broker, by
+  `frontend/e2e/topquote.spec.ts` in the three engines and by `src/lib/topquote.test.ts`; the sentence that SUB-05
+  gained by the same spec. Not verified live.
 - WB-12 to WB-15, the frontend part: the limit typed and stepped by cents, marked when entered,
   MKT; stock as a leg; held positions entered by hand with their purchase price, which can be
   changed; the switch of cost and now.

@@ -665,6 +665,16 @@ Workbench:
   - **A half-typed name of a list is dropped by the browser's way back.** Enter or leaving the field makes it.
   - **The link beside a row moves by a click on its place too,** as by a click on the row.
   - **The row under the pointer has a faint grey tint, the marked one the accent's.**
+- Decided 2026-12-26 and 27 (owner, before and with the plan of WP-1.8Q, and at its look; technical requirements,
+  section 3, "WP-1.8Q"). Built, the quote asked for on 2026-12-22:
+  - **The workbench's top line shows the quote of its symbol:** Last, Chg %, Bid, Ask and the broker's IVR, all alike
+    in two lines, the label over the figure, both to the right, at even distances. Changed at the look: Last and IVR were
+    larger with their labels beside them, as asked on 2026-12-22, and the distances were uneven.
+  - **One row at laptop size; below 1024 px of width the quote has a row of its own.** The application's name stays. The
+    kind of the symbol and the source of the price moved into the title of Last.
+  - **Last is the last trade,** as in a watchlist. Its title names the price that the chain computes with.
+  - **An index has a dash for Bid and Ask,** and its title says that it has none.
+  - **What is not live is muted** as in a watchlist's row, and the title of Last says why.
 
 Chart:
 

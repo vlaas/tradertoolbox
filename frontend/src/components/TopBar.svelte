@@ -7,8 +7,8 @@
   //   left). Each screen opens here or in a window of its own (UI-01; the owner, 2026-12-11: a
   //   window, not a tab).
   // - **The screen's own controls**, lent by the screen (`stores/topline.svelte.ts`): on the
-  //   workbench the symbol box, the last price, the kind, the place of the IV rank and the chain's
-  //   state. The bar imports no store of a screen.
+  //   workbench the symbol box, the quote of the symbol and the chain's state. The bar imports no
+  //   store of a screen.
   // - **The loss of the connection** (UI-05), in the place that the line has left: that place is
   //   the line's spacer, so the mark moves nothing when it comes, and it is cut to its room with
   //   its whole sentence in its title.
@@ -21,7 +21,9 @@
   //   the line it said the same twice).
   //
   // Below laptop size the line wraps where its room ends, from its end: the time and the account
-  // go first, then the screen's controls.
+  // go first, then the screen's controls. Below 1024 px of width the controls are items of the line
+  // themselves, so that a screen can give a part of them a row of its own, under the buttons (the
+  // workbench its quote; the owner, 2026-12-26).
   import { hashOf } from '../lib/route'
   import { SCREENS } from '../screens/registry'
   import { benchSaid } from '../stores/benchsaid.svelte'
@@ -248,6 +250,11 @@
     }
     .lost {
       flex-basis: auto;
+    }
+  }
+  @media (width < 1024px) {
+    .controls:not(:empty) {
+      display: contents;
     }
   }
 </style>

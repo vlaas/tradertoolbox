@@ -143,11 +143,6 @@ export class ChainStore extends TopicStore<Book> {
     this.schedule()
   }
 
-  /** The price of the underlying is live, by its own receipt (UI-05). */
-  get spotLive(): boolean {
-    return this.live(this.head?.spotReceivedUs)
-  }
-
   /** Where every item of the list lies. */
   layout = $derived(new Layout(this.shape, new Set(this.open)))
 

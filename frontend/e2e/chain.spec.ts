@@ -150,11 +150,15 @@ test('the chain opens at the expiration nearest 45 days, with the money in view'
   // The address says what the window shows (UI-01), and the window does not scroll (UI-08).
   await expect(page).toHaveURL(/symbol=SPX&open=SPXW%3A2026-12-31$/)
   expect(await pageScrolls(page)).toEqual([false, false])
-  // The symbol box, the last price and the kind stand in the top line (WP-1.7S, S1).
+  // The symbol box and the last price stand in the top line, the kind in its title (WP-1.7S, S1;
+  // WP-1.8Q).
   const banner = page.getByRole('banner')
   await expect(banner.getByLabel('Symbol')).toHaveValue('SPX')
   await expect(banner.getByTestId('last')).toContainText(/^Last [\d,]+\.\d\d/)
-  await expect(banner).toContainText('index')
+  await expect(banner.getByTestId('last')).toHaveAttribute(
+    'title',
+    /^Last trade of SPX, an index\. /,
+  )
   expect(await topLine(page)).toEqual({ height: 38, outside: [] })
   // Every item of the list is counted, though few are in the page: 43 rows, 337 strikes, titles.
   await expect(grid(page)).toHaveAttribute(
@@ -387,9 +391,12 @@ test('the workbench builds its own screen and no other', async ({ page }) => {
     asked.push(pathname + search)
   })
   await openSpx(page, '?wire=json')
-  // The Status screen asks the health and the features and subscribes its quote list.
+  // The Status screen asks the health and the features and subscribes its quote list. The one
+  // subscription of quotes here is the top line's, of the window's symbol alone (WP-1.8Q).
+  await expect(page.getByTestId('quote')).toHaveAttribute('data-state', 'live')
   expect(asked.filter((path) => /\/api\/(health|features)/.test(path))).toEqual([])
-  expect(seen.sent.filter((text) => text.includes('"quotes"'))).toEqual([])
+  const quotes = seen.sent.filter((text) => text.includes('"quotes"'))
+  expect(quotes.map((text) => JSON.parse(text).subscribe.quotes)).toEqual([{ symbol: ['SPX'] }])
   expect(asked.filter((path) => path.startsWith('/api/chain'))).toEqual([
     '/api/chain?underlying=SPX&expiration=SPXW%3A2026-12-31',
   ])
@@ -628,9 +635,9 @@ test.describe('below that size', () => {
   test('the areas stack and the page scrolls as a whole', async ({ page }) => {
     await openSpx(page)
     expect((await pageScrolls(page))[0]).toBe(true)
-    // The top line wraps only where its room ends (the owner, 2026-12-11): at 800 wide it is one
-    // row still.
-    expect(await topLine(page)).toEqual({ height: 38, outside: [] })
+    // The buttons of the top line are one row still (the owner, 2026-12-11), and the quote has a row
+    // of its own under them (the owner, 2026-12-26; `topquote.spec.ts`).
+    expect(await topLine(page)).toEqual({ height: 66, outside: [] })
     const chain = await grid(page).boundingBox()
     const right = await page
       .getByRole('region', { name: 'Ticket, probabilities and payoff' })

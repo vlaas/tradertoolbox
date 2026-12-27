@@ -343,9 +343,12 @@ test('a screen opens in a window of its own, which builds that screen and no oth
   await expect(bench.getByTestId('money')).toBeVisible()
   await expect(bench).toHaveURL(/symbol=SPX/)
   const ofBench = seen.get(bench)
-  // The Status screen asks the health and the features and subscribes its quote list.
+  // The Status screen asks the health and the features and subscribes its quote list. The one
+  // subscription of quotes here is the top line's, of the window's symbol alone (WP-1.8Q).
+  await expect(bench.getByTestId('quote')).toHaveAttribute('data-state', 'live')
   expect(ofBench?.asked.filter((path) => /\/api\/(health|features)/.test(path))).toEqual([])
-  expect(ofBench?.sent.filter((text) => text.includes('"quotes"'))).toEqual([])
+  const quotes = ofBench?.sent.filter((text) => text.includes('"quotes"')) ?? []
+  expect(quotes.map((text) => JSON.parse(text).subscribe.quotes)).toEqual([{ symbol: ['SPX'] }])
   await bench.close()
   await status.close()
 })

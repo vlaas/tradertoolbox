@@ -33,6 +33,10 @@
 // session is a new one, as a feed confirms its quotes. The handle that `serveMadeUp` returns can
 // skip a change (one that the next overtakes), refuse a statement, state other bounds, list a new
 // strike and hold the receipt of a contract back.
+//
+// **The quote of the symbol** (WP-1.8Q): the top line asks the topic `quotes` for it, which the fake
+// broker does not know. It is answered here with a last trade at the price of the head, stamped and sent
+// again as the head is.
 import type { Page } from '@playwright/test'
 import { type Column, ipcStream } from './arrowstream.ts'
 
@@ -540,6 +544,8 @@ export async function serveMadeUp(page: Page, options: Options = {}): Promise<Ma
     const server = ws.connectToServer()
     /** The subscriptions of the made-up chain. */
     const ours = new Map<number, Sub>()
+    /** The subscriptions of `quotes` for the made-up symbol, with the statement of each. */
+    const quoted = new Map<number, number>()
     const stamp = (): number => since ?? DATA_TIME_US
     const receipt =
       (e: MadeUpExpiration) =>
@@ -590,6 +596,25 @@ export async function serveMadeUp(page: Page, options: Options = {}): Promise<Ma
         JSON.stringify({ id, ...(snapshot ? { snapshot } : {}), statement: sub.statement, chain }),
       )
     }
+    const sendQuote = (id: number, statement: number, snapshot = false): void => {
+      const none = ['NaN']
+      const rows = {
+        symbol: [UNDERLYING],
+        bid: none,
+        ask: none,
+        bidSize: none,
+        askSize: none,
+        last: [SPOT],
+        lastSize: none,
+        dayVolume: none,
+        prevClose: [SPOT],
+        quoteReceivedUs: none,
+        tradeReceivedUs: [stamp()],
+      }
+      ws.send(
+        JSON.stringify({ id, ...(snapshot ? { snapshot } : {}), statement, quotes: { rows } }),
+      )
+    }
     const snapshot = (id: number, sub: Sub): void => {
       sub.rows = new Set(asked(sub.topic))
       send(
@@ -633,6 +658,7 @@ export async function serveMadeUp(page: Page, options: Options = {}): Promise<Ma
     // The session of the stream is a new one: the feed confirms its quotes, so every side, the
     // price and the fits come again with the new receipt. A receipt that is held back stays.
     again = () => {
+      for (const [id, statement] of quoted) sendQuote(id, statement)
       for (const [id, sub] of ours) {
         send(id, sub, {
           head: headJson(),
@@ -692,7 +718,12 @@ export async function serveMadeUp(page: Page, options: Options = {}): Promise<Ma
     ws.onMessage((message) => {
       const text = typeof message === 'string' ? message : message.toString()
       let read: {
-        subscribe?: { id: number; chain?: ChainTopic; statement?: number }
+        subscribe?: {
+          id: number
+          chain?: ChainTopic
+          quotes?: { symbol?: string[] }
+          statement?: number
+        }
         change?: { id: number; chain?: ChainTopic; statement?: number }
         unsubscribe?: { id: number }
       }
@@ -718,6 +749,13 @@ export async function serveMadeUp(page: Page, options: Options = {}): Promise<Ma
         else whenStatus.push(answer)
         return
       }
+      // Asked after the head, and so after the status.
+      if (subscribed?.quotes?.symbol?.[0] === UNDERLYING) {
+        const statement = subscribed.statement ?? 0
+        quoted.set(subscribed.id, statement)
+        sendQuote(subscribed.id, statement, true)
+        return
+      }
       const changed = read.change
       const sub = changed === undefined ? undefined : ours.get(changed.id)
       if (changed !== undefined && sub !== undefined) {
@@ -739,7 +777,10 @@ export async function serveMadeUp(page: Page, options: Options = {}): Promise<Ma
         send(changed.id, sub, { rows: rowsJsonOf(cameIn, sub.turn) })
         return
       }
-      if (read.unsubscribe !== undefined && ours.delete(read.unsubscribe.id)) return
+      if (read.unsubscribe !== undefined) {
+        const { id } = read.unsubscribe
+        if (ours.delete(id) || quoted.delete(id)) return
+      }
       server.send(message)
     })
   })

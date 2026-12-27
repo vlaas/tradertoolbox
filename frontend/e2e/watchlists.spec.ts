@@ -541,7 +541,8 @@ test('the shown list holds its pairs while the screen is shown, and none when it
   const odd = await api.copyList('Odd lots')
   await page.goto('/#/workbench?symbol=SPX')
   await shows(page, 'SPX')
-  expect(await api.quotePairs()).toBe(0)
+  // The three of the symbol's quote in the workbench's top line (WP-1.8Q), and none of a list.
+  await expect.poll(() => api.quotePairs()).toBe(3)
   await page.goto(`/#/watchlists?list=${core}`)
   await expect(row(page, 'SPY')).toHaveAttribute('data-state', 'live')
   // Three each for SPY, SPX and AAPL; none for the future and the option (SUB-05).
@@ -555,9 +556,12 @@ test('the shown list holds its pairs while the screen is shown, and none when it
   await listed(page, odd).click()
   await expect(row(page, 'T')).toHaveAttribute('data-state', 'live')
   await expect.poll(() => api.quotePairs()).toBe(3)
+  // T's go with the list, and the workbench asks those of its symbol.
   await page.goto('/#/workbench?symbol=SPX')
   await shows(page, 'SPX')
-  await expect.poll(() => api.quotePairs()).toBe(0)
+  await expect(page.getByTestId('quote')).toHaveAttribute('data-state', 'live')
+  await page.waitForTimeout(1000)
+  expect(await api.quotePairs()).toBe(3)
   expect(errors).toEqual([])
 })
 
