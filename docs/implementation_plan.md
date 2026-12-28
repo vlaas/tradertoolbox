@@ -1806,8 +1806,11 @@ part 1 cut in two as the coordinating session proposed)
   package). Nothing here is new work: it is what was built and never seen on a market, what
   was estimated and never measured, and what a session asked to be looked at. What a line
   expects is what its block says; a difference is written into `docs/acceptance/R1.md` and
-  mended in a package of its own, not in passing. The results of 2026-12-28 (the first run
-  with lists on the live broker, and the check of the IV figures' stamps) are added after it.
+  mended in a package of its own, not in passing. The results of 2026-12-28, the first run
+  with lists on the live broker, are in section 10 under that date: the lists' kinds, the
+  open interest, the first read of the rank and the stamps of the IV figures were seen in the
+  state file; no screen was seen by a session. Part 2 looks at 1,075 contracts of 2,998 whose
+  open interest was zero, and at SPLG, whose rank the broker stamped last on 2025-11-10.
   - **Two parts, and the size L (proposed and decided 2026-12-27, owner).** Part 1 needs no market: the suites,
     the measurements on an idle machine and the comparison at expiry. Part 2 is the trading
     day with the owner at the screen, in regular hours and once in the late session, and the
@@ -1999,7 +2002,9 @@ a revision for the order of the lists; the second of two broker lists of one nam
 broker's matches are missing" that stays for the same text after the broker is back; the
 edits that a closed window drops without a word, and the word of a workbench that was left;
 a request by which an unlinked window drops a kept "not found" (WP-1.8R, session 3); the
-payoff's strike marks that are cut with many large legs, with the payoff's UX; and the price
+payoff's strike marks that are cut with many large legs, with the payoff's UX; a mark on a
+platform number whose broker figures are older than the session before (WP-1.4F; decided
+2026-12-28); and the price
 of RUT from the broker's REST
 quote, as a small package of the backend with one entry more on the allow-list (the source
 decided 2026-12-25; WP-1.4F, note B, addendum of 2026-12-25, proposal 1).
@@ -9803,6 +9808,41 @@ read.
   - **The commit before it** (`4886d65`, the coordinating session's) was made through a temporary
     index, since the small session had staged its own files in the shared index; its staging
     was put back and compared, the same before and after.
+- **2026-12-28, the first day of the application on the live broker with lists** (the owner's run,
+  decided 2026-12-25). The backend was started at 07:54 New York on the committed tree
+  (`dfdc7ba`) and ran through the session. **How each thing is known:** the owner's word for
+  the screens and the log; for the rest the coordinating session's own look at the process and
+  a read-only look at the state file, with no call to the broker and none to the backend.
+  - *The start:* the state file went from schema 4 to 6, with its copy made before
+    (`state-v0004-…`). Memory 174 MiB a minute after the start, 338 MiB after 8 h 37 min; the
+    bound is 1,024.
+  - *The owner's word:* no error line in the backend's log through the day.
+  - *The lists:* one list copied from the broker, 70 entries (61 stocks and ETFs, 7 futures, 2
+    indexes), and a list "Test" made for RUT. **SPX, VIX and RUT are stored as indexes,** so
+    the row's dash for Bid and Ask holds for them; what the small session of 2026-12-27 left
+    open did not show.
+  - *The open interest:* none stored until the owner showed the column at 16:26 New York; then
+    2,998 contracts of several expirations in five minutes, under the day 2026-12-28, as the
+    rule of 07:45 has it. 1,075 of them are zero: not judged; to be looked at against the
+    platform in WP-1.9.
+  - *The broker's IV rank (WP-1.8H), its first live read:* the read at the start found no list
+    and wrote a read of 0 symbols. The read at 16:45 New York asked 64 symbols; 64 had a rank
+    and 64 rows were written. 63 rows are of 2026-12-28, stamped between 15:46 and 15:57 New
+    York, so 16:45 lay after every stamp of the day. **One row is of 2025-11-10** (SPLG): the
+    broker's rank of that symbol was stamped last then, and the record keeps it under the day
+    of its stamp, as built. Why the broker's figure is that old was not looked into.
+  - *The stamps of the IV figures (the second half of WP-1.4F's check), read from the record:*
+    SPY, SPX and RUT have a rank and an IV index stamped 2026-12-28, 15:55 to 15:57 New York.
+    The figures are of the last session again; on 2026-12-24 they were two sessions old. The
+    comparing check, which reads the broker once more, is still to run (decided 2026-12-25).
+  - *Not seen by the coordinating session:* any screen, the status bar, the log itself, the
+    stream. The owner made 6 tickets on 3 underlyings; what was odd on the screens is the
+    owner's list for WP-1.9.
+  - **Proposed on 2026-12-28 and decided by the owner, as proposed:** the mark on a platform
+    number whose broker figures are old (decision 7 of 2026-12-25) waits until after R1
+    (section 5): on an ordinary day the figures are of the
+    last session, so the mark is for the days around a holiday, and each number states the
+    time of its figures already.
   - **The next action: session 1 of WP-1.8R** (Fable 5.2). WP-1.4F, a study that changes no code,
     can run beside it; it has not started.
   - **For WP-1.9:** the block's list "For the text of WP-1.9" joins what is to be gathered.
