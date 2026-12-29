@@ -80,7 +80,7 @@ names its split point.
 | WP-1.8R | Fixes from the review of 2026-12-23 | L | **done 2026-12-25, all three sessions.** **Session 1 done 2026-12-23** (the backend and the wire, with the package's one `make gen`; section 8, "From WP-1.8R, session 1", which lists what the page can read now); **session 2 done 2026-12-24** (the page's lists, and the link from the box's pop-up to the screen "Watchlists"; in the page alone; section 8, "From WP-1.8R, session 2", with what session 3 is to know and a fault of the browser's way back that it found); **session 3 done 2026-12-25** (the windows, the workbench and the chain's mark, with the three things found after the review; in the page alone; section 8, "From WP-1.8R, session 3"); PRF-08 and PRF-02 taken again and the owner's look the same day ("Everything seems to be good on the look"). **Decided as a package on 2026-12-23 (owner), in three sessions** (requirements, section 3, "The review of 2026-12-23"; section 8, "From the review of 2026-12-23"; section 4): session 1, the backend (part 1) with the wire and the package's one `make gen` as its last step (part 2), on Fable 5.2; session 2, the page's lists (part 3a), on Opus 5.5; session 3, the windows, the workbench and the chain's mark (part 3b), on Fable 5.2. The fixes named in each part are proposals but for the six points decided with the package; each part's plan puts them to the owner. The order: session 1, then 2, then 3 (decided 2026-12-23, owner) |
 | WP-1.8H | The broker's IV rank kept by day | S | done 2026-12-25 (below; section 8, "From WP-1.8H"). On the fake broker: no live read was made, and the first one is the owner's backend on a trading day. **Decided as a package on 2026-12-25 (owner):** in the backend alone, on Fable 5.2, right after session 3 of WP-1.8R where that ends before the close of Monday 2026-12-28, else before it: a day that is not kept is lost. From WP-1.4F (note B, addendum of 2026-12-25, proposal 3); the first piece of R3's daily record (section 4) |
 | WP-1.8Q | The symbol's quote in the top line | S | **done 2026-12-27,** on Opus 5.6, in the page alone (section 8, "From WP-1.8Q"; WB-18 is new); at the owner's look the five figures became two lines each, right-aligned; the closing runs passed on that page. **Decided as a package on 2026-12-23 (owner): in R1,** after the fixes of the fourth review and before WP-1.9; the room of the line, the source of the figures and what Last is were put to the owner first (2026-12-26). Asked by the owner at the look of WP-1.8, part 4 (section 8, "From WP-1.8, part 4"; section 4) |
-| WP-1.9 | R1 acceptance | L | not started. **In two parts (decided 2026-12-27, owner):** part 1 without a market (the suites, the measurements on an idle machine, OptionStrat at expiry), part 2 the trading day with the owner at the screen, and the record; sized M in the plan of 2026-11-22. What the packages left for it is gathered in its text (section 4, 2026-12-27). On Fable 5.2 (decided 2026-12-23, owner). Before it: the fourth review and its fixes, WP-1.4F and WP-1.8Q (section 10) |
+| WP-1.9 | R1 acceptance | L | **part 1 done 2026-12-30** (the suites and the measurements 2026-12-28, the owner's readings in Safari and OptionStrat 2026-12-30), in one session that changed no code: the suites pass (2,575 and 753; 46; the browser suite 956 passed, 1 skipped); PRF-01, PRF-02, PRF-03 and PRF-05 are within their requirements on an idle machine, PRF-02 also on a LAN over Wi-Fi in Safari itself (152 ms at the most); PRF-08 has late frames at 400 rows in WebKit as before and, new, while scrolling in Safari itself; the eight structures agree with OptionStrat at expiry again. Twelve differences are written down and none is mended (`docs/acceptance/R1.md`, section 2; section 8, "From WP-1.9, part 1"). **Decided 2026-12-30 (owner), as the session proposed:** PRF-01, PRF-02, PRF-03, PRF-05 and QA-03 are closed for R1; PRF-08 stays closed, Safari's scroll is taken up in part 2; WB-11 and QA-06 wait for part 2 (2.7 there). Part 2, the trading day, not started. **In two parts (decided 2026-12-27, owner):** part 1 without a market (the suites, the measurements on an idle machine, OptionStrat at expiry), part 2 the trading day with the owner at the screen, and the record; sized M in the plan of 2026-11-22. What the packages left for it is gathered in its text (section 4, 2026-12-27). On Fable 5.2 (decided 2026-12-23, owner). Before it: the fourth review and its fixes, WP-1.4F and WP-1.8Q (section 10) |
 
 Later releases are planned in section 5 at a coarser grain and get their packages when the
 release before them is accepted.
@@ -9067,6 +9067,73 @@ Found but not planned into a package yet.
   - **For the text of WP-1.9, on the live broker:** the quote of SPX, of an ETF and of a stock beside the platform's; RUT,
     which has no price, and VIX, whose quote has no prices; the change before the open and after the close, when the
     previous close turns to the new day; the title of Last while the price moves.
+
+- From WP-1.9, part 1 (2026-12-28 and 30): the acceptance of R1 without a market. One session on Fable 5.2, planned in plan
+  mode; the plan approved by the owner with two answers (a second Mac for the LAN and Safari; a copy of the comparison's list
+  with a later date). **No code was changed and nothing was mended.** No live broker call. The record is
+  `docs/acceptance/R1.md`, section 2; the rows are in `docs/measurements.md` under 2026-12-28 and 30.
+  - **The suites, 2026-12-28, on `dfdc7ba`, one after the other** (load average before and after): `make check` passed, 2,575
+    backend tests and 753 of the frontend (2.00 and 1.82); `make properties` passed, 46 (1.82 and 2.06); **the browser suite
+    in full in one run, three engines: 956 passed, 1 skipped by its own rule,** none failed and none at a second try, 25.1
+    minutes (1.97 and 2.38). 956 where WP-1.8Q had 950: the index row's two tests in three engines. No failure to read.
+  - **The measurements, 2026-12-28, 01:32 to 02:36 local time, on an idle machine by the owner's word** (load 0.9 to 2.3),
+    one after the other, nothing beside, nothing on port 8740; one run each:
+    - PRF-01: the grid by the service median 3.6, p95 4.1, max 5.2 ms; by its route 27.2 ms at the most. Within 50 ms.
+    - An evaluation by its size: 2.5 ms at 1, 100 and 1,000 units; 6.9 ms with a held leg of 1,000.
+    - PRF-03: on the synthetic market a flush of 900 to 1,771 contracts 11.4, 18.9, 19.8 ms, no batch lost; on the
+      recording `rh-20261127` 6.3, 6.9, 8.4 ms. Within 100 ms.
+    - PRF-05 on a real surface, idle for the first time (`surface-20261130-0945`, ten minutes at its pace): in the worker
+      SPY 338, 406, 510 ms and AMD 1,146, 1,451, 1,486 ms; on the loop the timer's lag 16.4 ms at the most. The run under
+      load of 2026-12-01 had 657 and 1,965 ms at the median. Within.
+    - PRF-08, headless: no late frame at 1440 by 900 in any engine; at 400 rows Chromium 3 standing still and 2
+      scrolling, Firefox none, WebKit 120 of 1,796 and 60 of 884, as before.
+    - PRF-02, headless, loopback: every step within 98 ms in the three engines, none missed.
+    - Not live after a return: 0.770 to 0.781 s. The demand: 82, 130, 88, 349, 877 and 382 pairs; the first POP 0.30
+      and 1.84 s; a new date 1.66 s. All as on 2026-12-14.
+    - The CPU time of the three browser measurements, which record none: read from outside with `ps` every 5 s (the
+      backend 1.2 %, 4.5 to 4.7 % and 2.5 % of a core).
+  - **By the owner's hand, 2026-12-30, in Safari itself** (a backend on the fake broker on the machine's LAN address; a
+    snippet of the session pasted into the console, tried in Playwright's WebKit first; the PRF-02 snippet makes its 20
+    steps of each control by itself):
+    - PRF-02 on the machine: every step within 67 ms. **PRF-02 on a LAN, Safari on a MacBook Pro over Wi-Fi: every step
+      within 152 ms** (date 6, 9, 9; shift 32, 116, 116; range 32, 44, 44; a leg step 72, 152, 152). Within 200 ms.
+    - **PRF-08 on the machine, 60 rows drawn: 5 late frames of 3,597 standing still, 148 of 1,608 while the owner
+      scrolled** (p95 28, max 65 ms). Safari draws every 17 ms, so a frame of 33 ms is late there; the headless counts are
+      of frames above 50 ms. How many of the 148 were above 50 ms was not counted; the inspector was open.
+    - A backend of the owner listened on port 8740 just after each reading.
+  - **OptionStrat at expiry, 2026-12-30, on the owner's word:** eight pages, read-only, no login. **8 of 8 structures agree,
+    to the cent.** The list's expiration (2026-12-18) had passed and a test holds the list to it, so the tools were given
+    a copy with 2027-01-15. No entry price of the list is on the half cent: that rule was not set against OptionStrat's.
+  - **Differences found, none mended** (`docs/acceptance/R1.md`, 2.5, has each with how it was seen):
+    - Safari's late frames while the chain is scrolled; PRF-08 was closed on headless figures.
+    - Chromium's 3 late frames standing still at 400 rows, where every earlier run had none.
+    - The timer's lag above 50 ms in the two runs on the synthetic market (58 and 103 ms), beside the fake market's own
+      tick on the same loop (to 108 ms); the tools do not tell them apart. On the recordings 20.1 ms at the most.
+    - The timer's median lag is 2.1 ms where November had 0.25 ms: the machine's, a bare timer shows the same.
+    - The market-implied numbers of a curve add 4 to 6 ms more to an evaluation than on 2026-12-14 (20.2 ms for the
+      largest ticket); the evaluation with a held leg 6.9 ms against 5.5; the recording's flush 6.3 ms against 4.1.
+      All within their limits. Which package added the time was not looked for.
+    - The comparison's list ages; the browser measurements record no CPU time; the package text of WP-1.9 names the fake
+      broker's figures of WP-1.4D (126, 338 to 815, 0.5 and 2.9 s) where they are 130, 349 to 877, 0.30 and 1.84 s.
+  - **Not done, with the reason:** `tools/timings.py chains` (three live calls); PRF-08 at 400 rows in Safari itself (the
+    made-up chain exists under Playwright only); PRF-02 on the LAN in the headless engines (the tool is fixed to the
+    loopback address); the model's step and the maximised table in Safari; the CPU time and the load at the moment of the
+    readings by hand; a second run of anything; the surface on the other recordings.
+  - **Decided 2026-12-30 (owner), every point as the session proposed it** (`docs/acceptance/R1.md`, 2.7; the
+    requirements' rows): PRF-01, PRF-02, PRF-03 and PRF-05 are closed for R1; QA-03 is closed for R1, the suite's backend on
+    the fake broker's synthetic market taken as meeting "in replay mode". PRF-08 stays as the owner closed it, with
+    Safari's scroll taken up at the look of part 2 and a second reading that counts the frames above 50 ms with the
+    inspector closed. WB-11 and QA-06 wait for part 2.
+  - **Decided the same day, for packages of their own after R1, not placed in the plan yet** (the coordinating session
+    places them): a list of the comparison that does not age (its expiration given when it runs); the CPU time recorded by
+    the three browser measurements themselves; the timing tools telling the synthetic market's tick from the
+    application's work in the timer's lag.
+  - **For part 2:** the day's counts are compared with 130 pairs, 349 to 877, 0.30 s and 1.84 s; the day run's own
+    record of the loop's lag on the live stream is the look at PRF-05 that part 1 could not give; PRF-08 in Safari while
+    scrolling, on the live chain.
+  - **Verified:** every figure above is measured and read from a kept log of the session or from the lines the owner
+    pasted. **Not verified:** anything live or on real quotes but the two recordings; the cause of any difference; that
+    the two long steps on the LAN were the Wi-Fi's (likely, not recorded).
 
 ## 9. Starting a package in a fresh session
 
