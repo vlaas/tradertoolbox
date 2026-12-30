@@ -80,7 +80,7 @@ names its split point.
 | WP-1.8R | Fixes from the review of 2026-12-23 | L | **done 2026-12-25, all three sessions.** **Session 1 done 2026-12-23** (the backend and the wire, with the package's one `make gen`; section 8, "From WP-1.8R, session 1", which lists what the page can read now); **session 2 done 2026-12-24** (the page's lists, and the link from the box's pop-up to the screen "Watchlists"; in the page alone; section 8, "From WP-1.8R, session 2", with what session 3 is to know and a fault of the browser's way back that it found); **session 3 done 2026-12-25** (the windows, the workbench and the chain's mark, with the three things found after the review; in the page alone; section 8, "From WP-1.8R, session 3"); PRF-08 and PRF-02 taken again and the owner's look the same day ("Everything seems to be good on the look"). **Decided as a package on 2026-12-23 (owner), in three sessions** (requirements, section 3, "The review of 2026-12-23"; section 8, "From the review of 2026-12-23"; section 4): session 1, the backend (part 1) with the wire and the package's one `make gen` as its last step (part 2), on Fable 5.2; session 2, the page's lists (part 3a), on Opus 5.5; session 3, the windows, the workbench and the chain's mark (part 3b), on Fable 5.2. The fixes named in each part are proposals but for the six points decided with the package; each part's plan puts them to the owner. The order: session 1, then 2, then 3 (decided 2026-12-23, owner) |
 | WP-1.8H | The broker's IV rank kept by day | S | done 2026-12-25 (below; section 8, "From WP-1.8H"). On the fake broker: no live read was made, and the first one is the owner's backend on a trading day. **Decided as a package on 2026-12-25 (owner):** in the backend alone, on Fable 5.2, right after session 3 of WP-1.8R where that ends before the close of Monday 2026-12-28, else before it: a day that is not kept is lost. From WP-1.4F (note B, addendum of 2026-12-25, proposal 3); the first piece of R3's daily record (section 4) |
 | WP-1.8Q | The symbol's quote in the top line | S | **done 2026-12-27,** on Opus 5.6, in the page alone (section 8, "From WP-1.8Q"; WB-18 is new); at the owner's look the five figures became two lines each, right-aligned; the closing runs passed on that page. **Decided as a package on 2026-12-23 (owner): in R1,** after the fixes of the fourth review and before WP-1.9; the room of the line, the source of the figures and what Last is were put to the owner first (2026-12-26). Asked by the owner at the look of WP-1.8, part 4 (section 8, "From WP-1.8, part 4"; section 4) |
-| WP-1.9 | R1 acceptance | L | **part 1 done 2026-12-30** (the suites and the measurements 2026-12-28, the owner's readings in Safari and OptionStrat 2026-12-30), in one session that changed no code: the suites pass (2,575 and 753; 46; the browser suite 956 passed, 1 skipped); PRF-01, PRF-02, PRF-03 and PRF-05 are within their requirements on an idle machine, PRF-02 also on a LAN over Wi-Fi in Safari itself (152 ms at the most); PRF-08 has late frames at 400 rows in WebKit as before and, new, while scrolling in Safari itself; the eight structures agree with OptionStrat at expiry again. Twelve differences are written down and none is mended (`docs/acceptance/R1.md`, section 2; section 8, "From WP-1.9, part 1"). **Decided 2026-12-30 (owner), as the session proposed:** PRF-01, PRF-02, PRF-03, PRF-05 and QA-03 are closed for R1; PRF-08 stays closed, Safari's scroll is taken up in part 2; WB-11 and QA-06 wait for part 2 (2.7 there). Part 2, the trading day, not started. **In two parts (decided 2026-12-27, owner):** part 1 without a market (the suites, the measurements on an idle machine, OptionStrat at expiry), part 2 the trading day with the owner at the screen, and the record; sized M in the plan of 2026-11-22. What the packages left for it is gathered in its text (section 4, 2026-12-27). On Fable 5.2 (decided 2026-12-23, owner). Before it: the fourth review and its fixes, WP-1.4F and WP-1.8Q (section 10) |
+| WP-1.9 | R1 acceptance | L | **part 1 done 2026-12-30** (the suites and the measurements 2026-12-28, the owner's readings in Safari and OptionStrat 2026-12-30), in one session that changed no code: the suites pass (2,575 and 753; 46; the browser suite 956 passed, 1 skipped); PRF-01, PRF-02, PRF-03 and PRF-05 are within their requirements on an idle machine, PRF-02 also on a LAN over Wi-Fi in Safari itself (152 ms at the most); PRF-08 has late frames at 400 rows in WebKit as before and, new, while scrolling in Safari itself; the eight structures agree with OptionStrat at expiry again. Twelve differences are written down and none is mended (`docs/acceptance/R1.md`, section 2; section 8, "From WP-1.9, part 1"). **Decided 2026-12-30 (owner), as the session proposed:** PRF-01, PRF-02, PRF-03, PRF-05 and QA-03 are closed for R1; PRF-08 stays closed, Safari's scroll is taken up in part 2; WB-11 and QA-06 wait for part 2 (2.7 there). **Part 2: the trading day of 2026-12-30 done, the morning sitting to come.** One session with the owner at the screen that changed no code: the application looked at on the live broker for the first time (the look, two forced drops, the close, the rank's read at 16:45 and the late session), compared with OptionStrat and the platform on six structures, the feed counted, PRF-08 read again in Safari itself (no frame above 50 ms); three stated checks on the owner's word. **Nine differences are written down and none is mended** (`docs/acceptance/R1.md`, 3.6; section 8, "From WP-1.9, part 2"). Not seen: the morning of a trading day (the open interest over 07:45, the open), which is a sitting of its own. **Decided 2026-12-31 (owner), as the session proposed:** WB-11's tolerance is stated (to the cent at expiry; 2 % before it), WB-11 and QA-06 stay open until the put calendar's loss beyond its debit is mended or decided, **M3 is not reached,** and of the nine differences four come before M3 (the calendar's loss; the ticket without its option of the day from 16:00 to 16:15; the bound of held pairs and the change budget, with the hidden time) and five after it; the coordinating session places them. **In two parts (decided 2026-12-27, owner):** part 1 without a market (the suites, the measurements on an idle machine, OptionStrat at expiry), part 2 the trading day with the owner at the screen, and the record; sized M in the plan of 2026-11-22. What the packages left for it is gathered in its text (section 4, 2026-12-27). On Fable 5.2 (decided 2026-12-23, owner). Before it: the fourth review and its fixes, WP-1.4F and WP-1.8Q (section 10) |
 
 Later releases are planned in section 5 at a coarser grain and get their packages when the
 release before them is accepted.
@@ -9150,6 +9150,82 @@ Found but not planned into a package yet.
   - **Verified:** every figure above is measured and read from a kept log of the session or from the lines the owner
     pasted. **Not verified:** anything live or on real quotes but the two recordings; the cause of any difference; that
     the two long steps on the LAN were the Wi-Fi's (likely, not recorded).
+
+- From WP-1.9, part 2 (2026-12-30): the acceptance of R1 on a trading day, the owner at the screen. One session on Fable
+  5.2, planned in plan mode; the plan approved by the owner with three answers (the day is the day itself from 11:20 New
+  York, the morning on a later day; the record holds relative terms only; another device is seen, the owner sets the
+  listen address). **No code was changed and nothing was mended.** The record is `docs/acceptance/R1.md`, section 3; the
+  rows are in `docs/measurements.md` under 2026-12-30, "WP-1.9, part 2"; the figures themselves and the pictures are in
+  the git-ignored `tmp/r1-day/` (the worksheet there has every point as it came).
+  - **How it was run.** The owner's backend as it ran until 12:02; the day run from 12:02:21 to 13:17:24 on the backend's
+    own port (proposed in the plan and agreed for the day, not 8790: the windows stay, the restart is the test of the
+    browser's connection, a second backend cannot start on the state file); the owner's backend again from 13:19:47 with
+    its log kept, on a LAN address. The session saw no screen: the owner's word, 36 screenshots, the health document saved
+    from a logged-in tab, four console snippets tried on the fake broker first, the state file read-only, the day run's
+    files and the log.
+  - **The stated checks, each on the owner's word, all read-only:** the day run (75 minutes, 2,211 pairs of its own, 2
+    forced drops); the REST quote of RUT (192 requests, 3 token requests, a one-off script); the comparing check of the
+    rank (4 requests, 2 token requests, a one-off script on the application's client). The scripts lay in the session's
+    scratchpad and are not kept.
+  - **Seen as written, on the live broker for the first time:** no mark of other data; the status bar and the Status
+    screen; the rates as a curve; the time zones; "Backend lost" and the return without a login; two forced drops, back
+    in under 2 s with a refill of 2,673 pairs in 2.6 s and no rate error; the lists, the search, the windows (19 points);
+    "OI being collected", the day of the open interest, "b" on a value, "until HH:MM ET" and "closed" at the close; no
+    error line and no 5xx in any log since 2026-12-28.
+  - **Measured** (rows): the loop's lag on the live stream 15.9 ms at the most (the look at PRF-05 that part 1 left); the
+    sweep of an SPXW expiration 3.2 to 6.9 s; the surface of a closed list of SPX 382 pairs, as on the fake; the first
+    POP 509 ms on the page; PRF-08 in Safari itself with the inspector closed, on a second machine: no frame above 50 ms
+    of 1,800 standing still or scrolling; over a mobile link the payoff's shift 306 ms at the most; the REST quote of RUT
+    renewed every 5 s in the session and not after about 16:02.
+  - **The comparisons** (six structures; OptionStrat and the platform read by the owner from their screens): the lines
+    before expiry within 2 % for a spread and a condor; POP of the platform model within 1 point of the platform's on
+    five structures, each with the stamp of the broker's IV figures, which were of the day itself (13:54 to 15:54); the
+    margin of a short straddle $2 from the platform's; the open interest: 12 of 12 sampled contracts agree and a new
+    expiration is zero in both, so the zeros of 2026-12-28 (1,463 of 3,544 by the daily copy) read as new weeklies and
+    deep calls.
+  - **The rank after 16:45:** the read was made at 16:45:02 (63 symbols, 62 rows written); the broker stated every kept
+    figure unchanged at 16:49 and at 17:30 (63 of 63, rank and IV index). The read asked 63 where it asked 64: the list
+    that held RUT was gone, so RUT has no row of the day (as built; the owner removed it on purpose for the day's tests,
+    and it can be put back). SPLG's figures
+    stand at the broker as stamped in 2025; why was not found.
+  - **Nine differences, none mended, each for a package of its own** (`docs/acceptance/R1.md`, 3.6, has each with how
+    it was seen): 1 a gap's length after a night without subscriptions reads as half a day; 2 the bound of 1,000 held
+    pairs is passed in ordinary use; 3 the change budget of 8,000 a minute is reached, and a covered window asks
+    everything again; 4 P50 of the platform model up to 7 points from the platform's; 5 the ticket's delta against the
+    platform's, of opposite signs on a straddle; 6 a half dollar rounded two ways on one screen; 7 a calendar of puts
+    loses more than its debit (the European formula); 8 from 16:00 to 16:15 a ticket is drawn without its option of the
+    day; 9 the rows of a closed expiration grey in bands.
+  - **Seen, to judge:** the quote token ends at about 07:42 New York every day whatever the backend's start, three
+    minutes before the open interest's 07:45 (a fact for note B; not written there by this session); a click on a dash
+    opens a leg; `S&P` shows an own symbol beside the refusal's sentence; a grid is asked about every 5 s while a ticket
+    is shown, 3,189 in four hours; a later access token does not end an earlier one.
+  - **The owner's wishes, for the coordinating session to place:** symbols and their names fetched ahead for the
+    search; unlinked as a window's default; a session on where the subscription budget goes; the divider a little
+    snappier; the sentence for a wrong symbol. **The owner's word on the replica:** it has been developed further
+    outside this repository, and a new version is presented in a later session (to be ported again, as the rule of the
+    platform mode has it).
+  - **The handover: the morning sitting,** on a trading day that the owner names (the session's plan had 2026-12-31).
+    Its points: an expiration with the OI column open over 07:45, with the stream's own drop at about 07:42 before it
+    (a sweep under way at a drop was not seen); the top line before the open and the turn of the previous close; the
+    grid's refusal before the open; the open, with a day-run window and a drop at 09:31 as a stated check; a third read
+    of the comparing check before the open (2 requests), which says when a stamp moves; the platform's chain in Table
+    mode for the delta near and beyond 90 days; the head of an AM-settled index expiration, its tooltip; SPLG beside the
+    fund's present ticker on the platform. What else was not reached is in the record, 3.7.
+  - **Decided 2026-12-31 (owner), every point as the session proposed it** ("Agreed with recommendations";
+    `docs/acceptance/R1.md`, 3.8; the requirements' rows of WB-11, QA-06, PRF-05 and PRF-08): WB-11's tolerance is to
+    the cent at expiry, and before it 2 % of the larger of maximum profit and loss with the IVs within half a point;
+    WB-11 and QA-06 stay open until difference 7 is mended or decided as a stated limit; PRF-08 stays closed and PRF-05
+    is confirmed on the live stream; **M3 is not reached:** the morning sitting and the differences stand between.
+  - **For the coordinating session to place, as decided:** before M3, each a package of its own: difference 7 (the
+    calendar's loss beyond its debit); difference 8 (a ticket without its option of the day between the settlement
+    instant and the last trading instant); differences 2 and 3 with the hidden time (the feed's figures, with the
+    owner's wish for a session on the subscription budget). After M3: differences 1, 4 (with the replica's new
+    version), 5, 6 and 9. This session added no package to sections 2 and 4.
+  - **The close:** `make properties` once, 46 passed (load 2.24 before, 2.32 after); the other suites are part 1's, on
+    the same code. The diff of `backend`, `frontend`, `proto` and `config` against `dfdc7ba` is empty.
+  - **Verified:** every figure above is measured by a tool, read from a file, or the owner's word, and the record says
+    which. **Not verified:** the cause of any difference (each "Reading" in 3.6); on which machine Brave ran; the mobile
+    link's latency; that the development machine was idle from 14:42 to 15:10 (it was not: another project's tests).
 
 ## 9. Starting a package in a fresh session
 
