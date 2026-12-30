@@ -1839,6 +1839,12 @@ part 1 cut in two as the coordinating session proposed)
     section 1). A stated check of an outside site, by hand only. Mids on the half cent: the
     application has one rule for them now, and OptionStrat rounds the prices it shows (WP-1.7R,
     part 3b).
+  - **Part 1 is done 2026-12-30** (section 8, "From WP-1.9, part 1"; `docs/acceptance/R1.md`,
+    section 2). For part 2 it leaves: PRF-08 in Safari itself while the live chain is scrolled,
+    with a second reading that counts the frames above 50 ms with the inspector closed (148
+    late frames of 1,608 at Safari's own pace of 17 ms, by the owner's hand); the day run's
+    record of the loop's lag on the live stream, as the look at PRF-05 that part 1 could not
+    give; and the list of the comparison with an expiration that has not passed.
   - **Part 2, with live quotes, against OptionStrat and the platform** (`docs/acceptance/R1.md`,
     1.2, names what waited for them): the lines before expiry; the Greeks; a calendar or a
     diagonal; the chain's Greek units against the platform's chain (they need no conversion;
@@ -1850,8 +1856,9 @@ part 1 cut in two as the coordinating session proposed)
     reviewer C).
   - **Part 2, the counts of the feed** (`/api/health`, `subscriptions`, and the Status screen):
     - The pairs of a ticket with one window and of a list, and the time of a ticket's first
-      market-implied number, against the fake broker's 126 pairs, 338 to 815, 0.5 s and 2.9 s
-      (WP-1.4D, part 2). A second ticket of the symbol in an unlinked window: 4 pairs more on
+      market-implied number, against the fake broker's 130 pairs, 349 to 877, 0.30 s and 1.84 s,
+      as part 1 measured them on 2026-12-28 (WP-1.4D, part 2, had 126, 338 to 815, 0.5 s and
+      2.9 s, which this text named until 2026-12-30). A second ticket of the symbol in an unlinked window: 4 pairs more on
       the same expiration and 98 on another, on the fake (WP-1.8, part 3b, the build). The top
       line's quote: one pair more beside an open chain (WP-1.8Q).
     - The four figures to judge, as their block says how: the rest of 1 s, the hold of 15 s,
@@ -1938,7 +1945,10 @@ part 1 cut in two as the coordinating session proposed)
     before the open and after the close, when the previous close turns to the new day; the
     title of Last while the price moves (WP-1.8Q).
   - **Part 2, after 16:45 New York:** `tools/rank_days.py` says what the day's read of the
-    broker's IV rank kept, and at which hours the broker stamped the ranks (WP-1.8H).
+    broker's IV rank kept, and at which hours the broker stamped the ranks (WP-1.8H). Then the
+    comparing check (decided 2026-12-25 and 2026-12-30, owner): the broker's metrics are read
+    once more, as a stated check, and compared with what the record kept: the stamps, and
+    whether each figure is the same.
   - **Part 2, a stated check outside the application, for the owner to allow that day:** how
     often the broker's REST quote of RUT is renewed in the session (`/market-data/by-type`,
     which is not on the allow-list; a one-off script, as WP-1.4F's were). The price of RUT is
@@ -2008,6 +2018,12 @@ platform number whose broker figures are older than the session before (WP-1.4F;
 of RUT from the broker's REST
 quote, as a small package of the backend with one entry more on the allow-list (the source
 decided 2026-12-25; WP-1.4F, note B, addendum of 2026-12-25, proposal 1).
+
+Placed after R1 on 2026-12-30 (owner, at the close of WP-1.9, part 1), each a small package of
+the tools: the list of the comparison with OptionStrat takes its expiration when it runs, so
+that it does not age; the three browser measurements (`make prf02`, `make prf08`, `make
+notlive`) record the CPU time themselves (QA-08); the timing tools tell the synthetic market's
+own tick from the application's work in the timer's lag.
 
 For the planning of R2 (decided 2026-12-25, owner): the four rules of WP-1.4F for the candle
 module are its inputs (note B, addendum of 2026-12-25, proposal 2): one history per
@@ -9910,6 +9926,31 @@ read.
     (section 5): on an ordinary day the figures are of the
     last session, so the mark is for the days around a holiday, and each number states the
     time of its figures already.
+- **Part 1 of WP-1.9 is done 2026-12-30** (`ea0a363`; section 8, "From WP-1.9, part 1";
+  `docs/acceptance/R1.md`, section 2), on Fable 5.2. Documents alone are in the commit. The
+  coordinating session read its block and ran nothing. Its figures, in short: the suites
+  passed on `dfdc7ba` (2,575 and 753; 46; the browser suite in one run, 956 passed and 1
+  skipped); PRF-01, PRF-02, PRF-03 and PRF-05 are within their limits, PRF-05 on a real surface
+  on an idle machine for the first time; PRF-02 on a LAN in Safari within 152 ms, by the
+  owner's hand; OptionStrat at expiry, 8 of 8 to the cent.
+  - **Decided by the owner in that session (2026-12-30):** PRF-01, PRF-02, PRF-03, PRF-05 and
+    QA-03 are closed for R1; PRF-08 stays as closed, with Safari's scroll taken up in part 2;
+    WB-11 and QA-06 wait for part 2.
+  - **Placed by the coordinating session, as that session asked:** its three packages of the
+    tools for after R1 (section 5); and in the text of WP-1.9 the fake broker's figures as
+    part 1 measured them, and what part 1 leaves for part 2.
+  - **Differences that part 1 found and nobody looked into,** all within their limits
+    (`docs/acceptance/R1.md`, 2.5): 4 to 6 ms more in an evaluation's market-implied numbers
+    than on 2026-12-14, and smaller rises beside it; Chromium's 3 late frames standing still
+    at 400 rows; Safari's late frames while scrolling. Not placed: part 2 looks at Safari on
+    the live chain first.
+  - **The live backend, seen 2026-12-29, 18:45 New York:** started anew about 15:00 New York that
+    day and up since; the record of the rank has its second day (64 symbols asked, 64 with a
+    rank, 63 rows written: the one stamp of 2025-11-10 is not written twice, as built).
+  - **Still to run:** the comparing check of the rank (decided 2026-12-25). It is made in part 2
+    after 16:45 New York, and no session of its own is started for it (proposed and decided
+    2026-12-30, owner).
+  - **The next action: part 2 of WP-1.9,** on a trading day that the owner names.
   - **The next action: session 1 of WP-1.8R** (Fable 5.2). WP-1.4F, a study that changes no code,
     can run beside it; it has not started.
   - **For WP-1.9:** the block's list "For the text of WP-1.9" joins what is to be gathered.
